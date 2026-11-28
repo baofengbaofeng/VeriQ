@@ -14,11 +14,11 @@ class SampleWorkspaceExampleAPI(API):
     仓库相对路径或设备身份来读取这些固定公开示例。
     """
 
-    def prepare(self) -> None:
+    async def prepare(self) -> None:
         """只接受现有员工协议下的 GET 请求，并保留基类的大小、请求标识和响应安全策略；其它动词失败关闭，
         不能通过该只读端点绕过正常资源写入与发布协议。
         """
-        super().prepare()
+        await super().prepare()
         if self.request.method != "GET":
             raise Problem(405, "METHOD_NOT_ALLOWED", "Sample resources require GET")
 

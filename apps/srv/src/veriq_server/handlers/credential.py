@@ -16,11 +16,11 @@ class CredentialAPI(API):
     日志与审计只能保留摘要或引用标识。
     """
 
-    def prepare(self) -> None:
+    async def prepare(self) -> None:
         """credentials 集合允许 GET/POST；轮换与撤销 action 仅接受 POST；错误方法在业务前短路，避免半开事务。prepare
         触及凭证材料：管理面不得回传明文，日志与审计只能保留摘要或引用标识。
         """
-        super().prepare()
+        await super().prepare()
         allowed = {"GET", "POST"} if self.action == "credentials" else {"POST"}
         if self.request.method not in allowed:
             raise Problem(405, "METHOD_NOT_ALLOWED", "Method not allowed")
@@ -118,7 +118,7 @@ class CredentialResolveAPI(API):
         """
         pass
 
-    def prepare(self) -> None:
+    async def prepare(self) -> None:
         """仅设置请求号并检查正文上限，刻意跳过浏览器 Origin/CSRF 门禁；不检查 Origin，因为原生客户端通常不带浏览器
         Origin。prepare 触及凭证材料：管理面不得回传明文，
 
@@ -170,13 +170,13 @@ class AuthAdapterAPI(API):
     嵌套资源引用不得跨空间隐式放行。AuthAdapterAPI 触及凭证材料：管理面不得回传明文，日志与审计只能保留摘要或引用标识。
     """
 
-    def prepare(self) -> None:
+    async def prepare(self) -> None:
         """auth-adapters 集合允许 GET/POST；单版本撤销路径仅允许 POST；与凭据集合相同的动词约束模式，降低路由误配风险。
         prepare 触及凭证材料：管理面不得回传明文，
 
         日志与审计只能保留摘要或引用标识。
         """
-        super().prepare()
+        await super().prepare()
         allowed = {"GET", "POST"} if self.action == "auth-adapters" else {"POST"}
         if self.request.method not in allowed:
             raise Problem(405, "METHOD_NOT_ALLOWED", "Method not allowed")

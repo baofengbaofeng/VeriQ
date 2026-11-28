@@ -7,6 +7,27 @@
     },
     "servers": [{ "url": "/" }],
     "paths": {
+        "/api/v1/auth/oauth/config": {
+            "get": {
+                "operationId": "getEmployeeOAuthConfig",
+                "security": [],
+                "responses": {
+                    "200": {
+                        "description": "Public native client configuration; no account mappings or secrets.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/EmployeeOAuthConfigEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Employee OAuth is not configured."
+                    }
+                }
+            }
+        },
         "/health/live": {
             "get": {
                 "operationId": "liveness",
@@ -270,7 +291,7 @@
             "get": {
                 "operationId": "session",
                 "tags": ["auth"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [],
                 "responses": {
                     "200": {
@@ -328,7 +349,7 @@
             "post": {
                 "operationId": "logout",
                 "tags": ["auth"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [],
                 "requestBody": {
                     "required": true,
@@ -582,7 +603,7 @@
             "get": {
                 "operationId": "listWorkspaces",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "cursor",
@@ -654,7 +675,7 @@
             "post": {
                 "operationId": "createWorkspace",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [],
                 "responses": {
                     "201": {
@@ -716,7 +737,7 @@
             "get": {
                 "operationId": "getWorkspace",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -779,7 +800,7 @@
             "patch": {
                 "operationId": "renameWorkspace",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -846,7 +867,7 @@
             "delete": {
                 "operationId": "archiveWorkspace",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "$ref": "#/components/parameters/AgentFormOrigin" },
                     {
@@ -912,7 +933,7 @@
             "get": {
                 "operationId": "listMembers",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -989,7 +1010,7 @@
             "put": {
                 "operationId": "updateMember",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "$ref": "#/components/parameters/AgentFormOrigin" },
                     {
@@ -1063,7 +1084,7 @@
             "delete": {
                 "operationId": "removeMember",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "$ref": "#/components/parameters/AgentFormOrigin" },
                     {
@@ -1135,7 +1156,7 @@
             "post": {
                 "operationId": "inviteMember",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "$ref": "#/components/parameters/AgentFormOrigin" },
                     {
@@ -1203,7 +1224,7 @@
             "get": {
                 "operationId": "listInvitations",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -1283,7 +1304,7 @@
                 "operationId": "listResources",
                 "description": "Resource list. With kind=DATASET, items include the saved draft summary.",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -1361,7 +1382,7 @@
             "post": {
                 "operationId": "createResource",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "$ref": "#/components/parameters/AgentFormOrigin" },
                     {
@@ -1437,7 +1458,7 @@
             "get": {
                 "operationId": "listDatasetCopySources",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -1572,12 +1593,7 @@
             "post": {
                 "operationId": "copyDataset",
                 "tags": ["workspaces"],
-                "security": [
-                    {
-                        "WebSession": [],
-                        "CsrfToken": []
-                    }
-                ],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "$ref": "#/components/parameters/AgentFormOrigin" },
                     {
@@ -1697,7 +1713,7 @@
             "get": {
                 "operationId": "getResource",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -1772,7 +1788,7 @@
             "patch": {
                 "operationId": "updateResource",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "$ref": "#/components/parameters/AgentFormOrigin" },
                     {
@@ -1854,7 +1870,7 @@
             "get": {
                 "operationId": "getDraft",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -1929,7 +1945,7 @@
             "put": {
                 "operationId": "updateDraft",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "$ref": "#/components/parameters/AgentFormOrigin" },
                     {
@@ -2011,12 +2027,7 @@
             "post": {
                 "operationId": "previewHttpDataset",
                 "tags": ["workspaces"],
-                "security": [
-                    {
-                        "WebSession": [],
-                        "CsrfToken": []
-                    }
-                ],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -2164,7 +2175,7 @@
             "post": {
                 "operationId": "validateResource",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "$ref": "#/components/parameters/AgentFormOrigin" },
                     {
@@ -2248,7 +2259,7 @@
             "post": {
                 "operationId": "publishResource",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "$ref": "#/components/parameters/AgentFormOrigin" },
                     {
@@ -2332,7 +2343,7 @@
             "get": {
                 "operationId": "listVersions",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -2418,7 +2429,7 @@
             "get": {
                 "operationId": "getVersion",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -2503,7 +2514,7 @@
             "get": {
                 "operationId": "listDependents",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -2587,11 +2598,7 @@
             "get": {
                 "operationId": "getAgentSettings",
                 "tags": ["agent"],
-                "security": [
-                    {
-                        "WebSession": []
-                    }
-                ],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -2648,12 +2655,7 @@
             "put": {
                 "operationId": "updateAgentSettings",
                 "tags": ["agent"],
-                "security": [
-                    {
-                        "WebSession": [],
-                        "CsrfToken": []
-                    }
-                ],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -2772,11 +2774,7 @@
             "get": {
                 "operationId": "listAgentSessions",
                 "tags": ["agent"],
-                "security": [
-                    {
-                        "WebSession": []
-                    }
-                ],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -2872,12 +2870,7 @@
             "post": {
                 "operationId": "createAgentSession",
                 "tags": ["agent"],
-                "security": [
-                    {
-                        "WebSession": [],
-                        "CsrfToken": []
-                    }
-                ],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -2986,11 +2979,7 @@
             "get": {
                 "operationId": "getAgentSession",
                 "tags": ["agent"],
-                "security": [
-                    {
-                        "WebSession": []
-                    }
-                ],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -3055,12 +3044,7 @@
             "delete": {
                 "operationId": "archiveAgentSession",
                 "tags": ["agent"],
-                "security": [
-                    {
-                        "WebSession": [],
-                        "CsrfToken": []
-                    }
-                ],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -3135,12 +3119,7 @@
             "patch": {
                 "operationId": "renameAgentSession",
                 "tags": ["agent"],
-                "security": [
-                    {
-                        "WebSession": [],
-                        "CsrfToken": []
-                    }
-                ],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -3217,11 +3196,7 @@
             "get": {
                 "operationId": "listAgentTurns",
                 "tags": ["agent"],
-                "security": [
-                    {
-                        "WebSession": []
-                    }
-                ],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -3316,12 +3291,7 @@
             "post": {
                 "operationId": "submitAgentTurn",
                 "tags": ["agent"],
-                "security": [
-                    {
-                        "WebSession": [],
-                        "CsrfToken": []
-                    }
-                ],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -3468,11 +3438,7 @@
             "get": {
                 "operationId": "listAgentTasks",
                 "tags": ["agent"],
-                "security": [
-                    {
-                        "WebSession": []
-                    }
-                ],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -3517,12 +3483,7 @@
             "post": {
                 "operationId": "createAgentTask",
                 "tags": ["agent"],
-                "security": [
-                    {
-                        "WebSession": [],
-                        "CsrfToken": []
-                    }
-                ],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -3579,12 +3540,7 @@
             "post": {
                 "operationId": "stopAgentTask",
                 "tags": ["agent"],
-                "security": [
-                    {
-                        "WebSession": [],
-                        "CsrfToken": []
-                    }
-                ],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -3639,11 +3595,7 @@
             "get": {
                 "operationId": "getAgentWorkspaceForm",
                 "tags": ["agent"],
-                "security": [
-                    {
-                        "WebSession": []
-                    }
-                ],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -3700,7 +3652,7 @@
                 "tags": ["agent"],
                 "summary": "Submit an employee conversation turn as a server-sent event stream",
                 "description": "Uses the same input and ownership checks as submitAgentTurn. The stream emits start, delta, thinking (provider summary only), step, and either done with the authoritative turn or error with a domain code. Replays and confirmations can complete immediately.",
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -3763,12 +3715,7 @@
             "post": {
                 "operationId": "confirmAgentTurn",
                 "tags": ["agent"],
-                "security": [
-                    {
-                        "WebSession": [],
-                        "CsrfToken": []
-                    }
-                ],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -3893,7 +3840,7 @@
             "get": {
                 "operationId": "listExecutionPlans",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -3965,7 +3912,7 @@
             "post": {
                 "operationId": "createExecutionPlan",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -4038,7 +3985,7 @@
             "get": {
                 "operationId": "getExecutionPlan",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -4109,7 +4056,7 @@
             "put": {
                 "operationId": "updateExecutionPlan",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -4186,7 +4133,7 @@
             "delete": {
                 "operationId": "deleteExecutionPlan",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -4263,7 +4210,7 @@
             "get": {
                 "operationId": "listProviders",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -4339,7 +4286,7 @@
             "post": {
                 "operationId": "createProvider",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "$ref": "#/components/parameters/AgentFormOrigin" },
                     {
@@ -4415,7 +4362,7 @@
             "get": {
                 "operationId": "getProvider",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -4490,7 +4437,7 @@
             "put": {
                 "operationId": "updateProvider",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "$ref": "#/components/parameters/AgentFormOrigin" },
                     {
@@ -4570,7 +4517,7 @@
             "delete": {
                 "operationId": "deleteProvider",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "$ref": "#/components/parameters/AgentFormOrigin" },
                     {
@@ -4648,7 +4595,7 @@
             "get": {
                 "operationId": "listServiceAccounts",
                 "tags": ["runtime-enrollments"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -4720,7 +4667,7 @@
             "post": {
                 "operationId": "createServiceAccount",
                 "tags": ["runtime-enrollments"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "$ref": "#/components/parameters/AgentFormOrigin" },
                     {
@@ -4794,7 +4741,11 @@
             "post": {
                 "operationId": "triggerExecutionPlan",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }, { "ServiceToken": [] }],
+                "security": [
+                    { "WebSession": [], "CsrfToken": [] },
+                    { "ServiceToken": [] },
+                    { "EmployeeOAuth": ["veriq:employee"] }
+                ],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -4882,7 +4833,7 @@
             "get": {
                 "operationId": "listRuns",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -4952,7 +4903,7 @@
             "post": {
                 "operationId": "createRun",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -5028,7 +4979,7 @@
             "get": {
                 "operationId": "getRun",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [] }, { "ServiceToken": [] }],
+                "security": [{ "WebSession": [] }, { "ServiceToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -5094,7 +5045,11 @@
             "post": {
                 "operationId": "cancelRun",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }, { "ServiceToken": [] }],
+                "security": [
+                    { "WebSession": [], "CsrfToken": [] },
+                    { "ServiceToken": [] },
+                    { "EmployeeOAuth": ["veriq:employee"] }
+                ],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -5163,7 +5118,7 @@
         "/api/v1/workspaces/{workspaceId}/runs/{runId}/report": {
             "get": {
                 "operationId": "getRunReport",
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -5223,7 +5178,7 @@
             "get": {
                 "operationId": "getCIJUnit",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [] }, { "ServiceToken": [] }],
+                "security": [{ "WebSession": [] }, { "ServiceToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -5293,7 +5248,7 @@
             "get": {
                 "operationId": "getJob",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -5359,7 +5314,7 @@
             "get": {
                 "operationId": "listRuntimes",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -5431,7 +5386,7 @@
             "get": {
                 "operationId": "getRuntime",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -5502,7 +5457,7 @@
             "put": {
                 "operationId": "updateRuntimeGrants",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "$ref": "#/components/parameters/AgentFormOrigin" },
                     {
@@ -5580,7 +5535,7 @@
             "put": {
                 "operationId": "updateRuntimeTrust",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "$ref": "#/components/parameters/AgentFormOrigin" },
                     {
@@ -5658,7 +5613,7 @@
             "post": {
                 "operationId": "revokeRuntime",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "$ref": "#/components/parameters/AgentFormOrigin" },
                     {
@@ -5794,7 +5749,7 @@
             "post": {
                 "operationId": "approveEnrollment",
                 "tags": ["runtime-enrollments"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "$ref": "#/components/parameters/AgentFormOrigin" },
                     {
@@ -5930,7 +5885,7 @@
             "get": {
                 "operationId": "listBundles",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -6002,7 +5957,7 @@
             "get": {
                 "operationId": "getBundle",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -6079,7 +6034,7 @@
             "post": {
                 "operationId": "testProvider",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -6162,7 +6117,7 @@
             "post": {
                 "operationId": "generateDraft",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -6237,7 +6192,7 @@
             "get": {
                 "operationId": "listGenerations",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -6317,7 +6272,7 @@
             "get": {
                 "operationId": "getGeneration",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -6400,7 +6355,7 @@
             "post": {
                 "operationId": "reviewGeneration",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -6486,7 +6441,7 @@
         "/api/v1/workspaces/{workspaceId}/audit": {
             "get": {
                 "operationId": "getWorkspaceAudit",
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -6551,7 +6506,7 @@
             "post": {
                 "operationId": "issueServiceToken",
                 "tags": ["runtime-enrollments"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "$ref": "#/components/parameters/AgentFormOrigin" },
                     {
@@ -6627,7 +6582,7 @@
             "get": {
                 "operationId": "listServiceTokens",
                 "tags": ["runtime-enrollments"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -7788,7 +7743,7 @@
             "get": {
                 "operationId": "getValidationReceipt",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -8057,11 +8012,7 @@
                 "operationId": "listNotifications",
                 "tags": ["notifications"],
                 "summary": "List notifications for the current employee",
-                "security": [
-                    {
-                        "WebSession": []
-                    }
-                ],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "cursor",
@@ -8163,12 +8114,7 @@
                 "operationId": "markAllNotificationsRead",
                 "tags": ["notifications"],
                 "summary": "Mark visible notifications through the current snapshot read",
-                "security": [
-                    {
-                        "WebSession": [],
-                        "CsrfToken": []
-                    }
-                ],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [],
                 "responses": {
                     "200": {
@@ -8269,12 +8215,7 @@
                 "operationId": "acknowledgeNotificationAgentReply",
                 "tags": ["notifications"],
                 "summary": "Acknowledge a displayed completed Agent reply",
-                "security": [
-                    {
-                        "WebSession": [],
-                        "CsrfToken": []
-                    }
-                ],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [],
                 "responses": {
                     "200": {
@@ -8375,12 +8316,7 @@
                 "operationId": "subscribeNotificationInbox",
                 "tags": ["notifications"],
                 "summary": "Subscribe to inbox version changes",
-                "security": [
-                    {
-                        "WebSession": [],
-                        "CsrfToken": []
-                    }
-                ],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [],
                 "responses": {
                     "200": {
@@ -8502,11 +8438,7 @@
                 "operationId": "getNotification",
                 "tags": ["notifications"],
                 "summary": "Read the current notification details",
-                "security": [
-                    {
-                        "WebSession": []
-                    }
-                ],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "notificationId",
@@ -8586,12 +8518,7 @@
                 "operationId": "markNotificationRead",
                 "tags": ["notifications"],
                 "summary": "Mark one notification read",
-                "security": [
-                    {
-                        "WebSession": [],
-                        "CsrfToken": []
-                    }
-                ],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "$ref": "#/components/parameters/AgentFormOrigin" },
                     {
@@ -8702,12 +8629,7 @@
                 "operationId": "acceptNotificationInvitation",
                 "tags": ["notifications"],
                 "summary": "Accept a pending invitation from the inbox",
-                "security": [
-                    {
-                        "WebSession": [],
-                        "CsrfToken": []
-                    }
-                ],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "$ref": "#/components/parameters/AgentFormOrigin" },
                     {
@@ -8861,7 +8783,7 @@
                         }
                     }
                 },
-                "security": [{ "WebSession": [] }]
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }]
             }
         },
         "/api/v1/account/password": {
@@ -8918,7 +8840,7 @@
                         "application/json": { "schema": { "$ref": "#/components/schemas/ChangePasswordRequest" } }
                     }
                 },
-                "security": [{ "WebSession": [], "CsrfToken": [] }]
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }]
             }
         },
         "/api/v1/account/sessions": {
@@ -8971,7 +8893,7 @@
                         }
                     }
                 },
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "limit",
@@ -9043,7 +8965,7 @@
                     "required": true,
                     "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Empty" } } }
                 },
-                "security": [{ "WebSession": [], "CsrfToken": [] }]
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }]
             }
         },
         "/api/v1/account/sessions/{sessionId}": {
@@ -9051,7 +8973,7 @@
                 "operationId": "revokeAccountSession",
                 "tags": ["accounts"],
                 "description": "Revoke another unexpired session of the current account. Requires a trusted Origin.",
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "sessionId",
@@ -9154,7 +9076,7 @@
                         }
                     }
                 },
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "limit",
@@ -9268,7 +9190,7 @@
                         "application/json": { "schema": { "$ref": "#/components/schemas/CreateUserRequest" } }
                     }
                 },
-                "security": [{ "WebSession": [], "CsrfToken": [] }]
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }]
             }
         },
         "/api/v1/admin/users/{userId}": {
@@ -9333,7 +9255,7 @@
                         "schema": { "$ref": "#/components/schemas/Id" }
                     }
                 ],
-                "security": [{ "WebSession": [], "CsrfToken": [] }]
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }]
             }
         },
         "/api/v1/admin/users/{userId}/reset-link": {
@@ -9396,7 +9318,7 @@
                         "schema": { "$ref": "#/components/schemas/Id" }
                     }
                 ],
-                "security": [{ "WebSession": [], "CsrfToken": [] }]
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }]
             }
         },
         "/api/v1/admin/users/{userId}/sessions/revoke": {
@@ -9459,7 +9381,7 @@
                         "schema": { "$ref": "#/components/schemas/Id" }
                     }
                 ],
-                "security": [{ "WebSession": [], "CsrfToken": [] }]
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }]
             }
         },
         "/api/v1/health/live": {
@@ -9508,7 +9430,7 @@
             "delete": {
                 "operationId": "revokeInvitation",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "$ref": "#/components/parameters/AgentFormOrigin" },
                     {
@@ -9580,7 +9502,7 @@
             "get": {
                 "operationId": "previewResourceValidation",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -9659,7 +9581,7 @@
             "get": {
                 "operationId": "listCredentials",
                 "tags": ["credentials"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "name": "workspaceId", "in": "path", "required": true, "schema": { "type": "string" } },
                     { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100 } },
@@ -9709,7 +9631,7 @@
             "post": {
                 "operationId": "createCredential",
                 "tags": ["credentials"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "$ref": "#/components/parameters/AgentFormOrigin" },
                     { "name": "workspaceId", "in": "path", "required": true, "schema": { "type": "string" } }
@@ -9762,7 +9684,7 @@
             "post": {
                 "operationId": "rotateCredential",
                 "tags": ["credentials"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "$ref": "#/components/parameters/AgentFormOrigin" },
                     { "name": "workspaceId", "in": "path", "required": true, "schema": { "type": "string" } },
@@ -9816,7 +9738,7 @@
             "post": {
                 "operationId": "revokeCredential",
                 "tags": ["credentials"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "$ref": "#/components/parameters/AgentFormOrigin" },
                     { "name": "workspaceId", "in": "path", "required": true, "schema": { "type": "string" } },
@@ -9871,7 +9793,7 @@
             "get": {
                 "operationId": "listAuthAdapters",
                 "tags": ["credentials"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "name": "workspaceId", "in": "path", "required": true, "schema": { "type": "string" } },
                     { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100 } },
@@ -9921,7 +9843,7 @@
             "post": {
                 "operationId": "createAuthAdapter",
                 "tags": ["credentials"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "$ref": "#/components/parameters/AgentFormOrigin" },
                     { "name": "workspaceId", "in": "path", "required": true, "schema": { "type": "string" } }
@@ -9976,7 +9898,7 @@
             "post": {
                 "operationId": "revokeAuthAdapter",
                 "tags": ["credentials"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "$ref": "#/components/parameters/AgentFormOrigin" },
                     { "name": "workspaceId", "in": "path", "required": true, "schema": { "type": "string" } },
@@ -10030,7 +9952,7 @@
             "post": {
                 "operationId": "inspectEnrollment",
                 "tags": ["runtime-enrollments"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [],
                 "responses": {
                     "200": {
@@ -10348,7 +10270,7 @@
             "post": {
                 "operationId": "disableServiceAccount",
                 "tags": ["runtime-enrollments"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "$ref": "#/components/parameters/AgentFormOrigin" },
                     {
@@ -10426,7 +10348,7 @@
             "post": {
                 "operationId": "revokeServiceToken",
                 "tags": ["runtime-enrollments"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "$ref": "#/components/parameters/AgentFormOrigin" },
                     {
@@ -10508,7 +10430,7 @@
             "put": {
                 "operationId": "updateRuntimeCredentialDelivery",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     { "$ref": "#/components/parameters/AgentFormOrigin" },
                     {
@@ -10660,7 +10582,7 @@
             "post": {
                 "operationId": "auditReconcileAttempt",
                 "tags": ["attempts"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "attemptId",
@@ -10830,7 +10752,7 @@
             "get": {
                 "operationId": "getPublishedCompiledSource",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -10929,7 +10851,7 @@
         "/api/v1/workspaces/{workspaceId}/runs/{runId}/events/stream": {
             "post": {
                 "operationId": "streamRunReport",
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -10992,7 +10914,7 @@
         "/api/v1/workspaces/{workspaceId}/attempts/{attemptId}/history": {
             "get": {
                 "operationId": "getAttemptHistory",
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -11064,7 +10986,7 @@
         "/api/v1/workspaces/{workspaceId}/attempts/{attemptId}/artifacts": {
             "get": {
                 "operationId": "getAttemptArtifacts",
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -11130,7 +11052,7 @@
         "/api/v1/workspaces/{workspaceId}/attempts/{attemptId}/artifacts/{artifactId}": {
             "get": {
                 "operationId": "downloadAttemptArtifact",
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -11198,7 +11120,7 @@
         "/api/v1/workspaces/{workspaceId}/runs/{runId}/attempts/{attemptId}/display": {
             "get": {
                 "operationId": "getReportDisplay",
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -11271,7 +11193,7 @@
             "post": {
                 "operationId": "previewAiContext",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -11348,7 +11270,7 @@
             "post": {
                 "operationId": "cancelGeneration",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [], "CsrfToken": [] }],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -11490,7 +11412,7 @@
             "get": {
                 "operationId": "getCIReport",
                 "tags": ["workspaces"],
-                "security": [{ "WebSession": [] }, { "ServiceToken": [] }],
+                "security": [{ "WebSession": [] }, { "ServiceToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -11635,7 +11557,7 @@
             "get": {
                 "operationId": "getWorkspaceOperationsMetrics",
                 "tags": ["operations"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [
                     {
                         "name": "workspaceId",
@@ -11697,7 +11619,7 @@
             "get": {
                 "operationId": "getSampleWorkspacePackage",
                 "tags": ["examples"],
-                "security": [{ "WebSession": [] }],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
                 "parameters": [],
                 "responses": {
                     "200": {
@@ -11754,6 +11676,19 @@
             }
         },
         "securitySchemes": {
+            "EmployeeOAuth": {
+                "type": "oauth2",
+                "description": "Configured employee resource adapter; issuer and client endpoints come from /auth/oauth/config. Device and service tokens are not employee OAuth.",
+                "flows": {
+                    "authorizationCode": {
+                        "authorizationUrl": "https://identity.example/authorize",
+                        "tokenUrl": "https://identity.example/token",
+                        "scopes": {
+                            "veriq:employee": "Current employee business operations; current platform roles apply."
+                        }
+                    }
+                }
+            },
             "WebSession": { "type": "apiKey", "in": "cookie", "name": "veriq_session" },
             "CsrfToken": { "type": "apiKey", "in": "header", "name": "X-CSRF-Token" },
             "ServiceToken": {
@@ -11768,6 +11703,46 @@
             }
         },
         "schemas": {
+            "EmployeeOAuthConfigDTO": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["issuer", "clientId", "audience", "scope"],
+                "properties": {
+                    "issuer": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1024
+                    },
+                    "clientId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1024
+                    },
+                    "audience": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1024
+                    },
+                    "scope": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1024
+                    }
+                }
+            },
+            "EmployeeOAuthConfigEnvelope": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["data", "requestId"],
+                "properties": {
+                    "data": {
+                        "$ref": "#/components/schemas/EmployeeOAuthConfigDTO"
+                    },
+                    "requestId": {
+                        "type": "string"
+                    }
+                }
+            },
             "Id": { "$ref": "../schemas/platform-v1.schema.json#/$defs/Id" },
             "Sha256": { "$ref": "../schemas/platform-v1.schema.json#/$defs/Sha256" },
             "Key": { "$ref": "../schemas/platform-v1.schema.json#/$defs/Key" },

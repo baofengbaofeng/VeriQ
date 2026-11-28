@@ -153,12 +153,14 @@ class AiService:
         settings: Settings,
         identity: Callable[[AsyncSession], Awaitable[tuple[User, UserSession]]],
         registry: Any = None,
+        refresh_identity: Callable[[], Awaitable[None]] | None = None,
     ):
         """注入依赖，包括会话工厂、设置与可选模型调用端口，AiService.__init__ 遵守本文件边界，失败返回稳定 Problem。
         __init__ 实现于 apps/srv/src/veriq_server/services/ai.py：请按该符号的输入校验、错误码与调用方契约阅读，
         勿假设通用成功默认值。
         """
         self.db, self.settings, self.identity, self.registry = db, settings, identity, registry
+        self.refresh_identity = refresh_identity
 
     @asynccontextmanager
     async def transaction(
@@ -168,6 +170,8 @@ class AiService:
         transaction 实现于 apps/srv/src/veriq_server/services/ai.py：请按该符号的输入校验、错误码与调用方契约阅读，
         勿假设通用成功默认值。
         """
+        if self.refresh_identity:
+            await self.refresh_identity()
         async with self.db.sessions.begin() as s:
             await lock_installation(s)
             user, _ = await self.identity(s)

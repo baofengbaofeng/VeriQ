@@ -45,15 +45,16 @@ class AiAPI(API):
             self.config,
             self.identity,
             self.application.settings.get("identity_reference_registry"),
+            refresh_identity=self.refresh_oauth,
         )
 
-    def prepare(self) -> None:
+    async def prepare(self) -> None:
         """按 action 白名单收紧允许的 HTTP 动词，未知组合直接映射 METHOD_NOT_ALLOWED；方法表与路由 action 一一对应，
         缺省即 405。
         prepare 实现于 apps/srv/src/veriq_server/handlers/ai.py：请按该符号的输入校验、错误码与调用方契约阅读，
         勿假设通用成功默认值。
         """
-        super().prepare()
+        await super().prepare()
         methods = {
             "ai-providers": {"GET", "POST"},
             "ai-provider": {"GET", "PUT", "DELETE"},

@@ -83,6 +83,7 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255, collation="ascii_bin"))
     disabled: Mapped[bool] = mapped_column(Boolean, default=False)
     system_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    oauth_revoked_before: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
     created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
 
 
@@ -100,6 +101,18 @@ class UserSession(Base):
     browser: Mapped[str | None] = mapped_column(String(16, collation="ascii_bin"))
     operating_system: Mapped[str | None] = mapped_column(String(16, collation="ascii_bin"))
     last_active_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
+
+
+class OAuthGrant(Base):
+    """授权家族只保留指纹、归属与撤销墓碑，删除员工会话后同一家族仍不能借新访问令牌重新取得权限。"""
+
+    __tablename__ = "veriq_oauth_grants"
+    key: Mapped[str] = mapped_column(hash_type, primary_key=True)
+    user_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.id"), index=True)
+    session_id: Mapped[str] = mapped_column(uuid_type, unique=True)
+    authenticated_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
+    expires_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
+    revoked: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class UserToken(Base):

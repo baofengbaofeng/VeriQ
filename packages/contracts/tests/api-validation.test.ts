@@ -113,11 +113,11 @@ test("account session summaries accept optional metadata and reject sensitive ex
 /**
  * 单条吊销必须同时要求员工 Cookie 和 CSRF，目标由路径绑定，成功及授权拒绝沿用平台统一的响应信封。
  */
-test("individual account-session revocation is bodyless and scoped to Web sessions", () => {
+test("individual account-session revocation is bodyless and scoped to employee sessions", () => {
     const revoke = api.paths["/api/v1/account/sessions/{sessionId}"]?.delete;
     expect(revoke).toBeDefined();
     expect(revoke.operationId).toBe("revokeAccountSession");
-    expect(revoke.security).toEqual([{ WebSession: [], CsrfToken: [] }]);
+    expect(revoke.security).toEqual([{ WebSession: [], CsrfToken: [] }, { EmployeeOAuth: ["veriq:employee"] }]);
     expect(revoke.requestBody).toBeUndefined();
     expect(revoke.parameters).toContainEqual({
         name: "sessionId",

@@ -51,13 +51,13 @@ class ResourceAPI(API):
     嵌套资源引用不得跨空间隐式放行。
     """
 
-    def prepare(self) -> None:
+    async def prepare(self) -> None:
         """仅为创建和写草稿预留数据集包络的空间，随后依据已验证的正文种类收紧普通资源限额，其他动作保持原约束。"""
         if (self.action, self.request.method) in DATASET_WRITE_ACTIONS:
             self.body_limit = DATASET_WRITE_BODY_LIMIT
         elif self.action in {"resources", "draft", "http-preview"}:
             self.body_limit = _RESOURCE_BODY_LIMIT
-        super().prepare()
+        await super().prepare()
         allowed = {
             "dataset-copies": {"GET", "POST"},
             "http-preview": {"POST"},

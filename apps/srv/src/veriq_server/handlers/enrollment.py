@@ -26,7 +26,7 @@ class DeviceAPI(API):
         """
         pass
 
-    def prepare(self) -> None:
+    async def prepare(self) -> None:
         """设置请求号与正文上限；仅当显式携带 Origin 时才强制与 public_url 一致；无 Origin 的原生请求放行，有 Origin
         则必须同源。
         prepare 实现于 apps/srv/src/veriq_server/handlers/enrollment.py：请按该符号的输入校验、错误码与调用方契约阅读，
@@ -175,13 +175,13 @@ class RuntimeAPI(API):
     嵌套资源引用不得跨空间隐式放行。
     """
 
-    def prepare(self) -> None:
+    async def prepare(self) -> None:
         """按 action 固定允许的单一 HTTP 动词，防止用错误方法触发信任态变更；每个 action 只允许一种方法，
         读写路径清晰分离。
         prepare 实现于 apps/srv/src/veriq_server/handlers/enrollment.py：请按该符号的输入校验、错误码与调用方契约阅读，
         勿假设通用成功默认值。
         """
-        super().prepare()
+        await super().prepare()
         allowed = {
             "runtimes": "GET",
             "runtime": "GET",

@@ -1,5 +1,6 @@
 import { diagnosticFetch } from "../../../runtime/src/diagnostics.ts";
 import type { Session } from "electron";
+import type { NativeAuthorization } from "./oauth";
 import { createHash } from "node:crypto";
 import type { PlatformComponents } from "@veriq/contracts";
 import type { CloudOperation } from "../shared/operations.generated";
@@ -7,8 +8,7 @@ import { object, parseSchema, resolveOperation, type ResolvedOperation } from ".
 
 type S = PlatformComponents["schemas"];
 /**
- * 公开登录状态只包含当前用户资料与到期时间，masked CSRF 以及浏览器 Cookie 都留在宿主 Session 中；这个投影独立于服务端
- * 完整 DTO，避免类型谎报已删去的凭证字段。
+ * 公开登录状态只包含当前用户资料与到期时间，OAuth 凭证只由宿主持有；独立投影避免将服务端完整会话中的凭证字段传入页面。
  */
 export type PublicSession = Pick<S["SessionDTO"], "user" | "expiresAt">;
 
@@ -43,11 +43,9 @@ export function controlOrigin(value: string): string {
 }
 
 /**
- * 云端宿主会话使用 Electron 成熟 Cookie 存储与网络实现，渲染分区不能访问它；每次工作区切换都会中止旧请求和订阅，所有重
- * 定向统一失败以阻止凭证被转发。
+ * 员工业务传输只发送宿主持有的 OAuth 访问令牌，固定控制 Origin 和受限操作在切换员工或工作区后立即失效。
  */
 export class HostSession {
-    private csrf = "";
     private lifetime = new AbortController();
     private authentication: Promise<unknown> = Promise.resolve();
     private retired = false;
@@ -58,38 +56,40 @@ export class HostSession {
     readonly origin: string;
 
     /**
-     * 宿主网络适配器只需要 Electron Session 的请求与 Cookie 清理两个能力，构造时立即验证认证目的地；单元测试可提供真实
-     * Response 流边界，但产品必须传入独立的持久分区。来源验证在首次请求之前完成。
-     * 调用者不能为每次操作重新选择来源。分区的 Cookie 不会复制到主窗口分区。workspace 保存已完成成员检查的工作区 DTO。
-     * user 保存无 CSRF 字段的公开会话。设备注册和执行令牌属于另一条后台通路。
+     * 宿主接收固定 Origin、受限网络适配器和独立 OAuth 授权器，公开状态不含凭证；设备注册与执行令牌使用另一条后台通路。
      */
     constructor(
         private readonly session: Pick<Session, "fetch" | "clearStorageData">,
         origin: string,
         private readonly onInvalidate?: () => void,
+        private readonly oauth?: NativeAuthorization,
     ) {
         this.origin = controlOrigin(origin);
     }
 
     /**
-     * 请求发送把已解析的固定路由与唯一控制 Origin 拼接，认证信息由宿主 Session 自动管理；所有正文操作都附加匹配来源和
-     * CSRF，服务端仍执行实际角色检查而不是相信本机缓存。credentials include
-     * 使用该分区自己的 Cookie。redirect error 使跨来源和同来源跳转都显式失败。生命周期信号负责切换工作区或登出时撤销旧
-     * 请求。六十秒预算只限制一次宿主网络调用。这个预算不修改后台测试用例的执行时限。GET
-     * 不发送 CSRF 字段，也不携带伪造 Origin。写请求的 Origin 等于经过校验的控制地址。调用方没有传入 Headers 对象的接口
-     * 。幂等键只来自操作策略认可的专用字段。正文在策略校验后才序列化。没有正文时不生成
-     * JSON undefined 数据。Cookie 和响应 CSRF 均不加入 renderer 返回值。
+     * 业务请求先取得当前访问令牌再检查请求代次，统一省略 Cookie、Origin 和 CSRF；旧请求不能使用新员工身份发送。
      */
     private async response(operation: ResolvedOperation): Promise<Response> {
         if (this.retired) throw new Error("HOST_SESSION_CHANGED");
+        if (!this.oauth) throw new Error("OAUTH_NOT_CONFIGURED");
+        const lifetime = this.lifetime.signal;
+        let token: string;
+        try {
+            token = await this.oauth.accessToken();
+        } catch (error) {
+            if (!lifetime.aborted) this.invalidate();
+            throw error;
+        }
+        if (lifetime.aborted) throw new Error("HOST_SESSION_CHANGED");
         return diagnosticFetch(this.session.fetch.bind(this.session), "desktop.control", this.origin + operation.path, {
             method: operation.method,
-            credentials: "include",
+            credentials: "omit",
             redirect: "error",
-            signal: AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(60000)]),
+            signal: AbortSignal.any([lifetime, AbortSignal.timeout(60000)]),
             headers: {
                 "Content-Type": "application/json",
-                ...(operation.method === "GET" ? {} : { Origin: this.origin, "X-CSRF-Token": this.csrf }),
+                Authorization: `Bearer ${token}`,
                 ...(operation.agentFormTurnId ? { "X-VeriQ-Agent-Form": operation.agentFormTurnId } : {}),
                 ...(operation.idempotencyKey ? { "Idempotency-Key": operation.idempotencyKey } : {}),
             },
@@ -141,13 +141,11 @@ export class HostSession {
         }
         if (!Object.hasOwn(envelope, "data")) throw new Error("INVALID_HOST_RESPONSE");
         const data = envelope.data;
-        if (data && typeof data === "object" && "csrfToken" in data && typeof data.csrfToken === "string")
-            this.csrf = data.csrfToken;
         return data;
     }
 
     private serializeAuthentication<T>(work: () => Promise<T>): Promise<T> {
-        // 同一 Cookie 分区按请求顺序完成认证及清理，旧登出不能在新登录后删除 Cookie。
+        // 同一宿主按请求顺序完成员工授权与上游清理，旧退出必须先结束，避免在新登录后删除另一轮刷新凭据。
         const next = this.authentication.then(() => {
             if (this.retired) throw new Error("HOST_SESSION_CHANGED");
             return work();
@@ -157,19 +155,37 @@ export class HostSession {
     }
 
     /**
-     * 登录先获取服务端当前 CSRF 再提交用户输入，密码只在本次请求中使用而不持久化；成功后按实际模式校验资料，再明确构造
-     * 不包含 CSRF 的公开会话。先请求 getSetup，以取得当前匿名会话的 CSRF。登录请求复用同一
-     * Cookie 分区。密码只作为本次请求正文传递。SessionDTO 经过共享模式验证。显式复制 user 与 expiresAt，避免以类型断言
-     * 掩盖字段删除。
+     * 取消只终止当前系统浏览器授权的宿主等待，不向 renderer 暴露回调地址、状态随机值或任何可复用认证凭据。
      */
-    login(data: S["LoginRequest"]): Promise<PublicSession> {
+    cancelLogin(): void {
+        this.oauth?.cancel();
+    }
+
+    /**
+     * 安全 CI 摘要的 XML 只交给原生保存入口，宿主仍校验固定操作、当前工作区和正文上限，不能成为任意下载通道。
+     */
+    async download(operation: CloudOperation): Promise<Uint8Array> {
+        if (operation.operation !== "getCIJUnit") throw new Error("IPC_OPERATION_DENIED");
+        const lifetime = this.lifetime.signal;
+        const response = await this.response(resolveOperation(operation, this.workspace?.id));
+        if (!response.ok) throw new Error("DOWNLOAD_DENIED");
+        const bytes = await this.bytes(response, 1024 * 1024);
+        if (lifetime.aborted) throw new Error("HOST_SESSION_CHANGED");
+        return bytes;
+    }
+
+    /**
+     * 登录只启动宿主系统浏览器授权，再调用同一服务端会话接口确认员工；渲染进程始终只得到用户资料与到期时间。
+     */
+    login(): Promise<PublicSession> {
         return this.serializeAuthentication(async () => {
+            if (!this.oauth) throw new Error("OAUTH_NOT_CONFIGURED");
+            this.invalidate();
             const lifetime = this.lifetime.signal;
-            await this.json(resolveOperation({ operation: "getSetup" }, undefined));
-            if (lifetime.aborted) throw new Error("HOST_SESSION_CHANGED");
+            await this.oauth.login();
             const value = parseSchema(
                 "SessionDTO",
-                await this.json(resolveOperation({ operation: "login", data }, undefined)),
+                await this.json(resolveOperation({ operation: "session" }, undefined)),
             );
             if (lifetime.aborted) throw new Error("HOST_SESSION_CHANGED");
             this.invalidate(false);
@@ -179,9 +195,7 @@ export class HostSession {
     }
 
     /**
-     * 恢复登录状态仍经过当前服务端会话校验，缓存 Cookie 不能自行证明身份有效；公开调用方得到的始终是独立安全投影，而不
-     * 是含 masked CSRF 的原始响应。恢复不会仅因磁盘上仍有 Cookie 就宣称在线。服务端
-     * session 端点决定该会话是否仍有效。返回形状与交互登录保持一致。
+     * 恢复使用平台保护的刷新凭据取得新访问令牌，再由服务端检查当前员工和授权家族；本机缓存不能证明会话有效。
      */
     restore(): Promise<PublicSession> {
         return this.serializeAuthentication(async () => {
@@ -198,14 +212,14 @@ export class HostSession {
     }
 
     /**
-     * 普通业务访问排除认证和设备凭证操作，路由与正文仍由固定白名单重新验证；返回数据只来自对应服务端权限边界，不能把设
-     * 备 token 当成员会话替代品。通用云端入口拒绝四个会改变认证状态的操作。登录和登出只能走各自显式生命周期方法。
-     * 策略解析绑定当前宿主工作区。二进制报告证据不能借此入口返回 renderer。源码模式只在声明了具体 path 查询时返回字节
-     * 。普通列表与业务响应仍按标准 JSON 封套读取。
+     * 业务操作沿共享生产契约校验名称、正文和工作区，当前角色仍由服务端判断；二进制证据使用单独原生交付入口。
      */
     async cloud(operation: CloudOperation): Promise<unknown> {
-        if (["login", "session", "logout", "getSetup"].includes(operation.operation))
-            throw new Error("IPC_OPERATION_DENIED");
+        if (operation.operation === "session") return { ...(await this.restore()), csrfToken: "not-applicable" };
+        if (operation.operation === "logout") {
+            await this.logout();
+            return {};
+        }
         const workspace = this.workspace;
         const lifetime = this.lifetime.signal;
         const resolved = resolveOperation(operation, workspace?.id);
@@ -219,6 +233,13 @@ export class HostSession {
         }
         const data = await this.json(resolved);
         if (lifetime.aborted) throw new Error("HOST_SESSION_CHANGED");
+        if (operation.operation === "changePassword" || operation.operation === "revokeAccountSessions") {
+            this.invalidate();
+            await this.oauth?.logout();
+        }
+        if (operation.operation === "renameWorkspace" && workspace === this.workspace && workspace) {
+            this.workspace = parseSchema("WorkspaceDTO", data);
+        }
         if (operation.operation === "archiveWorkspace" && workspace === this.workspace && workspace) {
             this.workspace = { ...workspace, archived: true };
         }
@@ -228,7 +249,7 @@ export class HostSession {
     /**
      * 工作区选择通过服务端当前成员检查后才替换窗口作用域，旧订阅会在切换瞬间关闭；即使存在先前列表缓存，也不允许直接拿
      * 缓存角色建立新的宿主授权。先访问目标工作区端点，复用服务器成员检查。检查失败时不会把目标 UUID
-     * 保存成已授权状态。成功后中止原工作区的请求与流。普通用户摘要和 CSRF 可以保留。新的工作区 DTO 在撤销旧作用域之后
+     * 保存成已授权状态。成功后中止原工作区的请求与流。普通用户摘要可以保留。新的工作区 DTO 在撤销旧作用域之后
      * 赋值。
      */
     async select(workspaceId: string): Promise<S["WorkspaceDTO"]> {
@@ -244,9 +265,7 @@ export class HostSession {
     }
 
     /**
-     * 登出首先撤销服务器普通会话，再清除本机 Cookie 和所有窗口订阅；设备信任根及设备令牌由另一条显式解绑流程负责，不能
-     * 因员工登出被隐式混同或替换。服务端注销失败也必须清理本机 Cookie。finally 保证旧流和 UI
-     * 摘要先失效。Cookie 清理仅作用于独立普通登录分区。设备执行身份不会在这里被误删。
+     * 退出先撤销 VeriQ 员工会话，再撤销上游刷新授权并清理本机凭据和旧流；网络失败必须报告且不影响设备身份。
      */
     logout(): Promise<void> {
         return this.serializeAuthentication(async () => {
@@ -254,15 +273,17 @@ export class HostSession {
                 await this.json(resolveOperation({ operation: "logout", data: {} }, this.workspace?.id));
             } finally {
                 this.invalidate();
+                await this.oauth?.logout();
                 await this.session.clearStorageData({ storages: ["cookies"] });
             }
         });
     }
 
     /**
-     * 替换平台连接前停止接收旧请求并等候已开始的认证收尾，避免旧登出在新 Host 登录后清空共享分区。
+     * 切换控制平台先取消尚未完成的浏览器授权并终止旧请求，旧宿主不再接受操作，已有认证清理完成后才可替换来源。
      */
     async retire(): Promise<void> {
+        this.oauth?.cancel();
         this.retired = true;
         this.invalidate();
         await this.authentication;
@@ -306,6 +327,7 @@ export class HostSession {
         attemptId: string,
         artifactId: string,
     ): Promise<{ bytes: Uint8Array; artifact: S["ReportArtifactDTO"] }> {
+        const lifetime = this.lifetime.signal;
         const metadata = parseSchema(
             "ReportArtifactsDTO",
             await this.cloud({
@@ -326,6 +348,7 @@ export class HostSession {
         );
         if (!response.ok) throw new Error("ARTIFACT_DOWNLOAD_DENIED");
         const bytes = await this.bytes(response, 32 * 1024 * 1024);
+        if (lifetime.aborted) throw new Error("HOST_SESSION_CHANGED");
         if (bytes.length !== artifact.sizeBytes || createHash("sha256").update(bytes).digest("hex") !== artifact.sha256)
             throw new Error("ARTIFACT_CHANGED");
         return { bytes, artifact };
@@ -404,11 +427,7 @@ export class HostSession {
     }
 
     /**
-     * 会话失效统一撤销请求和流能力，工作区切换可保留已认证用户摘要但必须丢弃旧工作区；新的 AbortController 只供后续请
-     * 求使用，不会复活已经结束的订阅。旧信号先 abort，新请求才获得新的控制器。pending
-     * 集合清空不意味着迟到响应可以被接受。openStream 保存的旧 signal 会继续拒绝迟到响应。活动流逐个取消，单个取消失败
-     * 不阻止其它句柄释放。工作区总被清空，避免延用过期授权。clearUser false
-     * 只用于已验证的新工作区切换。正常登出和认证过期还会清空用户与 CSRF。
+     * 员工或工作区变化立即取消旧请求和流句柄，工作区切换可以保留用户摘要；已撤销句柄不会在新身份下重新生效。
      */
     invalidate(clearUser = true): void {
         this.lifetime.abort();
@@ -418,7 +437,6 @@ export class HostSession {
         this.workspace = undefined;
         if (clearUser) {
             this.user = undefined;
-            this.csrf = "";
         }
         this.onInvalidate?.();
     }

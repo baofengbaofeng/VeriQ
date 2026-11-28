@@ -17,6 +17,7 @@ from ..service import (
     stamp,
     user_dto,
     verify,
+    revoke_session,
 )
 from .base import API
 from ..delivery import ResetDispatcher
@@ -36,13 +37,18 @@ class AuthAPI(API):
         get 实现于 apps/srv/src/veriq_server/handlers/auth.py：请按该符号的输入校验、错误码与调用方契约阅读，
         勿假设通用成功默认值。
         """
+        if self.action == "oauth-config":
+            if self.config.employee_oauth is None:
+                raise Problem(503, "OAUTH_NOT_CONFIGURED", "Employee OAuth is not configured")
+            self.respond(self.config.employee_oauth.public())
+            return
         async with self.db.sessions() as s:
             if self.action == "setup":
                 installation = await s.get(Installation, 1)
                 self.respond(
                     {
                         "initialized": bool(installation and installation.initialized),
-                        "csrfToken": self.xsrf_token.decode(),
+                        "csrfToken": "" if self._oauth_identity else self.xsrf_token.decode(),
                     }
                 )
             elif self.action == "session":
@@ -50,7 +56,9 @@ class AuthAPI(API):
                 self.respond(
                     {
                         "user": user_dto(user),
-                        "csrfToken": self.xsrf_token.decode(),
+                        "csrfToken": (
+                            "not-applicable" if self._oauth_identity else self.xsrf_token.decode()
+                        ),
                         "expiresAt": stamp(session.expires_at),
                     }
                 )
@@ -114,7 +122,9 @@ class AuthAPI(API):
                 self.respond(
                     {
                         "user": user_dto(user),
-                        "csrfToken": self.xsrf_token.decode(),
+                        "csrfToken": (
+                            "not-applicable" if self._oauth_identity else self.xsrf_token.decode()
+                        ),
                         "expiresAt": stamp(expiry),
                     }
                 )
@@ -152,7 +162,7 @@ class AuthAPI(API):
                 # 注销先取得收件箱读取共用的安装锁，保证排队中的授权查询在注销提交后重新验证当前会话。
                 await lock_installation(s)
                 user, session = await self.identity(s)
-                await s.delete(session)
+                await revoke_session(s, session.id)
                 audit(s, "session.logout", user.id, user.id)
                 self.clear_cookie(
                     "veriq_session",

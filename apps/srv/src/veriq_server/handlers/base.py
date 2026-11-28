@@ -1,6 +1,7 @@
 """统一管理控制面请求的会话身份、请求关联与错误响应，在具体业务处理前验证请求来源及大小。"""
 
 import json
+import asyncio
 from datetime import datetime
 from logging import ERROR
 from typing import Any, cast
@@ -10,12 +11,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
 from tornado.web import HTTPError, OutputTransform, RequestHandler
+from tornado.http1connection import HTTP1Connection
 from ..db import SESSION_ACTIVITY_INTERVAL, Database, User, UserSession
 from ..log import log
 from ..logging_context import TraceContext, inbound_trace, trace_headers, use_trace
 from ..service import Problem, digest, now
 from ..settings import Settings
 from ..validation import validate_api
+from ..auth.oauth import OAuthIdentity, OAuthVerifier, establish_employee, resolve_employee
 
 MAX_HTTP_BODY_BYTES = 8 * 1024 * 1024
 
@@ -53,6 +56,56 @@ class API(RequestHandler):
         self.request_id = str(uuid4())
         self.trace = inbound_trace(self.request.headers, self.request_id)
         self._session_activity = None
+        self._oauth_identity: OAuthIdentity | None = None
+        self._oauth_session_id = ""
+        self._oauth_watch: asyncio.Task[None] | None = None
+        self._oauth_failure: Problem | None = None
+
+    def employee_bearer(self) -> bool:
+        """只有员工生产业务入口才接受 OAuth，匿名引导、设备与内部协议保持各自原有认证，不因 Bearer 存在而扩权。"""
+        return (
+            "Authorization" in self.request.headers
+            and self.request.path.startswith("/api/v1/")
+            and self.action
+            not in {
+                "setup",
+                "login",
+                "reset-request",
+                "reset-confirm",
+                "accept-invitation",
+                "enrollment-request",
+                "enrollment-poll",
+                "oauth-config",
+            }
+        )
+
+    async def refresh_oauth(self) -> None:
+        """流投递或外部模型调用结束后在数据库事务外重新验证上游授权，同一请求不能被刷新成另一个员工或授权家族。"""
+        if self._oauth_identity is None:
+            return
+        verifier: OAuthVerifier = self.application.settings["employee_oauth_verifier"]
+        current = await verifier.verify(self.request.headers["Authorization"])
+        if current != self._oauth_identity:
+            raise Problem(401, "OAUTH_TOKEN_INVALID", "Employee authorization changed")
+        async with self.db.sessions() as session:
+            await resolve_employee(session, current, self._oauth_session_id)
+
+    async def _watch_oauth(self) -> None:
+        """空闲事件流也定期核验原令牌，上游失效时关闭实际连接，不能依赖下一条业务事件才触发撤销检查。"""
+        try:
+            while not self._finished:
+                await asyncio.sleep(5)
+                await self.refresh_oauth()
+        except Problem as problem:
+            self._oauth_failure = problem
+            self.close_oauth_connection()
+
+    def close_oauth_connection(self) -> None:
+        """流授权失效时关闭 Tornado 实际 HTTP 连接，抽象连接夹具则结束响应，避免继续交付任何未经复查的字节。"""
+        if isinstance(self.request.connection, HTTP1Connection):
+            self.request.connection.close()
+        elif not self._finished:
+            self.finish()
 
     async def _execute(
         self, transforms: list[OutputTransform], *args: bytes, **kwargs: bytes
@@ -78,6 +131,8 @@ class API(RequestHandler):
         """成功完成请求后才投递已认证观察值，失败响应与单纯会话探测不形成活动，当前事务无需等待活动写入。"""
         if self._session_activity and 200 <= self.get_status() < 300:
             self.db.record_session_activity(*self._session_activity)
+        if self._oauth_watch:
+            self._oauth_watch.cancel()
 
     def set_default_headers(self) -> None:
         """默认响应头强制 JSON、禁止缓存并收紧 MIME 嗅探与 Referrer 泄露面；这些头在子类 finish 前仍可按需覆盖
@@ -90,7 +145,7 @@ class API(RequestHandler):
         self.set_header("X-Content-Type-Options", "nosniff")
         self.set_header("Referrer-Policy", "no-referrer")
 
-    def prepare(self) -> None:
+    async def prepare(self) -> None:
         """在业务逻辑前检查正文字节上限，并对非安全方法强制 Origin 等于 public_url；GET/HEAD/OPTIONS 跳过 Origin
         门禁以支持探测。
         prepare 实现于 apps/srv/src/veriq_server/handlers/base.py：请按该符号的输入校验、错误码与调用方契约阅读，
@@ -99,6 +154,17 @@ class API(RequestHandler):
         self.set_header("X-Request-Id", self.request_id)
         if len(self.request.body) > self.body_limit:
             raise Problem(413, "BODY_TOO_LARGE", "Request body exceeds operation limit")
+        if self.employee_bearer():
+            verifier = self.application.settings.get("employee_oauth_verifier")
+            if verifier is None:
+                raise Problem(401, "EMPLOYEE_SESSION_REQUIRED", "Employee OAuth is not configured")
+            self._oauth_identity = await verifier.verify(self.request.headers["Authorization"])
+            self._oauth_session_id = await establish_employee(
+                self.db, self.config, self._oauth_identity
+            )
+            if self.action in {"agent-turn-stream", "report-stream", "notification-stream"}:
+                self._oauth_watch = asyncio.create_task(self._watch_oauth())
+            return
         if self.request.method not in {"GET", "HEAD", "OPTIONS"}:
             # 浏览器态写请求必须同源；原生设备入口会覆写 prepare 以放宽 Origin 规则。
             if self.request.headers.get("Origin") != self.config.public_url:
@@ -109,6 +175,8 @@ class API(RequestHandler):
         check_xsrf_cookie 实现于 apps/srv/src/veriq_server/handlers/base.py：请按该符号的输入校验、
         错误码与调用方契约阅读，勿假设通用成功默认值。
         """
+        if self.employee_bearer():
+            return
         if token := self.request.headers.get("X-CSRF-Token"):
             self.request.headers["X-Xsrftoken"] = token
         super().check_xsrf_cookie()
@@ -178,25 +246,32 @@ class API(RequestHandler):
             log("_undef", "request.error", level=ERROR, error_type=typ.__name__)
 
     async def identity(self, s: AsyncSession, admin: bool = False) -> tuple[User, UserSession]:
-        """从 veriq_session Cookie 解析未过期会话；admin=True 时额外要求 system_admin。
-        identity 实现于 apps/srv/src/veriq_server/handlers/base.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
-        """
+        """已验证 OAuth 或 Cookie 统一解析当前员工和共享会话，显式授权失败不切换身份，系统管理入口另查管理员权限。"""
         token = self.get_cookie("veriq_session")
         observed = now()
         row = None
-        if token:
+        if self._oauth_failure:
+            raise self._oauth_failure
+        if self._oauth_identity is not None:
+            row = await resolve_employee(s, self._oauth_identity, self._oauth_session_id)
+        elif "Authorization" in self.request.headers:
+            raise Problem(401, "EMPLOYEE_SESSION_REQUIRED", "Employee identity required")
+        elif token:
             row = (
-                await s.execute(
-                    select(User, UserSession)
-                    .join(UserSession, UserSession.user_id == User.id)
-                    .where(
-                        UserSession.token_hash == digest(token),
-                        UserSession.expires_at > observed,
-                        User.disabled.is_(False),
+                (
+                    await s.execute(
+                        select(User, UserSession)
+                        .join(UserSession, UserSession.user_id == User.id)
+                        .where(
+                            UserSession.token_hash == digest(token),
+                            UserSession.expires_at > observed,
+                            User.disabled.is_(False),
+                        )
                     )
                 )
-            ).first()
+                .tuples()
+                .first()
+            )
         if not row:
             raise Problem(401, "AUTHENTICATION_REQUIRED", "Please sign in")
         user, session = row
