@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { canonicalBytes, validateDataset, validateSchema, type DatasetV2 } from "@veriq/contracts";
 import { localPageQuery } from "../../../runtime/src/offline/page-query.ts";
 import { pageEditorChoices, projectEditorChoices } from "./local-editor-choices";
@@ -28,6 +28,7 @@ function searchText(kind: string, value: unknown) {
     if (kind === "DATASET_FIELDS" && Array.isArray(value) && value.length === 2)
         return strings([value[0], object(value[1]).type]);
     const row = object(value);
+    if (kind === "V1_UNDECLARED_FIELDS") return strings([row.name]);
     if (kind === "FORM_ROWS" && Array.isArray(row.terms)) {
         object(value, ["id", "index", "type", "terms"]);
         return strings(row.terms);
@@ -116,6 +117,7 @@ export class LocalTables {
         if (
             ![
                 "FORM_ROWS",
+                "V1_UNDECLARED_FIELDS",
                 "DATASET_FIELDS",
                 "DATASET_ROWS",
                 "IMPORT_MAPPING",
@@ -128,22 +130,36 @@ export class LocalTables {
             input.length > 500000
         )
             throw new Error("INVALID_TABLE_ROWS");
-        const bytes = canonicalBytes(input).length;
+        let bytes = canonicalBytes(input).length;
         const remaining = [...this.entries.values()].filter((entry) => entry !== previous);
-        if (
-            remaining.length >= 32 ||
-            bytes > capacity ||
-            remaining.reduce((sum, entry) => sum + entry.bytes, bytes) > 2 * capacity
-        )
+        if (remaining.length >= 32) throw new Error("TABLE_QUERY_LIMIT");
+        if (bytes > capacity || remaining.reduce((sum, entry) => sum + entry.bytes, bytes) > 2 * capacity)
             throw new Error("TABLE_QUERY_CAPACITY");
         const ids = new Set<string>();
-        const entries = input.map((item) => {
+        let entries = input.map((item) => {
             const row = object(item, ["id", "value"]);
             if (typeof row.id !== "string" || !row.id.length || row.id.length > 160 || ids.has(row.id))
                 throw new Error("INVALID_TABLE_ROW");
             ids.add(row.id);
             return { id: row.id, value: row.value };
         });
+        if (kind === "V1_UNDECLARED_FIELDS") {
+            if (entries.length !== 1 || entries[0]?.id !== "source") throw Error("INVALID_TABLE_ROW");
+            const { declared, keys } = object(entries[0].value, ["declared", "keys"]);
+            const names = (input: unknown): input is string[] =>
+                Array.isArray(input) &&
+                input.length <= 500000 &&
+                input.every((name) => typeof name === "string") &&
+                new Set(input).size === input.length;
+            if (!names(declared) || !names(keys)) throw Error("INVALID_TABLE_ROW");
+            const known = new Set(declared);
+            entries = keys
+                .filter((key) => !known.has(key))
+                .map((name) => ({ id: createHash("sha256").update(name).digest("hex"), value: { name } }));
+            bytes = Math.max(bytes, canonicalBytes(entries).length);
+            if (bytes > capacity || remaining.reduce((sum, entry) => sum + entry.bytes, bytes) > 2 * capacity)
+                throw Error("TABLE_QUERY_CAPACITY");
+        }
         if (kind === "EDITOR_CHOICES") {
             const used = remaining.reduce((sum, entry) => sum + entry.bytes, 0);
             const editor = projectEditorChoices(entries, Math.min(capacity, 2 * capacity - used));

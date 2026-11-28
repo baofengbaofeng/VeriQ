@@ -5,7 +5,9 @@
 
 import { ResourceSelectField, ResourceSelectItem, ResourceSelect } from "./ResourceSelect";
 import { tx, useAppLocale } from "../../locale";
-import type { ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
+import { CollectionControls } from "../../collection-page";
+import { useTemporaryTable, TemporaryTableStatus } from "../../temporary-table";
 import type {
     ResourceDocumentV1,
     ResourceKind,
@@ -288,25 +290,38 @@ function DatasetForm({
             />
         );
     }
+    return <LegacyDatasetRows />;
+}
+function LegacyDatasetRows() {
+    const [repairId, setRepairId] = useState("");
     return (
-        <>
-            <TypeMap name="content.document.columns" label={tx("数据列类型 / Column types")} />
-            <List
-                name="content.document.rows"
-                title={tx("数据行 / Dataset rows")}
-                initial={() => ({
-                    key: "row_" + crypto.randomUUID().slice(0, 8),
-                    values: {},
-                })}
-            >
-                {(path) => (
-                    <>
-                        <Field name={`${path}.key`} label={tx("数据行 key / Row key")} />
-                        <DatasetValues path={`${path}.values`} />
-                    </>
-                )}
-            </List>
-        </>
+        <TypeMap name="content.document.columns" label={tx("数据列类型 / Column types")}>
+            {(fields) => (
+                <List
+                    name="content.document.rows"
+                    title={tx("数据行 / Dataset rows")}
+                    initial={() => ({
+                        key: "row_" + crypto.randomUUID().slice(0, 8),
+                        values: {},
+                    })}
+                >
+                    {(path, _index, id) => (
+                        <>
+                            <Field name={`${path}.key`} label={tx("数据行 key / Row key")} />
+                            <DatasetValues fields={fields} path={`${path}.values`} />
+                            <Button
+                                aria-expanded={repairId === id}
+                                tone="secondary"
+                                onClick={() => setRepairId(repairId === id ? "" : id)}
+                            >
+                                {tx("未声明字段 / Undeclared fields")}
+                            </Button>
+                            {repairId === id && <UndeclaredValues path={`${path}.values`} />}
+                        </>
+                    )}
+                </List>
+            )}
+        </TypeMap>
     );
 }
 function ElementFields({ path }: { path: string }) {
@@ -346,10 +361,9 @@ function ElementFields({ path }: { path: string }) {
         </>
     );
 }
-function DatasetValues({ path }: { path: string }) {
+function DatasetValues({ path, fields }: { path: string; fields: readonly { id: string; type: string }[] }) {
     useAppLocale();
-    const columns = useValue<Record<string, string>>("content.document.columns") ?? {},
-        value = useValue<Record<string, JsonValue>>(path) ?? {},
+    const value = useValue<Record<string, JsonValue>>(path) ?? {},
         set = useSet();
     const initial = (type: string): JsonValue =>
         type === "boolean"
@@ -365,7 +379,7 @@ function DatasetValues({ path }: { path: string }) {
                     : "";
     return (
         <>
-            {Object.entries(columns).map(([key, type]) => (
+            {fields.map(({ id: key, type }) => (
                 <Section key={key} title={`${key} (${type})`}>
                     {Object.hasOwn(value, key) ? (
                         <>
@@ -376,9 +390,11 @@ function DatasetValues({ path }: { path: string }) {
                             />
                             <Button
                                 tone="danger"
-                                onClick={() =>
-                                    set(path, Object.fromEntries(Object.entries(value).filter(([k]) => k !== key)))
-                                }
+                                onClick={() => {
+                                    const next = { ...value };
+                                    delete next[key];
+                                    set(path, next);
+                                }}
                             >
                                 {tx("设为缺失 / Mark missing")}
                             </Button>
@@ -391,10 +407,28 @@ function DatasetValues({ path }: { path: string }) {
                     )}
                 </Section>
             ))}
-            {Object.keys(value)
-                .filter((k) => !Object.hasOwn(columns, k))
-                .map((k) => (
-                    <Section title={tx("未声明列 / Undeclared: {{value0}}", { value0: k })} key={k}>
+        </>
+    );
+}
+const sourceId = () => "source";
+type RepairProjection = { declared: string[]; keys: string[] } | { name: string };
+function UndeclaredValues({ path }: { path: string }) {
+    const columns = useValue<Record<string, string>>("content.document.columns");
+    const value = useValue<Record<string, JsonValue>>(path) ?? {};
+    const set = useSet();
+    const declared = useMemo(() => Object.keys(columns ?? {}), [columns]);
+    const keys = useMemo(() => Object.keys(value), [value]);
+    const rows = useMemo<RepairProjection[]>(() => [{ declared, keys }], [declared, keys]);
+    const table = useTemporaryTable(rows, { kind: "V1_UNDECLARED_FIELDS", rowId: sourceId });
+    return (
+        <section>
+            <CollectionControls label={tx("未声明字段 / Undeclared fields")} view={table.view} busy={table.busy} />
+            <TemporaryTableStatus state={table} />
+            {table.view.rows.map((field) => {
+                if (!("name" in field) || !Object.hasOwn(value, field.name)) return null;
+                const k = field.name;
+                return (
+                    <Section key={k} title={tx("未声明列 / Undeclared: {{value0}}", { value0: k })}>
                         <JsonValueControl
                             value={value[k]!}
                             label={k}
@@ -402,15 +436,18 @@ function DatasetValues({ path }: { path: string }) {
                         />
                         <Button
                             tone="danger"
-                            onClick={() =>
-                                set(path, Object.fromEntries(Object.entries(value).filter(([key]) => key !== k)))
-                            }
+                            onClick={() => {
+                                const next = { ...value };
+                                delete next[k];
+                                set(path, next);
+                            }}
                         >
                             {tx("删除 / Remove")}
                         </Button>
                     </Section>
-                ))}
-        </>
+                );
+            })}
+        </section>
     );
 }
 function SchemaFields({ path, label }: { path: string; label: string }) {

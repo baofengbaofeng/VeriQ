@@ -1,6 +1,7 @@
 """受控临时表格通过共享工作副本执行 SQL 查询，版本锁让编辑、计数和页码结果具有同一数据身份。"""
 
 import asyncio
+from hashlib import sha256
 from datetime import timedelta
 from typing import Any, cast
 from uuid import uuid4
@@ -28,6 +29,7 @@ TABLE_QUERY_KINDS = {
     "MESSAGE_TABLE",
     "EDITOR_CHOICES",
     "FORM_ROWS",
+    "V1_UNDECLARED_FIELDS",
 }
 
 
@@ -42,6 +44,8 @@ def _search_value(kind: str, value: Any) -> str:
             ):
                 raise ValueError
             values = value["terms"]
+        elif kind == "V1_UNDECLARED_FIELDS":
+            values = [value["name"]]
         elif kind == "DATASET_FIELDS":
             if not isinstance(value, list) or len(value) != 2:
                 raise ValueError
@@ -73,6 +77,36 @@ def _prepare(kind: str, rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]
         raise Problem(400, "INVALID_REQUEST", "Table rows must be portable JSON") from None
     if size > TABLE_QUERY_BYTES:
         raise Problem(413, "BODY_TOO_LARGE", "Temporary table exceeds its size limit")
+    if kind == "V1_UNDECLARED_FIELDS":
+        if (
+            len(rows) != 1
+            or not isinstance(rows[0], dict)
+            or set(rows[0]) != {"id", "value"}
+            or rows[0]["id"] != "source"
+        ):
+            raise Problem(400, "INVALID_REQUEST", "Invalid private field projection")
+        source = rows[0].get("value")
+        if (
+            not isinstance(source, dict)
+            or set(source) != {"declared", "keys"}
+            or any(
+                not isinstance(names, list)
+                or len(names) > 500000
+                or any(not isinstance(name, str) for name in names)
+                or len(set(names)) != len(names)
+                for names in source.values()
+            )
+        ):
+            raise Problem(400, "INVALID_REQUEST", "Invalid private field names")
+        declared = set(source["declared"])
+        rows = [
+            {"id": sha256(name.encode()).hexdigest(), "value": {"name": name}}
+            for name in source["keys"]
+            if name not in declared
+        ]
+        size = max(size, len(canonical_bytes(rows)))
+        if size > TABLE_QUERY_BYTES:
+            raise Problem(413, "BODY_TOO_LARGE", "Field projection exceeds capacity")
     if kind == "EDITOR_CHOICES":
         return editor_choices.project(rows, size, TABLE_QUERY_BYTES)
     prepared, seen = [], set()

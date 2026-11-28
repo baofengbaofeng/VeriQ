@@ -275,7 +275,7 @@ type ListProps = {
     title: string;
     disableAdd?: boolean;
     addLabel?: string;
-    children: (path: string, index: number) => ReactNode;
+    children: (path: string, index: number, id: string) => ReactNode;
 } & ({ initial: () => unknown; prepareAdd?: never } | { initial?: never; prepareAdd: PrepareRow });
 /**
  * 通用数组字段编辑器：上移/下移/删除/添加，子项由 render 回调绘制。添加时调用调用方提供的 factory；新增一行时调用调用
@@ -416,7 +416,7 @@ function FieldArrayList({
                                 {t("remove")}
                             </Button>
                         </div>
-                        <div className="vq-fields">{children(`${name}.${index}`, index)}</div>
+                        <div className="vq-fields">{children(`${name}.${index}`, index, id)}</div>
                     </DragRow>
                 ))}
             </DndContext>
@@ -845,7 +845,15 @@ function FreeStringRows({ name, label, value }: { name: string; label: string; v
  * string->类型 的映射编辑器，用于流程参数声明等 Record 结构。删除键不会残留空条目；删除某个键之后不得残留空的占位条目。
  * 键名冲突时覆盖；不调用 Workspace API。
  */
-export function TypeMap({ name, label }: { name: string; label: string }) {
+export function TypeMap({
+    name,
+    label,
+    children,
+}: {
+    name: string;
+    label: string;
+    children?: (fields: readonly { id: string; type: string }[]) => ReactNode;
+}) {
     useAppLocale();
     const value = useValue<Record<string, string> | undefined>(name) ?? {},
         set = useSet(),
@@ -856,49 +864,54 @@ export function TypeMap({ name, label }: { name: string; label: string }) {
     );
     const table = useTemporaryTable(indexed, { kind: "FORM_ROWS", rowId: formRowId });
     return (
-        <Section title={label}>
-            <CollectionControls label={label} view={table.view} busy={table.busy} />
-            <TemporaryTableStatus state={table} />
-            {table.view.rows.map(({ id: k, type: v }) => (
-                <div key={k} className="vq-actions">
-                    <span>{k}</span>
-                    <ResourceSelect
-                        aria-label={`${label}.${k}`}
-                        value={v}
-                        onValueChange={(selection) => set(name, { ...value, [k]: selection })}
-                    >
-                        {types.map((x) => (
-                            <ResourceSelectItem value={x} key={x}>
-                                {x}
-                            </ResourceSelectItem>
-                        ))}
-                    </ResourceSelect>
+        <>
+            <Section title={label}>
+                <CollectionControls label={label} view={table.view} busy={table.busy} />
+                <TemporaryTableStatus state={table} />
+                {table.view.rows.map(({ id: k, type: v }) => (
+                    <div key={k} className="vq-actions">
+                        <span>{k}</span>
+                        <ResourceSelect
+                            aria-label={`${label}.${k}`}
+                            value={v}
+                            onValueChange={(selection) => set(name, { ...value, [k]: selection })}
+                        >
+                            {types.map((x) => (
+                                <ResourceSelectItem value={x} key={x}>
+                                    {x}
+                                </ResourceSelectItem>
+                            ))}
+                        </ResourceSelect>
+                        <Button
+                            tone="danger"
+                            onClick={() =>
+                                set(name, Object.fromEntries(Object.entries(value).filter(([n]) => n !== k)))
+                            }
+                        >
+                            {tx("删除 / Remove")}
+                        </Button>
+                    </div>
+                ))}
+                <div className="vq-actions">
+                    <label>
+                        {tx("名称 / Name")}
+                        <input value={key} onChange={(e) => keySet(e.target.value)} />
+                    </label>
                     <Button
-                        tone="danger"
-                        onClick={() => set(name, Object.fromEntries(Object.entries(value).filter(([n]) => n !== k)))}
+                        tone="secondary"
+                        disabled={!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || Object.hasOwn(value, key)}
+                        onClick={() => {
+                            set(name, { ...value, [key]: "string" });
+                            table.view.revealLastPage();
+                            keySet("");
+                        }}
                     >
-                        {tx("删除 / Remove")}
+                        {tx("添加 / Add ")}
+                        {label}
                     </Button>
                 </div>
-            ))}
-            <div className="vq-actions">
-                <label>
-                    {tx("名称 / Name")}
-                    <input value={key} onChange={(e) => keySet(e.target.value)} />
-                </label>
-                <Button
-                    tone="secondary"
-                    disabled={!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || Object.hasOwn(value, key)}
-                    onClick={() => {
-                        set(name, { ...value, [key]: "string" });
-                        table.view.revealLastPage();
-                        keySet("");
-                    }}
-                >
-                    {tx("添加 / Add ")}
-                    {label}
-                </Button>
-            </div>
-        </Section>
+            </Section>
+            {children?.(table.view.rows)}
+        </>
     );
 }

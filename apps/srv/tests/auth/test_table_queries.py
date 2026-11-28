@@ -1,5 +1,6 @@
 """使用真实授权接口验证临时工作副本的后端页码查询、完整搜索范围、版本竞争和独立的生命周期。"""
 
+from hashlib import sha256
 from uuid import uuid4
 
 from sqlalchemy import text
@@ -381,3 +382,44 @@ async def test_http_parameter_declarations_and_form_rows_use_revision_pages(site
         base + "/" + form.json()["data"]["id"], params={"revision": 1, "q": "parameter_30"}
     )
     assert result.json()["data"]["items"] == [rows[30]]
+
+
+async def test_private_v1_undeclared_fields_are_projected_before_paging(site):
+    """受权私有查询只返回选中数据行未声明的键，翻页修订和非法源都经过真实 HTTP 与数据库路径。"""
+    client, _ = site
+    base, _, _ = await _context(client)
+    declared = [f"col_{i}" for i in range(31)]
+    keys = [*declared, *(f"extra_{i}" for i in range(32)), "Odd.字段"]
+    kind = "V1_UNDECLARED_FIELDS"
+    rows = [{"id": "source", "value": {"declared": declared, "keys": keys}}]
+    created = await client.post(base, json={"kind": kind, "rows": rows})
+    assert created.status_code == 201, created.text
+    identifier = created.json()["data"]["id"]
+    path = base + "/" + identifier
+    page = (await client.get(path, params={"revision": 1, "page": 2})).json()["data"]
+    assert (page["total"], page["size"]) == (33, 25)
+    assert [item["value"]["name"] for item in page["items"]] == keys[-8:]
+    target = {"id": sha256("Odd.字段".encode()).hexdigest(), "value": {"name": "Odd.字段"}}
+    found = await client.get(path, params={"revision": 1, "q": "odd."})
+    assert found.json()["data"]["items"] == [target]
+    assert (await client.get(path, params={"revision": 1, "q": "col_30"})).json()["data"][
+        "total"
+    ] == 0
+    other = await client.post("/api/v1/workspaces", json={"key": "other-field", "name": "other"})
+    foreign = base.replace(base.split("/")[4], other.json()["data"]["id"]) + "/" + identifier
+    assert (await client.get(foreign, params={"revision": 1})).status_code == 404
+    for malformed in (
+        [None],
+        [{"id": "source"}],
+        [{**rows[0], "extra": True}],
+        [{"id": "source", "value": {"declared": [], "keys": ["dup", "dup"]}}],
+        [{"id": "source", "value": {"declared": [], "keys": [], "values": {}}}],
+    ):
+        invalid = await client.post(base, json={"kind": kind, "rows": malformed})
+        assert invalid.status_code == 400, invalid.text
+    declared.append("Odd.字段")
+    assert (await client.put(path, json={"revision": 1, "rows": rows})).status_code == 200
+    assert (await client.get(path, params={"revision": 1})).status_code == 409
+    assert (await client.get(path, params={"revision": 2, "q": "odd."})).json()["data"][
+        "total"
+    ] == 0

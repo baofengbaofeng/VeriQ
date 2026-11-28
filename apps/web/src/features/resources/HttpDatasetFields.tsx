@@ -15,7 +15,7 @@ import type { DatasetHttpSource, DatasetV2, PlatformComponents, JsonValue } from
 import { Button, Section } from "@veriq/ui";
 import { ApiError } from "../../api";
 import { tx } from "../../locale";
-import { useOperationFeedback } from "../../operation-feedback";
+import { useOperationFeedback, type PendingOperation } from "../../operation-feedback";
 import { Field, JsonField, JsonValueControl, List, TypeMap, useSet } from "./fields";
 
 type Api = PlatformComponents["schemas"];
@@ -85,7 +85,7 @@ export function HttpDatasetFields({
     const [expected, setExpected] = useState("");
     const [busy, setBusy] = useState(false);
     const { showPending } = useOperationFeedback();
-    const active = useRef<{ baseline: string; pending: ReturnType<typeof showPending> } | null>(null);
+    const active = useRef<{ baseline: string; pending: PendingOperation } | null>(null);
     const arguments_ = useMemo(
         () =>
             Object.fromEntries(
@@ -109,18 +109,26 @@ export function HttpDatasetFields({
     const transport = useTemporaryTableTransport();
     const [receipt, setReceipt] = useState<{ context: TemporaryContext; rowCount: number; baseline: string }>();
 
+    const [invalidSample, setInvalidSample] = useState<{ baseline: string; message: string }>();
     const baseline = useMemo(
         () => JSON.stringify([dataset, arguments_, at, expected]),
         [dataset, arguments_, at, expected],
     );
     const owner = useMemo(
-        () => ({ active: true, baseline, transport, context: undefined as TemporaryContext | undefined }),
+        () => ({
+            active: true,
+            baseline,
+            transport,
+            context: undefined as TemporaryContext | undefined,
+            feedback: undefined as PendingOperation | undefined,
+        }),
         [baseline, transport],
     );
     useEffect(() => {
         owner.active = true;
         return () => {
             owner.active = false;
+            owner.feedback?.withdraw();
             if (owner.context) void owner.transport?.close(owner.context.id).catch(() => {});
         };
     }, [owner]);
@@ -148,6 +156,7 @@ export function HttpDatasetFields({
               : "JSON";
     async function run(verify: boolean, trigger: HTMLButtonElement) {
         if (!preview || active.current) return;
+        if (!verify) setInvalidSample(undefined);
         let dismissed = false;
         const pending = showPending(tx(verify ? "Verify signature" : "Preview mapped rows"), {
             trigger,
@@ -169,6 +178,8 @@ export function HttpDatasetFields({
                     return;
                 }
                 const previous = owner.context;
+                owner.feedback?.withdraw();
+                owner.feedback = pending;
                 owner.context = result.context;
                 setReceipt({ ...result, baseline });
                 if (previous) void transport?.close(previous.id).catch(() => {});
@@ -384,12 +395,22 @@ export function HttpDatasetFields({
                             onChange={(value) => setArgs({ ...args, [name]: value })}
                         />
                     ))}
+                    {invalidSample?.baseline === owner.baseline && <p role="alert">{invalidSample.message}</p>}
                     {receipt?.baseline === owner.baseline && receipt.context === owner.context && (
                         <>
                             <MaskedSample
                                 key={receipt.context.id}
                                 context={receipt.context}
                                 rowCount={receipt.rowCount}
+                                invalidate={(error) => {
+                                    if (!owner.active || owner.context !== receipt.context) return;
+                                    owner.context = undefined;
+                                    owner.feedback?.withdraw();
+                                    owner.feedback = undefined;
+                                    setReceipt(undefined);
+                                    setInvalidSample({ baseline: owner.baseline, message: error.message });
+                                    void transport?.close(receipt.context.id).catch(() => {});
+                                }}
                                 read={(samplePage, signal) =>
                                     preview({ document: dataset, arguments: arguments_, samplePage }, signal)
                                 }
@@ -398,6 +419,8 @@ export function HttpDatasetFields({
                                 onClick={() => {
                                     const context = owner.context;
                                     owner.context = undefined;
+                                    owner.feedback?.withdraw();
+                                    owner.feedback = undefined;
                                     setReceipt(undefined);
                                     if (context) void transport?.close(context.id).catch(() => {});
                                 }}
@@ -438,10 +461,12 @@ const parameterId = (row: { id: string }) => row.id;
 function MaskedSample({
     context,
     rowCount,
+    invalidate,
     read,
 }: {
     context: TemporaryContext;
     rowCount: number;
+    invalidate: (error: Error) => void;
     read: (
         query: NonNullable<Api["HttpDatasetPreviewRequest"]["samplePage"]>,
         signal: AbortSignal,
@@ -459,19 +484,27 @@ function MaskedSample({
                     revision: context.revision,
                 },
                 signal,
-            );
+            ).catch((error: unknown) => {
+                if (
+                    !signal.aborted &&
+                    error instanceof ApiError &&
+                    ([401, 403, 404, 410, 422].includes(error.status) || error.code === "STALE_TABLE_QUERY")
+                )
+                    invalidate(error);
+                throw error;
+            });
             if (!("items" in data)) throw Error("INVALID_PREVIEW_RESPONSE");
             return data;
         },
         gcTime: 0,
     });
+    if (results.error) return <p role="alert">{results.error.message}</p>;
     return (
         <section>
             <p>
                 {tx("Mapped rows")} · {rowCount}
             </p>
             <CollectionControls label={tx("Masked preview")} view={results.view} busy={results.isFetching} />
-            {results.error && <p role="alert">{results.error.message}</p>}
             <ul>
                 {results.data?.items.map((row) => (
                     <li key={row.id}>{row.value.fields.join(", ")}</li>

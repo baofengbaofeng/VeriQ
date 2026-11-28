@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -125,6 +126,40 @@ test("Electron local-table IPC pages a preview without cloud transport", { timeo
         return [binding!.total, binding!.items[0]?.value, request!.items[0]?.value, before!.total, after!.total];
     }, workspaceId);
     assert.deepEqual(editor, [56, "{{vars.a50}}", "request:save", 0, 1]);
+    const fieldPage = await page.evaluate(async (workspaceId) => {
+        const declared = Array.from({ length: 31 }, (_, i) => "col_" + i);
+        const keys = [...declared, ...Array.from({ length: 32 }, (_, i) => "extra_" + i), "Odd.字段"];
+        const source = (await window.veriq.localTable({
+            workspaceId,
+            action: "create",
+            kind: "V1_UNDECLARED_FIELDS",
+            rows: [{ id: "source", value: { declared, keys } }],
+        })) as { id: string; revision: number };
+        const pages = await Promise.all(
+            [{ page: 2 }, { q: "odd." }, { q: "col_30" }].map(
+                (query) =>
+                    window.veriq.localTable({
+                        workspaceId,
+                        action: "query",
+                        id: source.id,
+                        revision: source.revision,
+                        query,
+                    }) as Promise<{ total: number; size: number; items: { id: string; value: { name: string } }[] }>,
+            ),
+        );
+        await window.veriq.localTable({ workspaceId, action: "close", id: source.id });
+        return { second: pages[0]!, match: pages[1]!, known: pages[2]! };
+    }, workspaceId);
+    assert.equal(fieldPage.second.total, 33);
+    assert.equal(fieldPage.second.size, 25);
+    assert.deepEqual(
+        fieldPage.second.items.map((row) => row.value.name),
+        [...Array.from({ length: 7 }, (_, i) => "extra_" + (25 + i)), "Odd.字段"],
+    );
+    assert.deepEqual(fieldPage.match.items, [
+        { id: createHash("sha256").update("Odd.字段").digest("hex"), value: { name: "Odd.字段" } },
+    ]);
+    assert.equal(fieldPage.known.total, 0);
     const meta = (await page.evaluate(
         (workspaceId) =>
             window.veriq.localTable({

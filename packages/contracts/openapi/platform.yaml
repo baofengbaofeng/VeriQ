@@ -16513,7 +16513,8 @@
                             "IMPORT_MAPPING",
                             "MESSAGE_TABLE",
                             "EDITOR_CHOICES",
-                            "FORM_ROWS"
+                            "FORM_ROWS",
+                            "V1_UNDECLARED_FIELDS"
                         ]
                     },
                     "rows": {

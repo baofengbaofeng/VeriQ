@@ -3,7 +3,7 @@
  * 用例通过测试入口组合实际组件，断言真实浏览器交互，不检查源码或样式字符串。
  * 所有选择器使用角色、可访问名称或公开字段标签，鼠标操作不跳过命中测试。
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 
@@ -11,16 +11,27 @@ import { expect, test, type Page } from "@playwright/test";
  * 真实表单发出的修订和查询由独立 HTTP 夹具应答，其他类型继续交给各用例自己的传输边界。
  */
 async function serveFormPages(page: Page) {
-    type Row = { id: string; value: { terms: string[] } };
-    const tables = new Map<string, { rows: Row[]; revision: number }>();
+    type Row = { id: string; value: { terms?: string[]; name?: string } };
+    const tables = new Map<string, { kind: string; rows: Row[]; revision: number }>();
+    const repairInputs: { declared: string[]; keys: string[] }[] = [];
+    function project(kind: string, rows: Row[]) {
+        if (kind === "FORM_ROWS") return rows;
+        const source = rows[0]!.value as { declared: string[]; keys: string[] };
+        expect(Object.keys(source).sort()).toEqual(["declared", "keys"]);
+        repairInputs.push(source);
+        return source.keys
+            .filter((k) => !source.declared.includes(k))
+            .map((name) => ({ id: createHash("sha256").update(name).digest("hex"), value: { name } }));
+    }
     await page.route("**/table-queries**", async (route) => {
         const req = route.request(),
             url = new URL(req.url()),
             id = url.pathname.split("/").at(-1)!;
         const existing = tables.get(id);
-        if (req.method() === "POST" && req.postDataJSON().kind === "FORM_ROWS") {
+        if (req.method() === "POST" && ["FORM_ROWS", "V1_UNDECLARED_FIELDS"].includes(req.postDataJSON().kind)) {
             const key = randomUUID();
-            tables.set(key, { rows: req.postDataJSON().rows, revision: 1 });
+            const { kind, rows } = req.postDataJSON();
+            tables.set(key, { kind, rows: project(kind, rows), revision: 1 });
             return route.fulfill({ json: { data: { id: key, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } } });
         }
         if (!existing) return route.fallback();
@@ -30,7 +41,7 @@ async function serveFormPages(page: Page) {
         }
         if (req.method() === "PUT") {
             expect(req.postDataJSON().revision).toBe(existing.revision);
-            existing.rows = req.postDataJSON().rows;
+            existing.rows = project(existing.kind, req.postDataJSON().rows);
             return route.fulfill({
                 json: { data: { id, revision: ++existing.revision, expiresAt: "2099-01-01T00:00:00Z" } },
             });
@@ -38,7 +49,9 @@ async function serveFormPages(page: Page) {
         const n = Number(url.searchParams.get("page")),
             size = Number(url.searchParams.get("size")),
             q = url.searchParams.get("q") ?? "";
-        const rows = existing.rows.filter((row) => row.value.terms.some((term) => term.includes(q)));
+        const rows = existing.rows.filter((row) =>
+            (row.value.terms ?? [row.value.name!]).some((term) => term.includes(q)),
+        );
         return route.fulfill({
             json: {
                 data: {
@@ -52,6 +65,10 @@ async function serveFormPages(page: Page) {
             },
         });
     });
+    return {
+        sources: repairInputs,
+        activeRepairs: () => Array.from(tables.values()).filter((t) => t.kind === "V1_UNDECLARED_FIELDS").length,
+    };
 }
 
 /**
@@ -2479,3 +2496,142 @@ test("masked sample pages reuse one preview receipt and release it when closed",
     await expect(page.getByRole("searchbox", { name: "Masked preview" })).toHaveCount(0);
     expect(starts).toBe(1);
 });
+
+test("wide V1 rows share the declared field page and repair one original row", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+    const { sources, activeRepairs } = await serveFormPages(page);
+    await page.goto("/tests/interaction-fixture.html?review-form=wide");
+    const keys = page.locator('input[name$=".key"]'),
+        heading = page.getByRole("heading", { name: "col_30 (string)", exact: true });
+    await expect(keys).toHaveCount(25);
+    await expect(page.getByRole("heading", { name: "col_0 (string)", exact: true })).toHaveCount(25);
+    await expect(heading).toHaveCount(0);
+    await expect(page.getByRole("textbox", { name: "Odd.字段", exact: true })).toHaveCount(0);
+    expect(sources).toHaveLength(0);
+    const second = (label: string) =>
+        page
+            .getByRole("navigation", { name: label, exact: true })
+            .getByRole("button", { name: "2", exact: true })
+            .click();
+    await second("Column types");
+    await expect(heading).toHaveCount(25);
+    await second("Dataset rows");
+    await expect(keys).toHaveCount(5);
+    await expect(keys.first()).toHaveValue("row_25");
+    await page.getByRole("searchbox", { name: "Column types", exact: true }).fill("col_30");
+    await expect(page.getByRole("heading", { name: "col_29 (string)", exact: true })).toHaveCount(0);
+    const cell = heading.first().locator(".."),
+        input = cell.getByRole("textbox", { name: "col_30", exact: true });
+    await input.fill("edited declared");
+    async function inspect() {
+        await page.getByRole("button", { name: "Inspect saved paths" }).click();
+        return JSON.parse(await page.getByRole("status", { name: "Saved paths" }).innerText()) as {
+            key: string;
+            values: Record<string, unknown>;
+        }[];
+    }
+    let [row, neighbor] = await inspect();
+    expect(row?.values.col_30).toBe("edited declared");
+    expect(neighbor?.values.col_30).toBe("row-value-26");
+    await cell.getByRole("button", { name: "Mark missing" }).click();
+    expect((await inspect())[0]?.values).not.toHaveProperty("col_30");
+    await cell.getByRole("button", { name: /Set.*col_30/ }).click();
+    await cell.getByRole("combobox").click();
+    await page.getByRole("option", { name: "null", exact: true }).click();
+    expect((await inspect())[0]?.values.col_30).toBeNull();
+    await page.getByRole("button", { name: "Undeclared fields", exact: true }).first().click();
+    const repair = page.getByRole("searchbox", { name: "Undeclared fields" });
+    await expect(page.getByRole("textbox", { name: "extra_0", exact: true })).toHaveCount(1);
+    await expect(page.getByRole("textbox", { name: "Odd.字段", exact: true })).toHaveCount(0);
+    await expect.poll(activeRepairs).toBe(1);
+    const initialRequests = sources.length;
+    expect(sources[0]?.declared).toHaveLength(31);
+    await second("Undeclared fields");
+    const odd = page.getByRole("textbox", { name: "Odd.字段", exact: true });
+    await expect(odd).toHaveValue("private-25");
+    await repair.fill("Odd.");
+    await expect(page.getByRole("textbox", { name: "extra_31", exact: true })).toHaveCount(0);
+    await odd.fill("edited private");
+    [row, neighbor] = await inspect();
+    expect(row?.values["Odd.字段"]).toBe("edited private");
+    expect(row?.values).not.toHaveProperty("Odd");
+    expect(neighbor?.values["Odd.字段"]).toBe("private-26");
+    expect(sources).toHaveLength(initialRequests);
+    await odd.locator("xpath=ancestor::section[1]").getByRole("button", { name: "Remove", exact: true }).click();
+    await expect(odd).toHaveCount(0);
+    expect(Object.hasOwn((await inspect())[0]!.values, "Odd.字段")).toBe(false);
+});
+
+for (const [status, code] of [
+    [403, "DATASET_CONNECTION_FORBIDDEN"],
+    [422, "DATASET_CONNECTION_UNAVAILABLE"],
+    [410, "TABLE_QUERY_EXPIRED"],
+    [404, "TABLE_QUERY_NOT_FOUND"],
+    [409, "STALE_TABLE_QUERY"],
+] as const) {
+    test("masked sample discards cached rows and count after " + status, async ({ page }) => {
+        await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+        let revoked = false,
+            starts = 0,
+            closes = 0,
+            reads = 0;
+        const first = randomUUID(),
+            second = randomUUID(),
+            expiresAt = "2099-01-01T00:00:00Z";
+        await page.route("**/workspaces/bindings/**", async (route) => {
+            const req = route.request(),
+                url = new URL(req.url()),
+                send = (data: unknown) => route.fulfill({ json: { data } });
+            if (url.pathname.endsWith("/http-preview")) {
+                const { id } = req.postDataJSON().samplePage;
+                if (!id)
+                    return send({
+                        rowCount: ++starts === 1 ? 12 : 2,
+                        context: { id: starts === 1 ? first : second, revision: 1, expiresAt },
+                    });
+                if (id === first) {
+                    reads++;
+                    if (revoked) return route.fulfill({ status, json: { code, message: "prior sample unavailable" } });
+                }
+                return send({
+                    items: [{ id: "0", value: { fields: [id === first ? "old masked field" : "fresh field"] } }],
+                    size: 25,
+                    page: 1,
+                    total: 1,
+                    totalPages: 1,
+                    revision: 1,
+                });
+            }
+            if (req.method() === "DELETE") {
+                if (url.pathname.endsWith("/" + first)) closes++;
+                return route.fulfill({ status: 204 });
+            }
+            if (req.method() === "POST") return send({ id: randomUUID(), revision: 1, expiresAt });
+            return send({ page: 1, size: 25, total: 0, totalPages: 0, items: [], revision: 1 });
+        });
+        await page.goto("/tests/interaction-fixture.html?sample");
+        const preview = page.getByRole("button", { name: "Preview mapped rows" });
+        const dismiss = () =>
+            page
+                .getByRole("dialog", { name: "Operation succeeded" })
+                .getByRole("button", { name: "Close", exact: true })
+                .click();
+        await preview.click();
+        if (status !== 403) await dismiss();
+        else await expect(page.getByRole("dialog", { name: "Operation succeeded" })).toContainText("Mapped rows · 12");
+        await expect(page.getByText("old masked field", { exact: true })).toBeAttached();
+        await expect(page.getByText("Mapped rows · 12", { exact: true }).last()).toBeVisible();
+        const previousReads = reads;
+        revoked = true;
+        await page.evaluate(() => Reflect.get(window, "refocusSample")());
+        await expect(page.getByRole("alert").filter({ hasText: "prior sample unavailable" })).toBeVisible();
+        await expect(page.getByText("old masked field", { exact: true })).toHaveCount(0);
+        await expect(page.getByText("Mapped rows · 12", { exact: true })).toHaveCount(0);
+        await expect.poll(() => closes).toBe(1);
+        expect([starts, reads]).toEqual([1, previousReads + 1]);
+        await preview.click();
+        await dismiss();
+        await expect(page.getByText("fresh field", { exact: true })).toBeVisible();
+        expect([starts, closes]).toEqual([2, 1]);
+    });
+}

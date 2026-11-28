@@ -11,6 +11,7 @@ import { tx } from "./locale";
 import { useWorkspace } from "./features/workspaces/WorkspaceContext";
 
 export type TemporaryTableKind =
+    | "V1_UNDECLARED_FIELDS"
     | "FORM_ROWS"
     | "DATASET_FIELDS"
     | "DATASET_ROWS"
@@ -119,10 +120,11 @@ export function useTemporaryTableTransport() {
     const inherited = useContext(TemporaryScope);
     const workspace = useWorkspace();
     const workspaceId = inherited?.workspaceId ?? workspace.selected;
+    const scope = inherited?.transport ?? workspace.signal ?? inherited;
     return useMemo(() => {
         const transport = inherited?.transport ?? (workspaceId ? cloudTransport(workspaceId) : undefined);
-        return transport && boundedTables(transport);
-    }, [inherited?.transport, workspaceId]);
+        return transport && boundedTables(transport, scope, workspaceId);
+    }, [inherited?.transport, scope, workspaceId]);
 }
 
 type Lifetime = {

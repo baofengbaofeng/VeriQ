@@ -6757,7 +6757,7 @@ export interface components {
              * @enum {string}
              */
             kind: "DATASET_FIELDS" | "DATASET_ROWS" | "IMPORT_MAPPING" | "MESSAGE_TABLE" | "EDITOR_CHOICES"
-                | "FORM_ROWS";
+                | "FORM_ROWS" | "V1_UNDECLARED_FIELDS";
             /**
              * @description EDITOR_CHOICES uses one editor row with value {fields, variables, steps}; project raw
              * declarations and steps on the trusted backend.

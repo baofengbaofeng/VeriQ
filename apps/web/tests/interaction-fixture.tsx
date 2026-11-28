@@ -15,7 +15,7 @@ import { pageQueryString, type Page } from "../src/page-query";
  */
 import { lazy, StrictMode, Suspense, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, QueryObserver, focusManager } from "@tanstack/react-query";
 import { BrowserRouter } from "react-router-dom";
 import { FormProvider, useForm, useWatch } from "react-hook-form";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
@@ -211,17 +211,28 @@ function HttpFixture() {
     );
 }
 
-function PagedFormFixture({ catalog }: { catalog: boolean }) {
+function PagedFormFixture({ catalog, wide }: { catalog: boolean; wide: boolean }) {
     const kind = catalog ? "ELEMENT_CATALOG" : "DATASET";
-    const rows = Array.from({ length: 30 }, (_, i) => ({ key: "row_" + i, values: { a: "value" } }));
+    const columns = wide
+        ? Object.fromEntries(Array.from({ length: 31 }, (_, i) => ["col_" + i, "string"]))
+        : { a: "string" };
+    const rows = Array.from({ length: 30 }, (_, i) => ({
+        key: "row_" + i,
+        values: wide
+            ? {
+                  col_30: "row-value-" + i,
+                  ...Object.fromEntries(Array.from({ length: 32 }, (_, j) => ["extra_" + j, "private-" + i])),
+                  "Odd.字段": "private-" + i,
+              }
+            : { a: "value" },
+    }));
+    const [snapshot, setSnapshot] = useState("");
     const elements = rows.map(({ key }) => ({ key, locator: { by: "veriqId", value: key } }));
     const form = useForm({
         defaultValues: {
             content: {
                 kind,
-                document: catalog
-                    ? { schemaVersion: "1.0", elements }
-                    : { schemaVersion: "1.0", columns: { a: "string" }, rows },
+                document: catalog ? { schemaVersion: "1.0", elements } : { schemaVersion: "1.0", columns, rows },
             },
         },
     });
@@ -229,6 +240,19 @@ function PagedFormFixture({ catalog }: { catalog: boolean }) {
         <FormProvider {...form}>
             <TemporaryTableScope workspaceId="bindings">
                 <ResourceForms kind={kind} versions={[]} />
+                {wide && (
+                    <>
+                        <button
+                            type="button"
+                            onClick={() =>
+                                setSnapshot(JSON.stringify(form.getValues().content.document.rows?.slice(25, 27)))
+                            }
+                        >
+                            Inspect saved paths
+                        </button>
+                        <output aria-label="Saved paths">{snapshot}</output>
+                    </>
+                )}
             </TemporaryTableScope>
         </FormProvider>
     );
@@ -619,6 +643,13 @@ if (params.has("memo-table"))
         </TemporaryTableScope>
     );
 if (params.has("sample"))
+    Object.assign(window, {
+        refocusSample: () => {
+            focusManager.setFocused(false);
+            focusManager.setFocused(true);
+        },
+    });
+if (params.has("sample"))
     content = (
         <QueryClientProvider client={new QueryClient()}>
             <OperationFeedbackProvider>
@@ -682,7 +713,13 @@ if (params.has("blur-choice")) {
         </QueryClientProvider>
     );
 }
-if (params.has("review-form")) content = <PagedFormFixture catalog={params.get("review-form") === "catalog"} />;
+if (params.has("review-form"))
+    content = (
+        <PagedFormFixture
+            catalog={params.get("review-form") === "catalog"}
+            wide={params.get("review-form") === "wide"}
+        />
+    );
 if (params.has("review-report"))
     content = (
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
