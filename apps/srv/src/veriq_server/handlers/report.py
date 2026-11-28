@@ -129,7 +129,7 @@ class ReportAPI(API):
             await self._download(scope, subject_id, upload_id)
             return
         async with self.db.page_sessions.begin() as session:
-            if self.action in {"report", "report-cases"}:
+            if self.action in {"report", "report-cases", "report-header"}:
                 await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
             else:
                 await lock_installation(session)
@@ -137,6 +137,8 @@ class ReportAPI(API):
             service = ReportService(session, user, self.config)
             if self.action == "report":
                 result = await service.get(scope, subject_id)
+            elif self.action == "report-header":
+                result = await service.header(scope, subject_id)
             elif self.action == "report-cases":
                 result = await service.case_page(scope, subject_id, Page.read(self))
             elif self.action == "report-display":
@@ -209,6 +211,7 @@ class ReportAPI(API):
         positions: dict[str, int],
         previous: ReportStreamState | None,
         cursor: str | None,
+        header: bool = False,
     ) -> tuple[ReportStreamState, str | None]:
         """在同一个可重复读快照内确认用户和运行的归属，使用本轮实际读取的事件序列签发下一次恢复游标。"""
         async with self.db.sessions.begin() as session:
@@ -216,6 +219,13 @@ class ReportAPI(API):
             user, _ = await self.identity(session)
             service = ReportService(session, user, self.config)
             state = await observe_report(session, await service.run(scope, run_id))
+            if header:
+                if state == previous:
+                    return state, None
+                summary = await service.header(scope, run_id, state.authorities)
+                return state, "event: header\ndata: " + json.dumps(
+                    summary, separators=(",", ":")
+                ) + "\n\n"
             binding = {"workspaceId": scope.workspace_id, "runId": run_id, "userId": user.id}
             secret = self.config.signing_key.get_secret_value()
             if previous is None and cursor:
@@ -238,7 +248,9 @@ class ReportAPI(API):
         first = True
         while not self.disconnected:
             try:
-                state, frame = await self._poll_report(scope, run_id, positions, previous, cursor)
+                state, frame = await self._poll_report(
+                    scope, run_id, positions, previous, cursor, data.get("projection") == "header"
+                )
                 # 事件正文组装完成后先离开数据库事务，再向客户端写入并等待刷新，避免网络背压期间继续持有事务或权威锁。
                 if first:
                     self.set_header("Content-Type", "text/event-stream")

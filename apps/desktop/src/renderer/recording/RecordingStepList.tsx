@@ -2,7 +2,7 @@ import { SourceControls, useSourcePage } from "./source-choices";
 import { ChoiceControls, useWorkingChoices } from "./working-choices";
 import { RecordingStepConfiguration, type RecordingVersionOption } from "@veriq/web/desktop";
 import type { LocatorV1 } from "@veriq/contracts";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     editRecordingStep,
     editorStep,
@@ -41,12 +41,16 @@ interface StepListProps {
 
 export function PagedRecordingStepList(props: StepListProps) {
     const page = useWorkingChoices(
-        props.steps.map((entry, index) => ({
-            id: entry.step.id,
-            label: [index + 1, entry.step.action, entry.note, entry.disabled ? "disabled" : ""]
-                .filter(Boolean)
-                .join(" "),
-        })),
+        useMemo(
+            () =>
+                props.steps.map((entry, index) => ({
+                    id: entry.step.id,
+                    label: [index + 1, entry.step.action, entry.note, entry.disabled ? "disabled" : ""]
+                        .filter(Boolean)
+                        .join(" "),
+                })),
+            [props.steps],
+        ),
         props.steps.length > 0,
     );
     const revealed = useRef("");
@@ -82,7 +86,7 @@ export function RecordingStepList({
 }: StepListProps & { visibleIds: readonly string[] }) {
     const [opened, setOpened] = useState<Record<string, boolean>>({});
     const targets = useWorkingChoices(
-        catalog?.document.elements.map(({ key: id }) => ({ id, label: id })) ?? [],
+        useMemo(() => catalog?.document.elements.map(({ key: id }) => ({ id, label: id })) ?? [], [catalog]),
         !!catalog && steps.some((item) => requiresTarget(item.step)),
     );
     const reveal = useCallback((element: HTMLDetailsElement | null) => {

@@ -527,7 +527,13 @@ export class DesktopAgent {
                 );
                 if (workspace !== this.selectedWorkspace) throw new Error("WORKSPACE_SCOPE_MISMATCH");
                 const report = snapshot.reports[0]!;
-                if (operation === "reportHeader") return { ...report, cases: [] };
+                if (operation === "reportHeader") {
+                    const { cases: _, ...header } = report;
+                    return {
+                        ...header,
+                        finishedCaseCount: report.run.state === "FINISHED" ? report.statistics.caseCount : 0,
+                    };
+                }
                 if (operation === "casesPage")
                     return projectPage(
                         report.cases,
@@ -647,7 +653,10 @@ export class DesktopAgent {
             operation.endsWith("Credential")
         ) {
             const { checked } = await this.selected(id(message.bundleId));
-            if (operation === "readResource" && !["sourceFiles", "draft"].includes(String(message.collection))) {
+            if (
+                operation === "readResource" &&
+                !["sourceFiles", "sourcePage", "draft"].includes(String(message.collection))
+            ) {
                 const { operation: _operation, workspaceId, bundleId: _bundle, ...read } = message;
                 if (workspaceId !== checked.manifest.workspaceId || workspaceId !== this.selectedWorkspace)
                     throw new Error("WORKSPACE_SCOPE_MISMATCH");
@@ -699,6 +708,7 @@ export class DesktopAgent {
             }
             const sourceFiles: Record<string, S["CompiledSourceDTO"]> = {};
             for (const version of checked.resources.versions) {
+                if (message.versionId && version.id !== message.versionId) continue;
                 const bytes = checked.contents.get(`provenance/${version.id}/descriptor.json`);
                 if (!bytes) continue;
                 const descriptor: CompiledAssetBundle = JSON.parse(bytes.toString());

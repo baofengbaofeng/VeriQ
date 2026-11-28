@@ -49,6 +49,7 @@ const keys: Record<ResourceRead["collection"], string[]> = {
     draft: ["resourceId"],
     version: ["resourceId", "versionId"],
     sourceFiles: ["resourceId", "versionId"],
+    sourcePage: ["resourceId", "versionId", "query"],
     scope: [],
 };
 /**
@@ -97,14 +98,24 @@ export function queryResources(source: Source, read: ResourceRead) {
         if (field !== "query" && validateSchema("Id", Reflect.get(read, field)).length)
             throw new Error("IPC_PAYLOAD_INVALID");
     }
-    const query: ResourceQuery & { excludeArchived?: boolean } = "query" in read ? (read.query ?? {}) : {};
+    const query: ResourceQuery & { excludeArchived?: boolean; resourceId?: string; exactPath?: string } =
+        "query" in read ? (read.query ?? {}) : {};
     const extra =
         collection === "resources"
             ? ["kind", "status", "excludeKind", "excludeStatus", "key"]
             : collection === "versionOptions"
-              ? ["kind", "excludeArchived"]
-              : [];
+              ? ["kind", "excludeArchived", "resourceId"]
+              : collection === "sourcePage"
+                ? ["exactPath"]
+                : [];
     const page = localPageQuery(query, extra);
+    if (query.resourceId !== undefined && validateSchema("Id", query.resourceId).length)
+        throw new Error("INVALID_FILTER");
+    if (
+        query.exactPath !== undefined &&
+        (typeof query.exactPath !== "string" || !query.exactPath || query.exactPath.length > 512)
+    )
+        throw new Error("INVALID_FILTER");
     if (query.excludeArchived !== undefined && typeof query.excludeArchived !== "boolean")
         throw new Error("INVALID_FILTER");
     if (query.excludeKind !== undefined && typeof query.excludeKind !== "string") throw new Error("INVALID_FILTER");
@@ -154,6 +165,20 @@ export function queryResources(source: Source, read: ResourceRead) {
                 documentHash: latest.sha256,
             };
         }
+        case "sourcePage": {
+            const files = source.sourceFiles?.[versionId!];
+            if (!files) throw new Error("SOURCE_NOT_AVAILABLE");
+            const rows = files.files.filter((file) => query.exactPath === undefined || query.exactPath === file.path);
+            return {
+                ...projectPage(
+                    rows,
+                    page,
+                    (f) => [f.path],
+                    (a, b) => order(a.path, b.path),
+                ),
+                descriptorSha256: files.descriptorSha256,
+            };
+        }
         case "sourceFiles": {
             const files = source.sourceFiles?.[versionId!];
             if (!files) throw new Error("SOURCE_NOT_AVAILABLE");
@@ -164,9 +189,10 @@ export function queryResources(source: Source, read: ResourceRead) {
             const rows = source.versions.flatMap((v) => {
                 const r = resources.get(v.resourceId);
                 return r &&
+                    (!query.resourceId || r.id === query.resourceId.toLowerCase()) &&
                     (!query.excludeArchived || r.status !== "ARCHIVED") &&
                     (!query.kind || r.kind === query.kind)
-                    ? [header(v, r)]
+                    ? [{ ...header(v, r), ...(query.resourceId ? { sha256: v.sha256 } : {}) }]
                     : [];
             });
             return projectPage(

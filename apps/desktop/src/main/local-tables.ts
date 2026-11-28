@@ -28,6 +28,10 @@ function searchText(kind: string, value: unknown) {
     if (kind === "DATASET_FIELDS" && Array.isArray(value) && value.length === 2)
         return strings([value[0], object(value[1]).type]);
     const row = object(value);
+    if (kind === "FORM_ROWS" && Array.isArray(row.terms)) {
+        object(value, ["id", "index", "type", "terms"]);
+        return strings(row.terms);
+    }
     if (kind === "DATASET_ROWS" && Number.isSafeInteger(row.index) && Number(row.index) >= 0)
         return strings([object(row.row).key]);
     if (kind === "IMPORT_MAPPING") return strings([row.header, row.field, row.type]);
@@ -111,6 +115,7 @@ export class LocalTables {
         this.sweep();
         if (
             ![
+                "FORM_ROWS",
                 "DATASET_FIELDS",
                 "DATASET_ROWS",
                 "IMPORT_MAPPING",

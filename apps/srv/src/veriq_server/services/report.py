@@ -10,7 +10,8 @@ import json
 from hashlib import sha256
 from typing import Any
 from urllib.parse import quote
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, case as sql_case, distinct, func, select
+from sqlalchemy.orm import load_only
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth.authorization import WorkspaceScope
 from ..credentials.crypto import EncryptedValue
@@ -96,6 +97,16 @@ def redact(value: Any, secrets: set[str], *, dynamic_keys: bool = True) -> Any:
     return visit(value)
 
 
+def _combined_gate(run: Run, gates: list[dict[str, Any]]) -> dict[str, Any]:
+    """完整报告与交互报告头按同一规则合并尝试门禁，使无执行记录与运行未通过时的原因在两处一致。"""
+    reasons = sorted({reason for item in gates for reason in item["reasons"]})
+    if run.outcome != "PASSED":
+        reasons.append("RUN_NOT_PASSED")
+    if not gates:
+        reasons.append("NO_EXECUTION")
+    return {"passed": not reasons, "reasons": reasons}
+
+
 class ReportService:
     """组装报告 DTO、事件流、产物列表与审计页，强制 Workspace 边界，ReportService 遵守本文件边界。ReportService
     处理报告或证据访问：原始制品与结构化报告权限需分开校验，避免越权下载
@@ -178,9 +189,11 @@ class ReportService:
             ).scalars()
         )
 
-    async def case_page(self, scope: WorkspaceScope, run_id: str, page: Page) -> dict[str, Any]:
-        """在授权运行和一致性事务内先分页用例，再仅投影当页尝试；全运行到期及准入边界仍在 SQL 中核对。"""
-        run = await self.run(scope, run_id)
+    async def _checked_report_queries(
+        self, scope: WorkspaceScope, run: Run
+    ) -> tuple[Select[Any], Select[Any]]:
+        """全部报告入口在同一快照检查运行的保留期限和行数上限，任何页外记录到期也关闭读取。"""
+        run_id = run.id
         cases = select(CaseExecution).where(
             CaseExecution.workspace_id == scope.workspace_id, CaseExecution.run_id == run_id
         )
@@ -219,6 +232,94 @@ class ReportService:
                 await self.session.scalar(select(func.count()).select_from(query.subquery())) or 0
             ) > bound:
                 raise Problem(409, "REPORT_LIMIT", "Run exceeds the admitted report bound")
+        return cases, attempts
+
+    async def header(
+        self, scope: WorkspaceScope, run_id: str, authorities: ReportAuthorities | None = None
+    ) -> dict[str, Any]:
+        """统计在 SQL 内汇总；门禁仅投影尝试结果、资格与请求主体，避免构建未选择用例的事实、补偿和证据树。"""
+        run = await self.run(scope, run_id)
+        cases, attempts = await self._checked_report_queries(scope, run)
+        count, finished = (
+            await self.session.execute(
+                cases.with_only_columns(
+                    func.count(CaseExecution.id),
+                    func.count(sql_case((CaseExecution.state == "FINISHED", 1))),
+                )
+            )
+        ).one()
+        offline = run.source == "OFFLINE_IMPORT"
+        model = OfflineAttempt if offline else Attempt
+        case_id = OfflineAttempt.case_execution_id if offline else Job.case_execution_id
+        first_pass, retry_pass, errors = (
+            await self.session.execute(
+                attempts.with_only_columns(
+                    func.count(
+                        distinct(
+                            sql_case(
+                                ((model.attempt_no == 1) & (model.outcome == "PASSED"), case_id)
+                            )
+                        )
+                    ),
+                    func.count(
+                        distinct(
+                            sql_case(
+                                ((model.attempt_no == 2) & (model.outcome == "PASSED"), case_id)
+                            )
+                        )
+                    ),
+                    func.count(sql_case((model.outcome == "ERROR", 1))),
+                )
+            )
+        ).one()
+        if offline:
+            execution = current = {
+                "passed": False,
+                "reasons": ["OFFLINE_IMPORT", "RESULT_AUTHENTICITY_UNVERIFIED"],
+            }
+        else:
+            # 保留 ORM 的资格计算函数，仅装载其所需字段，历史正文和 Attempt facts 留在详情接口。
+            records = (
+                await self.session.execute(
+                    attempts.add_columns(Job.created_by, Job.requester_service_token_id).options(
+                        load_only(
+                            Attempt.job_id,
+                            Attempt.runtime_id,
+                            Attempt.outcome,
+                            Attempt.execution_provenance,
+                        )
+                    )
+                )
+            ).all()
+            if authorities is None:
+                authorities = await report_authorities(
+                    self.session,
+                    scope.workspace_id,
+                    {(a.job_id, a.runtime_id): (actor, token) for a, actor, token in records},
+                )
+            execution = _combined_gate(
+                run, [gate(a.outcome, a.execution_provenance) for a, _, _ in records]
+            )
+            current = _combined_gate(
+                run, [current_gate(a, authorities[(a.job_id, a.runtime_id)]) for a, _, _ in records]
+            )
+        return {
+            "run": run_dto(run),
+            "gateAtExecution": execution,
+            "gateNow": current,
+            "finishedCaseCount": finished,
+            "statistics": {
+                "caseCount": count,
+                "firstPassCount": first_pass,
+                "retryPassCount": retry_pass,
+                "infrastructureErrorCount": errors,
+            },
+        }
+
+    async def case_page(self, scope: WorkspaceScope, run_id: str, page: Page) -> dict[str, Any]:
+        """查询当前页用例及其尝试之前先检查整次运行，页外记录过期或超过准入上限时同样拒绝结果。"""
+        run = await self.run(scope, run_id)
+        cases, _ = await self._checked_report_queries(scope, run)
         rows, total = await page.rows(
             self.session,
             cases.order_by(CaseExecution.id),
@@ -348,14 +449,6 @@ class ReportService:
                 }
             )
 
-        def combined(gates: list[dict[str, Any]]) -> dict[str, Any]:
-            reasons = sorted({reason for item in gates for reason in item["reasons"]})
-            if run.outcome != "PASSED":
-                reasons.append("RUN_NOT_PASSED")
-            if not gates:
-                reasons.append("NO_EXECUTION")
-            return {"passed": not reasons, "reasons": reasons}
-
         return {
             "run": run_dto(run),
             "cases": [
@@ -369,8 +462,8 @@ class ReportService:
                 }
                 for case in cases
             ],
-            "gateAtExecution": combined(execution_gates),
-            "gateNow": combined(current_gates),
+            "gateAtExecution": _combined_gate(run, execution_gates),
+            "gateNow": _combined_gate(run, current_gates),
             "statistics": {
                 "caseCount": len(cases),
                 "firstPassCount": sum(

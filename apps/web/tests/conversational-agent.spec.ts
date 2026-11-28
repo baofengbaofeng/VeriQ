@@ -971,7 +971,7 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         // 报告自身找不到或到期时只收拢卡片，保留对话；报告真实收到工作区拒绝后才撤下整个工作区视图。
         const runs = await page.request.get(`${workspace}/runs`);
         const [run] = (await runs.json()).data.items as S["RunDTO"][];
-        const reportPath = `${workspace}/runs/${run.id}/report`;
+        const reportPath = `${workspace}/runs/${run.id}/report/header`;
         const reportRoute = (url: URL) => url.pathname === reportPath;
         const refreshRun = card.getByRole("button", { name: "Refresh run status" });
         // 无代号的流授权帧只说明报告消费中断，不能据此推断当前工作区与私有会话一起失去读取权限。
@@ -984,7 +984,7 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         await expect(view.getByText(reply, { exact: true })).toBeVisible();
         await view.unroute(streamRoute);
 
-        const absentRun = new URL(`${workspace}/runs/${crypto.randomUUID()}/report`, memberOrigin).href;
+        const absentRun = new URL(`${workspace}/runs/${crypto.randomUUID()}/report/header`, memberOrigin).href;
         await view.route(reportRoute, async (route) => {
             const response = await route.fetch({ url: absentRun });
             expect(response.status(), await response.text()).toBe(404);
@@ -1190,7 +1190,7 @@ for (const status of ["ACTIVE", "DISABLED"] as const) {
 
             const checks: BrowserResponse[] = [];
             view.on("response", (response) => {
-                if (response.url().endsWith(`${workspace}/runs/${runId}/report`)) {
+                if (response.url().endsWith(`${workspace}/runs/${runId}/report/header`)) {
                     checks.push(response);
                 }
             });

@@ -595,3 +595,47 @@ test("failed compensation releases its slot and does not retry on later selectio
     assert.equal(f.deleted().filter((url) => url.endsWith("/" + old)).length, 1);
     assert.equal(f.deleted().length, 33);
 });
+
+test("sample issuance retains the late receipt and selection closes it without another preview", async () => {
+    const f = tableFixture();
+    const id = crypto.randomUUID();
+    const reply = Promise.withResolvers<Response>();
+    f.answer(reply.promise);
+    const pending = assert.rejects(
+        f.host.cloud({
+            operation: "previewHttpDataset",
+            params: { workspaceId, resourceId: runId },
+            data: {
+                document: {
+                    schemaVersion: "2.0",
+                    shape: "TABLE",
+                    fields: { label: { type: "string", nullable: false, required: true } },
+                    source: {
+                        kind: "HTTP",
+                        connectionRef: workspaceId,
+                        environmentVersionId: runId,
+                        method: "GET",
+                        path: "/items",
+                        query: [],
+                        headers: {},
+                        parameters: {},
+                        body: null,
+                        auth: { kind: "NONE" },
+                        mapping: { rows: "/items", key: "/id", values: { label: "/label" } },
+                    },
+                },
+                arguments: {},
+                samplePage: {},
+            },
+        }),
+        /HOST_SESSION_CHANGED/,
+    );
+    await f.select(runId);
+    assert.equal(f.requests[0]?.init.signal?.aborted, false);
+    reply.resolve(
+        Response.json({ data: { rowCount: 12, context: { id, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } } }),
+    );
+    await pending;
+    assert.deepEqual(f.deleted(), [tableOrigin + "/api/v1/workspaces/" + workspaceId + "/table-queries/" + id]);
+    assert.equal(f.requests.filter(({ url }) => url.endsWith("/http-preview")).length, 1);
+});

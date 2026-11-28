@@ -3,6 +3,7 @@
  */
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { request } from "./api";
+import { boundedTables } from "./temporary-table-leases";
 import { latestTask } from "./latest-task";
 import type { DatasetV2, DataFieldV2, DataRowV2 } from "@veriq/contracts";
 import { Button } from "./components/Button";
@@ -10,6 +11,7 @@ import { tx } from "./locale";
 import { useWorkspace } from "./features/workspaces/WorkspaceContext";
 
 export type TemporaryTableKind =
+    | "FORM_ROWS"
     | "DATASET_FIELDS"
     | "DATASET_ROWS"
     | "IMPORT_MAPPING"
@@ -117,10 +119,10 @@ export function useTemporaryTableTransport() {
     const inherited = useContext(TemporaryScope);
     const workspace = useWorkspace();
     const workspaceId = inherited?.workspaceId ?? workspace.selected;
-    return useMemo(
-        () => inherited?.transport ?? (workspaceId ? cloudTransport(workspaceId) : undefined),
-        [inherited?.transport, workspaceId],
-    );
+    return useMemo(() => {
+        const transport = inherited?.transport ?? (workspaceId ? cloudTransport(workspaceId) : undefined);
+        return transport && boundedTables(transport);
+    }, [inherited?.transport, workspaceId]);
 }
 
 type Lifetime = {
@@ -163,8 +165,13 @@ export function useTemporaryTable<Row>(
         [transport, options.kind, options.enabled],
     );
     // 前端序列化只用于同步当前输入工作副本，搜索字段、记录匹配和页码成员均由后端决定，输入缓存不能作为本地查询后备。
-    const snapshots = rows.map((value, index) => ({ id: options.rowId?.(value, index) ?? String(index), value }));
-    const source = JSON.stringify(snapshots);
+    const { source, pendingValues } = useMemo(() => {
+        const snapshots = rows.map((value, index) => ({ id: options.rowId?.(value, index) ?? String(index), value }));
+        return {
+            source: JSON.stringify(snapshots),
+            pendingValues: new Map(snapshots.map((row) => [row.id, row.value])),
+        };
+    }, [rows, options.rowId]);
     const [ready, setReady] = useState<{ lifetime: Lifetime; source: string; context: TemporaryContext }>();
     const [result, setResult] = useState<{
         lifetime: Lifetime;
@@ -277,7 +284,6 @@ export function useTemporaryTable<Row>(
     }, [lifetime, ready, source, key, page, size, term, revealLast]);
     const current = !error && result && result.lifetime === lifetime && result.key === key ? result.data : undefined;
     // 输入值可立即覆盖同一稳定记录的待提交编辑态，但哪些行属于当前页始终由后端返回的标识决定。
-    const pendingValues = new Map(snapshots.map((row) => [row.id, row.value]));
     const visible: Row[] = [];
     for (const row of current?.items ?? []) {
         if (pendingValues.has(row.id)) visible.push(pendingValues.get(row.id) as Row);

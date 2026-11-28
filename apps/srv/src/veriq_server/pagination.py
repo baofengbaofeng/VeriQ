@@ -30,13 +30,18 @@ def identifier_filter(handler: RequestHandler, name: str) -> str | None:
 
 
 def text_filter(
-    handler: RequestHandler, name: str, *, key: bool = False, secret: bool = False
+    handler: RequestHandler,
+    name: str,
+    *,
+    key: bool = False,
+    secret: bool = False,
+    maximum: int = 160,
 ) -> str | None:
     """精确文本条件保持原值并拒绝重复、空值和超长输入；资源键和密钥引用沿用各自写入语法。"""
     value = argument(handler, name)
     if value is not None and (
         not value
-        or len(value) > 160
+        or len(value) > maximum
         or (key and bool(validate_schema("Key", value)))
         or (secret and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]{0,159}", value) is None)
     ):

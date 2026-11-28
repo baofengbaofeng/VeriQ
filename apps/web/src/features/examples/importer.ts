@@ -385,14 +385,7 @@ export async function importSample(
         plan = await request(`${base}/execution-plans/${progress.planId}`, "GET", undefined, signal);
         if (!matches(plan)) throw new SampleImportError("PLAN_CHANGED");
     } else {
-        const candidates = await readCollection<Schemas["ExecutionPlanDTO"]>(
-            base + "/execution-plans",
-            { name: selection.name, archived: false },
-            signal,
-        );
-        const existing = candidates.items.find(matches);
-        if (!existing && candidates.total > candidates.items.length) throw new SampleImportError("PLAN_CHANGED");
-        plan = existing ?? (await request(base + "/execution-plans", "POST", selection, signal));
+        plan = await request(base + "/execution-plans/resolve", "POST", selection, signal);
         progress.planId = plan.id;
         persist();
     }

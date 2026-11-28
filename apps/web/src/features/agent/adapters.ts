@@ -76,7 +76,7 @@ export class CloudAgentAdapter {
         );
 
     // 后台跟进状态来自当前员工的私有会话，切换会话时旧列表的取消信号会随同读取一起结束。
-    tasks = (id: string, options: PageQuery, signal: AbortSignal) =>
+    tasks = (id: string, options: PageQuery & { runId?: string }, signal: AbortSignal) =>
         request<AgentSchemas["AgentTaskCollection"]>(
             `${this.sessionPath(id)}/tasks` + pageQueryString(options),
             "GET",

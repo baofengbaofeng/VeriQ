@@ -71,8 +71,11 @@ class ExecutionPlanAPI(API):
         async with self.db.sessions.begin() as session:
             await lock_installation(session)
             user, _ = await self.identity(session)
-            result = plan_dto(await ExecutionPlanService(session, user).write(workspace_id, data))
-        self.respond(result, 201)
+            resolve = self.action == "resolve-plan"
+            result = plan_dto(
+                await ExecutionPlanService(session, user).write(workspace_id, data, resolve=resolve)
+            )
+        self.respond(result, 200 if resolve else 201)
 
     async def put(self, workspace_id: str, plan_id: str) -> None:
         """计划更新必须携带当前修订，服务重新验证每个嵌套引用和设备权限再替换配置；已接受运行保存自己的选择和序号，
@@ -164,6 +167,7 @@ class CIReportAPI(ScopedExecutionAPI):
         """当前主体先按计划读取报告，输出仅含内部标识和服务端状态枚举，避免通过业务标题、失败文本或日志泄露凭证；
         非通过结果始终保留为失败门禁，零用例也不产生虚假通过测试。
         """
+        # 单次摘要与 JUnit 需要权限、运行、尝试和门禁来自同一快照，使汇总计数与逐条用例归属相符。
         async with self.db.page_sessions.begin() as session:
             await lock_installation(session)
             actor = await self.principal(session)

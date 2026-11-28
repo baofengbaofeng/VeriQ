@@ -74,6 +74,8 @@ function renderNode(
 /**
  * 以消息里的原生表头和单元格取出展示值，按原记录次序分页。没有表头的旧消息仍保留全部行与原有内容。
  */
+const messageRowId = (row: { rowId: string }) => row.rowId;
+
 function MarkdownTable({
     table,
     tableNumbers,
@@ -102,7 +104,7 @@ function MarkdownTable({
             })),
         [rows],
     );
-    const state = useTemporaryTable(snapshots, { kind: "MESSAGE_TABLE", rowId: (row) => row.rowId });
+    const state = useTemporaryTable(snapshots, { kind: "MESSAGE_TABLE", rowId: messageRowId });
     const view = state.view;
     const names = Array.from(
         { length: width },

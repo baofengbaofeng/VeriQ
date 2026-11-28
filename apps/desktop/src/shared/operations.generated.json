@@ -550,6 +550,9 @@
             "status": {
                 "type": "string",
                 "enum": ["QUEUED", "FOLLOWING", "COMPLETED", "STOPPED", "FAILED", "ANALYZING"]
+            },
+            "runId": {
+                "$ref": "#/components/schemas/Id"
             }
         },
         "request": null,
@@ -1516,7 +1519,8 @@
                     "network",
                     "requests",
                     "responses",
-                    "sources"
+                    "sources",
+                    "parameters"
                 ]
             },
             "stepIndex": {
@@ -1578,6 +1582,9 @@
             },
             "excludeArchived": {
                 "type": "boolean"
+            },
+            "resourceId": {
+                "$ref": "#/components/schemas/Id"
             }
         },
         "request": null,
@@ -1633,6 +1640,55 @@
                 "maxLength": 254
             }
         },
+        "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "listCompiledSourceFiles": {
+        "path": "/api/v1/workspaces/{workspaceId}/resources/{resourceId}/versions/{versionId}/compiled-source/files",
+        "method": "GET",
+        "ids": ["workspaceId", "resourceId", "versionId"],
+        "queries": {
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
+            },
+            "size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
+            },
+            "exactPath": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+            }
+        },
+        "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "resolveExecutionPlan": {
+        "path": "/api/v1/workspaces/{workspaceId}/execution-plans/resolve",
+        "method": "POST",
+        "ids": ["workspaceId"],
+        "queries": {},
+        "request": "ExecutionPlanWrite",
+        "idempotency": false,
+        "kind": "json"
+    },
+    "getRunReportHeader": {
+        "path": "/api/v1/workspaces/{workspaceId}/runs/{runId}/report/header",
+        "method": "GET",
+        "ids": ["workspaceId", "runId"],
+        "queries": {},
         "request": null,
         "idempotency": false,
         "kind": "json"

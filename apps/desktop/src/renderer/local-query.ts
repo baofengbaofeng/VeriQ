@@ -70,7 +70,12 @@ export async function localResources(bundleId: string): Promise<ResourceAdapter>
     function read<T>(input: ResourceRead, signal?: AbortSignal): Promise<T> {
         return readLocal({ operation: "readResource", workspaceId: workspaceId!, bundleId, ...input }, signal);
     }
-    const host: Pick<ResourceAdapter, "list" | "versions" | "dependents" | "versionOptions" | "versionOption"> = {
+    const host: Pick<
+        ResourceAdapter,
+        "list" | "versions" | "dependents" | "versionOptions" | "versionOption" | "sourcePage"
+    > = {
+        sourcePage: (resourceId, versionId, query, signal) =>
+            read({ collection: "sourcePage", resourceId, versionId, query }, signal),
         list: (query, signal) => read({ collection: "resources", query }, signal),
         versions: (resourceId, query, signal) => read({ collection: "versions", resourceId, query }, signal),
         dependents: (resourceId, query, signal) => read({ collection: "dependents", resourceId, query }, signal),

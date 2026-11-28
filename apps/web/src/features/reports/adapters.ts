@@ -13,6 +13,7 @@ type S = PlatformComponents["schemas"];
  * subscribe 推送的也是此类型；workspaceId 必须与适配器作用域一致。
  */
 export type RunReport = S["RunReportDTO"];
+export type ReportHeader = S["RunReportHeader"];
 /**
  * ReportEventDTO：Attempt 时间线中的步骤/断言/网络事件，用于增量 history 渲染。序号必须单调递增消费。after 序号分页；
  * 缺失值可能因脱敏显示为 withheld。
@@ -63,6 +64,8 @@ export interface ReportAdapter {
         options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/runs/{runId}/report/cases">,
         signal?: AbortSignal,
     ): Promise<S["ReportCasePageEnvelope"]["data"]>;
+    header(runId: string, signal?: AbortSignal): Promise<ReportHeader>;
+    subscribeHeader(runId: string, receive: (header: ReportHeader) => void, signal: AbortSignal): Promise<void>;
     report(runId: string, signal?: AbortSignal): Promise<RunReport>;
     display(runId: string, attemptId: string, signal?: AbortSignal): Promise<ReportDisplay>;
     history(attemptId: string, after: number, signal?: AbortSignal): Promise<S["ReportHistoryDTO"]>;
@@ -104,6 +107,8 @@ export class CloudReportAdapter implements ReportAdapter {
             undefined,
             signal,
         );
+    header = (id: string, signal?: AbortSignal) =>
+        request<ReportHeader>(this.base() + `/runs/${id}/report/header`, "GET", undefined, signal);
     report = (id: string, signal?: AbortSignal) =>
         request<RunReport>(this.base() + `/runs/${id}/report`, "GET", undefined, signal);
     display = (runId: string, attemptId: string, signal?: AbortSignal) =>
@@ -133,12 +138,16 @@ export class CloudReportAdapter implements ReportAdapter {
         if (!response.ok) throw new Error((await response.json()).message);
         return response.blob();
     }
-    async subscribe(runId: string, receive: (report: RunReport) => void, signal: AbortSignal) {
+    subscribe = (id: string, receive: (report: RunReport) => void, signal: AbortSignal) =>
+        this.stream(id, signal, false, (data) => receive(JSON.parse(data).report as RunReport));
+    subscribeHeader = (id: string, receive: (header: ReportHeader) => void, signal: AbortSignal) =>
+        this.stream(id, signal, true, (data) => receive(JSON.parse(data) as ReportHeader));
+    private async stream(runId: string, signal: AbortSignal, header: boolean, receive: (data: string) => void) {
         let cursor: string | undefined;
         while (!signal.aborted) {
             const response = await streamRequest(
                 this.base() + `/runs/${runId}/events/stream`,
-                cursor ? { cursor } : {},
+                header ? { projection: "header" } : cursor ? { cursor } : {},
                 signal,
             );
             if (!response.body) throw new Error("Report stream is unavailable.");
@@ -157,9 +166,8 @@ export class CloudReportAdapter implements ReportAdapter {
                     if (done) break;
                     if (value.event === "authorization")
                         throw streamAuthorizationError(response, JSON.parse(value.data));
-                    if (value.event === "report") {
-                        const update = JSON.parse(value.data) as { report: RunReport };
-                        receive(update.report);
+                    if (value.event === (header ? "header" : "report")) {
+                        receive(value.data);
                         cursor = value.id;
                     }
                 }
@@ -203,7 +211,8 @@ export class LocalReportAdapter implements ReportAdapter {
     constructor(
         snapshot: LocalReportSnapshot,
         private readonly readRaw?: (attempt: string, artifact: string, signal?: AbortSignal) => Promise<Blob>,
-        private readonly host?: Pick<ReportAdapter, "list" | "artifacts" | "audit" | "cases" | "history">,
+        private readonly host?: Pick<ReportAdapter, "list" | "artifacts" | "audit" | "cases" | "history"> &
+            Partial<Pick<ReportAdapter, "header">>,
     ) {
         this.snapshot = structuredClone(snapshot);
         if (this.snapshot.reports.some((report) => report.run.workspaceId !== snapshot.workspaceId))
@@ -232,6 +241,12 @@ export class LocalReportAdapter implements ReportAdapter {
     }
     cases: ReportAdapter["cases"] = (...args) => this.requireHost().cases(...args);
     list: ReportAdapter["list"] = (...args) => this.requireHost().list(...args);
+    header: ReportAdapter["header"] = (id, signal) => {
+        const host = this.requireHost();
+        if (!host.header) throw new Error("LOCAL_QUERY_UNAVAILABLE");
+        return host.header(id, signal);
+    };
+    subscribeHeader = async (_id: string, _receive: (header: ReportHeader) => void, _signal: AbortSignal) => {};
     report = (id: string) => this.found(id);
     display = async (runId: string, attemptId: string): Promise<ReportDisplay> => {
         const report = await this.found(runId);

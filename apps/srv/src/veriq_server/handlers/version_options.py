@@ -6,7 +6,7 @@ from sqlalchemy import select
 
 from ..auth.authorization import WorkspaceScope
 from ..db import Resource, ResourceVersion
-from ..pagination import Page, boolean_filter, enums
+from ..pagination import Page, boolean_filter, enums, identifier_filter
 from ..service import Problem
 from ..services.workspace import WorkspaceRepository
 from .base import API
@@ -77,6 +77,7 @@ class ResourceVersionOptionsAPI(API):
                 return
             page = Page.read(self)
             kinds = enums(self, "kind", _VERSION_KINDS)
+            resource_id = identifier_filter(self, "resourceId")
             statement = (
                 select(
                     ResourceVersion.id,
@@ -85,10 +86,13 @@ class ResourceVersionOptionsAPI(API):
                     ResourceVersion.version_no,
                     Resource.name,
                     Resource.key,
+                    ResourceVersion.sha256,
                 )
                 .join(Resource, Resource.id == ResourceVersion.resource_id)
                 .where(*filters)
             )
+            if resource_id:
+                statement = statement.where(ResourceVersion.resource_id == resource_id.lower())
             if kinds:
                 statement = statement.where(ResourceVersion.kind.in_(kinds))
             if boolean_filter(self, "excludeArchived") is True:
@@ -102,4 +106,10 @@ class ResourceVersionOptionsAPI(API):
                 Resource.name,
                 Resource.key,
             )
-            self.respond(page.result([_header(*row) for row in records], total))
+            items = []
+            for identifier, owner, kind, number, name, key, sha in records:
+                item = _header(identifier, owner, kind, number, name, key)
+                if resource_id:
+                    item["sha256"] = sha
+                items.append(item)
+            self.respond(page.result(items, total))

@@ -47,6 +47,7 @@ async def list_tasks(
     settings: Settings,
     page: Page,
     statuses: list[str],
+    run_id: str | None = None,
 ) -> dict[str, Any]:
     """按会话和工作区读取关联，优先返回活动任务，防止古老终态回执把仍可继续的后台工作挤出集合。"""
     query = (
@@ -55,6 +56,8 @@ async def list_tasks(
         .where(AgentTask.session_id == owned.id, Run.workspace_id == owned.workspace_id)
         .order_by(AgentTask.state.in_(_ACTIVE).desc(), AgentTask.created_at.desc(), AgentTask.id)
     )
+    if run_id is not None:
+        query = query.where(AgentTask.run_id == run_id.lower())
     if statuses:
         query = query.where(AgentTask.state.in_(statuses))
     rows, total = await page.rows(

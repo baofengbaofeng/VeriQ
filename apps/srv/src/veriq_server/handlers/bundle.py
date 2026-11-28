@@ -120,7 +120,7 @@ class NativeBundleAPI(DeviceAPI):
         binding.workspace_id 与路径参数一致。
         get 必须坚持 Workspace 归属与成员授权，嵌套资源引用不得跨空间隐式放行。
         """
-        async with self.db.page_sessions.begin() as session:
+        async with self.db.sessions.begin() as session:
             await lock_installation(session)
             runtime, binding, _ = await RuntimeService(session).require_device(
                 self.request.headers.get("Authorization", "")

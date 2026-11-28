@@ -4,6 +4,7 @@ import json
 from hashlib import sha256
 from uuid import uuid4
 
+import httpx
 import pytest
 from sqlalchemy import select
 from test_auth import setup, login
@@ -161,7 +162,7 @@ async def test_validate_retries_only_operational_server_compiler_failure(site, c
         assert failed.server_compile_result == {"errorCode": code}
 
 
-async def completed(db, job_id, *, connected=False):
+async def completed(db, job_id, *, connected=False, source_paths=()):
     async with db.sessions.begin() as s:
         job = await s.get(Job, job_id)
         source = await s.get(Artifact, (job.workspace_id, job.snapshot_hash))
@@ -195,6 +196,9 @@ async def completed(db, job_id, *, connected=False):
                 {"name": "@veriq/runner-sdk", "version": "0.1.0", "integrity": "sha256-" + digest}
             ],
         }
+        bundle["files"].extend(
+            {"path": path, "sha256": digest, "sizeBytes": len(body)} for path in source_paths
+        )
         if any(a["kind"] == "DATASET" for a in snapshot["assets"]):
             from veriq_server.auth.authorization import WorkspaceScope
             from veriq_server.repositories.resource import ResourceRepository
@@ -957,3 +961,35 @@ async def test_named_dataset_dependency_uses_only_local_published_version(site):
     case["document"]["datasetBindings"]["names"] = foreign["id"]
     foreign_target = await create(c, ws, "reject", case)
     assert (await c.get(foreign_target + "/validation-preview")).status_code == 422
+
+
+async def test_compiled_file_pages_verify_publication_before_projection(site):
+    c, db = site
+    await setup(c)
+    await login(c)
+    ws = await workspace(c)
+    base = await create(c, ws)
+    preview, job = await queue(c, base)
+    paths = ["validation.ts", "source/context.ts"] + [
+        f"cases/00000000-0000-4000-8000-{i:012d}.test.ts" for i in range(31)
+    ]
+    receipt, _ = await completed(db, job["id"], source_paths=paths)
+    published = await c.post(
+        base + "/publish", json={"revision": preview["revision"], "validationReceiptId": receipt}
+    )
+    assert published.status_code == 201, published.text
+    source = base + "/versions/" + published.json()["data"]["id"] + "/compiled-source"
+    page = await c.get(source + "/files", params={"q": "CASES", "page": 3, "size": 12})
+    assert page.status_code == 200, page.text
+    result = page.json()["data"]
+    assert result["total"] == 31 and [f["path"] for f in result["items"]] == paths[26:]
+    chosen = await c.get(source + "/files", params={"exactPath": "source/context.ts"})
+    chosen_meta = chosen.json()["data"]["items"][0]
+    assert chosen_meta["path"] == "source/context.ts"
+    async with httpx.AsyncClient(
+        base_url=str(c.base_url), cookies=c.cookies, headers=c.headers
+    ) as raw:
+        body = await raw.get(source, params={"path": chosen_meta["path"]})
+    assert sha256(body.content).hexdigest() == chosen_meta["sha256"]
+    other = await workspace(c, "unrelated")
+    assert (await c.get(source.replace(ws, other) + "/files")).status_code == 404

@@ -108,7 +108,7 @@ test("reports discover URL workspace on a later genuine page and retain manual c
     const runPath = `/workspaces/${target.id}/runs/${missingRun}`;
     const lookup = page.waitForResponse(
         (response) =>
-            response.url().endsWith(runPath + "/report") || response.url().endsWith(runPath + "/events/stream"),
+            response.url().endsWith(runPath + "/report/header") || response.url().endsWith(runPath + "/events/stream"),
     );
     await page.goto(`/reports?workspaceId=${target.id}&runId=${missingRun}`);
     await expect(selector).toHaveAttribute("data-workspace-id", target.id);
@@ -185,14 +185,16 @@ for (const initialResponse of ["stale report", "authentication error"]) {
             gateNow: gate,
             statistics: { caseCount: 1, firstPassCount: 1, retryPassCount: 0, infrastructureErrorCount: 0 },
         };
+        const { cases, ...summary } = report;
+        const header = { ...summary, finishedCaseCount: cases.length };
         const root = `**/api/v1/workspaces/${ws}`;
         const path = `${root}/runs/${runId}`;
         const envelope = (data: unknown) => ({ json: { data, requestId: randomUUID() } });
         const delayed = Promise.withResolvers<void>();
-        await page.route(`${path}/report`, async (route) => {
+        await page.route(`${path}/report/header`, async (route) => {
             await delayed.promise;
             if (initialResponse === "stale report") {
-                await route.fulfill(envelope({ ...report, run: { ...run, state: "RUNNING" }, cases: [] }));
+                await route.fulfill(envelope({ ...header, run: { ...run, state: "RUNNING" }, finishedCaseCount: 0 }));
             } else {
                 await route.fulfill({
                     status: 401,
@@ -211,9 +213,7 @@ for (const initialResponse of ["stale report", "authentication error"]) {
                     contentType: "text/event-stream",
                     body: 'event: authorization\ndata: {"code":"WORKSPACE_FORBIDDEN"}\n\n',
                 });
-            const body = first
-                ? `event: report\ndata: ${JSON.stringify({ report, events: [] })}\n\n`
-                : ": keepalive\n\n";
+            const body = first ? `event: header\ndata: ${JSON.stringify(header)}\n\n` : ": keepalive\n\n";
             first = false;
             return route.fulfill({ contentType: "text/event-stream", body });
         });
@@ -247,7 +247,7 @@ for (const initialResponse of ["stale report", "authentication error"]) {
         const completed = Promise.withResolvers<void>();
         for (const event of ["requestfinished", "requestfailed"] as const) {
             page.on(event, (request) => {
-                if (request.url().endsWith(`/runs/${runId}/report`)) completed.resolve();
+                if (request.url().endsWith(`/runs/${runId}/report/header`)) completed.resolve();
             });
         }
         await page.goto(`/reports?workspaceId=${ws}&runId=${runId}`);

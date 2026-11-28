@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 import errno
 import hashlib
 import hmac
+import json
 
 import httpx
 import pytest
@@ -268,12 +269,11 @@ async def test_http_preview_copy_publish_and_revocation(dataset_deployment, site
     path = await create(client, ws, "remote", {"kind": "DATASET", "document": doc})
     data = {"document": doc, "arguments": {"search": "abc"}}
     seen = []
+    rows = [{"id": "one", "name": "fixture-only"}]
 
     def upstream(req):
         seen.append(req.url.raw_path)
-        return httpx.Response(
-            200, stream=httpx.ByteStream(b'{"items":[{"id":"one","name":"fixture-only"}]}')
-        )
+        return httpx.Response(200, stream=httpx.ByteStream(json.dumps({"items": rows}).encode()))
 
     monkeypatch.setattr(
         request, "open_transport", lambda: httpx.MockTransport(upstream), raising=False
@@ -282,6 +282,36 @@ async def test_http_preview_copy_publish_and_revocation(dataset_deployment, site
     assert result.status_code == 200, result.text
     assert result.json()["data"] == {"rowCount": 1, "sample": [{"fields": ["label"]}]}
     assert seen == [b"/items?q=abc&q="] and "fixture-only" not in result.text
+    rows[:] = [{"id": "row" + str(i), "name": "fixture-only"} for i in range(12)]
+    fetched = await client.post(path + "/http-preview", json={**data, "samplePage": {}})
+    assert fetched.status_code == 200, fetched.text
+    assert fetched.json()["data"]["rowCount"] == 12
+    receipt = fetched.json()["data"]["context"]
+    query = {"id": receipt["id"], "revision": receipt["revision"], "page": 1, "size": 1, "q": "lab"}
+    found = await client.post(path + "/http-preview", json={**data, "samplePage": query})
+    assert found.status_code == 200, found.text
+    assert found.json()["data"]["items"] == [{"id": "0", "value": {"fields": ["label"]}}]
+    assert found.json()["data"]["total"] == 10 and "fixture-only" not in found.text
+    last = await client.post(
+        path + "/http-preview", json={**data, "samplePage": {**query, "page": 10}}
+    )
+    assert last.json()["data"]["items"] == [{"id": "9", "value": {"fields": ["label"]}}]
+    outside = await client.post(
+        path + "/http-preview", json={**data, "samplePage": {**query, "page": 11}}
+    )
+    assert outside.json()["data"]["items"] == []
+    changed = await client.post(
+        path + "/http-preview", json={**data, "arguments": {"search": "other"}, "samplePage": query}
+    )
+    assert changed.status_code == 404
+    generic = await client.get(
+        f"/api/v1/workspaces/{ws}/table-queries/{receipt['id']}", params={"revision": 1}
+    )
+    assert generic.status_code == 404
+    assert len(seen) == 2
+    assert (
+        await client.delete(f"/api/v1/workspaces/{ws}/table-queries/{receipt['id']}")
+    ).status_code == 204
     expected = hmac.new(b"fixture-only", b"/items|q=abc&q=|1704067200|", hashlib.sha256).hexdigest()
     probe = {"at": "2024-01-01T00:00:00Z", "expected": expected}
     for value, matches in [(expected, True), ("0" * 64, False)]:
@@ -310,7 +340,7 @@ async def test_http_preview_copy_publish_and_revocation(dataset_deployment, site
     )
     assert result.status_code == 200, result.text
     assert result.json()["data"] == {"signatureMatches": True}
-    assert len(seen) == 1
+    assert len(seen) == 2
     published, _, _ = await publish(client, db, path)
     copied = await client.post(
         f"/api/v1/workspaces/{target}/resources/dataset-copies",
@@ -341,7 +371,7 @@ async def test_http_preview_copy_publish_and_revocation(dataset_deployment, site
     monkeypatch.setattr(request, "open_transport", lambda: httpx.MockTransport(revoke_during_read))
     assert (await client.post(path + "/http-preview", json=data)).status_code == 422
     assert (await client.post(path + "/http-preview", json=data)).status_code == 422
-    assert len(seen) == 2
+    assert len(seen) == 3
 
 
 @pytest.mark.parametrize("binding", ["unbound", "registered"])

@@ -251,6 +251,12 @@ export class HostSession {
             if (lifetime.aborted) throw new Error("HOST_SESSION_CHANGED");
             return data;
         }
+        if (operation.operation === "previewHttpDataset" && operation.data.samplePage) {
+            const sample = operation.data.samplePage;
+            if (!("id" in sample)) return this.createTable(resolved, operation.params.workspaceId, lifetime, true);
+            const issued = this.findTable({ workspaceId: operation.params.workspaceId, queryId: sample.id });
+            if (issued) return this.accessTable(issued, resolved, lifetime);
+        }
         if (operation.operation === "createTableQuery")
             return this.createTable(resolved, operation.params.workspaceId, lifetime);
         if (
@@ -285,7 +291,7 @@ export class HostSession {
      * 创建发送前预留登记位置，同一身份收到服务端回执并校验后，签发的标识才可用于跨工作区清理。
      * 登记保留工作区和身份代次，正文、修订与查询结果均只随当前请求传递。
      */
-    private async createTable(operation: ResolvedOperation, workspaceId: string, scope: AbortSignal) {
+    private async createTable(operation: ResolvedOperation, workspaceId: string, scope: AbortSignal, sample = false) {
         const identity = this.tableReceipts.signal;
         this.pruneTables();
         if (this.issuedTables.size + this.pendingTableCreates.size >= maxIssuedTables)
@@ -293,8 +299,13 @@ export class HostSession {
         const slot = Symbol();
         this.pendingTableCreates.add(slot);
         let receipt: S["TableQueryDTO"];
+        let payload: unknown;
         try {
-            receipt = parseSchema("TableQueryDTO", await this.json(operation, identity, scope));
+            payload = await this.json(operation, identity, scope);
+            receipt = parseSchema(
+                "TableQueryDTO",
+                sample && payload && typeof payload === "object" && "context" in payload ? payload.context : payload,
+            );
         } finally {
             this.pendingTableCreates.delete(slot);
         }
@@ -307,7 +318,7 @@ export class HostSession {
             await this.cleanupTable(table);
             throw new Error("HOST_SESSION_CHANGED");
         }
-        return receipt;
+        return sample ? payload : receipt;
     }
 
     private forgetMissingTable(table: IssuedTable, error: unknown): void {

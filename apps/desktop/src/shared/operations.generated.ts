@@ -825,4 +825,27 @@ export type CloudOperation =
               runId: string;
           };
           query?: Record<string, string | number | boolean>;
+      }
+    | {
+          operation: "listCompiledSourceFiles";
+          params: {
+              workspaceId: string;
+              resourceId: string;
+              versionId: string;
+          };
+          query?: Record<string, string | number | boolean>;
+      }
+    | {
+          operation: "resolveExecutionPlan";
+          params: {
+              workspaceId: string;
+          };
+          data: S["ExecutionPlanWrite"];
+      }
+    | {
+          operation: "getRunReportHeader";
+          params: {
+              workspaceId: string;
+              runId: string;
+          };
       };

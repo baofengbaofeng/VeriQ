@@ -1,5 +1,6 @@
 import { EditorChoiceSelect } from "./editor-choices";
-import type { EditorChoiceField } from "../../temporary-table";
+import { useTemporaryTable, TemporaryTableStatus, type EditorChoiceField } from "../../temporary-table";
+import { CollectionControls } from "../../collection-page";
 import { VersionSelection } from "./version-selection";
 /**
  * 资源草稿 RHF 字段工具：路径读写、版本选择、列表编辑与受控 JSON 值，路径深度有界。禁止在控件内 fetch；字段控件内部禁
@@ -9,7 +10,7 @@ import { VersionSelection } from "./version-selection";
 
 import { ResourceSelectField, ResourceSelectItem, ResourceSelect } from "./ResourceSelect";
 import { tx, useAppLocale } from "../../locale";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import {
     Controller,
     useFieldArray,
@@ -273,6 +274,7 @@ type ListProps = {
     name: string;
     title: string;
     disableAdd?: boolean;
+    addLabel?: string;
     children: (path: string, index: number) => ReactNode;
 } & ({ initial: () => unknown; prepareAdd?: never } | { initial?: never; prepareAdd: PrepareRow });
 /**
@@ -294,19 +296,26 @@ export function List(props: ListProps) {
                     disabled={props.disableAdd}
                     onClick={() => create((value) => set(props.name, [value]))}
                 >
-                    {t("add")} {props.title}
+                    {props.addLabel ?? t("add") + " " + props.title}
                 </Button>
             </Section>
         );
-    return <FieldArrayList {...props} create={create} />;
+    return <FieldArrayList {...props} values={value} create={create} />;
 }
+const formRowId = (row: { id: string }) => row.id;
+
 function FieldArrayList({
     name,
     title,
     create,
+    values,
     disableAdd,
+    addLabel,
     children,
-}: Pick<ListProps, "name" | "title" | "disableAdd" | "children"> & { create: PrepareRow }) {
+}: Pick<ListProps, "name" | "title" | "disableAdd" | "addLabel" | "children"> & {
+    create: PrepareRow;
+    values: unknown[];
+}) {
     useAppLocale();
     const { control } = useFormContext<EditorValues>(),
         { t } = useTranslation(undefined, useEditorTranslationOptions);
@@ -315,6 +324,33 @@ function FieldArrayList({
         name,
         keyName: "_formId",
     });
+    // 表单列表只同步行的稳定身份、当前位置和可搜索的业务标识，避免把动作正文或凭据写入临时索引。
+    const indexed = useMemo(
+        () =>
+            array.fields.map((item, index) => {
+                const value = values[index];
+                const row = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+                const terms = [
+                    String(index + 1),
+                    row.id,
+                    row.key,
+                    row.name,
+                    row.action,
+                    row.kind,
+                    row.type,
+                    row.versionId,
+                    row.roleKey,
+                ].filter((term): term is string => typeof term === "string");
+                return { id: item._formId, index, terms };
+            }),
+        [array.fields, values],
+    );
+    const table = useTemporaryTable(indexed, { kind: "FORM_ROWS", rowId: formRowId });
+    const move = (from: number, to: number) => {
+        array.move(from, to);
+        const destination = Math.floor(to / table.view.pageSize) + 1;
+        if (!table.view.search && destination !== table.view.page) table.view.revealPage(destination);
+    };
     const sensors = useSensors(
         useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
         useSensor(KeyboardSensor),
@@ -322,6 +358,8 @@ function FieldArrayList({
     return (
         <Section title={title}>
             <p>{tx("Use Move up and Move down to reorder rows with the keyboard.")}</p>
+            <CollectionControls label={title} view={table.view} busy={table.busy} />
+            <TemporaryTableStatus state={table} />
             <DndContext
                 sensors={sensors}
                 accessibility={{
@@ -349,18 +387,18 @@ function FieldArrayList({
                     if (!over || over.id === active.id) return;
                     const from = array.fields.findIndex((x) => x._formId === active.id),
                         to = array.fields.findIndex((x) => x._formId === over.id);
-                    if (from >= 0 && to >= 0) array.move(from, to);
+                    if (from >= 0 && to >= 0) move(from, to);
                 }}
             >
-                {array.fields.map((item, index) => (
-                    <DragRow key={item._formId} id={item._formId}>
+                {table.view.rows.map(({ id, index }) => (
+                    <DragRow key={id} id={id}>
                         <div className="vq-actions">
                             <span>{index + 1}</span>
                             <Button
                                 tone="secondary"
                                 disabled={!index}
                                 aria-label={tx("Move row {{position}} up", { position: index + 1 })}
-                                onClick={() => array.move(index, index - 1)}
+                                onClick={() => move(index, index - 1)}
                             >
                                 {t("up")}
                             </Button>
@@ -370,7 +408,7 @@ function FieldArrayList({
                                 aria-label={tx("Move row {{position}} down", {
                                     position: index + 1,
                                 })}
-                                onClick={() => array.move(index, index + 1)}
+                                onClick={() => move(index, index + 1)}
                             >
                                 {t("down")}
                             </Button>
@@ -385,9 +423,14 @@ function FieldArrayList({
             <Button
                 tone="secondary"
                 disabled={disableAdd}
-                onClick={() => create((value) => array.append(value as never))}
+                onClick={() =>
+                    create((value) => {
+                        array.append(value as never);
+                        table.view.revealLastPage();
+                    })
+                }
             >
-                {t("add")} {title}
+                {addLabel ?? t("add") + " " + title}
             </Button>
         </Section>
     );
@@ -747,15 +790,22 @@ function FreeStringRows({ name, label, value }: { name: string; label: string; v
     useAppLocale();
     const rows = usePrimitiveRows(value.length),
         set = useSet();
+    const indexed = useMemo(
+        () => value.map((entry, index) => ({ id: rows.keys[index]!, index, terms: [entry] })),
+        [value, rows.keys],
+    );
+    const table = useTemporaryTable(indexed, { kind: "FORM_ROWS", rowId: formRowId });
     // 每行仍有独立可访问名称，而 fieldset 的 legend 命名整个字符串集合；行标记与文本分离，重复或空值不会合并，删除前面
     // 的行也不会重建仍在输入的后续节点。
     return (
         <>
-            {value.map((entry, index) => (
-                <div className="vq-actions" key={rows.keys[index]}>
+            <CollectionControls label={label} view={table.view} busy={table.busy} />
+            <TemporaryTableStatus state={table} />
+            {table.view.rows.map(({ id, index }) => (
+                <div className="vq-actions" key={id}>
                     <input
                         aria-label={`${label} ${index + 1}`}
-                        value={entry}
+                        value={value[index] ?? ""}
                         onChange={(e) =>
                             set(
                                 name,
@@ -782,6 +832,7 @@ function FreeStringRows({ name, label, value }: { name: string; label: string; v
                 onClick={() => {
                     rows.append();
                     set(name, [...value, ""]);
+                    table.view.revealLastPage();
                 }}
             >
                 {tx("添加 / Add ")}
@@ -799,9 +850,16 @@ export function TypeMap({ name, label }: { name: string; label: string }) {
     const value = useValue<Record<string, string> | undefined>(name) ?? {},
         set = useSet(),
         [key, keySet] = useState("");
+    const indexed = useMemo(
+        () => Object.entries(value).map(([id, type]) => ({ id, type, terms: [id, type] })),
+        [value],
+    );
+    const table = useTemporaryTable(indexed, { kind: "FORM_ROWS", rowId: formRowId });
     return (
         <Section title={label}>
-            {Object.entries(value).map(([k, v]) => (
+            <CollectionControls label={label} view={table.view} busy={table.busy} />
+            <TemporaryTableStatus state={table} />
+            {table.view.rows.map(({ id: k, type: v }) => (
                 <div key={k} className="vq-actions">
                     <span>{k}</span>
                     <ResourceSelect
@@ -833,6 +891,7 @@ export function TypeMap({ name, label }: { name: string; label: string }) {
                     disabled={!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || Object.hasOwn(value, key)}
                     onClick={() => {
                         set(name, { ...value, [key]: "string" });
+                        table.view.revealLastPage();
                         keySet("");
                     }}
                 >

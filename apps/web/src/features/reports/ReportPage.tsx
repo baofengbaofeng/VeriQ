@@ -31,6 +31,7 @@ import {
     type ReportAdapter,
     type ReportArtifact,
     type RunReport,
+    type ReportHeader,
     type ReportEvent,
 } from "./adapters";
 import { reportI18n } from "./i18n";
@@ -255,7 +256,9 @@ function WorkspaceAudit({
                     ))}
                 </ul>
             )}
-            {pages && <CollectionControls label={t("moreAudit")} view={audit.view} busy={audit.isFetching} />}
+            {open && !audit.error && (
+                <CollectionControls label={t("moreAudit")} view={audit.view} busy={audit.isFetching} />
+            )}
         </details>
     );
 }
@@ -277,7 +280,7 @@ export function ReportView({
 }) {
     useAppLocale();
     const t = useLabels(),
-        [report, setReport] = useState<RunReport>(),
+        [report, setReport] = useState<ReportHeader>(),
         [error, setError] = useState(""),
         [attemptId, setAttempt] = useState(""),
         [generation, setGeneration] = useState(0),
@@ -390,7 +393,7 @@ function ReportSubscription({
     adapter: ReportAdapter;
     runId: string;
     signal?: AbortSignal;
-    setReport: Dispatch<SetStateAction<RunReport | undefined>>;
+    setReport: Dispatch<SetStateAction<ReportHeader | undefined>>;
     setError: Dispatch<SetStateAction<string>>;
     setGeneration: Dispatch<SetStateAction<number>>;
 }) {
@@ -402,7 +405,7 @@ function ReportSubscription({
         const snapshot = new AbortController();
         const initial = AbortSignal.any([active, snapshot.signal]);
         void adapter
-            .report(runId, initial)
+            .header(runId, initial)
             .then((r) => {
                 if (!initial.aborted) setReport(r);
             })
@@ -410,7 +413,7 @@ function ReportSubscription({
                 if (!initial.aborted) setError(e instanceof Error ? e.message : String(e));
             });
         void adapter
-            .subscribe(
+            .subscribeHeader(
                 runId,
                 (r) => {
                     if (!active.aborted) {

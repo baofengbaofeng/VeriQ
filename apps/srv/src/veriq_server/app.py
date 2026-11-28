@@ -124,7 +124,7 @@ def handler_for(action: str) -> type[API]:
         return TableQueryAPI
     if action == "operations-metrics":
         return OperationsAPI
-    if action in {"execution-plans", "execution-plan"}:
+    if action in {"execution-plans", "execution-plan", "resolve-plan"}:
         return ExecutionPlanAPI
     if action == "plan-trigger":
         return TriggerAPI
@@ -159,6 +159,7 @@ def handler_for(action: str) -> type[API]:
     if action in {
         "report",
         "report-cases",
+        "report-header",
         "report-artifacts",
         "report-artifact",
         "report-history",
@@ -236,6 +237,7 @@ def handler_for(action: str) -> type[API]:
         "job",
         "validation-receipt",
         "compiled-source",
+        "compiled-files",
     }:
         return ResourceAPI
     if action in {
@@ -304,6 +306,11 @@ def make_app(settings: Settings, db: Database, delivery: Delivery | None = None)
             "/api/v1/workspaces/([0-9a-fA-F-]{36})/table-queries/([0-9a-fA-F-]{36})",
             "table-query",
             ("GET", "PUT", "DELETE"),
+        ),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/execution-plans/resolve",
+            "resolve-plan",
+            ("POST",),
         ),
         (
             "/api/v1/workspaces/([0-9a-fA-F-]{36})/execution-plans",
@@ -405,6 +412,11 @@ def make_app(settings: Settings, db: Database, delivery: Delivery | None = None)
             "/api/v1/workspaces/([0-9a-fA-F-]{36})/attempts/([0-9a-fA-F-]{36})/reconcile",
             "attempt-audit",
             ("POST",),
+        ),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/runs/([0-9a-fA-F-]{36})/report/header",
+            "report-header",
+            ("GET",),
         ),
         (
             "/api/v1/workspaces/([0-9a-fA-F-]{36})/runs/([0-9a-fA-F-]{36})/report/cases",
@@ -630,6 +642,12 @@ def make_app(settings: Settings, db: Database, delivery: Delivery | None = None)
         (
             "/api/v1/workspaces/([0-9a-fA-F-]{36})/resources/([0-9a-fA-F-]{36})/dependents",
             "dependents",
+            ("GET",),
+        ),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/resources/([0-9a-fA-F-]{36})/"
+            "versions/([0-9a-fA-F-]{36})/compiled-source/files",
+            "compiled-files",
             ("GET",),
         ),
         (

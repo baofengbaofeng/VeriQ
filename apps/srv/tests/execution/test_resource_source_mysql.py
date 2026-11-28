@@ -89,6 +89,12 @@ async def test_published_source_exact_bytes_integrity_scope_and_current_membersh
         assert metadata["descriptorSha256"] == receipt["compiledBundleSha256"]
         assert metadata["files"] and all(f["path"].endswith(".ts") for f in metadata["files"])
         file = metadata["files"][0]
+        found = await c.get(source + "/files", params={"q": file["path"], "size": 1})
+        assert found.status_code == 200, found.text
+        assert found.json()["data"]["items"] == [file]
+        beyond = await c.get(source + "/files", params={"page": 9, "size": 1})
+        assert beyond.json()["data"]["items"] == []
+        assert beyond.json()["data"]["total"] == len(metadata["files"])
         async with httpx.AsyncClient(
             base_url=str(c.base_url), cookies=c.cookies, headers=c.headers
         ) as raw:

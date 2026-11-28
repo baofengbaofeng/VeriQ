@@ -107,6 +107,13 @@ async def test_manual_follow_replays_and_stop_leaves_run_intact(site):
     assert (await c.post(f"{other_tasks}/{task['id']}/stop")).status_code == 404
     async with client(c, "admin@example.com") as same_owner:
         assert (await same_owner.get(route)).json()["data"]["items"] == [task]
+        query = {"page": 1, "size": 1, "runId": run_id}
+        assert (await same_owner.get(route, params=query)).json()["data"]["items"] == [task]
+        assert (await same_owner.get(route, params={**query, "runId": str(uuid4())})).json()[
+            "data"
+        ]["total"] == 0
+        assert (await same_owner.get(other_tasks, params=query)).json()["data"]["total"] == 0
+        assert (await same_owner.get(route, params={"runId": "invalid"})).status_code == 400
     run_route = f"/api/v1/workspaces/{ws}/runs/{run_id}/report"
     before = (await c.get(run_route)).json()["data"]["run"]["state"]
     end = await c.post(f"{route}/{task['id']}/stop")

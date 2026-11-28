@@ -1840,7 +1840,9 @@ function ScopedResourceEditor({
                     key={formLifetime}
                     kind={resource.kind}
                     versions={selectedVersions}
-                    preview={(data) => adapter.httpPreview(resource.id, data, signal)}
+                    preview={(data, query) =>
+                        adapter.httpPreview(resource.id, data, query ? AbortSignal.any([query, signal]) : signal)
+                    }
                     lockDatasetEdits={!writable}
                     allowDatasetExport={allowDatasetExport}
                     datasetImportGeneration={standaloneDatasetSource ? datasetImportGeneration : undefined}
@@ -2378,7 +2380,10 @@ function ValidationState({
         </section>
     );
 }
-function VersionHistory({
+/**
+ * 已发布版本的选择器先读资源内的轻量摘要，只在用户选择基础版或比较版时下载对应的不可变正文。
+ */
+export function VersionHistory({
     resource,
     adapter,
     workspaceId,
@@ -2401,23 +2406,50 @@ function VersionHistory({
     }, [resource.latestVersionId, versionId]);
     const versions = useCollectionPage({
         queryKey: ["workspace", workspaceId, "versions", resource.id],
-        queryFn: ({ pageParam, signal: qs }) => adapter.versions(resource.id, pageParam, AbortSignal.any([signal, qs])),
+        queryFn: ({ pageParam, signal: qs }) =>
+            adapter.versionOptions({ ...pageParam, resourceId: resource.id }, AbortSignal.any([signal, qs])),
     });
-    const items = useSelectedOptions(
-            ["workspace", workspaceId, resource.id, "version"],
-            [versionId, other === "draft" ? "" : other],
-            versions.data?.items ?? [],
-            (row) => row.id,
-            (id, qs) => adapter.version(resource.id, id, AbortSignal.any([signal, qs])),
-        ),
-        selected = items.find((v) => v.id === versionId),
-        compared = other === "draft" ? content : items.find((v) => v.id === other)?.content;
-    const files = useQuery({
+    const selectedIds = [...new Set([versionId, other === "draft" ? "" : other].filter(Boolean))];
+    const details = useQueries({
+        queries: selectedIds.map((id) => ({
+            queryKey: ["workspace", workspaceId, resource.id, "version", id],
+            queryFn: ({ signal: qs }: { signal: AbortSignal }) =>
+                adapter.version(resource.id, id, AbortSignal.any([signal, qs])),
+        })),
+    });
+    const selected = details[selectedIds.indexOf(versionId)]?.data;
+    const compared = other === "draft" ? content : details[selectedIds.indexOf(other)]?.data?.content;
+    const originalText = useMemo(() => (selected ? pretty(selected.content) : ""), [selected]);
+    const comparedText = useMemo(() => (compared ? pretty(compared) : ""), [compared]);
+    const items = [...(versions.data?.items ?? [])];
+    for (const { data } of details) {
+        if (data && !items.some((v) => v.id === data.id))
+            items.push({
+                id: data.id,
+                versionNo: data.versionNo,
+                sha256: data.sha256,
+                resourceId: resource.id,
+                resourceName: resource.name,
+                resourceKey: resource.key,
+                kind: resource.kind,
+            });
+    }
+    const files = useCollectionPage({
         queryKey: ["workspace", workspaceId, "compiled-files", resource.id, versionId],
-        queryFn: ({ signal: qs }) => adapter.sourceFiles(resource.id, versionId, AbortSignal.any([signal, qs])),
+        queryFn: ({ pageParam, signal: qs }) =>
+            adapter.sourcePage(resource.id, versionId, pageParam, AbortSignal.any([signal, qs])),
         enabled: !!selected,
     });
-    const file = files.data?.files.find((f) => f.path === path);
+    const entries = useSelectedOptions(
+        ["workspace", workspaceId, "compiled-file", resource.id, versionId],
+        [path],
+        files.data?.items ?? [],
+        (f) => f.path,
+        async (exactPath, qs) =>
+            (await adapter.sourcePage(resource.id, versionId, { exactPath, size: 1 }, AbortSignal.any([signal, qs])))
+                .items[0],
+    );
+    const file = entries.find((f) => f.path === path);
     const source = useQuery({
         queryKey: ["workspace", workspaceId, "compiled-source", versionId, path],
         queryFn: ({ signal: qs }) => adapter.source(resource.id, versionId, file!, AbortSignal.any([signal, qs])),
@@ -2427,6 +2459,12 @@ function VersionHistory({
         <>
             <Section title={t("versions")}>
                 {versions.isPending && <p role="status">{t("loading")}</p>}
+                {details.map(
+                    (query, i) =>
+                        query.error && (
+                            <ErrorState key={selectedIds[i]} error={query.error} retry={() => void query.refetch()} />
+                        ),
+                )}
                 {versions.error && <ErrorState error={versions.error} retry={() => void versions.refetch()} />}
                 {!items.length && versions.isSuccess && <p>{tx("尚无发布版本 / No published versions.")}</p>}
                 {!!items.length && (
@@ -2442,7 +2480,7 @@ function VersionHistory({
                             <ResourceSelectItem value="">{tx("选择 / Select")}</ResourceSelectItem>
                             {items.map((v) => (
                                 <ResourceSelectItem value={v.id} key={v.id}>
-                                    v{v.versionNo} · {v.sha256}
+                                    v{v.versionNo} · {v.sha256 ?? v.id}
                                 </ResourceSelectItem>
                             ))}
                         </ResourceSelectField>
@@ -2458,9 +2496,7 @@ function VersionHistory({
                                 </ResourceSelectItem>
                             ))}
                         </ResourceSelectField>
-                        {selected && compared && (
-                            <MonacoDiff original={pretty(selected.content)} modified={pretty(compared)} />
-                        )}
+                        {selected && compared && <MonacoDiff original={originalText} modified={comparedText} />}
                     </>
                 )}
                 <CollectionControls
@@ -2485,13 +2521,20 @@ function VersionHistory({
                             onValueChange={(selection) => setPath(selection)}
                         >
                             <ResourceSelectItem value="">{tx("选择 / Select")}</ResourceSelectItem>
-                            {files.data.files.map((f) => (
+                            {entries.map((f) => (
                                 <ResourceSelectItem key={f.path} value={f.path}>
                                     {f.path} · {f.sha256}
                                 </ResourceSelectItem>
                             ))}
                         </ResourceSelectField>
                     </>
+                )}
+                {selected && (
+                    <CollectionControls
+                        label={tx("保留文件 / Retained file")}
+                        view={files.view}
+                        busy={files.isFetching}
+                    />
                 )}
                 {source.isFetching && <p role="status">{t("loading")}</p>}
                 {source.error && <ErrorState error={source.error} retry={() => void source.refetch()} />}

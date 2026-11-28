@@ -74,7 +74,15 @@ export function installDesktopTransport(): void {
                 if (failure) throw new ApiError(failure[2]!, failure[2]!, Number(failure[1]), "");
                 throw error;
             });
-            if (command.operation !== "createTableQuery") signal?.throwIfAborted();
+            if (
+                command.operation !== "createTableQuery" &&
+                !(
+                    command.operation === "previewHttpDataset" &&
+                    command.data.samplePage &&
+                    !("id" in command.data.samplePage)
+                )
+            )
+                signal?.throwIfAborted();
             return value;
         },
         binary: async (path, signal) => {
@@ -131,8 +139,12 @@ export class DesktopLocalReports implements ReportAdapter {
         for (const row of page.items) for (const attempt of row.attempts) this.attempts.set(attempt.id, runId);
         return page;
     };
-    report: ReportAdapter["report"] = (runId, signal) =>
+    header: ReportAdapter["header"] = (runId, signal) =>
         readLocal({ operation: "reportHeader", workspaceId: this.workspaceId, runId }, signal);
+    report: ReportAdapter["report"] = async (runId, signal) => {
+        const { finishedCaseCount: _, ...header } = await this.header(runId, signal);
+        return { ...header, cases: [] };
+    };
     display: ReportAdapter["display"] = (runId, attemptId, signal) =>
         readLocal({ operation: "reportDisplay", workspaceId: this.workspaceId, runId, attemptId }, signal);
     history: ReportAdapter["history"] = (attemptId, afterSequence, signal) =>
@@ -173,9 +185,11 @@ export class DesktopLocalReports implements ReportAdapter {
      * 离线订阅按一秒间隔重新读取真实报告并在终结或取消时停止，定时器只是读取节奏而非业务完成信号；AbortSignal 在等待和
      * 读取之后都检查，切换视图不会继续投递旧报告。
      */
-    subscribe = async (runId: string, receive: (report: S["RunReportDTO"]) => void, signal: AbortSignal) => {
+    subscribe: ReportAdapter["subscribe"] = (id, receive, signal) =>
+        this.subscribeHeader(id, ({ finishedCaseCount: _, ...header }) => receive({ ...header, cases: [] }), signal);
+    subscribeHeader: ReportAdapter["subscribeHeader"] = async (runId, receive, signal) => {
         while (!signal.aborted) {
-            const report = await this.report(runId);
+            const report = await this.header(runId, signal);
             signal.throwIfAborted();
             receive(report);
             if (report.run.state === "FINISHED") return;

@@ -159,7 +159,11 @@ export async function request<T>(
             : authentication.signal
         : signal;
     // 保留已提交的创建回执供同一账号补偿关闭，独立超时限制卸载后视图和源正文等待回执的时间。
-    const retainCreate = method === "POST" && /^\/workspaces\/[^/]+\/table-queries$/.test(path);
+    const sample = data && typeof data === "object" && "samplePage" in data ? data.samplePage : undefined;
+    const retainCreate =
+        method === "POST" &&
+        (/^\/workspaces\/[^/]+\/table-queries$/.test(path) ||
+            (path.endsWith("/http-preview") && !!sample && typeof sample === "object" && !("id" in sample)));
     if (retainCreate) active?.throwIfAborted();
     const owner = sessionOwner;
     try {

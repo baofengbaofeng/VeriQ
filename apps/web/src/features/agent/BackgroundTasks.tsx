@@ -3,7 +3,7 @@ import { useCollectionPage, CollectionControls } from "../../collection-page";
  * 后台任务按员工、工作区和会话独立读取，用户切换会话会取消轮询和写入回执，停止跟进只影响对应任务。
  */
 import { useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { tx } from "../../locale";
 import { useOperationFeedback } from "../../operation-feedback";
 import { agentErrorCode, observeAgentRead, type AgentSchemas, type CloudAgentAdapter } from "./adapters";
@@ -11,6 +11,7 @@ import { AgentError, agentOperationError, agentProblem } from "./feedback";
 
 type Task = AgentSchemas["AgentTask"];
 type TaskScope = {
+    runIds: string[];
     owner: string;
     workspaceId: string;
     sessionId: string;
@@ -33,13 +34,24 @@ const states = {
 /**
  * 列表和任务写入共享本会话的取消边界，任务的运行时间独立于单次接口请求，主对话可以继续发送消息。
  */
-export function useAgentTasks({ owner, workspaceId, sessionId, signal, adapter, onReadDenied, enabled }: TaskScope) {
+export function useAgentTasks({
+    runIds,
+    owner,
+    workspaceId,
+    sessionId,
+    signal,
+    adapter,
+    onReadDenied,
+    enabled,
+}: TaskScope) {
     const key = ["workspace", workspaceId, "agent", owner, "session", sessionId, "tasks"];
     const cache = useQueryClient();
     const { showFailure } = useOperationFeedback();
     const mutation = useRef(false);
     const [busy, setBusy] = useState(false);
-    const requests = useRef(new Map<string, { requestId: string; previousTaskId?: string; analyze: boolean }>());
+    const requests = useRef(
+        new Map<string, { requestId: string; previousTaskId: string | undefined; analyze: boolean }>(),
+    );
     const query = useCollectionPage({
         queryKey: key,
         enabled,
@@ -52,8 +64,31 @@ export function useAgentTasks({ owner, workspaceId, sessionId, signal, adapter, 
     });
     const items = enabled && query.isSuccess && query.isFetchedAfterMount ? query.data.items : undefined;
 
+    // 每张运行卡独立读取同一会话和确切运行的任务，服务端优先返回活动项，列表筛选不会改变跟进资格。
+    const latest = useQueries({
+        queries: runIds.map((runId) => ({
+            queryKey: [...key, "run", runId],
+            enabled,
+            queryFn: ({ signal: request }: { signal: AbortSignal }) => {
+                const scope = AbortSignal.any([signal, request]);
+                return observeAgentRead(
+                    adapter.tasks(sessionId, { runId, page: 1, size: 1 }, scope),
+                    scope,
+                    onReadDenied,
+                );
+            },
+            refetchInterval: 2000,
+            refetchOnMount: "always" as const,
+        })),
+    });
+    const status = (runId: string) => latest[runIds.indexOf(runId)];
+    const canFollow = (runId: string) => {
+        const result = status(runId);
+        return enabled && !!result?.isSuccess && result.isFetchedAfterMount && !result.data.items.some(active);
+    };
+
     async function update(send: () => Promise<Task>) {
-        if (!items || mutation.current || signal.aborted) return;
+        if (!enabled || mutation.current || signal.aborted) return;
         mutation.current = true;
         setBusy(true);
         try {
@@ -76,9 +111,10 @@ export function useAgentTasks({ owner, workspaceId, sessionId, signal, adapter, 
     }
 
     function follow(runId: string, analyze = false) {
+        if (!canFollow(runId)) return;
         void update(() => {
             // 请求应答丢失时沿用同一编号，服务器若已记录新的任务，后续重新跟进则登记一次新的手动委托。
-            const previousTaskId = items?.find((task) => task.runId === runId)?.id;
+            const previousTaskId = status(runId)?.data?.items[0]?.id;
             const pending = requests.current.get(runId);
             const requestId =
                 pending && pending.analyze === analyze && pending.previousTaskId === previousTaskId
@@ -91,12 +127,13 @@ export function useAgentTasks({ owner, workspaceId, sessionId, signal, adapter, 
 
     return {
         items,
+        enabled,
         view: query.view,
         error: query.error,
         retry: () => void query.refetch(),
         busy,
         follow,
-        canFollow: (runId: string) => !!items && !items.some((task) => task.runId === runId && active(task)),
+        canFollow,
         stop: (taskId: string) => void update(() => adapter.stopFollowing(sessionId, taskId, signal)),
     };
 }
@@ -114,13 +151,13 @@ export function BackgroundTasks({
     canReadAnalysis: boolean;
 }) {
     if (tasks.error) return <AgentError error={tasks.error} retry={tasks.retry} />;
-    if (!tasks.items || (!tasks.items.length && !tasks.view.search && tasks.view.page === 1)) return null;
+    if (!tasks.enabled) return null;
     return (
         <section className="vq-agent-card" aria-label={tx("Background tasks")}>
             <h4>{tx("Background tasks")}</h4>
             <CollectionControls label={tx("Background tasks")} view={tasks.view} />
             <ul>
-                {tasks.items.map((task) => (
+                {tasks.items?.map((task) => (
                     <li key={task.id}>
                         <code>{task.runId}</code>
                         <p>

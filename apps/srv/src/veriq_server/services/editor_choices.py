@@ -10,6 +10,7 @@ from ..service import Problem
 from ..table_queries import TableQueryRow
 
 FIELDS = {
+    "parameters",
     "bindings",
     "checkpoints",
     "pages",
@@ -29,7 +30,15 @@ def project(
     if len(rows) != 1 or not isinstance(rows[0], dict) or rows[0].get("id") != "editor":
         raise invalid
     source = rows[0].get("value")
-    if not isinstance(source, dict) or set(source) != {"fields", "variables", "steps"}:
+    if not isinstance(source, dict):
+        raise invalid
+    parameters = {}
+    if set(source) == {"parameters"}:
+        if not isinstance(source["parameters"], dict):
+            raise invalid
+        parameters = source["parameters"]
+        source = {"fields": {}, "variables": {}, "steps": []}
+    if set(source) != {"fields", "variables", "steps"}:
         raise invalid
     if not isinstance(source["steps"], list):
         raise invalid
@@ -59,6 +68,8 @@ def project(
             }
         )
 
+    for parameter in parameters:
+        add("parameters", -1, parameter)
     for source_key, prefix in (("fields", "data"), ("variables", "vars")):
         declarations = source[source_key]
         if not isinstance(declarations, dict):
@@ -94,7 +105,9 @@ def scoped(
     query: Select[Any], field: str | None, index: int | None, exact: str | None
 ) -> Select[Any]:
     """所有条件由声明的字段映射到固定 JSON 路径，按已授权修订的步骤顺序限定来源后进行搜索计数。"""
-    if field not in FIELDS or ((field in {"bindings", "checkpoints"}) != (index is None)):
+    if field not in FIELDS or (
+        (field in {"bindings", "checkpoints", "parameters"}) != (index is None)
+    ):
         raise Problem(400, "INVALID_FILTER", "Invalid editor choice scope")
     category = TableQueryRow.value[0].as_string()
     position = TableQueryRow.value[1].as_integer()

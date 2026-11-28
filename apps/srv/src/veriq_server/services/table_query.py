@@ -27,13 +27,22 @@ TABLE_QUERY_KINDS = {
     "IMPORT_MAPPING",
     "MESSAGE_TABLE",
     "EDITOR_CHOICES",
+    "FORM_ROWS",
 }
 
 
 def _search_value(kind: str, value: Any) -> str:
     """每种表格只匹配其明确声明的展示字段，客户端不能通过传入列名或表达式改变数据库查询结构。"""
     try:
-        if kind == "DATASET_FIELDS":
+        if kind == "FORM_ROWS":
+            if (
+                not isinstance(value, dict)
+                or not isinstance(value.get("terms"), list)
+                or set(value) - {"id", "index", "type", "terms"}
+            ):
+                raise ValueError
+            values = value["terms"]
+        elif kind == "DATASET_FIELDS":
             if not isinstance(value, list) or len(value) != 2:
                 raise ValueError
             values = [value[0], value[1]["type"]]
@@ -181,6 +190,29 @@ class TableQueryService:
         """创建私有临时查询并记录初始版本，不创建资源、不保存草稿，也不触发任何发布或运行操作。"""
         await self._authorize()
         prepared, size = _prepare(kind, rows)
+        return await self._register(kind, prepared, size)
+
+    async def register_sample(self, binding: str, sample: list[dict[str, Any]]) -> dict[str, Any]:
+        """样本仅登记首次出站返回的前十行字段名，另存不可逆的范围摘要以区分资源、草稿和预览参数。"""
+        await self._authorize()
+        prepared = [{"row_id": "binding", "position": 0, "value": binding, "search_text": ""}]
+        for index, row in enumerate(sample):
+            prepared.append(
+                {
+                    "row_id": str(index),
+                    "position": index + 1,
+                    "value": row,
+                    "search_text": "\n".join(row["fields"]).lower(),
+                }
+            )
+        return await self._register("HTTP_SAMPLE", prepared, len(canonical_bytes(prepared)))
+
+    async def _register(
+        self, kind: str, prepared: list[dict[str, Any]], size: int
+    ) -> dict[str, Any]:
+        """所有工作副本与脱敏样本均进入同一账号配额，在同一事务中登记截止时间、字节数和有序记录。"""
+        if size > TABLE_QUERY_BYTES:
+            raise Problem(413, "BODY_TOO_LARGE", "Temporary table exceeds its size limit")
         await cleanup_table_queries(self.session, owner=self.user.id)
         await self._quota(size)
         context = TableQuery(
@@ -206,6 +238,7 @@ class TableQueryService:
         field: str | None = None,
         index: int | None = None,
         exact: str | None = None,
+        sample_binding: str | None = None,
     ) -> dict[str, Any]:
         """搜索作用于工作副本的全部行，SQL 在排序和页码定位前执行匹配，响应保留稳定行标识。"""
         context = await self._context(identifier)
@@ -216,6 +249,19 @@ class TableQueryService:
             .where(TableQueryRow.query_id == context.id)
             .order_by(TableQueryRow.position)
         )
+        if context.kind == "HTTP_SAMPLE" or sample_binding is not None:
+            if (
+                context.kind != "HTTP_SAMPLE"
+                or sample_binding is None
+                or sample_binding
+                != await self.session.scalar(
+                    select(TableQueryRow.value).where(
+                        TableQueryRow.query_id == identifier, TableQueryRow.row_id == "binding"
+                    )
+                )
+            ):
+                raise Problem(404, "TABLE_QUERY_NOT_FOUND", "Temporary sample is unavailable")
+            query = query.where(TableQueryRow.row_id != "binding")
         editor = context.kind == "EDITOR_CHOICES"
         if editor:
             query = editor_choices.scoped(query, field, index, exact)

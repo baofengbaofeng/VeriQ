@@ -13,6 +13,7 @@ type Options<Result extends Metadata> = {
     initial?: { page: number; pageSize: number; search: string };
     search?: string;
     enabled?: boolean;
+    subscribed?: boolean;
     gcTime?: number;
     refetchOnMount?: UseQueryOptions<Result>["refetchOnMount"];
     refetchInterval?: UseQueryOptions<Result>["refetchInterval"];

@@ -9742,10 +9742,57 @@
                     },
                     "required": ["at", "expected"],
                     "additionalProperties": false
+                },
+                "samplePage": {
+                    "oneOf": [
+                        {
+                            "type": "object",
+                            "properties": {},
+                            "required": [],
+                            "additionalProperties": false
+                        },
+                        {
+                            "type": "object",
+                            "properties": {
+                                "id": {
+                                    "$ref": "#/$defs/api_Id"
+                                },
+                                "revision": {
+                                    "type": "integer",
+                                    "minimum": 1
+                                },
+                                "page": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 9007199254740991,
+                                    "default": 1
+                                },
+                                "size": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 100,
+                                    "default": 25
+                                },
+                                "q": {
+                                    "type": "string",
+                                    "maxLength": 254
+                                }
+                            },
+                            "required": ["id", "revision"],
+                            "additionalProperties": false
+                        }
+                    ]
                 }
             },
             "required": ["document", "arguments"],
-            "additionalProperties": false
+            "additionalProperties": false,
+            "not": {
+                "properties": {
+                    "samplePage": {},
+                    "verifySignature": {}
+                },
+                "required": ["samplePage", "verifySignature"]
+            }
         },
         "api_HttpDatasetPreviewResult": {
             "oneOf": [
@@ -9787,6 +9834,79 @@
                         }
                     },
                     "required": ["signatureMatches"],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "rowCount": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "context": {
+                            "$ref": "#/$defs/api_TableQueryDTO"
+                        }
+                    },
+                    "required": ["rowCount", "context"],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "items": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "id": {
+                                        "type": "string"
+                                    },
+                                    "value": {
+                                        "type": "object",
+                                        "properties": {
+                                            "fields": {
+                                                "type": "array",
+                                                "items": {
+                                                    "type": "string",
+                                                    "maxLength": 256
+                                                },
+                                                "maxItems": 10000
+                                            }
+                                        },
+                                        "required": ["fields"],
+                                        "additionalProperties": false
+                                    }
+                                },
+                                "required": ["id", "value"],
+                                "additionalProperties": false
+                            },
+                            "maxItems": 100
+                        },
+                        "page": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                        },
+                        "size": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        },
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "totalPages": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "revision": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                        }
+                    },
+                    "required": ["items", "page", "size", "total", "totalPages", "revision"],
                     "additionalProperties": false
                 }
             ]
@@ -14025,10 +14145,21 @@
                 "cursor": {
                     "type": "string",
                     "maxLength": 230000
+                },
+                "projection": {
+                    "type": "string",
+                    "enum": ["header"]
                 }
             },
             "required": [],
-            "additionalProperties": false
+            "additionalProperties": false,
+            "not": {
+                "properties": {
+                    "cursor": {},
+                    "projection": {}
+                },
+                "required": ["cursor", "projection"]
+            }
         },
         "api_ReportEventDTO": {
             "type": "object",
@@ -14991,7 +15122,14 @@
             "properties": {
                 "kind": {
                     "type": "string",
-                    "enum": ["DATASET_FIELDS", "DATASET_ROWS", "IMPORT_MAPPING", "MESSAGE_TABLE", "EDITOR_CHOICES"]
+                    "enum": [
+                        "DATASET_FIELDS",
+                        "DATASET_ROWS",
+                        "IMPORT_MAPPING",
+                        "MESSAGE_TABLE",
+                        "EDITOR_CHOICES",
+                        "FORM_ROWS"
+                    ]
                 },
                 "rows": {
                     "type": "array",
@@ -15138,6 +15276,9 @@
                 },
                 "resourceKey": {
                     "type": "string"
+                },
+                "sha256": {
+                    "$ref": "#/$defs/api_Sha256"
                 }
             },
             "required": ["id", "resourceId", "kind", "versionNo", "resourceName", "resourceKey"],
@@ -15349,6 +15490,108 @@
                 "requestId": {
                     "type": "string",
                     "minLength": 1
+                }
+            },
+            "required": ["data", "requestId"],
+            "additionalProperties": false
+        },
+        "api_CompiledFilePageEnvelope": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "object",
+                    "properties": {
+                        "items": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/$defs/FileEntry"
+                            },
+                            "maxItems": 100
+                        },
+                        "page": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                        },
+                        "size": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        },
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "totalPages": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "descriptorSha256": {
+                            "$ref": "#/$defs/api_Sha256"
+                        }
+                    },
+                    "required": ["items", "page", "size", "total", "totalPages", "descriptorSha256"],
+                    "additionalProperties": false
+                },
+                "requestId": {
+                    "type": "string",
+                    "minLength": 1
+                }
+            },
+            "required": ["data", "requestId"],
+            "additionalProperties": false
+        },
+        "api_RunReportHeader": {
+            "type": "object",
+            "properties": {
+                "run": {
+                    "$ref": "#/$defs/api_RunDTO"
+                },
+                "gateAtExecution": {
+                    "$ref": "#/$defs/api_GateDTO"
+                },
+                "gateNow": {
+                    "$ref": "#/$defs/api_GateDTO"
+                },
+                "statistics": {
+                    "type": "object",
+                    "properties": {
+                        "caseCount": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "firstPassCount": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "retryPassCount": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "infrastructureErrorCount": {
+                            "type": "integer",
+                            "minimum": 0
+                        }
+                    },
+                    "required": ["caseCount", "firstPassCount", "retryPassCount", "infrastructureErrorCount"],
+                    "additionalProperties": false
+                },
+                "finishedCaseCount": {
+                    "type": "integer",
+                    "minimum": 0
+                }
+            },
+            "required": ["run", "gateAtExecution", "gateNow", "statistics", "finishedCaseCount"],
+            "additionalProperties": false
+        },
+        "api_RunReportHeaderEnvelope": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/$defs/api_RunReportHeader"
+                },
+                "requestId": {
+                    "type": "string"
                 }
             },
             "required": ["data", "requestId"],

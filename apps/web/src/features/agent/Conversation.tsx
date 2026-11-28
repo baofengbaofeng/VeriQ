@@ -97,7 +97,7 @@ interface ConversationProps {
     focusTurnId?: string;
     onReplyVisible?: (target: AgentNotificationTarget, signal: AbortSignal) => Promise<void>;
     adapter: CloudAgentAdapter;
-    reports: Pick<ReportAdapter, "report" | "subscribe">;
+    reports: Pick<ReportAdapter, "header" | "subscribeHeader">;
     parentSignal: AbortSignal;
     navigate: ReportNavigation;
     formLauncher?: FormLauncher;
@@ -184,15 +184,6 @@ function Thread({
     });
     const session = current.data;
     const sessionId = session?.id;
-    const tasks = useAgentTasks({
-        owner,
-        workspaceId: workspace.id,
-        sessionId: id,
-        adapter,
-        signal,
-        onReadDenied,
-        enabled: sessionId === id && current.isSuccess,
-    });
     const editable = !workspace.archived && !!session && !session.archived;
     const editor = ["OWNER", "ADMIN", "EDITOR"].includes(workspace.role);
     const plan = editable && editor;
@@ -256,6 +247,16 @@ function Thread({
         messages.scrollTo({ top: messages.scrollHeight, behavior: "smooth" });
     }, [focusTurnId, lastTurnKey, sessionId]);
     const references = runReferences(turns);
+    const tasks = useAgentTasks({
+        runIds: references.map((run) => run.id),
+        owner,
+        workspaceId: workspace.id,
+        sessionId: id,
+        adapter,
+        signal,
+        onReadDenied,
+        enabled: sessionId === id && current.isSuccess,
+    });
     const focused = references.filter((run) => !completedRuns.has(run.id)).at(-1)?.id;
     const phrase = agentConfirmation(text);
     const isConfirmation = !!phrase;

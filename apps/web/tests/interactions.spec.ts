@@ -3,8 +3,56 @@
  * 用例通过测试入口组合实际组件，断言真实浏览器交互，不检查源码或样式字符串。
  * 所有选择器使用角色、可访问名称或公开字段标签，鼠标操作不跳过命中测试。
  */
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
+
+/**
+ * 真实表单发出的修订和查询由独立 HTTP 夹具应答，其他类型继续交给各用例自己的传输边界。
+ */
+async function serveFormPages(page: Page) {
+    type Row = { id: string; value: { terms: string[] } };
+    const tables = new Map<string, { rows: Row[]; revision: number }>();
+    await page.route("**/table-queries**", async (route) => {
+        const req = route.request(),
+            url = new URL(req.url()),
+            id = url.pathname.split("/").at(-1)!;
+        const existing = tables.get(id);
+        if (req.method() === "POST" && req.postDataJSON().kind === "FORM_ROWS") {
+            const key = randomUUID();
+            tables.set(key, { rows: req.postDataJSON().rows, revision: 1 });
+            return route.fulfill({ json: { data: { id: key, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } } });
+        }
+        if (!existing) return route.fallback();
+        if (req.method() === "DELETE") {
+            tables.delete(id);
+            return route.fulfill({ status: 204 });
+        }
+        if (req.method() === "PUT") {
+            expect(req.postDataJSON().revision).toBe(existing.revision);
+            existing.rows = req.postDataJSON().rows;
+            return route.fulfill({
+                json: { data: { id, revision: ++existing.revision, expiresAt: "2099-01-01T00:00:00Z" } },
+            });
+        }
+        const n = Number(url.searchParams.get("page")),
+            size = Number(url.searchParams.get("size")),
+            q = url.searchParams.get("q") ?? "";
+        const rows = existing.rows.filter((row) => row.value.terms.some((term) => term.includes(q)));
+        return route.fulfill({
+            json: {
+                data: {
+                    items: rows.slice((n - 1) * size, n * size),
+                    page: n,
+                    size,
+                    total: rows.length,
+                    totalPages: Math.ceil(rows.length / size),
+                    revision: existing.revision,
+                },
+            },
+        });
+    });
+}
 
 /**
  * 通过真实下拉、分页、搜索和文件下载检查可见行范围，确保特殊单元格写进 CSV 时仍为普通数据且保留引号和换行。
@@ -1438,6 +1486,7 @@ test("background following survives reopening and leaves the conversation and ru
         planRevision: 1,
         delegateRun: true,
     };
+    const queries: string[] = [];
     let created = false;
     let revoked = false;
     let finished = false;
@@ -1478,10 +1527,10 @@ test("background following survives reopening and leaves the conversation and ru
             return data(confirmed);
         }
         if (pathname === otherThread + "/turns" || pathname === otherThread + "/tasks") return rows([]);
-        if (pathname === root + `/runs/${runId}/report`) {
+        if (pathname === root + `/runs/${runId}/report/header`) {
             return data({
                 run: { id: runId, workspaceId, state: finished ? "FINISHED" : "RUNNING" },
-                cases: [],
+                finishedCaseCount: 0,
                 statistics: { caseCount: 0 },
                 gateAtExecution: { passed: true },
                 gateNow: { passed: true },
@@ -1490,6 +1539,16 @@ test("background following survives reopening and leaves the conversation and ru
         if (pathname.endsWith("/events/stream")) return route.abort();
         if (pathname === thread + "/tasks" && request.method() === "GET") {
             if (revoked) return route.fulfill({ status: 404, json: { code: "AGENT_SESSION_NOT_FOUND" } });
+            if (searchParams.has("runId")) {
+                expect(searchParams.get("runId")).toBe(runId);
+                expect(searchParams.get("size")).toBe("1");
+                return rows(analyzing ? [analysisTask()] : created ? [task] : []);
+            }
+            if (searchParams.has("q")) {
+                queries.push(searchParams.get("q")!);
+                await new Promise((resolve) => setTimeout(resolve, 180));
+                return rows([]);
+            }
             return rows(analyzing ? [analysisTask(), task] : created ? [task] : []);
         }
         requests.push(pathname);
@@ -1528,6 +1587,14 @@ test("background following survives reopening and leaves the conversation and ru
     await report.getByRole("button", { name: "Follow in background" }).click();
     const tasks = page.getByRole("region", { name: "Background tasks" });
     await expect(tasks).toContainText("Following run");
+    const search = tasks.getByRole("searchbox");
+    await search.pressSequentially("sam", { delay: 35 });
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue("sam");
+    await expect.poll(() => queries.includes("sam")).toBe(true);
+    await expect(tasks).not.toContainText("Following run");
+    await expect(report.getByRole("button", { name: "Follow in background" })).toHaveCount(0);
+    await search.fill("");
     const mode = page.getByRole("combobox", { name: "Run follow-up" });
     await expect(mode).toHaveValue("AUTO");
     await mode.selectOption("SUBAGENT");
@@ -1546,7 +1613,7 @@ test("background following survives reopening and leaves the conversation and ru
         expectedProposalId: turn.id,
     });
     await choose(second.title);
-    await expect(tasks).toHaveCount(0);
+    await expect(tasks).not.toContainText(runId);
     await page.reload();
     await choose(first.title);
     await tasks.getByRole("button", { name: "Stop following" }).click();
@@ -1702,6 +1769,7 @@ test("dataset version choices ignore an earlier response after reselection or re
             .catch(() => {});
         if (id === "slow") delivered.resolve();
     });
+    await serveFormPages(page);
     await page.goto("/tests/interaction-fixture.html?binding-race");
     const output = page.getByLabel("Bound version");
     const select = async (id: string) => {
@@ -1839,6 +1907,7 @@ test("case binding choices use one raw editor source and directly request a sele
             },
         });
     });
+    await serveFormPages(page);
     await page.goto("/tests/interaction-fixture.html?binding-race&editor-choices");
     const select = page.getByRole("combobox", { name: /Insert binding/ }).first();
     await expect(select).toBeVisible({ timeout: 30000 });
@@ -1913,6 +1982,7 @@ test("step selectors retain an off-page value and scope late edits to the latest
             },
         });
     });
+    await serveFormPages(page);
     await page.goto("/tests/interaction-fixture.html?binding-race&scope");
     const active = page.getByRole("combobox", { name: /Action page/ }).last();
     await expect(active).toHaveText(/tab26/, { timeout: 30000 });
@@ -1980,6 +2050,7 @@ test("committed creates are closed after StrictMode, workspace A to B to A, and 
             json: { data: { items: [], page: 1, size: 25, total: 0, totalPages: 0, revision: 1 } },
         });
     });
+    await serveFormPages(page);
     await page.goto("/tests/interaction-fixture.html?binding-race&receipt");
     await expect.poll(() => pending.length).toBe(4);
     await page.getByRole("button", { name: "Workspace B" }).click();
@@ -2055,6 +2126,7 @@ test("sixty untouched steps issue no choice reads and a slow network default lea
         }
         return route.fulfill({ json: { data: { items: [], page: 1, size: 25, total: 0, totalPages: 0, revision } } });
     });
+    await serveFormPages(page);
     await page.goto("/tests/interaction-fixture.html?binding-race&scope&large");
     const path = page.locator('input[name="content.document.steps.0.path"]');
     await expect(path).toBeVisible({ timeout: 30000 });
@@ -2098,4 +2170,312 @@ test("sixty untouched steps issue no choice reads and a slow network default lea
     const pagesRead = reads.filter((u) => u.searchParams.get("choiceField") === "pages");
     expect(pagesRead.some((u) => u.searchParams.get("exactChoice") === "tab26")).toBe(true);
     expect(new Set(pagesRead.map((u) => u.searchParams.get("page")))).toEqual(new Set(["1", "3"]));
+    await page.keyboard.press("Escape");
+    const steps = page.getByRole("heading", { name: "Steps", exact: true }).locator("..");
+    await steps.getByRole("searchbox", { name: "Steps", exact: true }).fill("extra56");
+    await expect(steps.locator('input[name="content.document.steps.58.id"]')).toHaveValue("extra56");
+    await expect(steps.locator('input[name="content.document.steps.0.id"]')).toHaveCount(0);
+});
+
+for (const kind of ["legacy", "catalog"]) {
+    test("paged form keeps cross-page order and input identity for " + kind, async ({ page }) => {
+        await serveFormPages(page);
+        await page.goto("/tests/interaction-fixture.html?review-form=" + kind);
+        const section = page
+            .locator("section")
+            .filter({
+                has: page.getByRole("heading", {
+                    name: kind === "legacy" ? /Dataset rows|数据行/ : /Elements|页面元素/,
+                }),
+            })
+            .last();
+        const keys = section.locator('input[name$=".key"]');
+        await expect(keys).toHaveCount(25);
+        await section.getByRole("button", { name: /Move row 25 down|第 25 行下移/ }).click();
+        await expect(keys).toHaveCount(5);
+        await expect(keys.first()).toHaveValue("row_24");
+        await keys.first().press("Home");
+        await keys.first().pressSequentially("_xyz");
+        await expect(keys.first()).toHaveValue("_xyzrow_24");
+        await expect(keys.first()).toBeFocused();
+        const search = section.getByRole("searchbox").first();
+        await search.fill("row_29");
+        await expect(keys).toHaveCount(1);
+        await expect(keys.first()).toHaveValue("row_29");
+        await section
+            .getByRole("button", { name: /Remove|删除/ })
+            .first()
+            .click();
+        await expect(keys).toHaveCount(0);
+        await search.fill("");
+        await expect(keys.first()).toHaveValue("row_0");
+        await section
+            .getByRole("button", { name: /Add |添加/ })
+            .last()
+            .click();
+        await expect(keys).toHaveCount(5);
+        await expect(keys.last()).not.toHaveValue("row_28");
+    });
+}
+test("audit retains focus and report refresh loads only the selected case page", async ({ page }) => {
+    const queries: string[] = [],
+        pages: number[] = [];
+    let full = 0;
+    const report = {
+        run: { id: "sample", workspaceId: "bindings", state: "RUNNING", source: "MANUAL", createdAt: "2026" },
+        finishedCaseCount: 0,
+        statistics: { caseCount: 61, firstPassCount: 0, retryPassCount: 0, infrastructureErrorCount: 0 },
+        gateNow: { passed: false, reasons: [] },
+        gateAtExecution: { passed: false, reasons: [] },
+    };
+    await page.route("**/api/v1/workspaces/bindings/**", async (route) => {
+        const req = route.request(),
+            u = new URL(req.url());
+        if (u.pathname.endsWith("/report")) {
+            full++;
+            return route.abort();
+        }
+        if (u.pathname.endsWith("/report/header")) return route.fulfill({ json: { data: report } });
+        if (u.pathname.endsWith("/events/stream")) {
+            expect(req.postDataJSON()).toEqual({ projection: "header" });
+            return route.fulfill({
+                contentType: "text/event-stream",
+                body: "event: header\ndata: " + JSON.stringify(report) + "\n\n",
+            });
+        }
+        const n = Number(u.searchParams.get("page") ?? 1),
+            size = Number(u.searchParams.get("size") ?? 25);
+        if (u.pathname.endsWith("/audit")) {
+            queries.push(u.searchParams.get("q") ?? "");
+            await new Promise((resolve) => setTimeout(resolve, 250));
+        }
+        if (u.pathname.endsWith("/report/cases")) pages.push(n);
+        return route.fulfill({ json: { data: { items: [], page: n, size, total: 61, totalPages: 3 } } });
+    });
+    await page.goto("/tests/interaction-fixture.html?review-report");
+    const search = page.locator("details input[type=search]");
+    await search.pressSequentially("sam", { delay: 40 });
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue("sam");
+    await expect.poll(() => queries.includes("sam")).toBe(true);
+    const nav = page
+        .getByRole("navigation")
+        .filter({ has: page.getByRole("button", { name: "3", exact: true }) })
+        .last();
+    await nav.getByRole("button", { name: "3", exact: true }).click();
+    await expect.poll(() => pages.filter((n) => n === 3).length).toBeGreaterThan(1);
+    expect(full).toBe(0);
+});
+
+test("choice blur aborts its outstanding GET after the last shared observer leaves", async ({ page }) => {
+    const pending = Promise.withResolvers<void>();
+    let creates = 0;
+    await page.route("**/api/v1/workspaces/bindings/table-queries**", async (route) => {
+        if (route.request().method() === "DELETE") return route.fulfill({ status: 204 });
+        if (route.request().method() === "POST")
+            return route.fulfill({
+                json: { data: { id: "choice-" + ++creates, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } },
+            });
+        await pending.promise;
+        return route
+            .fulfill({ json: { data: { items: [], page: 1, size: 25, total: 0, totalPages: 0, revision: 1 } } })
+            .catch(() => {});
+    });
+    await page.addInitScript(() => {
+        const reads: AbortSignal[] = [];
+        Object.assign(window, { choiceReads: reads });
+        const original = window.fetch;
+        window.fetch = (input, init) => {
+            if (String(input).includes("choiceField=") && init?.signal) reads.push(init.signal);
+            return original(input, init);
+        };
+    });
+    await page.goto("/tests/interaction-fixture.html?blur-choice");
+    const statuses = () =>
+        page.evaluate(() => Reflect.get(window, "choiceReads").map((signal: AbortSignal) => signal.aborted));
+    const choice = page.getByRole("combobox", { name: "Parameter" });
+    await choice.focus();
+    await expect.poll(statuses).toEqual([false]);
+    await page.getByRole("button", { name: "Outside" }).focus();
+    await expect.poll(statuses).toEqual([true]);
+    await choice.focus();
+    await expect.poll(statuses).toEqual([true, false]);
+    await page.evaluate(() => Reflect.get(window, "choicePeer")(true));
+    await page.getByRole("button", { name: "Outside" }).focus();
+    await expect(choice).not.toBeFocused();
+    expect(await statuses()).toEqual([true, false]);
+    await page.evaluate(() => Reflect.get(window, "choicePeer")(false));
+    await expect.poll(statuses).toEqual([true, true]);
+    pending.resolve();
+});
+
+test("seventeen messages keep all thirty-four tables readable under the shared quota", async ({ page }) => {
+    const stored = new Map<string, unknown[]>();
+    let denied = 0,
+        peak = 0,
+        issued = 0;
+    await page.route("**/workspaces/bindings/table-queries**", async (route) => {
+        const req = route.request(),
+            url = new URL(req.url()),
+            id = url.pathname.split("/").at(-1)!;
+        if (req.method() === "POST") {
+            if (stored.size >= 32) {
+                denied++;
+                return route.fulfill({ status: 429, json: { code: "TABLE_QUERY_LIMIT" } });
+            }
+            const key = randomUUID();
+            stored.set(key, req.postDataJSON().rows);
+            issued++;
+            peak = Math.max(peak, stored.size);
+            return route.fulfill({ json: { data: { id: key, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } } });
+        }
+        if (req.method() === "DELETE") {
+            stored.delete(id);
+            return route.fulfill({ status: 204 });
+        }
+        const items = stored.get(id);
+        if (!items) return route.fulfill({ status: 404, json: { code: "TABLE_QUERY_NOT_FOUND" } });
+        return route.fulfill({ json: { data: { items, page: 1, size: 25, total: 1, totalPages: 1, revision: 1 } } });
+    });
+    await page.goto("/tests/interaction-fixture.html?many-tables");
+    await expect(page.getByRole("cell", { name: /^(first|second)-/ })).toHaveCount(34);
+    expect(denied).toBe(0);
+    expect(peak).toBeLessThanOrEqual(12);
+    expect(issued).toBeGreaterThanOrEqual(34);
+    await page.getByRole("button", { name: "Close conversation" }).click();
+    await expect.poll(() => stored.size).toBe(0);
+});
+
+test("version comparison reads only selected bodies and the selected version file page", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+    const bodies = new Set<string>(),
+        summaries: string[] = [],
+        filePages: number[] = [];
+    let full = 0;
+    await page.route("**/workspaces/bindings/**", async (route) => {
+        const u = new URL(route.request().url()),
+            send = (data: unknown) => route.fulfill({ json: { data } });
+        const headers = Array.from({ length: 4 }, (_, i) => ({
+            id: "v" + (i + 1),
+            versionNo: i + 1,
+            resourceId: "dataset",
+            resourceName: "Dataset",
+            resourceKey: "dataset",
+            kind: "DATASET",
+            sha256: String(i + 1).repeat(64),
+        }));
+        const body = u.pathname.match(/\/versions\/(v[1-4])$/);
+        if (body) {
+            const entry = headers.find((h) => h.id === body[1])!;
+            bodies.add(entry.id);
+            return send({
+                ...entry,
+                content: {
+                    kind: "DATASET",
+                    document: {
+                        schemaVersion: "1.0",
+                        columns: { label: "string" },
+                        rows: [{ key: "row", values: { label: entry.id } }],
+                    },
+                },
+            });
+        }
+        if (u.pathname.endsWith("/resource-version-options")) {
+            summaries.push(u.searchParams.get("resourceId") ?? "");
+            return send({ items: headers, page: 1, size: 25, total: 4, totalPages: 1 });
+        }
+        if (u.pathname.endsWith("/compiled-source/files")) {
+            const n = Number(u.searchParams.get("page") ?? 1);
+            filePages.push(n);
+            return send({
+                descriptorSha256: "f".repeat(64),
+                page: n,
+                size: 25,
+                total: 56,
+                totalPages: 3,
+                items: [{ path: "case" + n + ".ts", sha256: "a".repeat(64), sizeBytes: 2 }],
+            });
+        }
+        full++;
+        return route.abort();
+    });
+    await page.goto("/tests/interaction-fixture.html?review-versions");
+    await expect(page.getByRole("combobox", { name: "Base version" })).toContainText("v4");
+    await page.getByRole("combobox", { name: "Compare with" }).click();
+    await page.getByRole("option", { name: "v2", exact: true }).click();
+    await expect.poll(() => [...bodies].sort()).toEqual(["v2", "v4"]);
+    await page
+        .getByRole("navigation", { name: "Retained file" })
+        .getByRole("button", { name: "3", exact: true })
+        .click();
+    await expect.poll(() => filePages.includes(3)).toBe(true);
+    expect(summaries.length).toBeGreaterThan(0);
+    expect(summaries.every((id) => id === "dataset")).toBe(true);
+    expect(full).toBe(0);
+});
+
+test("paging and searching a stable input do not serialize every source row again", async ({ page }) => {
+    await serveFormPages(page);
+    await page.goto("/tests/interaction-fixture.html?memo-table");
+    const visible = page.getByLabel("Visible rows"),
+        count = page.getByLabel("Serialized terms");
+    await expect(visible).toContainText("row24");
+    const first = await count.textContent();
+    expect(Number(first)).toBeGreaterThanOrEqual(75);
+    await page.getByRole("navigation", { name: "Memo rows" }).getByRole("button", { name: "3", exact: true }).click();
+    await expect(visible).toContainText("row74");
+    await page.getByRole("searchbox", { name: "Memo rows" }).fill("row71");
+    await expect(visible).toHaveText("row71");
+    await expect(count).toHaveText(first!);
+});
+
+test("masked sample pages reuse one preview receipt and release it when closed", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+    let starts = 0,
+        closes = 0;
+    const reads: string[] = [];
+    const id = randomUUID(),
+        expiresAt = "2099-01-01T00:00:00Z";
+    await page.route("**/workspaces/bindings/**", async (route) => {
+        const req = route.request(),
+            url = new URL(req.url()),
+            send = (data: unknown) => route.fulfill({ json: { data } });
+        if (url.pathname.endsWith("/http-preview")) {
+            const body = req.postDataJSON(),
+                query = body.samplePage;
+            if (!query.id) {
+                starts++;
+                return send({ rowCount: 12, context: { id, revision: 1, expiresAt } });
+            }
+            expect(query.id).toBe(id);
+            expect(query.revision).toBe(1);
+            reads.push(query.q ?? "");
+            return send({
+                page: 1,
+                size: 25,
+                total: 10,
+                totalPages: 1,
+                revision: 1,
+                items: Array.from({ length: 10 }, (_, i) => ({ id: String(i), value: { fields: ["label"] } })),
+            });
+        }
+        if (req.method() === "DELETE") {
+            if (url.pathname.endsWith("/" + id)) closes++;
+            return route.fulfill({ status: 204 });
+        }
+        if (req.method() === "POST") return send({ id: randomUUID(), revision: 1, expiresAt });
+        return send({ page: 1, size: 25, total: 0, totalPages: 0, items: [], revision: 1 });
+    });
+    await page.goto("/tests/interaction-fixture.html?sample");
+    await page.getByRole("button", { name: "Preview mapped rows" }).click();
+    const dialog = page.getByRole("dialog", { name: "Operation succeeded" });
+    await expect(dialog).toContainText("Mapped rows · 12");
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(page.getByRole("listitem").filter({ hasText: "label" })).toHaveCount(10);
+    await page.getByRole("searchbox", { name: "Masked preview" }).fill("lab");
+    await expect.poll(() => reads.includes("lab")).toBe(true);
+    await page.getByRole("button", { name: "Close", exact: true }).click();
+    await expect.poll(() => closes).toBe(1);
+    await expect(page.getByRole("searchbox", { name: "Masked preview" })).toHaveCount(0);
+    expect(starts).toBe(1);
 });

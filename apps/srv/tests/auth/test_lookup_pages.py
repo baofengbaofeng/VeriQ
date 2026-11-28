@@ -67,6 +67,19 @@ async def test_version_options_direct_page_and_selected_content(site):
                     published_at=now(),
                 )
             )
+    # 四份合法正文合计超过桌面 32 MiB 响应预算；一次只能请求一个明确选择的正文。
+    large = {
+        "kind": "DATASET",
+        "document": {
+            "schemaVersion": "1.0",
+            "columns": {"value": "string"},
+            "rows": [{"key": "one", "values": {"value": "a" * (9 * 1024 * 1024)}}],
+        },
+    }
+    for identifier in ids[:4]:
+        async with db.sessions.begin() as writer:
+            version = await writer.get(ResourceVersion, identifier)
+            version.document_json = large
     base = f"/api/v1/workspaces/{workspace}/resource-version-options"
     response = await client.get(base, params={"page": 3, "size": 10, "kind": "DATASET"})
     assert response.status_code == 200, response.text
@@ -75,6 +88,24 @@ async def test_version_options_direct_page_and_selected_content(site):
     assert [row["id"] for row in data["items"]] == ids[20:30]
     assert all("content" not in row for row in data["items"])
     assert data["items"][0]["resourceName"] == "Lookup dataset"
+    for page in (1, 2):
+        headers = await client.get(
+            base, params={"resourceId": resource_id, "page": page, "size": 2}
+        )
+        assert all(len(item["sha256"]) == 64 for item in headers.json()["data"]["items"])
+        assert (
+            len(headers.content) < 4096
+            and [r["id"] for r in headers.json()["data"]["items"]] == ids[(page - 1) * 2 : page * 2]
+        )
+    for identifier in (ids[0], ids[3]):
+        body = await client.get(
+            f"/api/v1/workspaces/{workspace}/resources/{resource_id}/versions/{identifier}"
+        )
+        assert body.status_code == 200 and body.json()["data"]["content"] == large
+
+    assert (await client.get(base, params={"resourceId": str(uuid4())})).json()["data"][
+        "total"
+    ] == 0
     selected = await client.get(base + "/" + ids[-1])
     assert selected.status_code == 200, selected.text
     assert selected.json()["data"]["content"] == content
@@ -215,6 +246,11 @@ async def test_report_cases_direct_page_and_search_preserve_expiry(site):
         )
         ids = [case.id for case in cases]
     base = f"/api/v1/workspaces/{workspace}/runs/{run_id}/report/cases"
+    head = await client.get(base.removesuffix("/cases") + "/header")
+    assert head.status_code == 200, head.text
+    assert "cases" not in head.json()["data"]
+    assert head.json()["data"]["statistics"]["caseCount"] == 31
+    assert head.json()["data"]["finishedCaseCount"] == 0
     response = await client.get(base, params={"page": 3, "size": 10})
     assert response.status_code == 200, response.text
     data = response.json()["data"]

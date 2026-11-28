@@ -208,7 +208,10 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
     }, []);
 
     const environment = usePinnedVersion(services.resources, workspaceId, draft.environmentVersionId).data;
-    const roles = environment?.content.kind === "ENVIRONMENT" ? environment.content.document.roles : [];
+    const roles = useMemo(
+        () => (environment?.content.kind === "ENVIRONMENT" ? environment.content.document.roles : []),
+        [environment],
+    );
     const selectedCatalog = usePinnedVersion(services.resources, workspaceId, draft.catalogVersionId).data;
     const catalog = useMemo(
         () =>
@@ -219,13 +222,13 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
     );
     const selectedDataset = usePinnedVersion(services.resources, workspaceId, draft.datasetVersionId).data;
     const dataset = selectedDataset?.content.kind === "DATASET" ? selectedDataset.content.document : undefined;
-    const rowKeys = staticRowKeys(dataset);
+    const rowKeys = useMemo(() => staticRowKeys(dataset), [dataset]);
     const rowChoices = useWorkingChoices(
-        rowKeys.map((id) => ({ id, label: id })),
+        useMemo(() => rowKeys.map((id) => ({ id, label: id })), [rowKeys]),
         rowKeys.length > 0,
     );
     const roleChoices = useWorkingChoices(
-        roles.map(({ roleKey: id }) => ({ id, label: id })),
+        useMemo(() => roles.map(({ roleKey: id }) => ({ id, label: id })), [roles]),
         roles.length > 0,
     );
     const runtimeId = runtimeSelection.data?.status !== "REVOKED" ? runtimeSelection.data?.id : undefined;
@@ -782,36 +785,50 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
     };
 
     const checkpoints = useWorkingChoices(
-        draft.steps.map(({ step, note, disabled }, index) => ({
-            id: step.id,
-            label: [index + 1, step.action, note].filter(Boolean).join(" · "),
-            disabled: !!disabled,
-        })),
+        useMemo(
+            () =>
+                draft.steps.map(({ step, note, disabled }, index) => ({
+                    id: step.id,
+                    label: [index + 1, step.action, note].filter(Boolean).join(" · "),
+                    disabled: !!disabled,
+                })),
+            [draft.steps],
+        ),
         draft.kind === "WRITE",
     );
     const annotationRows = useWorkingChoices(
-        draft.annotations.map((entry) => ({
-            id: entry.id,
-            label: entry.candidates.map((item) => locatorLabel(item.locator)).join(" "),
-        })),
+        useMemo(
+            () =>
+                draft.annotations.map((entry) => ({
+                    id: entry.id,
+                    label: entry.candidates.map((item) => locatorLabel(item.locator)).join(" "),
+                })),
+            [draft.annotations],
+        ),
         draft.annotations.length > 0,
     );
     const proposalRows = useWorkingChoices(
-        draft.proposals.map((entry) => ({ id: entry.key, label: locatorLabel(entry.locator) })),
+        useMemo(
+            () => draft.proposals.map((entry) => ({ id: entry.key, label: locatorLabel(entry.locator) })),
+            [draft.proposals],
+        ),
         draft.proposals.length > 0,
     );
-    const bindingEntries = Object.entries(draft.datasetBindings);
+    const bindingEntries = useMemo(() => Object.entries(draft.datasetBindings), [draft.datasetBindings]);
     const bindingRows = useWorkingChoices(
-        bindingEntries.map(([id, label]) => ({ id, label })),
+        useMemo(() => bindingEntries.map(([id, label]) => ({ id, label })), [bindingEntries]),
         bindingEntries.length > 0,
     );
-    const messages = [
-        ...new Set(
-            build.diagnostics.map(({ code, stepId, detail }) => [code, stepId, detail].filter(Boolean).join(" · ")),
-        ),
-    ];
+    const messages = useMemo(
+        () => [
+            ...new Set(
+                build.diagnostics.map(({ code, stepId, detail }) => [code, stepId, detail].filter(Boolean).join(" · ")),
+            ),
+        ],
+        [build.diagnostics],
+    );
     const diagnosticRows = useWorkingChoices(
-        messages.map((label, index) => ({ id: String(index), label })),
+        useMemo(() => messages.map((label, index) => ({ id: String(index), label })), [messages]),
         messages.length > 0,
     );
     const panels: Record<WorkbenchTab, ReactNode> = {

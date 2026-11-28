@@ -110,6 +110,34 @@ test("installed resource queries return current page headers and fetch only the 
         query: { excludeArchived: true },
     }) as typeof page;
     assert.equal(filtered.total, 20);
+    const resourceId = resources[1]!.id,
+        versionId = versions[1]!.id;
+    const scoped = queryResources(source, { collection: "versionOptions", query: { resourceId } }) as typeof page;
+    assert.equal(scoped.total, 1);
+    const files = Array.from({ length: 32 }, (_, i) => ({
+        path: "cases/" + String(i).padStart(2, "0") + ".test.ts",
+        sizeBytes: 3,
+        sha256: "a".repeat(64),
+    }));
+    const installed = { ...source, sourceFiles: { [versionId]: { descriptorSha256: "b".repeat(64), files } } };
+    const filePage = queryResources(installed, {
+        collection: "sourcePage",
+        resourceId,
+        versionId,
+        query: { page: 3, size: 13, q: "CASES" },
+    }) as typeof page;
+    assert.deepEqual(filePage.items, files.slice(26));
+    const exact = queryResources(installed, {
+        collection: "sourcePage",
+        resourceId,
+        versionId,
+        query: { exactPath: files[29]!.path },
+    }) as typeof page;
+    assert.deepEqual(exact.items, [files[29]]);
+    assert.throws(
+        () => queryResources(installed, { collection: "sourcePage", resourceId: resources[0]!.id, versionId }),
+        /NOT_FOUND/,
+    );
     const selected = queryResources(source, { collection: "versionOption", versionId: versions[1]!.id });
     assert.deepEqual((selected as (typeof versions)[number]).content, versions[1]!.content);
     assert.throws(

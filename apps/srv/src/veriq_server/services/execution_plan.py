@@ -5,7 +5,7 @@
 from hashlib import sha256
 from typing import Any, Literal, TypedDict
 from uuid import uuid4
-from sqlalchemy import select
+from sqlalchemy import JSON, String, cast, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth.authorization import Permission, WorkspaceScope
 from ..contracts import canonical_bytes
@@ -92,7 +92,12 @@ class ExecutionPlanService:
         return plan
 
     async def write(
-        self, workspace_id: str, data: dict[str, Any], plan_id: str | None = None
+        self,
+        workspace_id: str,
+        data: dict[str, Any],
+        plan_id: str | None = None,
+        *,
+        resolve: bool = False,
     ) -> ExecutionPlan:
         """管理写入验证真实已发布套件和环境、当前设备派发权与角色集合，更新以修订号防止覆盖并保留原序号；
         计划只能引用本空间资源，变量和值会随触发复制到不可变运行快照。
@@ -130,6 +135,22 @@ class ExecutionPlanService:
                 self.actor, workspace_id, runtime_id
             )
         selection = {k: v for k, v in data.items() if k not in {"name", "revision"}}
+        if resolve:
+            # 安装锁内精确比较 MySQL JSON 值，忽略对象键顺序并保留数组顺序和类型。
+            existing = await self.session.scalar(
+                select(ExecutionPlan)
+                .where(
+                    ExecutionPlan.workspace_id == workspace_id,
+                    ExecutionPlan.archived.is_(False),
+                    func.binary(ExecutionPlan.name) == data["name"].encode(),
+                    ExecutionPlan.selection
+                    == cast(literal(canonical_bytes(selection).decode(), String()), JSON),
+                )
+                .order_by(ExecutionPlan.id)
+                .limit(1)
+            )
+            if existing:
+                return existing
         if plan:
             plan.name, plan.selection, plan.revision = data["name"], selection, plan.revision + 1
         else:

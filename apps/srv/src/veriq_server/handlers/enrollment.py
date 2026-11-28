@@ -103,7 +103,7 @@ class DeviceAPI(API):
         """
         if self.action != "device-info":
             raise Problem(405, "METHOD_NOT_ALLOWED", "Method not allowed")
-        async with self.db.page_sessions.begin() as session:
+        async with self.db.sessions.begin() as session:
             await lock_installation(session)
             service = RuntimeService(session)
             runtime, binding, _ = await service.require_device(

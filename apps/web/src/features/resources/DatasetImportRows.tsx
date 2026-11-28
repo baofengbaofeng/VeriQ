@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useMemo, useId, useRef, useState } from "react";
 import { Button, Section } from "@veriq/ui";
 import type { DataRowV2, DatasetV2 } from "@veriq/contracts";
 import { Select, SelectItem } from "../../components/Select";
@@ -22,7 +22,7 @@ const importSizeMiB = datasetImportLimit / (1024 * 1024);
  * 导入记录预览与数据集工作副本使用相同的后端查询协议，翻页和搜索只改变当前查询页，不应用导入或保存永久草稿。
  */
 function ImportRowPreview({ rows, allowTableExport }: { rows: DataRowV2[]; allowTableExport: boolean }) {
-    const indexed = rows.map((row, index) => ({ row, index }));
+    const indexed = useMemo(() => rows.map((row, index) => ({ row, index })), [rows]);
     const state = useTemporaryTable(indexed, { kind: "DATASET_ROWS" });
     return (
         <DataTable
@@ -80,9 +80,14 @@ function ImportModelPreview({
     allowTableExport: boolean;
     hideEmptyMapping: boolean;
 }) {
-    const known = (column: (typeof plan.columns)[number]) =>
-        column.header === column.field && Object.hasOwn(currentFields, column.field);
-    const columns = plan.columns.map((column) => ({ ...column, _known: known(column) }));
+    const columns = useMemo(
+        () =>
+            plan.columns.map((column) => ({
+                ...column,
+                _known: column.header === column.field && Object.hasOwn(currentFields, column.field),
+            })),
+        [plan.columns, currentFields],
+    );
     const state = useTemporaryTable(columns, { kind: "IMPORT_MAPPING" });
     const view = state.view;
     return (

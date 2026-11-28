@@ -46,6 +46,7 @@ export type ResourceVersionDetail = S["ResourceVersionSelectionDTO"];
  * 摘要。
  */
 export type SourceFiles = S["CompiledSourceDTO"];
+type SourcePage = Page<FileEntry> & { descriptorSha256: string };
 /**
  * 编辑器可依赖的唯一资源接口；传输、凭证与签名快照信任由宿主实现。readOnly 由实现类固定；readOnly 标志由 Cloud/Local
  * 实现类写死。readOnly=true 时禁止
@@ -56,7 +57,7 @@ export interface ResourceAdapter {
     readonly temporaryTables?: TemporaryTableTransport;
     resource(id: string, signal?: AbortSignal): Promise<Resource>;
     versionOptions(
-        options: PageQuery & { kind?: ResourceKind; excludeArchived?: boolean },
+        options: PageQuery & { kind?: ResourceKind; excludeArchived?: boolean; resourceId?: string },
         signal?: AbortSignal,
     ): Promise<Page<ResourceVersionOption>>;
     versionOption(id: string, signal?: AbortSignal): Promise<ResourceVersionDetail>;
@@ -65,6 +66,12 @@ export interface ResourceAdapter {
     version(resourceId: string, versionId: string, signal?: AbortSignal): Promise<Version>;
     versions(resourceId: string, options?: PageQuery, signal?: AbortSignal): Promise<Page<Version>>;
     dependents(resourceId: string, options?: PageQuery, signal?: AbortSignal): Promise<Page<Resource>>;
+    sourcePage(
+        resourceId: string,
+        versionId: string,
+        query: PageQuery & { exactPath?: string },
+        signal?: AbortSignal,
+    ): Promise<SourcePage>;
     sourceFiles(resourceId: string, versionId: string, signal?: AbortSignal): Promise<SourceFiles>;
     source(resourceId: string, versionId: string, file: FileEntry, signal?: AbortSignal): Promise<string>;
     listDatasetCopySources(
@@ -108,7 +115,10 @@ export class CloudResourceAdapter implements ResourceAdapter {
      * 独立详情按固定工作区读取指定资源头，不依赖列表页内存或分页结果，归属仍由服务端按成员身份核对。
      */
     resource = (id: string, signal?: AbortSignal) => request<Resource>(this.base(id), "GET", undefined, signal);
-    versionOptions = (options: PageQuery & { kind?: ResourceKind; excludeArchived?: boolean }, signal?: AbortSignal) =>
+    versionOptions = (
+        options: PageQuery & { kind?: ResourceKind; excludeArchived?: boolean; resourceId?: string },
+        signal?: AbortSignal,
+    ) =>
         request<Page<ResourceVersionOption>>(
             `/workspaces/${this.workspaceId}/resource-version-options` + pageQueryString(options),
             "GET",
@@ -129,6 +139,17 @@ export class CloudResourceAdapter implements ResourceAdapter {
         request<Page<Version>>(this.base(id) + "/versions" + pageQueryString(options), "GET", undefined, signal);
     dependents = (id: string, options?: PageQuery, signal?: AbortSignal) =>
         request<Page<Resource>>(this.base(id) + "/dependents" + pageQueryString(options), "GET", undefined, signal);
+    sourcePage: ResourceAdapter["sourcePage"] = (id, versionId, options, signal) =>
+        request(
+            this.base(id) +
+                "/versions/" +
+                encodeURIComponent(versionId) +
+                "/compiled-source/files" +
+                pageQueryString(options),
+            "GET",
+            undefined,
+            signal,
+        );
     sourceFiles = (id: string, versionId: string, signal?: AbortSignal) =>
         request<SourceFiles>(
             this.base(id) + "/versions/" + encodeURIComponent(versionId) + "/compiled-source",
@@ -224,7 +245,7 @@ export class LocalResourceAdapter implements ResourceAdapter {
         snapshot: LocalResourceSnapshot,
         private readonly host?: Pick<
             ResourceAdapter,
-            "list" | "versions" | "dependents" | "versionOptions" | "versionOption"
+            "list" | "versions" | "dependents" | "versionOptions" | "versionOption" | "sourcePage"
         >,
         readonly temporaryTables: TemporaryTableTransport = unavailableLocalTables,
     ) {
@@ -284,6 +305,7 @@ export class LocalResourceAdapter implements ResourceAdapter {
             documentHash: v.sha256,
         };
     };
+    sourcePage: ResourceAdapter["sourcePage"] = (...args) => this.requireHost().sourcePage(...args);
     sourceFiles = async (id: string, version: string, signal?: AbortSignal) => {
         this.check(signal);
         this.requireVersion(id, version);

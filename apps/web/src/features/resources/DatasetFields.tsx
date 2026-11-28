@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useCallback, useId, useMemo, useState, type ReactNode } from "react";
 import { Button, Section } from "@veriq/ui";
 import {
     accepts,
@@ -19,6 +19,7 @@ import { usePrimitiveRows } from "./row-identity";
 import { formJson } from "./dataset-import";
 import { ImportRows } from "./DatasetImportRows";
 
+const fieldKey = ([key]: [string, DataFieldV2]) => key;
 const initialValues: Record<DataFieldV2["type"], JsonValue> = {
     string: "",
     number: 0,
@@ -118,8 +119,8 @@ export function DatasetFields({
         if (!readOnly) set("content.document", formJson({ ...dataset, fields, source: { kind: "STATIC", rows } }));
     };
     const rows = dataset.source.rows;
-    const entries = Object.entries(dataset.fields);
-    const fieldState = useTemporaryTable(entries, { kind: "DATASET_FIELDS", rowId: ([key]) => key });
+    const entries = useMemo(() => Object.entries(dataset.fields), [dataset.fields]);
+    const fieldState = useTemporaryTable(entries, { kind: "DATASET_FIELDS", rowId: fieldKey });
     const fieldView = fieldState.view;
     const visibleFields = fieldView.rows;
     function rename(old: string, next: string) {
@@ -315,17 +316,18 @@ function DatasetRows({
         ids = usePrimitiveRows(rows.length);
     const parents = useId();
     // 翻页和筛选只改变可见位置，编辑、删除和树节点重命名仍须使用原始数组索引及持久的组件身份。
-    const indexedRows = rows.map((row, index) => ({ row, index }));
+    const indexedRows = useMemo(() => rows.map((row, index) => ({ row, index })), [rows]);
+    const rowId = useCallback(({ index }: { index: number }) => ids.keys[index] ?? String(index), [ids.keys]);
     const state = useTemporaryTable(indexedRows, {
         kind: "DATASET_ROWS",
-        rowId: ({ index }) => ids.keys[index] ?? String(index),
+        rowId,
     });
     const view = state.view;
     const tree = dataset.shape === "TREE";
     const parentState = useTemporaryTable(indexedRows, {
         kind: "DATASET_ROWS",
         enabled: tree,
-        rowId: ({ index }) => ids.keys[index] ?? String(index),
+        rowId,
     });
     const title = tx("数据行 / Dataset rows");
     const exportColumns: TableExportColumn<(typeof indexedRows)[number]>[] = [

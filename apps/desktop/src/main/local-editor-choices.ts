@@ -9,7 +9,11 @@ import type { TablePageQuery } from "../shared/local-query";
 type Choice = { id: string; category: string; step: number; value: string; term: string };
 export function projectEditorChoices(input: { id: string; value: unknown }[], capacity: number) {
     if (input.length !== 1 || input[0]?.id !== "editor") throw new Error("INVALID_CHOICE_SOURCE");
-    const source = object(input[0].value, ["fields", "variables", "steps"]);
+    const raw = object(input[0].value);
+    const parameters = Object.hasOwn(raw, "parameters") ? object(object(raw, ["parameters"]).parameters) : {};
+    const source = Object.hasOwn(raw, "parameters")
+        ? { fields: {}, variables: {}, steps: [] }
+        : object(raw, ["fields", "variables", "steps"]);
     if (!Array.isArray(source.steps)) throw new Error("INVALID_CHOICE_SOURCE");
     const rows: Choice[] = [],
         seen = new Set<string>();
@@ -26,6 +30,7 @@ export function projectEditorChoices(input: { id: string; value: unknown }[], ca
         seen.add(id);
         rows.push({ id, category, step, value, term });
     }
+    for (const name of Object.keys(parameters)) add("parameters", -1, name);
     for (const [key, prefix] of [
         ["fields", "data"],
         ["variables", "vars"],
@@ -59,10 +64,18 @@ export function pageEditorChoices(
     const { choiceField: field, stepIndex: index, exactChoice: exact } = options;
     if (
         !field ||
-        !["bindings", "checkpoints", "pages", "afterPages", "network", "requests", "responses", "sources"].includes(
-            field,
-        ) ||
-        (field === "bindings" || field === "checkpoints") !== (index === undefined) ||
+        ![
+            "parameters",
+            "bindings",
+            "checkpoints",
+            "pages",
+            "afterPages",
+            "network",
+            "requests",
+            "responses",
+            "sources",
+        ].includes(field) ||
+        ["parameters", "bindings", "checkpoints"].includes(field) !== (index === undefined) ||
         (index !== undefined &&
             (!Number.isSafeInteger(index) || index < 0 || index > 500000 || index >= source.stepCount)) ||
         (exact !== undefined && (typeof exact !== "string" || !exact || exact.length > 65535))

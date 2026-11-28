@@ -132,7 +132,7 @@ test("same-page notification navigation restores focus to the bell", async ({ pa
         readAt: null,
     };
     await page.route(`**/api/v1/workspaces/${workspace.id}`, (route) => route.fulfill({ json: { data: workspace } }));
-    await page.route(`**/api/v1/workspaces/${workspace.id}/runs/*/report`, (route) =>
+    await page.route(`**/api/v1/workspaces/${workspace.id}/runs/*/report/header`, (route) =>
         route.fulfill({ status: 404, json: { code: "REPORT_NOT_FOUND", message: "No report in the focus fixture" } }),
     );
     await page.route("**/api/v1/notifications?*", (route) =>

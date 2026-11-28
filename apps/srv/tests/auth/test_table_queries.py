@@ -358,3 +358,26 @@ async def test_editor_choices_scopes_page_and_revision(site):
     assert (
         await client.get(foreign, params={"revision": 2, "choiceField": "bindings"})
     ).status_code == 404
+
+
+async def test_http_parameter_declarations_and_form_rows_use_revision_pages(site):
+    """HTTP 参数引用必须能按当前私有修订精确找到页外名称，通用表单投影只允许业务标识和搜索字段。"""
+    client, _ = site
+    base, _, _ = await _context(client)
+    names = {f"parameter_{i}": "string" for i in range(35)}
+    payload = {"kind": "EDITOR_CHOICES", "rows": [{"id": "editor", "value": {"parameters": names}}]}
+    created = await client.post(base, json=payload)
+    path = base + "/" + created.json()["data"]["id"]
+    params = {"choiceField": "parameters", "revision": 1}
+    page = (await client.get(path, params={**params, "page": 2})).json()["data"]
+    assert page["total"] == 35 and len(page["items"]) == 10
+    found = (await client.get(path, params={**params, "exactChoice": "parameter_30"})).json()[
+        "data"
+    ]
+    assert [r["value"] for r in found["items"]] == ["parameter_30"]
+    rows = [{"id": str(i), "value": {"index": i, "terms": [name]}} for i, name in enumerate(names)]
+    form = await client.post(base, json={"kind": "FORM_ROWS", "rows": rows})
+    result = await client.get(
+        base + "/" + form.json()["data"]["id"], params={"revision": 1, "q": "parameter_30"}
+    )
+    assert result.json()["data"]["items"] == [rows[30]]

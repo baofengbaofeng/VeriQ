@@ -92,6 +92,22 @@ test("Electron local-table IPC pages a preview without cloud transport", { timeo
                     }) as Promise<{ total: number; items: { value: string }[] }>,
             ),
         );
+        const parameters = Object.fromEntries(Array.from({ length: 56 }, (_, i) => ["param" + i, "string"]));
+        const declarations = (await window.veriq.localTable({
+            workspaceId,
+            action: "create",
+            kind: "EDITOR_CHOICES",
+            rows: [{ id: "editor", value: { parameters } }],
+        })) as { id: string; revision: number };
+        const selected = (await window.veriq.localTable({
+            workspaceId,
+            action: "query",
+            id: declarations.id,
+            revision: declarations.revision,
+            query: { choiceField: "parameters", exactChoice: "param55", size: 1 },
+        })) as { items: { value: string }[] };
+        if (selected.items[0]?.value !== "param55") throw Error("Parameter exact lookup failed");
+        await window.veriq.localTable({ workspaceId, action: "close", id: declarations.id });
         let invalid = "";
         try {
             await window.veriq.localTable({

@@ -55,7 +55,7 @@ interface WorkspaceProps {
     owner: string;
     adapter: CloudAgentAdapter;
     providers: Pick<AiAdapter, "providers" | "provider">;
-    reports: Pick<ReportAdapter, "report" | "subscribe">;
+    reports: Pick<ReportAdapter, "header" | "subscribeHeader">;
     parentSignal?: AbortSignal;
     navigate: ReportNavigation;
     formLauncher?: FormLauncher;

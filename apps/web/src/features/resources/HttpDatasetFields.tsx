@@ -2,20 +2,40 @@
  * HTTP 数据集编辑器只处理声明、凭证引用和脱敏的预览结果；浏览器不参与出站签名、目标解析或原始响应读取。
  */
 import { ResourceSelectField, ResourceSelectItem } from "./ResourceSelect";
-import { useEffect, useRef, useState } from "react";
-import { useFieldArray } from "react-hook-form";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CollectionControls, useCollectionPage } from "../../collection-page";
+import { EditorChoices } from "./editor-choices";
+import {
+    useTemporaryTable,
+    TemporaryTableStatus,
+    useTemporaryTableTransport,
+    type TemporaryContext,
+} from "../../temporary-table";
 import type { DatasetHttpSource, DatasetV2, PlatformComponents, JsonValue } from "@veriq/contracts";
 import { Button, Section } from "@veriq/ui";
 import { ApiError } from "../../api";
 import { tx } from "../../locale";
 import { useOperationFeedback } from "../../operation-feedback";
-import { Field, JsonField, JsonValueControl, TypeMap, useSet } from "./fields";
+import { Field, JsonField, JsonValueControl, List, TypeMap, useSet } from "./fields";
 
 type Api = PlatformComponents["schemas"];
+const defaults: Record<string, JsonValue> = {
+    string: "",
+    number: 0,
+    integer: 0,
+    null: null,
+    object: {},
+    array: [],
+    boolean: false,
+};
+
 /**
  * 预览回调由当前资源页绑定 Workspace、资源和取消信号，组件仅提交可公开的声明与本次输入。
  */
-export type HttpPreview = (data: Api["HttpDatasetPreviewRequest"]) => Promise<Api["HttpDatasetPreviewResult"]>;
+export type HttpPreview = (
+    data: Api["HttpDatasetPreviewRequest"],
+    signal?: AbortSignal,
+) => Promise<Api["HttpDatasetPreviewResult"]>;
 
 /**
  * 新建 HTTP 草稿时保留明确的未绑定状态，编辑者可以先配置映射与请求，再选目标工作区的连接及身份。
@@ -66,20 +86,44 @@ export function HttpDatasetFields({
     const [busy, setBusy] = useState(false);
     const { showPending } = useOperationFeedback();
     const active = useRef<{ baseline: string; pending: ReturnType<typeof showPending> } | null>(null);
-    const defaults: Record<string, JsonValue> = {
-        string: "",
-        number: 0,
-        integer: 0,
-        null: null,
-        object: {},
-        array: [],
-        boolean: false,
-    };
-    const arguments_ = Object.fromEntries(
-        Object.entries(source.parameters).map(([k, type]) => [k, Object.hasOwn(args, k) ? args[k] : defaults[type]]),
-    ) as Record<string, JsonValue>;
-    const parameters = Object.keys(source.parameters);
-    const baseline = JSON.stringify([dataset, arguments_, at, expected]);
+    const arguments_ = useMemo(
+        () =>
+            Object.fromEntries(
+                Object.entries(source.parameters).map(([k, type]) => [
+                    k,
+                    Object.hasOwn(args, k) ? args[k] : defaults[type],
+                ]),
+            ) as Record<string, JsonValue>,
+        [source.parameters, args],
+    );
+    const declarations = useMemo(() => JSON.stringify({ parameters: source.parameters }), [source.parameters]);
+    const parameterRows = useMemo(
+        () => Object.keys(source.parameters).map((id) => ({ id, terms: [id] })),
+        [source.parameters],
+    );
+    const parameterPage = useTemporaryTable(parameterRows, {
+        kind: "FORM_ROWS",
+        rowId: parameterId,
+        enabled: !!preview,
+    });
+    const transport = useTemporaryTableTransport();
+    const [receipt, setReceipt] = useState<{ context: TemporaryContext; rowCount: number; baseline: string }>();
+
+    const baseline = useMemo(
+        () => JSON.stringify([dataset, arguments_, at, expected]),
+        [dataset, arguments_, at, expected],
+    );
+    const owner = useMemo(
+        () => ({ active: true, baseline, transport, context: undefined as TemporaryContext | undefined }),
+        [baseline, transport],
+    );
+    useEffect(() => {
+        owner.active = true;
+        return () => {
+            owner.active = false;
+            if (owner.context) void owner.transport?.close(owner.context.id).catch(() => {});
+        };
+    }, [owner]);
     // 只有当前声明及预览参数可以更新反馈，切换草稿、移除表单或修改请求都使原来打开的等待状态失效。
     useEffect(() => {
         if (active.current && active.current.baseline !== baseline) active.current.pending.dismiss();
@@ -104,22 +148,35 @@ export function HttpDatasetFields({
               : "JSON";
     async function run(verify: boolean, trigger: HTMLButtonElement) {
         if (!preview || active.current) return;
-        const pending = showPending(tx(verify ? "Verify signature" : "Preview mapped rows"), { trigger, onClose() {} });
+        let dismissed = false;
+        const pending = showPending(tx(verify ? "Verify signature" : "Preview mapped rows"), {
+            trigger,
+            onClose() {
+                dismissed = true;
+            },
+        });
         active.current = { pending, baseline };
         setBusy(true);
         try {
             const result = await preview({
                 document: dataset,
                 arguments: arguments_,
-                ...(verify ? { verifySignature: { at, expected } } : {}),
+                ...(verify ? { verifySignature: { at, expected } } : { samplePage: {} }),
             });
+            if ("context" in result) {
+                if (!owner.active || dismissed) {
+                    await transport?.close(result.context.id);
+                    return;
+                }
+                const previous = owner.context;
+                owner.context = result.context;
+                setReceipt({ ...result, baseline });
+                if (previous) void transport?.close(previous.id).catch(() => {});
+            }
             const text =
                 "signatureMatches" in result
                     ? tx(result.signatureMatches ? "Signature matches" : "Signature differs")
-                    : [
-                          tx("Mapped rows") + " · " + result.rowCount,
-                          ...result.sample.map((row) => row.fields.join(", ")),
-                      ].join("\n");
+                    : tx("Mapped rows") + " · " + ("rowCount" in result ? result.rowCount : 0);
             const invalid = "signatureMatches" in result && !result.signatureMatches;
             pending.complete(invalid ? "failure" : "success", text);
         } catch (error) {
@@ -130,7 +187,7 @@ export function HttpDatasetFields({
         }
     }
     return (
-        <>
+        <EditorChoices source={declarations}>
             <Section title={tx("HTTP request")}>
                 {nullableRef(".connectionRef", "Connection version", source.connectionRef)}
                 {nullableRef(".environmentVersionId", "Environment version", source.environmentVersionId)}
@@ -151,7 +208,7 @@ export function HttpDatasetFields({
                 </ResourceSelectField>
                 <Field name={base + ".path"} label={tx("HTTP path")} />
                 <TypeMap name={base + ".parameters"} label={tx("Declared parameters")} />
-                <OrderedEntries name={base + ".query"} pairs={source.query} form={false} parameters={parameters} />
+                <OrderedEntries name={base + ".query"} pairs={source.query} form={false} />
                 <JsonField name={base + ".headers"} label={tx("Request headers")} />
                 {source.method === "POST" && (
                     <>
@@ -167,7 +224,7 @@ export function HttpDatasetFields({
                                         : kind === "RAW"
                                           ? { raw: "" }
                                           : kind === "JSON_PARAMETER"
-                                            ? { parameter: parameters[0] ?? "" }
+                                            ? { parameter: "" }
                                             : kind === "JSON"
                                               ? { json: {} }
                                               : null,
@@ -182,21 +239,16 @@ export function HttpDatasetFields({
                         </ResourceSelectField>
                         {body && "json" in body && <JsonField name={base + ".body.json"} label={tx("JSON body")} />}
                         {body && "parameter" in body && (
-                            <Field name={base + ".body.parameter"} label={tx("Body parameter")} options={parameters} />
+                            <Field name={base + ".body.parameter"} label={tx("Body parameter")} choice="parameters" />
                         )}
-                        {body && "form" in body && (
-                            <OrderedEntries name={base + ".body.form"} pairs={body.form} form parameters={parameters} />
-                        )}
+                        {body && "form" in body && <OrderedEntries name={base + ".body.form"} pairs={body.form} form />}
                         {body && "raw" in body && (
                             <>
                                 <ResourceSelectField
                                     label={tx("Raw input")}
                                     value={typeof body.raw === "string" ? "literal" : "parameter"}
                                     onValueChange={(selection) =>
-                                        set(
-                                            base + ".body.raw",
-                                            selection === "literal" ? "" : { parameter: parameters[0] ?? "" },
-                                        )
+                                        set(base + ".body.raw", selection === "literal" ? "" : { parameter: "" })
                                     }
                                 >
                                     <ResourceSelectItem value="literal">{tx("Literal")}</ResourceSelectItem>
@@ -214,7 +266,7 @@ export function HttpDatasetFields({
                                     <Field
                                         name={base + ".body.raw.parameter"}
                                         label={tx("Body parameter")}
-                                        options={parameters}
+                                        choice="parameters"
                                     />
                                 )}
                             </>
@@ -318,7 +370,13 @@ export function HttpDatasetFields({
             </Section>
             {preview && (
                 <Section title={tx("Masked preview")}>
-                    {parameters.map((name) => (
+                    <CollectionControls
+                        label={tx("Declared parameters")}
+                        view={parameterPage.view}
+                        busy={parameterPage.busy}
+                    />
+                    <TemporaryTableStatus state={parameterPage} />
+                    {parameterPage.view.rows.map(({ id: name }) => (
                         <JsonValueControl
                             key={name}
                             label={name}
@@ -326,6 +384,28 @@ export function HttpDatasetFields({
                             onChange={(value) => setArgs({ ...args, [name]: value })}
                         />
                     ))}
+                    {receipt?.baseline === owner.baseline && receipt.context === owner.context && (
+                        <>
+                            <MaskedSample
+                                key={receipt.context.id}
+                                context={receipt.context}
+                                rowCount={receipt.rowCount}
+                                read={(samplePage, signal) =>
+                                    preview({ document: dataset, arguments: arguments_, samplePage }, signal)
+                                }
+                            />
+                            <Button
+                                onClick={() => {
+                                    const context = owner.context;
+                                    owner.context = undefined;
+                                    setReceipt(undefined);
+                                    if (context) void transport?.close(context.id).catch(() => {});
+                                }}
+                            >
+                                {tx("Close")}
+                            </Button>
+                        </>
+                    )}
                     <Button disabled={busy} onClick={(event) => void run(false, event.currentTarget)}>
                         {tx("Preview mapped rows")}
                     </Button>
@@ -349,35 +429,78 @@ export function HttpDatasetFields({
                     )}
                 </Section>
             )}
-        </>
+        </EditorChoices>
     );
 }
 
-function OrderedEntries({
-    name,
-    pairs,
-    form,
-    parameters,
+const parameterId = (row: { id: string }) => row.id;
+
+function MaskedSample({
+    context,
+    rowCount,
+    read,
 }: {
-    name: string;
-    pairs: DatasetHttpSource["query"];
-    form: boolean;
-    parameters: string[];
+    context: TemporaryContext;
+    rowCount: number;
+    read: (
+        query: NonNullable<Api["HttpDatasetPreviewRequest"]["samplePage"]>,
+        signal: AbortSignal,
+    ) => Promise<Api["HttpDatasetPreviewResult"]>;
 }) {
-    const set = useSet();
-    const array = useFieldArray({ name });
+    const results = useCollectionPage({
+        queryKey: ["workspace", "http-sample", context.id, context.revision],
+        queryFn: async ({ pageParam, signal }) => {
+            const data = await read(
+                {
+                    ...pageParam,
+                    page: pageParam.page ?? 1,
+                    size: pageParam.size ?? 25,
+                    id: context.id,
+                    revision: context.revision,
+                },
+                signal,
+            );
+            if (!("items" in data)) throw Error("INVALID_PREVIEW_RESPONSE");
+            return data;
+        },
+        gcTime: 0,
+    });
     return (
-        <>
-            {pairs.map((pair, index) => {
-                const path = name + "." + index;
+        <section>
+            <p>
+                {tx("Mapped rows")} · {rowCount}
+            </p>
+            <CollectionControls label={tx("Masked preview")} view={results.view} busy={results.isFetching} />
+            {results.error && <p role="alert">{results.error.message}</p>}
+            <ul>
+                {results.data?.items.map((row) => (
+                    <li key={row.id}>{row.value.fields.join(", ")}</li>
+                ))}
+            </ul>
+        </section>
+    );
+}
+
+function OrderedEntries({ name, pairs, form }: { name: string; pairs: DatasetHttpSource["query"]; form: boolean }) {
+    const set = useSet();
+    return (
+        <List
+            name={name}
+            title={tx(form ? "Form parameters" : "Query parameters")}
+            addLabel={tx(form ? "Add form parameter" : "Add query parameter")}
+            initial={() => ({ name: "", value: "" })}
+        >
+            {(path, index) => {
+                const pair = pairs[index];
+                if (!pair) return null;
                 return (
-                    <fieldset key={array.fields[index]?.id}>
+                    <fieldset>
                         <Field name={path + ".name"} label={tx(form ? "Form name" : "Query name")} />
                         <ResourceSelectField
                             label={tx("Query input")}
                             value={typeof pair.value === "string" ? "literal" : "parameter"}
                             onValueChange={(selection) =>
-                                set(path + ".value", selection === "literal" ? "" : { parameter: parameters[0] ?? "" })
+                                set(path + ".value", selection === "literal" ? "" : { parameter: "" })
                             }
                         >
                             <ResourceSelectItem value="literal">{tx("Literal")}</ResourceSelectItem>
@@ -386,20 +509,11 @@ function OrderedEntries({
                         {typeof pair.value === "string" ? (
                             <Field name={path + ".value"} label={tx(form ? "Form value" : "Query value")} />
                         ) : (
-                            <Field name={path + ".value.parameter"} label={tx("Parameter name")} options={parameters} />
+                            <Field name={path + ".value.parameter"} label={tx("Parameter name")} choice="parameters" />
                         )}
-                        <Button tone="secondary" disabled={index === 0} onClick={() => array.move(index, index - 1)}>
-                            {tx("Move up")}
-                        </Button>
-                        <Button tone="danger" onClick={() => array.remove(index)}>
-                            {tx(form ? "Remove form parameter" : "Remove query parameter")}
-                        </Button>
                     </fieldset>
                 );
-            })}
-            <Button tone="secondary" onClick={() => array.append({ name: "", value: "" })}>
-                {tx(form ? "Add form parameter" : "Add query parameter")}
-            </Button>
-        </>
+            }}
+        </List>
     );
 }

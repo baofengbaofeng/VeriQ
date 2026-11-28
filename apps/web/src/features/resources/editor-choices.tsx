@@ -239,13 +239,14 @@ export function EditorChoiceSelect({
         };
     }, [engaged]);
     const filter: EditorChoiceFilter =
-        field === "bindings" || field === "checkpoints"
+        field === "bindings" || field === "checkpoints" || field === "parameters"
             ? { choiceField: field }
             : { choiceField: field, stepIndex: step };
     const key = ["editor-choices", reader?.key, filter];
     const list = useCollectionPage({
         queryKey: key,
         enabled: engaged && !!reader,
+        subscribed: engaged && !!reader,
         gcTime: 0,
         queryFn: ({ pageParam, signal }) => reader!.read(filter, pageParam, signal),
     });
@@ -254,6 +255,7 @@ export function EditorChoiceSelect({
     const exact = useQuery({
         queryKey: [...key, "exact", value],
         enabled: engaged && !!reader && list.isSuccess && missing,
+        subscribed: engaged && !!reader,
         gcTime: 0,
         retry: false,
         queryFn: ({ signal }) => reader!.read({ ...filter, exactChoice: value }, { page: 1, size: 1 }, signal),

@@ -6,7 +6,7 @@ from typing import Any
 from tornado.iostream import StreamClosedError
 
 from ..auth.authorization import Permission, WorkspaceScope
-from ..pagination import Page, boolean_filter, enums
+from ..pagination import Page, boolean_filter, enums, identifier_filter
 from ..service import Problem
 from ..services.agent_attachments import AGENT_TURN_BODY_LIMIT
 from ..services.agent_capabilities import workspace_form_card
@@ -135,7 +135,13 @@ class AgentAPI(API):
                         {"QUEUED", "FOLLOWING", "COMPLETED", "STOPPED", "FAILED", "ANALYZING"},
                     )
                     data = await list_tasks(
-                        session, owned, user, self.config, Page.read(self), statuses
+                        session,
+                        owned,
+                        user,
+                        self.config,
+                        Page.read(self),
+                        statuses,
+                        identifier_filter(self, "runId"),
                     )
                 elif self.action == "agent-workspace-form":
                     if turn_id is None:
