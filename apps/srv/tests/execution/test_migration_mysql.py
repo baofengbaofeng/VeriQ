@@ -592,3 +592,46 @@ async def _migration_connection(database):
                 await connection.execute(sa.text("SELECT version_num FROM veriq_alembic_version"))
             ).scalar_one()
             assert revision == head
+
+
+async def test_provider_search_column_backfills_only_public_urls(site):
+    """旧库回填必须保留合法但不再获准的公开地址，并将带凭据的旧地址投影为界面相同的遮蔽文字。"""
+    client, database = site
+    await test_auth.setup(client)
+    await test_auth.login(client)
+    workspace_id = await test_workspace.workspace(client)
+    urls = ["https://former.example/model", "https://user:fixture@example/model"]
+    async with _migration_connection(database) as (connection, change):
+        await change("0031_table_queries", downgrade=True)
+
+        def seed(sync):
+            """使用真实旧版数据表插入两个供应商配置，避开新模型自动计算公开地址的行为，确保测试验证的是迁移回填而非写
+            入钩子。
+            """
+            providers = sa.Table("veriq_ai_providers", sa.MetaData(), autoload_with=sync)
+            assert "public_base_url" not in providers.c
+            for url in urls:
+                sync.execute(
+                    providers.insert().values(
+                        id=str(uuid.uuid4()),
+                        workspace_id=workspace_id,
+                        revision=1,
+                        enabled=False,
+                        deleted=False,
+                        config={"baseURL": url},
+                        key_id="fixture",
+                        key_version=str(uuid.uuid4()),
+                        nonce=b"fixture",
+                        ciphertext=b"fixture",
+                    )
+                )
+
+        await connection.run_sync(seed)
+        await connection.commit()
+        await change("head")
+        values = (
+            (await connection.execute(sa.text("SELECT public_base_url FROM veriq_ai_providers")))
+            .scalars()
+            .all()
+        )
+        assert set(values) == {urls[0], "[REDACTED]"}

@@ -1,3 +1,4 @@
+import { useCollectionPage, useSelectedOptions, CollectionControls } from "../../collection-page";
 /**
  * 离线包页：按 Workspace 选择资源版本导出 Bundle，并下载已签发包（大小上限校验在适配器）。导出选择不可跨空间混合版本。
  * 使用 CloudBundleAdapter(selected)；未登录 Navigate 到 /login。
@@ -6,7 +7,7 @@
 import { tx, useAppLocale } from "../../locale";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate } from "react-router-dom";
-import { useInfiniteQuery } from "@tanstack/react-query";
+
 import { Auth } from "../../auth-context";
 import { useOperationFeedback } from "../../operation-feedback";
 import { Panel } from "../../ui";
@@ -75,36 +76,68 @@ export function BundleWorkspaceView({
         () => AbortSignal.any([...(signal ? [signal] : []), controller.signal]),
         [signal, controller],
     );
-    const list = useInfiniteQuery({
-        queryKey: ["workspace", "bundle-resources", workspaceId],
+    const list = useCollectionPage({
+        queryKey: ["workspace", "bundle-resources", workspaceId, kind],
         queryFn: ({ pageParam, signal: querySignal }) =>
-            resources.list(undefined, pageParam, AbortSignal.any([combined, querySignal])),
-        initialPageParam: undefined as string | undefined,
-        getNextPageParam: (p) => p.nextCursor ?? undefined,
+            resources.list(
+                {
+                    ...pageParam,
+                    ...(kind === "DRAFT"
+                        ? { excludeKind: "ELEMENT_CATALOG,ASSERTION_TEMPLATE,DATASET,FLOW,FIXTURE,ENVIRONMENT" }
+                        : { kind }),
+                },
+                AbortSignal.any([combined, querySignal]),
+            ),
     });
-    const versions = useInfiniteQuery({
+    const environmentResources = useCollectionPage({
+        queryKey: ["workspace", "bundle-environments", workspaceId],
+        queryFn: ({ pageParam, signal }) =>
+            resources.list({ ...pageParam, kind: "ENVIRONMENT" }, AbortSignal.any([combined, signal])),
+    });
+    const versions = useCollectionPage({
         queryKey: ["workspace", "bundle-versions", workspaceId, resource],
         queryFn: ({ pageParam, signal: q }) => resources.versions(resource, pageParam, AbortSignal.any([combined, q])),
-        initialPageParam: undefined as string | undefined,
-        getNextPageParam: (p) => p.nextCursor ?? undefined,
         enabled: !!resource && kind !== "DRAFT",
     });
-    const environments = useInfiniteQuery({
+    const environments = useCollectionPage({
         queryKey: ["workspace", "bundle-environment", workspaceId, environment],
         queryFn: ({ pageParam, signal: q }) =>
             resources.versions(environment, pageParam, AbortSignal.any([combined, q])),
-        initialPageParam: undefined as string | undefined,
-        getNextPageParam: (p) => p.nextCursor ?? undefined,
         enabled: !!environment,
     });
-    const bundles = useInfiniteQuery({
+    const bundles = useCollectionPage({
         queryKey: ["workspace", "bundles", workspaceId, adapter],
         queryFn: ({ pageParam, signal: q }) => adapter.list(pageParam, AbortSignal.any([combined, q])),
-        initialPageParam: undefined as string | undefined,
-        getNextPageParam: (p) => p.nextCursor ?? undefined,
         enabled: canDownload,
     });
-    const items = list.data?.pages.flatMap((p) => p.items) ?? [];
+    const items = useSelectedOptions(
+        ["workspace", workspaceId, "bundle-resource"],
+        [resource],
+        list.data?.items ?? [],
+        (row) => row.id,
+        (id, qs) => resources.resource(id, AbortSignal.any([combined, qs])),
+    );
+    const environmentOptions = useSelectedOptions(
+        ["workspace", workspaceId, "bundle-resource"],
+        [environment],
+        environmentResources.data?.items ?? [],
+        (row) => row.id,
+        (id, qs) => resources.resource(id, AbortSignal.any([combined, qs])),
+    );
+    const versionChoices = useSelectedOptions(
+        ["workspace", workspaceId, "bundle-version", resource],
+        version.split(","),
+        versions.data?.items ?? [],
+        (row) => row.id,
+        (id, qs) => resources.version(resource, id, AbortSignal.any([combined, qs])),
+    );
+    const environmentChoices = useSelectedOptions(
+        ["workspace", workspaceId, "bundle-version", environment],
+        [environmentVersion],
+        environments.data?.items ?? [],
+        (row) => row.id,
+        (id, qs) => resources.version(environment, id, AbortSignal.any([combined, qs])),
+    );
     const operation = async (run: () => Promise<void>) => {
         setBusy(true);
         try {
@@ -216,11 +249,7 @@ export function BundleWorkspaceView({
                             }}
                         >
                             <option value="">{tx("请选择 / Select")}</option>
-                            {resourceOptions(
-                                items.filter((r) =>
-                                    kind === "DRAFT" ? ["CASE", "SUITE"].includes(r.kind) : r.kind === kind,
-                                ),
-                            )}
+                            {resourceOptions(items)}
                         </select>
                     </label>
                     {kind !== "DRAFT" && (
@@ -241,18 +270,16 @@ export function BundleWorkspaceView({
                                 }
                             >
                                 <option value="">{tx("请选择 / Select")}</option>
-                                {versionOptions(versions.data?.pages.flatMap((p) => p.items) ?? [])}
+                                {versionOptions(versionChoices)}
                             </select>
                         </label>
                     )}
-                    {kind !== "DRAFT" && versions.hasNextPage && (
-                        <button
-                            type="button"
-                            disabled={versions.isFetchingNextPage}
-                            onClick={() => void versions.fetchNextPage()}
-                        >
-                            {tx("更多版本 / More versions")}
-                        </button>
+                    {kind !== "DRAFT" && (
+                        <CollectionControls
+                            label={tx("更多版本 / More versions")}
+                            view={versions.view}
+                            busy={versions.isFetching}
+                        />
                     )}
                     {kind === "CASE" && (
                         <>
@@ -262,10 +289,9 @@ export function BundleWorkspaceView({
                                 onClick={() => {
                                     const selectedResource = items.find((r) => r.id === resource);
                                     if (!selectedResource) return;
-                                    const selectedVersions =
-                                        versions.data?.pages
-                                            .flatMap((p) => p.items)
-                                            .filter((v) => version.split(",").includes(v.id)) ?? [];
+                                    const selectedVersions = versionChoices.filter((v) =>
+                                        version.split(",").includes(v.id),
+                                    );
                                     const additions = selectedVersions.filter(
                                         (v) => !basket.some((item) => item.version.id === v.id),
                                     );
@@ -318,25 +344,22 @@ export function BundleWorkspaceView({
                             }}
                         >
                             <option value="">{tx("请选择 / Select")}</option>
-                            {resourceOptions(items.filter((r) => r.kind === "ENVIRONMENT"))}
+                            {resourceOptions(environmentOptions)}
                         </select>
                     </label>
+                    <CollectionControls label={tx("环境 / Environment")} view={environmentResources.view} />
                     <label>
                         {tx("环境版本 / Environment version")}
                         <select value={environmentVersion} onChange={(e) => setEnvironmentVersion(e.target.value)}>
                             <option value="">{tx("请选择 / Select")}</option>
-                            {versionOptions(environments.data?.pages.flatMap((p) => p.items) ?? [])}
+                            {versionOptions(environmentChoices)}
                         </select>
                     </label>
-                    {environments.hasNextPage && (
-                        <button
-                            type="button"
-                            disabled={environments.isFetchingNextPage}
-                            onClick={() => void environments.fetchNextPage()}
-                        >
-                            {tx("更多环境版本 / More environment versions")}
-                        </button>
-                    )}
+                    <CollectionControls
+                        label={tx("更多环境版本 / More environment versions")}
+                        view={environments.view}
+                        busy={environments.isFetching}
+                    />
                     {kind === "DRAFT" && (
                         <p>
                             {tx(
@@ -357,13 +380,13 @@ export function BundleWorkspaceView({
                     >
                         {tx("导出签名包 / Export signed bundle")}
                     </button>
-                    {list.hasNextPage && (
-                        <button type="button" onClick={() => void list.fetchNextPage()}>
-                            {tx("更多资源 / More resources")}
-                        </button>
-                    )}
+                    <CollectionControls
+                        label={tx("更多资源 / More resources")}
+                        view={list.view}
+                        busy={list.isFetching}
+                    />
                     <h2>{tx("已导出 / Exports")}</h2>
-                    {(bundles.data?.pages.flatMap((p) => p.items) ?? []).map((b) => (
+                    {(bundles.data?.items ?? []).map((b) => (
                         <article key={b.id}>
                             <p>
                                 {b.id} · {b.validationStatus} · {b.createdAt}
@@ -373,14 +396,12 @@ export function BundleWorkspaceView({
                             </button>
                         </article>
                     ))}
-                    {bundles.data && !bundles.data.pages.some((p) => p.items.length) && (
-                        <p>{tx("暂无离线包 / No bundles")}</p>
-                    )}
-                    {bundles.hasNextPage && (
-                        <button type="button" onClick={() => void bundles.fetchNextPage()}>
-                            {tx("更多离线包 / More bundles")}
-                        </button>
-                    )}
+                    {bundles.data && !bundles.data.items.length && <p>{tx("暂无离线包 / No bundles")}</p>}
+                    <CollectionControls
+                        label={tx("更多离线包 / More bundles")}
+                        view={bundles.view}
+                        busy={bundles.isFetching}
+                    />
                 </>
             )}
             {(list.error || versions.error || environments.error || bundles.error) && (

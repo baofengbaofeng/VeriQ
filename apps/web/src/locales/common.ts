@@ -21,6 +21,7 @@ export const commonMessages: Record<string, readonly [string, string]> = {
     "{{count}} loaded": ["当前 {{count}} 条", "{{count}} loaded"],
     "Table show entries prefix": ["每页", "Show"],
     "Table show entries suffix": ["条", "entries"],
+    "Go to page": ["跳至页码", "Go to page"],
     "Rows per page": ["每页条数", "Rows per page"],
     "Download table": ["下载", "Download"],
     "Download current page as CSV": ["将当前页下载为 CSV", "Download current page as CSV"],

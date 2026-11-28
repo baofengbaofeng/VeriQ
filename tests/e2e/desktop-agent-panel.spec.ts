@@ -101,8 +101,8 @@ test("the native agent forms keep the private conversation and draft mounted", a
                     online: false,
                     active: null,
                     headedAvailable: false,
-                    bundles: [],
-                    history: [],
+                    bundleCount: 0,
+                    historyCount: 0,
                     workspaceId,
                     browser: { available: true, source: "fixture" },
                 },
@@ -133,24 +133,39 @@ test("the native agent forms keep the private conversation and draft mounted", a
             Object.defineProperty(window, "nativeFormAgent", { value: state.agent });
             function response(input: CloudOperation) {
                 calls.push(structuredClone(input));
+                const query = "query" in input ? input.query : undefined;
+                function resultPage<Row>(rows: Row[]) {
+                    const page = Number(query?.page ?? 1),
+                        size = Number(query?.size ?? 25);
+                    const matches = rows.filter(
+                        (row) => !query?.q || JSON.stringify(row).toLowerCase().includes(String(query.q).toLowerCase()),
+                    );
+                    return {
+                        items: matches.slice((page - 1) * size, page * size),
+                        page,
+                        size,
+                        total: matches.length,
+                        totalPages: Math.ceil(matches.length / size),
+                    };
+                }
                 switch (input.operation) {
                     case "getAccount":
                         return account;
                     case "getWorkspace":
                         return workspace;
                     case "listRuntimes":
-                        return { items: [runtime], nextCursor: null };
+                        return resultPage([runtime]);
                     case "updateRuntimeCredentialDelivery":
                         runtime.allowCredentialDelivery = input.data.allowCredentialDelivery;
                         return runtime;
                     case "listNotifications":
                         return {
-                            items: [],
+                            ...resultPage([]),
                             unreadCount: 0,
                             readThrough: "0",
                         } satisfies Schemas["NotificationInboxDTO"];
                     case "listServiceAccounts":
-                        return { items: serviceAccounts, nextCursor: null };
+                        return resultPage(serviceAccounts);
                     case "createServiceAccount": {
                         const saved = {
                             id: "66666666-6666-4666-8666-666666666666",
@@ -181,37 +196,42 @@ test("the native agent forms keep the private conversation and draft mounted", a
                             resolvedProviderId: "99999999-9999-4999-8999-999999999999",
                         } satisfies Schemas["AgentSettingsDTO"];
                     case "listAgentSessions":
-                        return { items: input.query?.archived ? [] : [session] };
+                        return resultPage(input.query?.archived ? [] : [session]);
                     case "getAgentSession":
                         return session;
+                    case "getAgentTurn":
+                        return turns.find((turn) => turn.id === input.params?.turnId);
                     case "listAgentTurns":
-                        return { items: turns };
+                        return resultPage(turns);
                     case "getAgentWorkspaceForm":
                         return turns.find((t) => t.id === input.params?.turnId)?.workspaceForm;
                     case "createResource":
                         throw new Error("RESOURCE_KEY_CONFLICT");
                     case "getWorkspaceAudit":
                         return {
-                            items: [{ id: "entry", createdAt, action: "agent.form.fixture", targetId: workspaceId }],
+                            ...resultPage([
+                                { id: "entry", createdAt, action: "agent.form.fixture", targetId: workspaceId },
+                            ]),
                         };
                     case "listAgentTasks":
                         return {
-                            items: [
+                            ...resultPage([
                                 {
                                     id: "aaaa0000-0000-4000-8000-000000000000",
                                     runId: workspaceId,
                                     mode: "MANUAL",
                                     state: "FOLLOWING",
                                 },
-                            ],
+                            ]),
                         };
                     default:
-                        return { items: [], nextCursor: null };
+                        return resultPage([]);
                 }
             }
             Object.defineProperty(window, "veriq", {
                 value: {
                     state: async () => structuredClone(state) satisfies DesktopState,
+                    workspaces: async () => ({ items: [workspace], page: 1, size: 25, total: 1, totalPages: 1 }),
                     prepareAgentWebForm: async () => {
                         browserCalls.push("prepare");
                         throw new Error("Unexpected external form");

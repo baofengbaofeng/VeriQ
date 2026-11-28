@@ -176,11 +176,11 @@ test("DesktopAgent exposes explicit empty key initialization recovery", async ()
         const recovered = (await agent.dispatch({ operation: "status" })) as {
             credentialError?: string;
             device?: unknown;
-            history: unknown[];
+            historyCount: number;
         };
         assert.equal(recovered.credentialError, undefined);
         assert.equal(recovered.device, undefined);
-        assert.deepEqual(recovered.history, []);
+        assert.equal(recovered.historyCount, 0);
         assert.doesNotThrow(() => assertAgentReconfigurationAllowed(recovered));
         await assert.rejects(
             agent.dispatch({ operation: "enroll", name: "first-device" }),

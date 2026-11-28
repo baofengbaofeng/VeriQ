@@ -11,7 +11,8 @@ from typing import Any, AsyncIterator, Awaitable, Callable
 from uuid import uuid4
 import asyncio
 
-from sqlalchemy import select, func, case
+from sqlalchemy import case
+from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from jsonschema import Draft202012Validator
 
@@ -162,13 +163,19 @@ class AiService:
 
     @asynccontextmanager
     async def transaction(
-        self, scope: WorkspaceScope, permission: Permission = Permission.VIEW, write: bool = False
+        self,
+        scope: WorkspaceScope,
+        permission: Permission = Permission.VIEW,
+        write: bool = False,
+        *,
+        snapshot: bool = False,
     ) -> AsyncIterator[tuple[AsyncSession, User]]:
         """在事务中执行 AI 相关写操作并统一映射为 Problem，AiService.transaction 遵守本文件边界。
         transaction 实现于 apps/srv/src/veriq_server/services/ai.py：请按该符号的输入校验、错误码与调用方契约阅读，
         勿假设通用成功默认值。
         """
-        async with self.db.sessions.begin() as s:
+        sessions = self.db.page_sessions if snapshot else self.db.sessions
+        async with sessions.begin() as s:
             await lock_installation(s)
             user, _ = await self.identity(s)
             await WorkspaceRepository(s, scope).authorize(user, permission, write=write)
@@ -242,36 +249,36 @@ class AiService:
         }
 
     async def providers(
-        self, scope: WorkspaceScope, page: Page, pid: str | None = None
+        self,
+        s: AsyncSession,
+        scope: WorkspaceScope,
+        page: Page,
+        pid: str | None = None,
+        *,
+        adapter: str | None = None,
+        enabled: bool | None = None,
     ) -> dict[str, Any]:
         """列出当前 Workspace 内全部 AI 提供方配置，AiService.providers 遵守本文件边界，失败返回稳定 Problem。
         providers 实现于 apps/srv/src/veriq_server/services/ai.py：请按该符号的输入校验、错误码与调用方契约阅读，
         勿假设通用成功默认值。
         """
-        async with self.transaction(scope) as (s, _):
-            if pid:
-                return await self.provider_dto(s, await self.provider(s, scope, pid))
-            query = select(AiProvider).where(
-                AiProvider.workspace_id == scope.workspace_id, AiProvider.deleted.is_(False)
-            )
-            if page.last:
-                query = query.where(AiProvider.id > page.last[1])
-            rows = list(
-                (await s.scalars(query.order_by(AiProvider.id).limit(page.limit + 1))).all()
-            )
-            result: dict[str, Any] = {
-                "items": [await self.provider_dto(s, r) for r in rows[: page.limit]],
-                "nextCursor": None,
-            }
-            if rows:
-                result["nextCursor"] = page.next(
-                    (
-                        rows[min(len(rows), page.limit) - 1].id,
-                        rows[min(len(rows), page.limit) - 1].id,
-                    ),
-                    len(rows) > page.limit,
-                )
-            return result
+        if pid:
+            return await self.provider_dto(s, await self.provider(s, scope, pid))
+        query = select(AiProvider).where(
+            AiProvider.workspace_id == scope.workspace_id, AiProvider.deleted.is_(False)
+        )
+        if adapter is not None:
+            query = query.where(AiProvider.config["adapter"].as_string() == adapter)
+        if enabled is not None:
+            query = query.where(AiProvider.enabled.is_(enabled))
+        rows, total = await page.rows(
+            s,
+            query.order_by(AiProvider.id),
+            AiProvider.config["name"].as_string(),
+            AiProvider.config["model"].as_string(),
+            AiProvider.public_base_url,
+        )
+        return page.result([await self.provider_dto(s, row) for (row,) in rows], total)
 
     async def write_provider(
         self,
@@ -615,36 +622,34 @@ class AiService:
         return result
 
     async def history(
-        self, scope: WorkspaceScope, page: Page, gid: str | None = None
+        self,
+        s: AsyncSession,
+        scope: WorkspaceScope,
+        page: Page,
+        gid: str | None = None,
+        *,
+        status: str | None = None,
     ) -> dict[str, Any]:
         """分页列出 Workspace 内的 AI 生成历史记录，AiService.history 遵守本文件边界，失败返回稳定 Problem。
         history 实现于 apps/srv/src/veriq_server/services/ai.py：请按该符号的输入校验、错误码与调用方契约阅读，
         勿假设通用成功默认值。
         """
-        async with self.transaction(scope) as (s, _):
-            if gid:
-                return await self.dto(s, scope, await self.generation(s, scope, gid))
-            q = select(AiGeneration).where(
-                AiGeneration.workspace_id == scope.workspace_id,
-                AiGeneration.purpose != AGENT_PURPOSE,
-            )
-            if page.last:
-                q = q.where(AiGeneration.id > page.last[1])
-            rows = list((await s.scalars(q.order_by(AiGeneration.id).limit(page.limit + 1))).all())
-            return {
-                "items": [await self.dto(s, scope, g) for g in rows[: page.limit]],
-                "nextCursor": (
-                    page.next(
-                        (
-                            rows[min(len(rows), page.limit) - 1].id,
-                            rows[min(len(rows), page.limit) - 1].id,
-                        ),
-                        len(rows) > page.limit,
-                    )
-                    if rows
-                    else None
-                ),
-            }
+        if gid:
+            return await self.dto(s, scope, await self.generation(s, scope, gid))
+        q = select(AiGeneration).where(
+            AiGeneration.workspace_id == scope.workspace_id,
+            AiGeneration.purpose != AGENT_PURPOSE,
+        )
+        if status is not None:
+            q = q.where(AiGeneration.status == status)
+        rows, total = await page.rows(
+            s,
+            q.order_by(AiGeneration.id),
+            AiGeneration.purpose,
+            AiGeneration.status,
+            func.date_format(AiGeneration.created_at, "%Y-%m-%dT%H:%i:%s.%fZ"),
+        )
+        return page.result([await self.dto(s, scope, row) for (row,) in rows], total)
 
     async def reserve_usage(
         self,

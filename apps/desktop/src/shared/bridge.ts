@@ -45,30 +45,26 @@ export interface AgentState {
     preparing?: { id: string; operation: "run" | "onlineStart"; cancelling: boolean };
     device?: { id: string; workspaceId: string };
     workspaceId?: string;
-    bundles: {
-        id: string;
-        workspaceId: string;
-        engineVersion: string;
-        createdAt: string;
-        debug: boolean;
-    }[];
-    history: {
-        id: string;
-        createdAt: string;
-        state: string;
-        uploadState: string;
-        uploadError: string | null;
-    }[];
+    historyCount: number;
+    bundleCount: number;
     error?: string;
     credentialError?: CredentialIssue;
     headedAvailable: boolean;
     browser: { available: boolean; version?: string; source: string };
 }
+export type HistoryRow = {
+    id: string;
+    createdAt: string;
+    state: string;
+    uploadState: string;
+    uploadError: string | null;
+};
 /**
  * 本机操作集合逐项枚举业务参数，包、Run 与制品只能通过标识引用；任意 URL、文件路径、请求头和进程参数不在协议内，秘密只
  * 能按已验签的凭证引用写入而不能读回。
  */
 export type LocalOperation =
+    | import("./local-query").LocalRead
     | import("./retention-policy").LocalRetentionCommand
     | {
           operation:
@@ -87,9 +83,11 @@ export type LocalOperation =
     | { operation: "enroll"; name: string }
     | { operation: "trust"; issuer: S["IssuerTrustV1"]; fingerprint: string }
     | { operation: "download"; bundleId: string; debug: boolean }
-    | { operation: "snapshot" | "credentials" | "clearBundle"; bundleId: string }
+    | { operation: "credentials" | "clearBundle"; bundleId: string }
     | {
           operation: "source";
+          workspaceId: string;
+          resourceId: string;
           bundleId: string;
           versionId: string;
           file: { path: string; sha256: string; sizeBytes: number };
@@ -112,7 +110,7 @@ export type LocalOperation =
           retry: boolean;
           overrides?: import("./routing").RoutingOverride;
       }
-    | { operation: "cancel" | "report" | "upload"; runId: string }
+    | { operation: "cancel" | "upload"; runId: string }
     | { operation: "cancel"; startupId: string };
 /**
  * DesktopBridge 是 preload 唯一公开能力集合，云端流逐块拉取且能够取消；原始证据只能请求宿主确认后保存或查看，renderer
@@ -123,6 +121,21 @@ export interface DesktopBridge {
      * 录制仅以工作区内已发布环境为网络授权，目标页面与可信编辑工作区通过独立进程和临时会话隔离。
      */
     recordingOpen(input: RecordingOpen): Promise<{ sessionId: string }>;
+    recordingPreview(
+        sessionId: string,
+        captureId: string,
+        query: import("./local-query").PageQuery,
+    ): Promise<{
+        page: number;
+        size: number;
+        total: number;
+        totalPages: number;
+        items: { key: string; cells: string[] }[];
+    }>;
+    recordingCapture(
+        sessionId: string,
+        captureId: string,
+    ): Promise<{ options?: import("./recording").RecordingOption[]; table?: import("./recording").RecordingTable }>;
     recordingMode(sessionId: string, mode: RecordingMode): Promise<{ path?: string }>;
     recordingAnnotationAction(sessionId: string, targetId: string, action: AnnotationAction): Promise<void>;
     recordingBounds(sessionId: string, bounds: RecordingBounds | null): Promise<void>;
@@ -153,7 +166,7 @@ export interface DesktopBridge {
      * 列举当前普通登录用户实际可访问的工作区，不从本地签名包列表推导远程成员权限；选择某个条目前宿主仍会再次检查该工作
      * 区，因此列表缓存不能作为访问凭证。
      */
-    workspaces(): Promise<{ items: S["WorkspaceDTO"][]; nextCursor: string | null }>;
+    workspaces(query?: import("./local-query").PageQuery): Promise<S["WorkspaceDTOPageEnvelope"]["data"]>;
     /**
      * 请求宿主切换当前云端工作区并返回重新检查后的成员视图，旧报告订阅随作用域撤销；参数只包含 UUID，调用方不能提交角
      * 色或凭证字段来扩张自己的权限。
@@ -169,6 +182,15 @@ export interface DesktopBridge {
      * 也不接受任意文件路径或可执行程序参数。
      */
     local(operation: LocalOperation): Promise<unknown>;
+    recordingDraft(
+        input: { workspaceId: string; owner: string } & (
+            | { action: "page"; query: { page?: number; size?: number; q?: string } }
+            | { action: "get"; id: string }
+            | { action: "put"; draft: import("./recording-draft").RecordingDraft }
+            | import("./recording-draft").DraftMigrationCommand
+        ),
+    ): Promise<unknown>;
+    localTable(command: import("./local-query").TableCommand): Promise<unknown>;
     /**
      * 申请一个绑定当前会话和工作区的报告流句柄，宿主会同时计算等待连接与已打开流的名额；返回标识仅用于后续拉取和关闭，
      * 不能用于建立另一个地址的网络连接。

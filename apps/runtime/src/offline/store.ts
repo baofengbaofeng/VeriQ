@@ -24,6 +24,8 @@ export type Ownership = {
     state: string;
     generation: number;
 };
+import { localPageQuery, type LocalPageQuery } from "./page-query.ts";
+
 /**
  * 公开类 LocalStore 管理本机 Run/事件/上传状态：所有写路径都校验 Ownership 代际：关闭后释放数据库锁。
  */
@@ -457,6 +459,91 @@ export class LocalStore {
                     "SC LIMIT ?",
             )
             .all(workspaceId, limit);
+    }
+    /**
+     * 通过工作区、运行和尝试标识从事件索引读取真实终止序号，摘要页无需载入任意数量的历史事件正文。
+     */
+    lastSequence(workspaceId: string, runId: string, attemptId: string) {
+        return Number(
+            this.db
+                .prepare(
+                    "SELECT max(e.sequence) AS n FROM veriq_local_events e " +
+                        "JOIN veriq_local_runs r ON r.id=e.run_id WHERE r.workspace_id=? AND r.id=? AND e.attempt_id=?",
+                )
+                .get(workspaceId, runId, attemptId)?.n ?? 0,
+        );
+    }
+    /**
+     * 按已授权的空间和运行标识直接定位持久状态，数年前的运行仍然可以读取，历史页长度不会改变它的状态。
+     */
+    runState(workspaceId: string, runId: string) {
+        return String(this.authorize(workspaceId, runId).state);
+    }
+    /**
+     * 已选工作区的历史与报告头共用 SQLite 读事务，未写入检查点的运行仍可在历史页中直接定位。
+     */
+    historyPage(
+        workspaceId: string,
+        query: LocalPageQuery & { state?: string; uploadState?: string },
+        reports = false,
+    ) {
+        const { page, size, q } = localPageQuery(query, reports ? [] : ["state", "uploadState"]);
+        const where = ["workspace_id=?", "state<>'RETIRED'"];
+        const params = [workspaceId];
+        for (const [field, value, options] of [
+            ["state", query.state, ["RUNNING", "FINISHED", "QUARANTINED"]],
+            ["upload_state", query.uploadState, ["PENDING", "COMPLETE"]],
+        ] as const) {
+            if (value === undefined) continue;
+            if (!(options as readonly string[]).includes(value)) throw new Error("INVALID_FILTER");
+            where.push(field + "=?");
+            params.push(value);
+        }
+        const reportState = "CASE state WHEN 'RUNNING' THEN 'RUNNING' ELSE 'FINISHED' END";
+        if (reports) where.push("result IS NOT NULL");
+        if (q) {
+            const outcome = "json_extract(result,'$.outcome')";
+            const outcomeLabel =
+                "CASE " +
+                outcome +
+                " WHEN 'PASSED' THEN '通过' WHEN 'FAILED' THEN '失败' WHEN 'ERROR' THEN '错误'" +
+                " WHEN 'UNSTABLE' THEN '不稳定' WHEN 'CANCELLED' THEN '已取消' WHEN 'INCOMPLETE' THEN '未完成'" +
+                " WHEN 'SKIPPED' THEN '已跳过' ELSE '待定 Pending' END";
+            const fields = reports
+                ? [
+                      "id",
+                      reportState,
+                      outcome,
+                      outcomeLabel,
+                      "'OFFLINE_IMPORT 离线导入 Offline import'",
+                      "CASE state WHEN 'RUNNING' THEN '运行中' ELSE '已结束' END",
+                  ]
+                : ["id", "created_at", "state", "upload_state", "upload_error"];
+            where.push("(" + fields.map((field) => "instr(lower(" + field + "),?)>0").join(" OR ") + ")");
+            params.push(...fields.map(() => q));
+        }
+        const from = " FROM veriq_local_runs WHERE " + where.join(" AND ");
+        const columns = reports
+            ? "id, workspace_id AS workspaceId, " +
+              reportState +
+              " AS state," +
+              "json_extract(result,'$.startedAt') AS createdAt," +
+              "json_extract(result,'$.outcome') AS outcome,json_extract(result,'$.manifestSha256') AS snapshotHash"
+            : "id, created_at AS createdAt, state, upload_state AS uploadState, upload_error AS uploadError";
+        this.db.exec("BEGIN");
+        try {
+            const total = Number(this.db.prepare("SELECT count(*) AS n" + from).get(...params)?.n);
+            const totalPages = Math.ceil(total / size);
+            const select = this.db.prepare(
+                "SELECT " + columns + from + " ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?",
+            );
+            const items = page > totalPages ? [] : select.all(...params, size, (page - 1) * size);
+            this.db.exec("COMMIT");
+            return { items, total, page, size, totalPages };
+        } catch (error) {
+            this.db.exec("ROLLBACK");
+            throw error;
+        }
     }
     /**
      * 公开方法 cancel 标记 Run 取消请求：执行循环必须在检查点读取该标志并停机（cancel），说明 cancel 在 store

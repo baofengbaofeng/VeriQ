@@ -1,3 +1,4 @@
+import { useNetworkDefault } from "../resources/editor-choices";
 /**
  * 断言列表编辑器：按类型切换算子/期望值，并支持模板版本引用与网络观察源。模板类型只保存 versionId；模板类型断言只持久
  * 化 versionId 引用。
@@ -39,6 +40,7 @@ const networkAssertionTypes = new Set([
     "duration",
     "requestCount",
 ]);
+export type NetworkSourcePages = { request: string[]; response: string[]; both: string[] };
 type AssertionPhase = "BEFORE" | "AFTER" | "TEMPLATE";
 const operators: Record<string, string[]> = {
     ui: [
@@ -84,10 +86,10 @@ function literalDefault(type: string, operator: string) {
     if (operator === "pathEquals" || type === "url") return "/";
     return "";
 }
-function defaults(type: string, network: string[]) {
+function defaults(type: string, first?: string) {
     const source =
         (type === "request" || type === "requestField" || type === "requestCount" ? "request:" : "response:") +
-        (network[0] ?? "observer");
+        (first ?? "observer");
     if (type === "template") return { type, versionId: "" };
     const base = { type, operator: operators[type]![0] };
     if (type === "ui") return { ...base, target: "name", expected: true };
@@ -124,6 +126,8 @@ export function AssertionEditor({
     name,
     title,
     network,
+    sourcePages,
+    editorChoices = false,
     versions,
     pageKeys = [],
     phase = "TEMPLATE",
@@ -132,6 +136,8 @@ export function AssertionEditor({
     name: string;
     title: string;
     network?: string[];
+    sourcePages?: NetworkSourcePages | undefined;
+    editorChoices?: boolean;
     versions: VersionOption[];
     pageKeys?: string[];
     phase?: AssertionPhase;
@@ -154,6 +160,8 @@ export function AssertionEditor({
                     <AssertionFields
                         path={path}
                         network={network}
+                        sourcePages={sourcePages}
+                        editorChoices={editorChoices}
                         versions={versions}
                         pageKeys={pageKeys}
                         phase={phase}
@@ -254,6 +262,8 @@ function DatasetQueryEditor({
 function AssertionFields({
     path,
     network,
+    sourcePages,
+    editorChoices = false,
     versions,
     pageKeys,
     phase,
@@ -261,6 +271,8 @@ function AssertionFields({
 }: {
     path: string;
     network?: string[];
+    sourcePages?: NetworkSourcePages | undefined;
+    editorChoices?: boolean;
     versions: VersionOption[];
     pageKeys: string[];
     phase: AssertionPhase;
@@ -269,17 +281,18 @@ function AssertionFields({
     useAppLocale();
     const a = useValue<AssertionV1>(path),
         set = useSet();
+    const source = useNetworkDefault(editorChoices && phase === "AFTER" ? undefined : (network ?? []));
     if (!a) return null;
     const type = a.type,
         operator = "operator" in a ? a.operator : "";
     const offeredTypes = assertionTypes.filter((type) => phase !== "BEFORE" || !networkAssertionTypes.has(type));
-    const setType = (type: string) =>
+    const setType = (type: string, first?: string) =>
         set(path, {
             id: a.id,
             severity: a.severity,
             expectedSource: a.expectedSource,
             ...(a.timeoutMs === undefined ? {} : { timeoutMs: a.timeoutMs }),
-            ...defaults(type, phase === "BEFORE" ? [] : (network ?? [])),
+            ...defaults(type, first),
         });
     const number = ["httpStatus", "requestCount", "duration"].includes(type) || operator === "countEquals";
     const boolean = ["visible", "enabled", "checked", "attached", "editable", "exists"].includes(operator);
@@ -290,7 +303,13 @@ function AssertionFields({
                 label={tx("断言类型 / Assertion type")}
                 required
                 value={type}
-                onValueChange={(selection) => setType(selection)}
+                onValueChange={(selection) => {
+                    if (networkAssertionTypes.has(selection)) source.apply((first) => setType(selection, first));
+                    else {
+                        source.cancel();
+                        setType(selection);
+                    }
+                }}
             >
                 {!offeredTypes.includes(type) && (
                     <ResourceSelectItem value={type} disabled>
@@ -298,11 +317,12 @@ function AssertionFields({
                     </ResourceSelectItem>
                 )}
                 {offeredTypes.map((t) => (
-                    <ResourceSelectItem value={t} key={t}>
+                    <ResourceSelectItem value={t} key={t} disabled={networkAssertionTypes.has(t) && !source.available}>
                         {t}
                     </ResourceSelectItem>
                 ))}
             </ResourceSelectField>
+            {source.error && <p role="alert">{source.error}</p>}
             <Field
                 name={`${path}.severity`}
                 label={tx("严重性 / Severity")}
@@ -344,6 +364,13 @@ function AssertionFields({
                         <Field
                             name={`${path}.pageKey`}
                             label={tx("页面 / Page (省略=原始页面 / original)")}
+                            choice={
+                                scope === "CASE" && editorChoices
+                                    ? phase === "BEFORE"
+                                        ? "pages"
+                                        : "afterPages"
+                                    : undefined
+                            }
                             options={scope === "CASE" ? pageKeys : undefined}
                             showUnlistedValue={scope === "CASE"}
                             optional
@@ -363,7 +390,7 @@ function AssertionFields({
                             name={`${path}.source`}
                             label={tx("网络来源 / Network source")}
                             hint={
-                                network === undefined
+                                !editorChoices && network === undefined
                                     ? tx(
                                           "模板在调用方网络监听器作用域内解析，例如 response:save / Symboli" +
                                               "c observer reference resolved" +
@@ -371,13 +398,21 @@ function AssertionFields({
                                       )
                                     : undefined
                             }
-                            options={network?.flatMap((id) =>
-                                type.startsWith("request")
-                                    ? [`request:${id}`]
-                                    : type === "duration"
-                                      ? [`request:${id}`, `response:${id}`]
-                                      : [`response:${id}`],
-                            )}
+                            showUnlistedValue={!!sourcePages}
+                            choice={
+                                editorChoices && phase === "AFTER"
+                                    ? type.startsWith("request")
+                                        ? "requests"
+                                        : type === "duration"
+                                          ? "sources"
+                                          : "responses"
+                                    : undefined
+                            }
+                            options={
+                                sourcePages?.[
+                                    type.startsWith("request") ? "request" : type === "duration" ? "both" : "response"
+                                ] ?? (phase === "BEFORE" ? [] : undefined)
+                            }
                         />
                     )}
                     {["requestField", "responseField", "eventually"].includes(type) && (

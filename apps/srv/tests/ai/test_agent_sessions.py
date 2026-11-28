@@ -49,7 +49,10 @@ async def test_session_creation_archival_and_retained_history(site):
         assert (await another_client.get(route)).json()["data"] == created
         assert (await another_client.get(route + "/turns")).json()["data"] == {
             "items": [],
-            "nextCursor": None,
+            "page": 1,
+            "size": 25,
+            "total": 0,
+            "totalPages": 0,
         }
         assert (await another_client.delete(route)).status_code == 200
 
@@ -109,24 +112,17 @@ async def test_session_pagination_binds_signed_cursor_to_member_workspace_and_fi
     await new_member(c, workspace_id)
     sessions = [await _create(c, workspace_id, str(n)) for n in range(3)]
     route = _agent(workspace_id) + "/sessions"
-    page = (await c.get(route, params={"limit": 1})).json()["data"]
+    page = (await c.get(route, params={"size": 1})).json()["data"]
     assert page["items"] == [sessions[-1]]
-    cursor = page["nextCursor"]
-    assert cursor
-    page = (await c.get(route, params={"limit": 2, "cursor": cursor})).json()["data"]
-    assert page == {"items": list(reversed(sessions[:-1])), "nextCursor": None}
-
-    # 重新使用一条服务端真正签发的有效游标来验证上下文绑定，并额外修改签名中的一个字符触发完整性检查。
-    for target, params in (
-        (_agent(other_id) + "/sessions", {"cursor": cursor}),
-        (route, {"cursor": cursor, "archived": "true"}),
-        (route, {"cursor": cursor[:-1] + ("1" if cursor[-1] != "1" else "0")}),
-    ):
-        result = await c.get(target, params=params)
-        assert (result.status_code, result.json()["code"]) == (400, "INVALID_CURSOR")
+    assert page["total"] == 3 and page["totalPages"] == 3
+    last = (await c.get(route, params={"size": 1, "page": 3})).json()["data"]
+    assert last["items"] == sessions[:1]
+    for target, params in ((_agent(other_id) + "/sessions", {}), (route, {"archived": "true"})):
+        scoped = (await c.get(target, params={"size": 1, **params})).json()["data"]
+        assert scoped["items"] == [] and scoped["total"] == 0
     async with client(c, "member@example.com") as member:
-        result = await member.get(route, params={"cursor": cursor})
-        assert (result.status_code, result.json()["code"]) == (400, "INVALID_CURSOR")
+        scoped = (await member.get(route)).json()["data"]
+        assert scoped["items"] == [] and scoped["total"] == 0
 
 
 async def test_provider_settings_prefer_explicit_and_inherit_when_cleared(site):
@@ -230,7 +226,7 @@ async def test_turn_history_is_bounded_scoped_and_excludes_private_columns(site)
     assert (wrong_turn.status_code, wrong_turn.json()["code"]) == (404, "AGENT_TURN_NOT_FOUND")
     archived = await c.delete(f"{sessions}/{conversation['id']}")
     assert archived.status_code == 200
-    first = (await c.get(route, params={"limit": 1})).json()["data"]
+    first = (await c.get(route, params={"size": 1})).json()["data"]
     assert first["items"] == [
         {
             "id": ids[0],
@@ -240,10 +236,10 @@ async def test_turn_history_is_bounded_scoped_and_excludes_private_columns(site)
             "reply": "Reply",
         }
     ]
-    cursor = first["nextCursor"]
-    assert cursor
-    second = (await c.get(route, params={"cursor": cursor})).json()["data"]
+    assert first["total"] == 2 and first["totalPages"] == 2
+    second = (await c.get(route, params={"page": 2, "size": 1})).json()["data"]
     assert [item["id"] for item in second["items"]] == [ids[2]]
-    assert second["nextCursor"] is None
-    foreign = await c.get(f"{sessions}/{unrelated['id']}/turns", params={"cursor": cursor})
-    assert (foreign.status_code, foreign.json()["code"]) == (400, "INVALID_CURSOR")
+    foreign = (
+        await c.get(f"{sessions}/{unrelated['id']}/turns", params={"page": 2, "size": 1})
+    ).json()["data"]
+    assert foreign["items"] == [] and foreign["total"] == 1

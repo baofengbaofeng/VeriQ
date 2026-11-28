@@ -19,7 +19,8 @@ test("independent Node24 agent reports an idle durable profile", async () => {
         assert.equal(typeof status, "object");
         assert.equal((status as { node: string }).node, process.versions.node);
         assert.equal((status as { active: unknown }).active, null);
-        assert.deepEqual((status as { bundles: unknown[] }).bundles, []);
+        assert.equal((status as { historyCount: number }).historyCount, 0);
+        assert.equal("history" in (status as object), false);
         assert(!JSON.stringify(status).includes("deviceToken"));
         for (const operation of ["run", "upload", "download"])
             await assert.rejects(agent.dispatch({ operation }), /AGENT_OPERATION_DENIED/);

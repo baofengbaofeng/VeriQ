@@ -96,9 +96,12 @@ test("account session summaries accept optional metadata and reject sensitive ex
     };
     const list = api.paths["/api/v1/account/sessions"].get;
     const response = list.responses["200"].content["application/json"].schema.$ref.split("/").at(-1);
-    expect(validate(response, { data: { items: [original, classified], nextCursor: null }, requestId: "req-1" })).toBe(
-        true,
-    );
+    expect(
+        validate(response, {
+            data: { items: [original, classified], page: 1, size: 25, total: 2, totalPages: 1 },
+            requestId: "req-1",
+        }),
+    ).toBe(true);
     for (const extra of [
         { browser: "unrecognized" },
         { operatingSystem: null },

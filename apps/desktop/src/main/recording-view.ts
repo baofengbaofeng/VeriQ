@@ -1,3 +1,5 @@
+import { projectPage } from "../agent/resource-query";
+import type { PageQuery } from "../shared/local-query";
 import { session, WebContentsView, type BrowserWindow, type IpcMainEvent, type Session } from "electron";
 import { join } from "node:path";
 import { RecordingSession, recordingTarget } from "./recording-session";
@@ -25,6 +27,8 @@ type ActiveRecording = {
     replayPath: (url: URL) => string | undefined;
     intent: NavigationIntent | undefined;
     lastClick: number | undefined;
+    capture?: Extract<RecordingEvent, { type: "annotation-action" }>;
+    expiry?: NodeJS.Timeout;
 };
 
 /**
@@ -137,6 +141,7 @@ export class RecordingView {
         };
         contents.on("did-start-navigation", (event) => {
             if (!event.isMainFrame) return;
+            this.clearCapture(current);
             cause = takeCause();
             if (!event.isSameDocument) {
                 lifecycle.beginNavigation();
@@ -184,6 +189,7 @@ export class RecordingView {
 
     mode(scope: RecordingScope, id: string, mode: RecordingMode): { path?: string } {
         const active = this.owned(scope, id);
+        this.clearCapture(active);
         const pathname =
             mode === "record" && active.lifecycle.arm
                 ? active.replayPath(new URL(active.view.webContents.getURL()))
@@ -261,16 +267,50 @@ export class RecordingView {
                 (value.type === "notice" && (value.code === "OPTIONS_UNAVAILABLE" || value.code === "DATA_UNAVAILABLE"))
             )
                 active.owner.window.webContents.focus();
+            if (value.type === "annotation-target") this.clearCapture(active);
+            if (value.type === "annotation-action" && (value.table || value.options)) {
+                this.clearCapture(active);
+                active.capture = value;
+                active.expiry = setTimeout(() => this.clearCapture(active), 30 * 60 * 1000);
+                const { table, options, ...header } = value;
+                active.owner.window.webContents.send("veriq:recording-notice", {
+                    ...header,
+                    preview: {
+                        count: table?.rows.length ?? options!.length,
+                        ...(table ? { columns: table.columns } : {}),
+                    },
+                });
+                return;
+            }
             active.owner.window.webContents.send("veriq:recording-notice", value);
         }
     }
 
+    /**
+     * 采集预览绑定当前窗口的录制会话和不可变采集标识。只有显式保存才将全量工作副本交给数据集编辑器。
+     */
+    capture(scope: RecordingScope, sessionId: string, captureId: string, query?: PageQuery) {
+        const value = this.owned(scope, sessionId).capture;
+        if (!value || value.id !== captureId) throw new Error("CAPTURE_NOT_FOUND");
+        if (query === undefined) return { options: value.options, table: value.table };
+        const rows = (value.table?.rows ?? value.options!.map((row) => [row.label, row.value])).map((cells, index) => ({
+            key: "row_" + (index + 1),
+            cells,
+        }));
+        return projectPage(rows, query, (row) => row.cells);
+    }
+    private clearCapture(active: ActiveRecording) {
+        clearTimeout(active.expiry);
+        delete active.expiry;
+        delete active.capture;
+    }
     annotationAction(scope: RecordingScope, sessionId: string, targetId: string, action: unknown): void {
         const active = this.owned(scope, sessionId);
         const { window } = active.owner;
         if (!active.armed || window.isDestroyed()) throw new Error("RECORDING_SESSION_DENIED");
         const selection = active.lifecycle.chooseAnnotation(targetId, action);
         if (!selection) throw new Error("RECORDING_ANNOTATION_DENIED");
+        this.clearCapture(active);
         if (selection.type === "read-options" || selection.type === "read-table") {
             active.view.webContents.send("veriq:recording-capture", selection);
         } else {
@@ -284,6 +324,7 @@ export class RecordingView {
         const active = this.active;
         this.active = undefined;
         if (!active) return;
+        this.clearCapture(active);
         active.lifecycle.close();
         const { owner, view, partition } = active;
         if (!owner.window.isDestroyed()) owner.window.contentView.removeChildView(view);

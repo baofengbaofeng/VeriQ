@@ -1,3 +1,4 @@
+import { origin as testOrigin } from "./editor-fixture";
 import {
     chooseWorkspace,
     openWorkspaceMenu,
@@ -15,7 +16,7 @@ test("real Workspace selection, invitation acceptance and member permissions", a
             (
                 await page.request.post("/api/v1/setup", {
                     headers: {
-                        Origin: "http://127.0.0.1:5173",
+                        Origin: testOrigin,
                         "X-CSRF-Token": csrfToken,
                     },
                     data: {
@@ -38,7 +39,7 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     // 身份不自动获得无关空间的成员权限。
     const setupSession = (await (await page.request.get("/api/v1/auth/session")).json()).data;
     const setupHeaders = {
-        Origin: "http://127.0.0.1:5173",
+        Origin: testOrigin,
         "X-CSRF-Token": setupSession.csrfToken,
     };
     const unrelated = await page.request.post("/api/v1/workspaces", {
@@ -201,7 +202,7 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     expect(
         (
             await page.request.post("/api/v1/admin/users", {
-                headers: { Origin: "http://127.0.0.1:5173", "X-CSRF-Token": csrf },
+                headers: { Origin: testOrigin, "X-CSRF-Token": csrf },
                 data: {
                     email: "existing-workspace@example.com",
                     displayName: "Existing Member",

@@ -1,3 +1,6 @@
+import { EditorChoiceSelect } from "./editor-choices";
+import type { EditorChoiceField } from "../../temporary-table";
+import { VersionSelection } from "./version-selection";
 /**
  * 资源草稿 RHF 字段工具：路径读写、版本选择、列表编辑与受控 JSON 值，路径深度有界。禁止在控件内 fetch；字段控件内部禁
  * 止发起任何 Workspace fetch。
@@ -84,6 +87,7 @@ export function Field({
     hint,
     check,
     password,
+    choice,
     showUnlistedValue = false,
 }: {
     name: string;
@@ -94,6 +98,7 @@ export function Field({
     hint?: string;
     check?: boolean;
     password?: boolean;
+    choice?: EditorChoiceField;
     showUnlistedValue?: boolean;
 }) {
     useAppLocale();
@@ -128,7 +133,16 @@ export function Field({
             name={name as FieldPath<EditorValues>}
             render={({ field }) => (
                 <FormField label={label} htmlFor={id} required={!optional} hint={hint}>
-                    {options ? (
+                    {choice ? (
+                        <EditorChoiceSelect
+                            id={id}
+                            field={choice}
+                            label={label}
+                            value={typeof field.value === "string" ? field.value : ""}
+                            optional={optional}
+                            onChange={(value) => field.onChange(optional && !value ? undefined : value)}
+                        />
+                    ) : options ? (
                         <ResourceSelect
                             id={id}
                             required={!optional}
@@ -203,7 +217,6 @@ export function VersionField({
     name,
     label,
     kind,
-    versions,
     optional,
 }: {
     name: string;
@@ -212,39 +225,19 @@ export function VersionField({
     versions: VersionOption[];
     optional?: boolean;
 }) {
-    useAppLocale();
     const { control } = useFormContext<EditorValues>();
-    const id = useId();
     return (
         <Controller
             control={control}
             name={name as FieldPath<EditorValues>}
             render={({ field }) => (
-                <FormField label={label} htmlFor={id} required={!optional}>
-                    <ResourceSelect
-                        id={id}
-                        required={!optional}
-                        placeholder={tx("选择固定版本 / Select pinned version")}
-                        value={typeof field.value === "string" ? field.value : ""}
-                        onValueChange={(selection) => field.onChange(optional && !selection ? undefined : selection)}
-                    >
-                        <ResourceSelectItem value="">{tx("选择固定版本 / Select pinned version")}</ResourceSelectItem>
-                        {typeof field.value === "string" &&
-                            field.value &&
-                            !versions.some((v) => v.id === field.value) && (
-                                <ResourceSelectItem value={field.value}>
-                                    {field.value} {tx(" (未加载 / unavailable)")}
-                                </ResourceSelectItem>
-                            )}
-                        {versions
-                            .filter((v) => v.kind === kind)
-                            .map((v) => (
-                                <ResourceSelectItem key={v.id} value={v.id}>
-                                    {v.name} · v{v.versionNo} · {v.id}
-                                </ResourceSelectItem>
-                            ))}
-                    </ResourceSelect>
-                </FormField>
+                <VersionSelection
+                    label={label}
+                    kind={kind}
+                    value={typeof field.value === "string" ? field.value : ""}
+                    onChange={(value) => field.onChange(optional && !value ? undefined : value)}
+                    required={!optional}
+                />
             )}
         />
     );
@@ -275,42 +268,45 @@ function DragRow({ id, children }: { id: string; children: ReactNode }) {
         </div>
     );
 }
+type PrepareRow = (append: (value: unknown) => void) => void;
+type ListProps = {
+    name: string;
+    title: string;
+    disableAdd?: boolean;
+    children: (path: string, index: number) => ReactNode;
+} & ({ initial: () => unknown; prepareAdd?: never } | { initial?: never; prepareAdd: PrepareRow });
 /**
  * 通用数组字段编辑器：上移/下移/删除/添加，子项由 render 回调绘制。添加时调用调用方提供的 factory；新增一行时调用调用
  * 方传入的 factory 函数。
  * 变更经 useSet 写回；用于步骤、断言、字符串列表等。
  */
-export function List(props: {
-    name: string;
-    title: string;
-    initial: () => unknown;
-    children: (path: string, index: number) => ReactNode;
-}) {
+export function List(props: ListProps) {
     useAppLocale();
     const value = useValue<unknown>(props.name),
         set = useSet(),
         { t } = useTranslation(undefined, useEditorTranslationOptions);
+    const create: PrepareRow = props.prepareAdd ?? ((append) => append(props.initial()));
     if (!Array.isArray(value))
         return (
             <Section title={props.title}>
-                <Button tone="secondary" onClick={() => set(props.name, [props.initial()])}>
+                <Button
+                    tone="secondary"
+                    disabled={props.disableAdd}
+                    onClick={() => create((value) => set(props.name, [value]))}
+                >
                     {t("add")} {props.title}
                 </Button>
             </Section>
         );
-    return <FieldArrayList {...props} />;
+    return <FieldArrayList {...props} create={create} />;
 }
 function FieldArrayList({
     name,
     title,
-    initial,
+    create,
+    disableAdd,
     children,
-}: {
-    name: string;
-    title: string;
-    initial: () => unknown;
-    children: (path: string, index: number) => ReactNode;
-}) {
+}: Pick<ListProps, "name" | "title" | "disableAdd" | "children"> & { create: PrepareRow }) {
     useAppLocale();
     const { control } = useFormContext<EditorValues>(),
         { t } = useTranslation(undefined, useEditorTranslationOptions);
@@ -386,7 +382,11 @@ function FieldArrayList({
                     </DragRow>
                 ))}
             </DndContext>
-            <Button tone="secondary" onClick={() => array.append(initial() as never)}>
+            <Button
+                tone="secondary"
+                disabled={disableAdd}
+                onClick={() => create((value) => array.append(value as never))}
+            >
                 {t("add")} {title}
             </Button>
         </Section>
@@ -458,7 +458,7 @@ export function JsonValueControl({
     onChange: (value: JsonValue) => void;
     label: string;
     allowBinding?: boolean;
-    bindings?: string[];
+    bindings?: boolean;
     renderString?: (label: string, value: string, change: (next: string) => void) => ReactNode;
     declaredType?: DataFieldV2["type"];
 }) {
@@ -505,38 +505,33 @@ export function JsonValueControl({
                 (renderString ? (
                     renderString(label, value as string, onChange)
                 ) : (
-                    <label>
-                        {label}
-                        <input
-                            aria-label={label}
-                            aria-describedby={allowBinding ? bindingHintId : undefined}
-                            value={value as string}
-                            onChange={(e) => onChange(e.target.value)}
-                        />
-                        {allowBinding && (
-                            <small id={bindingHintId} className="vq-field-hint">
-                                {tx("支持完整占位符并保留类型 / Whole placeholders retain value types.")}
-                            </small>
-                        )}
+                    <>
+                        <label>
+                            {label}
+                            <input
+                                aria-label={label}
+                                aria-describedby={allowBinding ? bindingHintId : undefined}
+                                value={value as string}
+                                onChange={(e) => onChange(e.target.value)}
+                            />
+                            {allowBinding && (
+                                <small id={bindingHintId} className="vq-field-hint">
+                                    {tx("支持完整占位符并保留类型 / Whole placeholders retain value types.")}
+                                </small>
+                            )}
+                        </label>
                         {allowBinding && bindings && (
-                            <ResourceSelect
-                                aria-label={tx("{{value0}} 插入绑定 / Insert binding", {
-                                    value0: label,
-                                })}
+                            <EditorChoiceSelect
+                                field="bindings"
+                                label={tx("{{value0}} 插入绑定 / Insert binding", { value0: label })}
                                 value=""
-                                onValueChange={(selection) => {
+                                optional
+                                onChange={(selection) => {
                                     if (selection) onChange(selection);
                                 }}
-                            >
-                                <ResourceSelectItem value="">{tx("选择绑定 / Select binding")}</ResourceSelectItem>
-                                {bindings.map((binding) => (
-                                    <ResourceSelectItem key={binding} value={binding}>
-                                        {binding}
-                                    </ResourceSelectItem>
-                                ))}
-                            </ResourceSelect>
+                            />
                         )}
-                    </label>
+                    </>
                 ))}
             {type === "number" && (
                 <label>
@@ -636,7 +631,7 @@ function JsonArrayControl({
     onChange: (value: JsonValue) => void;
     label: string;
     allowBinding: boolean;
-    bindings?: string[];
+    bindings?: boolean;
     renderString?: (label: string, value: string, change: (next: string) => void) => ReactNode;
 }) {
     useAppLocale();
@@ -694,7 +689,7 @@ export function JsonField({
     name: string;
     label: string;
     allowBinding?: boolean;
-    bindings?: string[];
+    bindings?: boolean;
 }) {
     useAppLocale();
     const { control } = useFormContext<EditorValues>();

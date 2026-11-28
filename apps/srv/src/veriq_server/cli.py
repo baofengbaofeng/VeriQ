@@ -261,7 +261,10 @@ async def run(args: argparse.Namespace) -> None:
                 server.stop()
                 await server.close_all_connections()
                 try:
-                    await application.settings["notification_watcher"].close()
+                    try:
+                        await application.settings["table_query_sweeper"].close()
+                    finally:
+                        await application.settings["notification_watcher"].close()
                 finally:
                     try:
                         await application.settings["reset_dispatcher"].close()

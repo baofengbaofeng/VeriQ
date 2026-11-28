@@ -2,7 +2,7 @@ from typing import Any
 
 from ..contracts import canonical_bytes
 from ..auth.authorization import WorkspaceScope
-from ..pagination import Page
+from ..pagination import Page, boolean_filter, enums
 from ..service import Problem
 from ..services.agent_form_receipts import FORM_ORIGIN_HEADER
 from ..services.ai import AiService
@@ -68,21 +68,34 @@ class AiAPI(API):
             raise Problem(405, "METHOD_NOT_ALLOWED", "Method not allowed")
 
     async def get(self, workspace_id: str, item_id: str | None = None) -> None:
-        """GET 分页列出供应商或生成历史，也可按 item_id 读取单条记录；providers 与 history 分支共用签名分页作用域。get
+        """GET 分页列出供应商或生成历史，也可按 item_id 读取单条记录；列表只查询成员可见的工作区快照。get
         必须坚持 Workspace 归属与成员授权，
 
         嵌套资源引用不得跨空间隐式放行。
         """
         scope = WorkspaceScope(workspace_id)
-        page = Page.read(
-            self,
-            {"workspaceId": workspace_id, "list": self.action},
-            self.config.signing_key.get_secret_value(),
-        )
-        if self.action in {"ai-providers", "ai-provider"}:
-            result = await self.service().providers(scope, page, item_id)
-        else:
-            result = await self.service().history(scope, page, item_id)
+        service = self.service()
+        async with service.transaction(scope, snapshot=True) as (session, _):
+            page = Page.read(self)
+            if self.action in {"ai-providers", "ai-provider"}:
+                adapters = enums(self, "adapter", {"OPENAI_COMPATIBLE", "ANTHROPIC"})
+                result = await service.providers(
+                    session,
+                    scope,
+                    page,
+                    item_id,
+                    adapter=next(iter(adapters), None),
+                    enabled=boolean_filter(self, "enabled"),
+                )
+            else:
+                statuses = enums(
+                    self,
+                    "status",
+                    {"RUNNING", "SUCCEEDED", "FAILED", "REVIEWED", "REJECTED", "CANCELLED"},
+                )
+                result = await service.history(
+                    session, scope, page, item_id, status=next(iter(statuses), None)
+                )
         self.respond(result)
 
     async def post(self, workspace_id: str, item_id: str | None = None) -> None:

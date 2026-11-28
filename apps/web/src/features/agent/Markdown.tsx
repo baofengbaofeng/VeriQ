@@ -6,7 +6,8 @@ import { createElement, memo, useMemo, type ReactNode } from "react";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import { tx, useAppLocale } from "../../locale";
-import { DataTable, useTableView } from "../../table-view";
+import { DataTable } from "../../table-view";
+import { useTemporaryTable, TemporaryTableStatus } from "../../temporary-table";
 
 // 会话可显示文档常用格式，元素和属性都按允许范围保留，图片、媒体以及内联样式没有自行加载资源的入口。
 const TEXT_TAGS = [
@@ -89,11 +90,20 @@ function MarkdownTable({
         const width = [...headers, ...rows].reduce((maximum, row) => Math.max(maximum, row.cells.length), 1);
         return { headers, rows, width };
     }, [table]);
-    const view = useTableView(rows, {
-        scope: table,
-        matches: (row, term) =>
-            Array.from(row.cells).some((cell) => (cell.textContent ?? "").toLowerCase().includes(term)),
-    });
+    const snapshots = useMemo(
+        () =>
+            rows.map((row) => ({
+                rowId: `row-${row.rowIndex}`,
+                cells: Array.from(row.cells, (cell) => ({
+                    id: `column-${cell.cellIndex}`,
+                    text: cell.textContent ?? "",
+                    html: cell.innerHTML,
+                })),
+            })),
+        [rows],
+    );
+    const state = useTemporaryTable(snapshots, { kind: "MESSAGE_TABLE", rowId: (row) => row.rowId });
+    const view = state.view;
     const names = Array.from(
         { length: width },
         (_, position) =>
@@ -103,16 +113,18 @@ function MarkdownTable({
     const label = tx("Message table {{number}}", { number: tableNumbers.get(table) });
 
     return (
-        <DataTable<HTMLTableRowElement>
+        <DataTable<(typeof snapshots)[number]>
             label={label}
             view={view}
+            busy={state.busy}
             searchLabel={tx("Search message table {{number}}", { number: tableNumbers.get(table) })}
             exportAllowed={exportAllowed}
             exportColumns={names.map((name, position) => ({
                 label: name,
-                value: (row) => row.cells[position]?.textContent,
+                value: (row) => row.cells[position]?.text,
             }))}
         >
+            <TemporaryTableStatus state={state} />
             <div className="table-scroll">
                 <table aria-label={label}>
                     <thead>
@@ -143,10 +155,24 @@ function MarkdownTable({
                             </tr>
                         )}
                         {view.rows.map((row) => (
-                            <tr key={row.rowIndex}>
-                                {Array.from(row.cells, (cell, index) =>
-                                    renderNode(cell, index, tableNumbers, exportAllowed),
-                                )}
+                            <tr key={row.rowId}>
+                                {row.cells.map((cell) => {
+                                    const content = DOMPurify.sanitize(cell.html, {
+                                        ALLOWED_TAGS: TEXT_TAGS,
+                                        ALLOWED_ATTR: ["href", "title", "align", "start"],
+                                        ALLOW_ARIA_ATTR: false,
+                                        ALLOW_DATA_ATTR: false,
+                                        ALLOWED_URI_REGEXP: LINK_URI,
+                                        RETURN_DOM_FRAGMENT: true,
+                                    });
+                                    return (
+                                        <td key={cell.id}>
+                                            {Array.from(content.childNodes, (node, offset) =>
+                                                renderNode(node, offset, tableNumbers, exportAllowed),
+                                            )}
+                                        </td>
+                                    );
+                                })}
                             </tr>
                         ))}
                     </tbody>

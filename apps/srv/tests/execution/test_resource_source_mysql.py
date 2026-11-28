@@ -755,7 +755,9 @@ async def test_legacy_published_dataset_revalidation_uses_frozen_original(
         claim_request["clientRequestId"] = str(uuid4())
         (profile / "agent").mkdir(mode=0o700)
         (profile / "agent/claim-request.json").write_text(json.dumps(claim_request))
-        (profile / "device.json").write_text(json.dumps({"server": "http://127.0.0.1:18889", **d}))
+        (profile / "device.json").write_text(
+            json.dumps({"server": str(c.base_url).rstrip("/"), **d})
+        )
         os.chmod(profile / "device.json", 0o600)
 
         # 已有历史报告库与联网 Agent 共用档案，真实 CLI 建库后记录其逻辑内容，覆盖 WAL/SQLite 数据的检查。

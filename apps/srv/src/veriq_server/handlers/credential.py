@@ -1,9 +1,10 @@
+from sqlalchemy import case, func
 from sqlalchemy import select
 from ..auth.authorization import WorkspaceScope
 from ..credentials.service import CredentialService, configured_keyring, version_dto
 from ..db import SecretVersion
 from ..service import Problem, lock_installation
-from ..pagination import Page
+from ..pagination import Page, argument, boolean_filter, enums, identifier_filter, text_filter
 from ..services.agent_form_receipts import FORM_ORIGIN_HEADER, record_form_receipt
 from .base import API
 
@@ -26,39 +27,56 @@ class CredentialAPI(API):
             raise Problem(405, "METHOD_NOT_ALLOWED", "Method not allowed")
 
     async def get(self, workspace_id: str) -> None:
-        """GET 在环境管理授权后按密钥版本 id 游标分页，响应绝不包含密文；分页键使用 SecretVersion.id，
-        与工作区过滤一并签名。get 必须坚持 Workspace 归属与成员授权，
+        """GET 在环境管理授权后按密钥版本 id 稳定排序分页，查询和计数均限定当前工作区，响应仅投影凭据元数据。
+        get 必须坚持 Workspace 归属与成员授权，
 
         嵌套资源引用不得跨空间隐式放行。get 触及凭证材料：管理面不得回传明文，日志与审计只能保留摘要或引用标识。
         """
-        async with self.db.sessions() as session:
+        async with self.db.page_sessions() as session:
             user, _ = await self.identity(session)
             service = CredentialService(session, user, configured_keyring(self.config))
             await service.authorize(WorkspaceScope(workspace_id))
-            page = Page.read(
-                self,
-                {"list": "credentials", "workspaceId": workspace_id, "actor": user.id},
-                self.config.signing_key.get_secret_value(),
-            )
+            page = Page.read(self)
             query = select(SecretVersion).where(SecretVersion.workspace_id == workspace_id)
-            if page.last:
-                query = query.where(SecretVersion.id > page.last[1])
-            rows = (
-                (await session.execute(query.order_by(SecretVersion.id).limit(page.limit + 1)))
-                .scalars()
-                .all()
+            if (revoked := boolean_filter(self, "revoked")) is not None:
+                query = query.where(SecretVersion.revoked.is_(revoked))
+            if (version := identifier_filter(self, "versionId")) is not None:
+                query = query.where(SecretVersion.id == version)
+            if (secret := text_filter(self, "secretRef", secret=True)) is not None:
+                query = query.where(SecretVersion.secret_ref == secret)
+            identity = argument(self, "identityId")
+            if identity is not None:
+                if identity == "":
+                    raise Problem(400, "INVALID_FILTER", "Invalid identity ID")
+                query = query.where(
+                    func.json_contains(
+                        SecretVersion.allowed_identity_ids, func.json_quote(identity)
+                    )
+                )
+            distinct = boolean_filter(self, "distinctRef") is True
+            if distinct:
+                # 先在已授权和已筛选版本中选每个引用的稳定代表，再计数及分页；普通版本列表不去重。
+                representative = query.with_only_columns(func.min(SecretVersion.id)).group_by(
+                    SecretVersion.secret_ref
+                )
+                query = select(SecretVersion).where(SecretVersion.id.in_(representative))
+            rows, total = await page.rows(
+                session,
+                query.order_by(SecretVersion.secret_ref, SecretVersion.id)
+                if distinct
+                else query.order_by(SecretVersion.id),
+                SecretVersion.secret_ref,
+                *(
+                    []
+                    if distinct
+                    else [
+                        SecretVersion.id,
+                        SecretVersion.allowed_identity_ids,
+                        case((SecretVersion.revoked, "REVOKED"), else_="ACTIVE"),
+                    ]
+                ),
             )
-            shown = rows[: page.limit]
-            self.respond(
-                {
-                    "items": [version_dto(row) for row in shown],
-                    "nextCursor": (
-                        page.next((shown[-1].id, shown[-1].id), len(rows) > page.limit)
-                        if shown
-                        else None
-                    ),
-                }
-            )
+            self.respond(page.result([version_dto(row) for (row,) in rows], total))
 
     async def post(
         self, workspace_id: str, secret_ref: str | None = None, version_id: str | None = None
@@ -259,34 +277,33 @@ class AuthAdapterAPI(API):
         from ..credentials.registry import adapter_dto
         from ..db import AuthAdapterVersion
 
-        async with self.db.sessions() as session:
+        async with self.db.page_sessions() as session:
             user, _ = await self.identity(session)
             await CredentialService(session, user, configured_keyring(self.config)).authorize(
                 WorkspaceScope(workspace_id)
             )
-            page = Page.read(
-                self,
-                {"list": "auth-adapters", "workspaceId": workspace_id, "actor": user.id},
-                self.config.signing_key.get_secret_value(),
-            )
+            page = Page.read(self)
             query = select(AuthAdapterVersion).where(
                 AuthAdapterVersion.workspace_id == workspace_id
             )
-            if page.last:
-                query = query.where(AuthAdapterVersion.id > page.last[1])
-            rows = (
-                (await session.execute(query.order_by(AuthAdapterVersion.id).limit(page.limit + 1)))
-                .scalars()
-                .all()
+            if (revoked := boolean_filter(self, "revoked")) is not None:
+                query = query.where(AuthAdapterVersion.revoked.is_(revoked))
+            if (version := identifier_filter(self, "versionId")) is not None:
+                query = query.where(AuthAdapterVersion.id == version)
+            kinds = enums(self, "kind", {"HTTP_BEARER", "HTTP_SESSION", "BROWSER_SSO"})
+            if kinds:
+                query = query.where(AuthAdapterVersion.configuration["kind"].as_string().in_(kinds))
+            rows, total = await page.rows(
+                session,
+                query.order_by(AuthAdapterVersion.id),
+                AuthAdapterVersion.id,
+                AuthAdapterVersion.configuration["kind"].as_string(),
+                AuthAdapterVersion.configuration["identityPath"].as_string(),
+                AuthAdapterVersion.configuration["identityPointer"].as_string(),
+                case((AuthAdapterVersion.revoked, "REVOKED"), else_="ACTIVE"),
             )
-            shown = rows[: page.limit]
             self.respond(
-                {
-                    "items": [{**adapter_dto(row), "revoked": row.revoked} for row in shown],
-                    "nextCursor": (
-                        page.next((shown[-1].id, shown[-1].id), len(rows) > page.limit)
-                        if shown
-                        else None
-                    ),
-                }
+                page.result(
+                    [{**adapter_dto(row), "revoked": row.revoked} for (row,) in rows], total
+                )
             )

@@ -53,6 +53,7 @@ export type RecordingEvent = { sessionId: string; navigation: number; id: string
           targetId: string;
           action: AnnotationAction;
           candidates: RecordingCandidate[];
+          preview?: { count: number; columns?: string[] };
           options?: RecordingOption[];
           table?: RecordingTable;
       }

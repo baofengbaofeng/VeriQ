@@ -1,13 +1,12 @@
 """为对话控制面提供成员授权、私有会话历史和供应商选择；这些查询及写入均可在短事务内完成，不调用远程模型。"""
 
 import re
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from datetime import datetime
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth.authorization import Permission, WorkspaceScope
@@ -53,7 +52,7 @@ def update_automatic_title(row: AgentSession, text: str) -> None:
 def session_dto(row: AgentSession) -> dict[str, Any]:
     """投影会话标识及显示元数据，员工归属只用于查询授权，界面可凭归档标记区分历史读取和可继续的会话。
 
-    创建时间也参与历史分页，使用与游标相同的微秒精度。详情和创建响应使用这一投影，所以新客户端复用既有会话时可直接
+    创建时间也参与历史分页，以微秒精度和标识确定稳定次序。详情和创建响应使用这一投影，所以新客户端复用既有会话时可直接
     替换本地对象，不需要另发请求获取缺失的显示信息。
     """
     return {
@@ -108,22 +107,6 @@ def turn_dto(row: AgentTurn) -> dict[str, Any]:
     }
 
 
-def _history_page[T: (AgentSession, AgentTurn)](
-    rows: Sequence[T], page: Page, dto: Callable[[T], dict[str, Any]]
-) -> dict[str, Any]:
-    """数据库最多查询一条额外记录判断后续页，游标取本页最后一条的微秒时间和标识，支持相同时间的稳定排序。
-
-    所选第二排序键依赖 UUID 列的二进制校对规则，与 Python 写入游标的字符串值一致。页末没有额外记录时结束翻页；
-    最后一个可见对象与游标不能来自不同记录，否则分页会漏掉实际存在的历史。
-    """
-    visible = rows[: page.limit]
-    cursor = None
-    if visible:
-        last = visible[-1]
-        cursor = page.next((stamp(last.created_at), last.id), len(rows) > page.limit)
-    return {"items": [dto(row) for row in visible], "nextCursor": cursor}
-
-
 class AgentSessionService:
     """把可复用的存储查询和权限边界放在同一服务中，写操作与现有供应商和工作区服务共用安装行锁，读取保持独立。
 
@@ -149,12 +132,14 @@ class AgentSessionService:
         *,
         write: bool = False,
         lock: bool = False,
+        snapshot: bool = False,
     ) -> AsyncIterator[tuple[AsyncSession, User]]:
         """每段短事务均重查登录身份与当前成员权限，写入先锁安装行再鉴权，以便成员、归档和供应商变更能够按同一顺序生效。
 
         调用者必须在进入远程模型调用前结束事务，避免处理器持锁等待外部网络响应。
         """
-        async with self.db.sessions.begin() as session:
+        sessions = self.db.page_sessions if snapshot else self.db.sessions
+        async with sessions.begin() as session:
             if write or lock:
                 await lock_installation(session)
             user, _ = await self.identity(session)
@@ -310,48 +295,33 @@ class AgentSessionService:
             AgentSession.user_id == user.id,
             AgentSession.archived.is_(archived),
         )
-        # 倒序从游标时间之前继续；同一时间仅接受较小的标识，防止重复读取已经出现在前一页中的会话。
-        if page.last:
-            timestamp, cursor_id = page.last
-            before = datetime.fromisoformat(timestamp.removesuffix("Z"))
-            query = query.where(
-                or_(
-                    AgentSession.created_at < before,
-                    and_(AgentSession.created_at == before, AgentSession.id < cursor_id),
-                )
-            )
-        rows = await session.scalars(
-            query.order_by(AgentSession.created_at.desc(), AgentSession.id.desc()).limit(
-                page.limit + 1
-            )
+        rows, total = await page.rows(
+            session,
+            query.order_by(AgentSession.created_at.desc(), AgentSession.id.desc()),
+            AgentSession.title,
         )
-        return _history_page(rows.all(), page, session_dto)
+        return page.result([session_dto(row) for (row,) in rows], total)
 
     async def list_turns(
         self, session: AsyncSession, owned: AgentSession, user: User, page: Page
     ) -> dict[str, Any]:
         """按已授权会话的主键从最早轮次开始分页，任何新轮次都会顺延展示，遇到相同微秒时用标识作为第二排序键。"""
         query = select(AgentTurn).where(AgentTurn.session_id == owned.id)
-        # 轮次采用正序以便追加显示，起点由服务端签名并读取，用户不能通过改写游标把历史读取切换到另一个会话。
-        if page.last:
-            timestamp, cursor_id = page.last
-            after = datetime.fromisoformat(timestamp.removesuffix("Z"))
-            query = query.where(
-                or_(
-                    AgentTurn.created_at > after,
-                    and_(AgentTurn.created_at == after, AgentTurn.id > cursor_id),
-                )
-            )
-        rows = await session.scalars(
-            query.order_by(AgentTurn.created_at, AgentTurn.id).limit(page.limit + 1)
+        rows, total = await page.rows(
+            session,
+            query.order_by(AgentTurn.created_at, AgentTurn.id),
+            AgentTurn.text,
+            AgentTurn.reply,
+            AgentTurn.status,
         )
-        history = rows.all()
         scope = WorkspaceScope(owned.workspace_id)
-        projected = {
-            row.id: await self.visible_turn(session, scope, user, row, archived=owned.archived)
-            for row in history[: page.limit]
-        }
-        return _history_page(history, page, lambda row: projected[row.id])
+        return page.result(
+            [
+                await self.visible_turn(session, scope, user, row, archived=owned.archived)
+                for (row,) in rows
+            ],
+            total,
+        )
 
     @staticmethod
     async def visible_turn(

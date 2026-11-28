@@ -1,8 +1,11 @@
+import { useCollectionPage } from "../../collection-page";
+import { TablePagination, TableSearch } from "../../table-view";
+import { TemporaryTableScope } from "../../temporary-table";
 /**
  * Web 和 Electron 都使用同一工作区会话视图，当前员工的会话列表和模型状态与独立运行报告共享已有服务端授权。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useInfiniteQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { tx, useAppLocale } from "../../locale";
@@ -23,7 +26,7 @@ import "./agent.css";
 import type { AgentNotificationTarget } from "../notifications/model";
 
 /**
- * 私有列表页沿用服务器条目与签名游标，活动及归档各有缓存，重取授权时用新第一页替换当前筛选。
+ * 私有列表页沿用服务器条目与页码，活动及归档各有缓存，重取授权时用新第一页替换当前筛选。
  */
 type SessionPage = AgentSchemas["AgentSessionDTOPageEnvelope"]["data"];
 
@@ -32,7 +35,11 @@ type SessionPage = AgentSchemas["AgentSessionDTOPageEnvelope"]["data"];
  */
 export function AgentWorkspaceView(props: WorkspaceProps) {
     useAppLocale();
-    return <WorkspaceMount {...props} key={JSON.stringify([props.owner, props.workspace.id])} />;
+    return (
+        <TemporaryTableScope workspaceId={props.workspace.id}>
+            <WorkspaceMount {...props} key={JSON.stringify([props.owner, props.workspace.id])} />
+        </TemporaryTableScope>
+    );
 }
 
 function WorkspaceMount({ parentSignal, ...props }: WorkspaceProps) {
@@ -47,7 +54,7 @@ interface WorkspaceProps {
     workspace: Workspace;
     owner: string;
     adapter: CloudAgentAdapter;
-    providers: Pick<AiAdapter, "providers">;
+    providers: Pick<AiAdapter, "providers" | "provider">;
     reports: Pick<ReportAdapter, "report" | "subscribe">;
     parentSignal?: AbortSignal;
     navigate: ReportNavigation;
@@ -75,11 +82,6 @@ interface SelectedSession {
     focusTurnId?: string;
     controller: AbortController;
     signal: AbortSignal;
-}
-
-// 新授权列表以第一页及其游标重新建立分页缓存，不接续任何已失效界面的分页位置或列表内容。
-function firstSessionPage(page: SessionPage): InfiniteData<SessionPage> {
-    return { pages: [page], pageParams: [undefined] };
 }
 
 // 工作区级拒绝收拢当前对话视图及其全部子请求，除非显式重试取得新列表，否则不创建新的有效代次。
@@ -117,9 +119,9 @@ function WorkspaceReadBoundary({ signal: parent, ...props }: WorkspaceScope) {
         const next = new AbortController();
         const attempt = AbortSignal.any([parent, next.signal]);
         try {
-            const page = await adapter.sessions(false, undefined, attempt);
+            await adapter.sessions(false, undefined, attempt);
             attempt.throwIfAborted();
-            cache.setQueryData([...key, "sessions", false], firstSessionPage(page));
+
             setController(next);
             setDenied(undefined);
         } catch (failure) {
@@ -189,8 +191,6 @@ function WorkspaceConversation({
     onReplyVisible,
 }: WorkspaceConversationProps) {
     const [search, setSearch] = useState("");
-    const [showAllActive, setShowAllActive] = useState(false);
-    const [showAllArchived, setShowAllArchived] = useState(false);
     const [selected, setSelected] = useState<SelectedSession>();
     const [creating, setCreating] = useState(false);
     const { showFailure } = useOperationFeedback();
@@ -205,7 +205,7 @@ function WorkspaceConversation({
     const remainingPlan = useRef(initialPlanId);
     const cache = useQueryClient();
     const key = ["workspace", workspace.id, "agent", owner, "sessions"];
-    const activeSessions = useInfiniteQuery({
+    const activeSessions = useCollectionPage({
         queryKey: [...key, false],
         queryFn: async ({ pageParam, signal: request }) => {
             const active = AbortSignal.any([signal, request]);
@@ -216,10 +216,9 @@ function WorkspaceConversation({
             );
             return withoutDeniedSessions(page, ignoredSessions.current);
         },
-        initialPageParam: undefined as string | undefined,
-        getNextPageParam: (page) => page.nextCursor ?? undefined,
+        search,
     });
-    const archivedSessions = useInfiniteQuery({
+    const archivedSessions = useCollectionPage({
         queryKey: [...key, true],
         queryFn: async ({ pageParam, signal: request }) => {
             const active = AbortSignal.any([signal, request]);
@@ -230,19 +229,10 @@ function WorkspaceConversation({
             );
             return withoutDeniedSessions(page, ignoredSessions.current);
         },
-        initialPageParam: undefined as string | undefined,
-        getNextPageParam: (page) => page.nextCursor ?? undefined,
+        search,
     });
-    const activeRows =
-        activeSessions.data?.pages.flatMap((page) => withoutDeniedSessions(page, ignoredSessions.current).items) ?? [];
-    const archivedRows =
-        archivedSessions.data?.pages.flatMap((page) => withoutDeniedSessions(page, ignoredSessions.current).items) ??
-        [];
-    const matches = (item: { title: string }) => !search || item.title.toLowerCase().includes(search.toLowerCase());
-    const visibleActive = activeRows.filter(matches);
-    const visibleArchived = archivedRows.filter(matches);
-    const shownActive = showAllActive ? visibleActive : visibleActive.slice(0, 5);
-    const shownArchived = showAllArchived ? visibleArchived : visibleArchived.slice(0, 5);
+    const activeRows = activeSessions.data?.items ?? [];
+    const archivedRows = archivedSessions.data?.items ?? [];
     const { settings } = useAgentSettings(workspace, owner, adapter, signal, onWorkspaceReadDenied);
     const configured = settings.data?.providerStatus !== "UNCONFIGURED";
 
@@ -286,13 +276,9 @@ function WorkspaceConversation({
         cache.removeQueries({ queryKey: ["workspace", workspace.id, "agent", owner, "session", selection.id] });
         // 先结束在途列表分页，再清理旧行，避免观察者离开时恢复查询开始前仍含私有标题的缓存快照。
         void cache.cancelQueries({ queryKey: key });
-        cache.setQueriesData<InfiniteData<SessionPage>>(
+        cache.setQueriesData<SessionPage>(
             { queryKey: key },
-            (data) =>
-                data && {
-                    ...data,
-                    pages: data.pages.map((page) => withoutDeniedSessions(page, ignoredSessions.current)),
-                },
+            (page) => page && withoutDeniedSessions(page, ignoredSessions.current),
         );
         if (!activeSessions.data) void activeSessions.refetch();
         if (!archivedSessions.data) void archivedSessions.refetch();
@@ -307,7 +293,7 @@ function WorkspaceConversation({
         retryingSessions.current = true;
         const recovering = new Set(ignoredSessions.current);
         try {
-            const [activePage, archivedPage] = await Promise.all([
+            await Promise.all([
                 observeAgentRead(adapter.sessions(false, undefined, signal), signal, onWorkspaceReadDenied),
                 observeAgentRead(adapter.sessions(true, undefined, signal), signal, onWorkspaceReadDenied),
             ]);
@@ -316,14 +302,7 @@ function WorkspaceConversation({
             for (const id of recovering) {
                 ignoredSessions.current.delete(id);
             }
-            cache.setQueryData(
-                [...key, false],
-                firstSessionPage(withoutDeniedSessions(activePage, ignoredSessions.current)),
-            );
-            cache.setQueryData(
-                [...key, true],
-                firstSessionPage(withoutDeniedSessions(archivedPage, ignoredSessions.current)),
-            );
+            await cache.invalidateQueries({ queryKey: key });
             if (ignoredSessions.current.size === 0) {
                 setSessionDenial(undefined);
             }
@@ -485,10 +464,15 @@ function WorkspaceConversation({
         </li>
     );
 
-    const selectedTitle = selected
-        ? ((activeRows.find((item) => item.id === selected.id) ?? archivedRows.find((item) => item.id === selected.id))
-              ?.title ?? "")
-        : "";
+    const listedSession =
+        selected &&
+        (activeRows.find((item) => item.id === selected.id) ?? archivedRows.find((item) => item.id === selected.id));
+    const selectedSession = useQuery({
+        queryKey: ["workspace", workspace.id, "agent", owner, "session", selected?.id],
+        enabled: !!selected && !listedSession,
+        queryFn: ({ signal: request }) => adapter.session(selected!.id, AbortSignal.any([selected!.signal, request])),
+    });
+    const selectedTitle = listedSession?.title ?? selectedSession.data?.title ?? "";
 
     return (
         <div className="vq-agent">
@@ -542,65 +526,29 @@ function WorkspaceConversation({
                         <section className="vq-agent-session-group">
                             <h4>{tx("Active")}</h4>
                             {activeSessions.isPending && <p role="status">{tx("Loading VeriQ…")}</p>}
-                            {!activeSessions.isPending && visibleActive.length === 0 && (
+                            {!activeSessions.isPending && activeRows.length === 0 && (
                                 <p>{tx("No conversations in this list.")}</p>
                             )}
-                            <ul>{shownActive.map((item) => sessionRow(item, true))}</ul>
-                            {(visibleActive.length > 5 || activeSessions.hasNextPage) && (
-                                <button
-                                    type="button"
-                                    className="vq-agent-show-toggle"
-                                    onClick={() => {
-                                        setShowAllActive(!showAllActive);
-                                        if (!showAllActive && activeSessions.hasNextPage) {
-                                            void activeSessions.fetchNextPage();
-                                        }
-                                    }}
-                                >
-                                    <span>{showAllActive ? tx("Show less") : tx("Show more")}</span>
-                                    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none">
-                                        <path
-                                            d={showAllActive ? "M18 15l-6-6-6 6" : "M6 9l6 6 6-6"}
-                                            stroke="currentColor"
-                                            strokeWidth="1.5"
-                                            strokeLinecap="round"
-                                            strokeLinejoin="round"
-                                        />
-                                    </svg>
-                                </button>
-                            )}
+                            <ul>{activeRows.map((item) => sessionRow(item, true))}</ul>
+                            <TablePagination
+                                view={activeSessions.view}
+                                label={tx("Active")}
+                                busy={activeSessions.isFetching}
+                            />
                         </section>
 
                         <section className="vq-agent-session-group">
                             <h4>{tx("Archived")}</h4>
                             {archivedSessions.isPending && <p role="status">{tx("Loading VeriQ…")}</p>}
-                            {!archivedSessions.isPending && visibleArchived.length === 0 && (
+                            {!archivedSessions.isPending && archivedRows.length === 0 && (
                                 <p>{tx("No conversations in this list.")}</p>
                             )}
-                            <ul>{shownArchived.map((item) => sessionRow(item, false))}</ul>
-                            {(visibleArchived.length > 5 || archivedSessions.hasNextPage) && (
-                                <button
-                                    type="button"
-                                    className="vq-agent-show-toggle"
-                                    onClick={() => {
-                                        setShowAllArchived(!showAllArchived);
-                                        if (!showAllArchived && archivedSessions.hasNextPage) {
-                                            void archivedSessions.fetchNextPage();
-                                        }
-                                    }}
-                                >
-                                    <span>{showAllArchived ? tx("Show less") : tx("Show more")}</span>
-                                    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none">
-                                        <path
-                                            d={showAllArchived ? "M18 15l-6-6-6 6" : "M6 9l6 6 6-6"}
-                                            stroke="currentColor"
-                                            strokeWidth="1.5"
-                                            strokeLinecap="round"
-                                            strokeLinejoin="round"
-                                        />
-                                    </svg>
-                                </button>
-                            )}
+                            <ul>{archivedRows.map((item) => sessionRow(item, false))}</ul>
+                            <TablePagination
+                                view={archivedSessions.view}
+                                label={tx("Archived")}
+                                busy={archivedSessions.isFetching}
+                            />
                         </section>
                     </aside>
                     {conversation}
@@ -630,6 +578,12 @@ function WorkspaceConversation({
                                     sideOffset={4}
                                     collisionPadding={8}
                                 >
+                                    <TableSearch
+                                        label={tx("Search conversations")}
+                                        value={search}
+                                        onChange={setSearch}
+                                        maxLength={254}
+                                    />
                                     <DropdownMenu.RadioGroup
                                         value={selected?.id ?? ""}
                                         onValueChange={(value) => choose(value || undefined)}
@@ -661,6 +615,11 @@ function WorkspaceConversation({
                                             </DropdownMenu.RadioItem>
                                         ))}
                                     </DropdownMenu.RadioGroup>
+                                    <TablePagination
+                                        view={activeSessions.view}
+                                        label={tx("Active")}
+                                        busy={activeSessions.isFetching}
+                                    />
                                 </DropdownMenu.Content>
                             </DropdownMenu.Portal>
                         </DropdownMenu.Root>

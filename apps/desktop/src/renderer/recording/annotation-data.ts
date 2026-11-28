@@ -1,4 +1,4 @@
-import type { DatasetV1, DatasetV2, ResourceDocumentV1 } from "@veriq/contracts";
+import type { ResourceDocumentV1 } from "@veriq/contracts";
 import type { RecordingCandidate, RecordingTable } from "../../shared/recording";
 import type { RecordingDraft } from "./draft-model";
 import type { PublishedVersion } from "./workspace-data";
@@ -25,25 +25,6 @@ export function optionDataset(
             },
         },
     };
-}
-
-export function selectableColumns(document: DatasetV1 | DatasetV2): string[] {
-    const rows =
-        document.schemaVersion === "1.0"
-            ? document.rows
-            : document.source.kind === "STATIC"
-              ? document.source.rows
-              : [];
-    if (!rows.length) return [];
-    const fields = document.schemaVersion === "1.0" ? document.columns : document.fields;
-    return Object.entries(fields)
-        .filter(
-            ([key, field]) =>
-                /^[A-Za-z_][A-Za-z0-9_]*$/.test(key) &&
-                (typeof field === "string" ? field === "string" : field.type === "string" && !field.nullable) &&
-                rows.every(({ values }) => Object.hasOwn(values, key) && typeof values[key] === "string"),
-        )
-        .map(([key]) => key);
 }
 
 export function tableColumnKeys(columns: string[]): string[] {
@@ -89,7 +70,7 @@ export function bindSelectColumn(
     column: string,
 ): RecordingDraft {
     if (draft.datasetVersionId && draft.datasetVersionId !== version.id) throw new Error("DATASET_VERSION_CONFLICT");
-    if (version.content.kind !== "DATASET" || !selectableColumns(version.content.document).includes(column))
+    if (version.content.kind !== "DATASET" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(column))
         throw new Error("INVALID_DATA_COLUMN");
     const id = `step_${event.id}`;
     if (draft.steps.some(({ step }) => step.id === id)) return draft;

@@ -1,8 +1,8 @@
+import { useCollectionPage, useSelectedOptions } from "../../collection-page";
 /**
  * 工作区设置与完整 AI 页面共用同一份模型目录和管理表单，配置入口只查询提供方，调用历史及生成输入由原页面拥有。
  */
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import * as Dialog from "@radix-ui/react-dialog";
 import type { PlatformComponents } from "@veriq/contracts";
@@ -15,7 +15,7 @@ import { tx, useAppLocale } from "../../locale";
 import { useWorkspace } from "../workspaces/WorkspaceContext";
 import { WorkspaceTableFilters } from "../workspaces/WorkspaceTableFilters";
 import { useOperationFeedback } from "../../operation-feedback";
-import { canExportWorkspaceTable, collectTablePages, DataTable, useTableView } from "../../table-view";
+import { canExportWorkspaceTable, DataTable } from "../../table-view";
 import { CloudAiAdapter, type AiAdapter, type Generation, type Provider } from "./adapters";
 import { aiI18n } from "./i18n";
 import "./ai.css";
@@ -34,15 +34,15 @@ const defaults: S["ProviderWrite"] = {
     maxOutputTokens: 1024,
     maxRequestUsd: 0.5,
 };
-const matchesProvider = (provider: Provider, term: string) =>
-    provider.name.toLowerCase().includes(term) ||
-    (provider.model ?? "").toLowerCase().includes(term) ||
-    provider.baseURL.toLowerCase().includes(term);
-
 /**
  * 目录与写入共享工作区取消信号，离开设置标签或卸载桌面视图时也会终止本次挂载拥有的模型请求。
  */
-export function useProviderDirectory(workspace: Workspace, adapter: AiAdapter, parent?: AbortSignal) {
+export function useProviderDirectory(
+    workspace: Workspace,
+    adapter: AiAdapter,
+    parent?: AbortSignal,
+    filters: { adapter?: Provider["adapter"]; enabled?: boolean } = {},
+) {
     const { t } = useTranslation("ai", { i18n: aiI18n });
     const { showSuccess, showFailure } = useOperationFeedback();
     const [controller] = useState(() => new AbortController());
@@ -54,13 +54,10 @@ export function useProviderDirectory(workspace: Workspace, adapter: AiAdapter, p
     useEffect(() => () => controller.abort(), [controller]);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
-    const providers = useQuery({
-        queryKey: ["workspace", workspace.id, "ai", "providers"],
-        queryFn: ({ signal: querySignal }) =>
-            collectTablePages(
-                (cursor, request) => adapter.providers(cursor, request),
-                AbortSignal.any([signal, querySignal]),
-            ),
+    const providers = useCollectionPage({
+        queryKey: ["workspace", workspace.id, "ai", "providers", filters],
+        queryFn: ({ pageParam, signal: request }) =>
+            adapter.providers({ ...pageParam, ...filters }, AbortSignal.any([signal, request])),
     });
     // 读取保留行内失败和重试入口，写入在服务端完成后统一报告；自行判断业务返回的调用传入空结果以避免重复提示。
     const action = async (fn: () => Promise<unknown>, result?: string | null) => {
@@ -80,10 +77,10 @@ export function useProviderDirectory(workspace: Workspace, adapter: AiAdapter, p
         }
     };
     const accessDenied = providers.error instanceof ApiError && [401, 403, 404].includes(providers.error.status);
-    const rows = accessDenied ? [] : (providers.data ?? []);
+    const rows = accessDenied ? [] : (providers.data?.items ?? []);
     const refreshProviders = async () => {
         const result = await providers.refetch();
-        return result.data ?? [];
+        return result.data?.items ?? [];
     };
     const manage = ["OWNER", "ADMIN"].includes(workspace.role) && !workspace.archived;
     return { adapter, signal, providers, rows, refreshProviders, manage, busy, error, setError, action };
@@ -132,17 +129,27 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
     const { t } = useTranslation("ai", { i18n: aiI18n });
     const { signal: parentSignal } = useWorkspace();
     const adapter = useMemo(() => new CloudAiAdapter(workspace.id), [workspace.id]);
-    const directory = useProviderDirectory(workspace, adapter, parentSignal);
+    const [adapterFilter, setAdapterFilter] = useState("");
+    const [statusFilter, setStatusFilter] = useState("");
+    const directory = useProviderDirectory(workspace, adapter, parentSignal, {
+        adapter: (adapterFilter || undefined) as Provider["adapter"] | undefined,
+        enabled: statusFilter ? statusFilter === "true" : undefined,
+    });
     const { providers, rows, refreshProviders, manage, busy, error, action, signal } = directory;
     const [form, setForm] = useState<S["ProviderWrite"]>(defaults);
     const [editing, setEditing] = useState("");
     const [apiKey, setKey] = useState("");
-    const [adapterFilter, setAdapterFilter] = useState("");
-    const [statusFilter, setStatusFilter] = useState("");
     const [deleteOpen, setDeleteOpen] = useState(false);
     const testing = useRef<AbortController>();
 
-    const editingProvider = rows.find((item) => item.id === editing);
+    const options = useSelectedOptions(
+        ["workspace", workspace.id, "ai-provider"],
+        [editing],
+        rows,
+        (row) => row.id,
+        (id, qs) => adapter.provider(id, AbortSignal.any([qs, signal])),
+    );
+    const editingProvider = options.find((item) => item.id === editing);
 
     /**
      * 同步门闩阻止同一提供方在 React 更新按钮前重放，关闭等待框只放弃前端观察，不声明远端已经取消。
@@ -210,16 +217,7 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
         setKey("");
     };
 
-    const filtered = useMemo(
-        () =>
-            rows.filter(
-                (provider) =>
-                    (!adapterFilter || provider.adapter === adapterFilter) &&
-                    (!statusFilter || String(provider.enabled) === statusFilter),
-            ),
-        [rows, adapterFilter, statusFilter],
-    );
-    const view = useTableView(filtered, { matches: matchesProvider, scope: workspace.id });
+    const view = { ...providers.view, rows };
 
     /**
      * 预算列和下载文件使用同一摘要，按相同顺序列出已用估算金额和可用金额，并采用当前语言的标签。
@@ -543,7 +541,7 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                         />
                     }
                 >
-                    {(providers.isSuccess || view.filteredCount > 0) && (
+                    {!providers.isError && (
                         <div className="table-scroll">
                             <table className="vq-user-table" aria-label={t("provider")}>
                                 <thead>

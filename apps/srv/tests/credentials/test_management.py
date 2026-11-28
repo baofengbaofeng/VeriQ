@@ -147,3 +147,28 @@ async def test_management_actions_reject_unsupported_methods_before_dispatch(sit
     ]:
         response = await c.get(f"/api/v1/workspaces/{ws}" + suffix)
         assert response.status_code == 405
+
+
+async def test_identity_filter_matches_long_stored_value(site):
+    """用写接口建立超过一百六十字符但契约允许的身份，凭据列表按原字符串精确查找且保留已有身份。"""
+    client, _ = site
+    await setup(client)
+    await login(client)
+    ws = await workspace(client)
+    path = f"/api/v1/workspaces/{ws}/credentials"
+    identity = "identity-" + "a" * 180
+    created = await client.post(
+        path,
+        json={
+            "secretRef": "long-identity",
+            "value": {"token": "fixture"},
+            "allowedIdentityIds": [identity],
+        },
+    )
+    assert created.status_code == 201, created.text
+    response = await client.get(path, params={"identityId": identity})
+    assert response.status_code == 200, response.text
+    page = response.json()["data"]
+    assert (
+        page["total"] == 1 and page["items"][0]["versionId"] == created.json()["data"]["versionId"]
+    )

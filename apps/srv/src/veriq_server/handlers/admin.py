@@ -11,7 +11,7 @@ from ..service import (
     stamp,
 )
 from .base import API
-from ..pagination import Page, boolean_filter
+from ..pagination import Page, boolean_filter, enums, identifier_filter
 from ..services.workspace import protect_user_disable
 
 
@@ -23,39 +23,22 @@ class AdminAPI(API):
     """
 
     async def get(self, user_id: str | None = None) -> None:
-        """GET users：要求 system_admin，按 q/disabled/systemAdmin 过滤并以邮箱游标分页。
+        """GET users：要求 system_admin，按 q/disabled/systemAdmin 过滤并以邮箱和标识排序分页。
         get 实现于 apps/srv/src/veriq_server/handlers/admin.py：请按该符号的输入校验、错误码与调用方契约阅读，
         勿假设通用成功默认值。
         """
-        async with self.db.sessions() as s:
+        async with self.db.page_sessions() as s:
             if self.action == "users":
-                actor, _ = await self.identity(s, True)
-                query = self.get_query_argument("q", "")
-                if len(query) > 254:
-                    raise Problem(
-                        400, "INVALID_FILTER", "Search query is limited to 254 characters"
-                    )
+                await self.identity(s, True)
                 disabled = boolean_filter(self, "disabled")
                 system_admin = boolean_filter(self, "systemAdmin")
-                workspace_id = self.get_query_argument("workspaceId", "")
-                membership = self.get_query_argument("membership", "")
-                roles = [
-                    role for role in (self.get_query_argument("role", "") or "").split(",") if role
-                ]
-                page = Page.read(
-                    self,
-                    {
-                        "list": "users",
-                        "actor": actor.id,
-                        "q": query,
-                        "disabled": disabled,
-                        "systemAdmin": system_admin,
-                        "workspaceId": workspace_id,
-                        "membership": membership,
-                        "role": ",".join(roles),
-                    },
-                    self.config.signing_key.get_secret_value(),
+                workspace_id = identifier_filter(self, "workspaceId")
+                membership_filter = enums(self, "membership", {"member", "non-member"})
+                membership = membership_filter[0] if membership_filter else None
+                roles = enums(
+                    self, "role", {"OWNER", "ADMIN", "EDITOR", "EXECUTOR", "VIEWER"}, multiple=True
                 )
+                page = Page.read(self)
                 # 左连接工作区成员关系；未提供 workspaceId 时连接条件恒不成立，成员字段保持空以保留纯系统用户列表语义。
                 statement = select(User, WorkspaceMember).outerjoin(
                     WorkspaceMember,
@@ -64,13 +47,7 @@ class AdminAPI(API):
                         WorkspaceMember.user_id == User.id,
                     ),
                 )
-                if query:
-                    statement = statement.where(
-                        or_(
-                            User.email.contains(query, autoescape=True),
-                            User.display_name.contains(query, autoescape=True),
-                        )
-                    )
+
                 if disabled is not None:
                     statement = statement.where(User.disabled.is_(disabled))
                 if system_admin is not None:
@@ -83,32 +60,21 @@ class AdminAPI(API):
                     )
                 if roles:
                     statement = statement.where(WorkspaceMember.role.in_(roles))
-                if page.last:
-                    email, identifier = page.last
-                    statement = statement.where(
-                        or_(User.email > email, and_(User.email == email, User.id > identifier))
-                    )
-                rows = (
-                    await s.execute(statement.order_by(User.email, User.id).limit(page.limit + 1))
-                ).all()
-                page_rows = rows[: page.limit]
-                cursor = (
-                    page.next((page_rows[-1][0].email, page_rows[-1][0].id), len(rows) > page.limit)
-                    if page_rows
-                    else None
+                rows, total = await page.rows(
+                    s, statement.order_by(User.email, User.id), User.email, User.display_name
                 )
                 self.respond(
-                    {
-                        "items": [
+                    page.result(
+                        [
                             {
                                 **admin_dto(user),
                                 "role": member.role if member else None,
                                 "isMember": bool(member and member.status == "ACTIVE"),
                             }
-                            for user, member in page_rows
+                            for user, member in rows
                         ],
-                        "nextCursor": cursor,
-                    }
+                        total,
+                    )
                 )
             else:
                 raise Problem(404, "NOT_FOUND", "API endpoint not found")

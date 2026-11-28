@@ -3,7 +3,9 @@
  * 生成的 TS 源码按 sha256/size 校验；视图只依赖 ResourceAdapter 接口。
  */
 
-import type { FileEntry, PlatformComponents, ResourceDocumentV1, ResourceKind } from "@veriq/contracts";
+import type { FileEntry, PlatformComponents, ResourceKind } from "@veriq/contracts";
+import type { TemporaryTableTransport } from "../../temporary-table";
+import { pageQueryString, type Page, type CollectionQuery, type PageQuery } from "../../page-query";
 import { request, ApiError, binaryRequest } from "../../api";
 type S = PlatformComponents["schemas"];
 /**
@@ -33,10 +35,12 @@ export type Job = S["JobDTO"];
  */
 export type Receipt = S["ValidationReceiptDTO"];
 /**
- * 游标分页信封 {items,nextCursor}，资源列表/版本/依赖共用此泛型形状。items 可为异构 ResourceDTO。nextCursor 为空表示没
- * 有更多页。
+ * 资源、版本和引用集合统一消费后端返回的页码、每页数量及匹配总数，适配器不能用本地快照推算筛选和分页结果。
  */
-export type Page<T> = { items: T[]; nextCursor: string | null };
+export type { Page } from "../../page-query";
+type ResourceQuery = CollectionQuery<"/api/v1/workspaces/{workspaceId}/resources">;
+export type ResourceVersionOption = S["ResourceVersionOptionDTO"];
+export type ResourceVersionDetail = S["ResourceVersionSelectionDTO"];
 /**
  * CompiledSourceDTO：已发布版本的生成文件清单（path/size/sha256），供 Monaco 只读打开。实际字节经 source() 下载并校验
  * 摘要。
@@ -49,15 +53,23 @@ export type SourceFiles = S["CompiledSourceDTO"];
  */
 export interface ResourceAdapter {
     readonly readOnly: boolean;
-    list(kind?: ResourceKind, cursor?: string, signal?: AbortSignal): Promise<Page<Resource>>;
+    readonly temporaryTables?: TemporaryTableTransport;
+    resource(id: string, signal?: AbortSignal): Promise<Resource>;
+    versionOptions(
+        options: PageQuery & { kind?: ResourceKind; excludeArchived?: boolean },
+        signal?: AbortSignal,
+    ): Promise<Page<ResourceVersionOption>>;
+    versionOption(id: string, signal?: AbortSignal): Promise<ResourceVersionDetail>;
+    list(options?: ResourceQuery, signal?: AbortSignal): Promise<Page<Resource>>;
     draft(resourceId: string, signal?: AbortSignal): Promise<Draft>;
-    versions(resourceId: string, cursor?: string, signal?: AbortSignal): Promise<Page<Version>>;
-    dependents(resourceId: string, cursor?: string, signal?: AbortSignal): Promise<Page<Resource>>;
+    version(resourceId: string, versionId: string, signal?: AbortSignal): Promise<Version>;
+    versions(resourceId: string, options?: PageQuery, signal?: AbortSignal): Promise<Page<Version>>;
+    dependents(resourceId: string, options?: PageQuery, signal?: AbortSignal): Promise<Page<Resource>>;
     sourceFiles(resourceId: string, versionId: string, signal?: AbortSignal): Promise<SourceFiles>;
     source(resourceId: string, versionId: string, file: FileEntry, signal?: AbortSignal): Promise<string>;
     listDatasetCopySources(
         sourceWorkspaceId: string,
-        cursor?: string,
+        options?: PageQuery,
         signal?: AbortSignal,
     ): Promise<Page<S["DatasetCopySource"]>>;
     httpPreview(
@@ -90,17 +102,33 @@ export class CloudResourceAdapter implements ResourceAdapter {
     private base(id = "") {
         return `/workspaces/${this.workspaceId}/resources${id ? "/" + encodeURIComponent(id) : ""}`;
     }
-    list = (kind?: ResourceKind, cursor?: string, signal?: AbortSignal) =>
-        request<Page<Resource>>(this.base() + query({ kind, cursor }), "GET", undefined, signal);
+    list = (options?: ResourceQuery, signal?: AbortSignal) =>
+        request<Page<Resource>>(this.base() + pageQueryString(options), "GET", undefined, signal);
     /**
      * 独立详情按固定工作区读取指定资源头，不依赖列表页内存或分页结果，归属仍由服务端按成员身份核对。
      */
     resource = (id: string, signal?: AbortSignal) => request<Resource>(this.base(id), "GET", undefined, signal);
+    versionOptions = (options: PageQuery & { kind?: ResourceKind; excludeArchived?: boolean }, signal?: AbortSignal) =>
+        request<Page<ResourceVersionOption>>(
+            `/workspaces/${this.workspaceId}/resource-version-options` + pageQueryString(options),
+            "GET",
+            undefined,
+            signal,
+        );
+    versionOption = (id: string, signal?: AbortSignal) =>
+        request<ResourceVersionDetail>(
+            `/workspaces/${this.workspaceId}/resource-version-options/${encodeURIComponent(id)}`,
+            "GET",
+            undefined,
+            signal,
+        );
     draft = (id: string, signal?: AbortSignal) => request<Draft>(this.base(id) + "/draft", "GET", undefined, signal);
-    versions = (id: string, cursor?: string, signal?: AbortSignal) =>
-        request<Page<Version>>(this.base(id) + "/versions" + query({ cursor }), "GET", undefined, signal);
-    dependents = (id: string, cursor?: string, signal?: AbortSignal) =>
-        request<Page<Resource>>(this.base(id) + "/dependents" + query({ cursor }), "GET", undefined, signal);
+    version = (id: string, versionId: string, signal?: AbortSignal) =>
+        request<Version>(this.base(id) + "/versions/" + encodeURIComponent(versionId), "GET", undefined, signal);
+    versions = (id: string, options?: PageQuery, signal?: AbortSignal) =>
+        request<Page<Version>>(this.base(id) + "/versions" + pageQueryString(options), "GET", undefined, signal);
+    dependents = (id: string, options?: PageQuery, signal?: AbortSignal) =>
+        request<Page<Resource>>(this.base(id) + "/dependents" + pageQueryString(options), "GET", undefined, signal);
     sourceFiles = (id: string, versionId: string, signal?: AbortSignal) =>
         request<SourceFiles>(
             this.base(id) + "/versions/" + encodeURIComponent(versionId) + "/compiled-source",
@@ -130,9 +158,9 @@ export class CloudResourceAdapter implements ResourceAdapter {
             throw new Error("INVALID_ARTIFACT: generated source bytes differ from descriptor");
         return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     };
-    listDatasetCopySources = (sourceWorkspaceId: string, cursor?: string, signal?: AbortSignal) =>
+    listDatasetCopySources = (sourceWorkspaceId: string, options?: PageQuery, signal?: AbortSignal) =>
         request<Page<S["DatasetCopySource"]>>(
-            this.base("dataset-copies") + query({ sourceWorkspaceId, cursor }),
+            this.base("dataset-copies") + pageQueryString({ ...options, sourceWorkspaceId }),
             "GET",
             undefined,
             signal,
@@ -173,13 +201,33 @@ export type LocalResourceSnapshot = {
     readSource: (versionId: string, file: FileEntry, signal?: AbortSignal) => Promise<string>;
 };
 /**
+ * 本地查询桥缺失时返回明确错误，共享编辑器不得通过默认的云端临时传输发送离线资源或草稿正文。
+ */
+async function unavailableLocalTable(): Promise<never> {
+    throw new Error("LOCAL_QUERY_UNAVAILABLE");
+}
+const unavailableLocalTables: TemporaryTableTransport = {
+    create: unavailableLocalTable,
+    replace: unavailableLocalTable,
+    query: unavailableLocalTable,
+    preflight: unavailableLocalTable,
+    close: unavailableLocalTable,
+};
+/**
  * 只读 ResourceAdapter：校验快照内 workspaceId 一致，写方法抛错或空操作。sourceFiles 键为 versionId。
  * source 委托 snapshot.readSource；不可变版本列表供差异视图使用。
  */
 export class LocalResourceAdapter implements ResourceAdapter {
     readonly readOnly = true;
     private snapshot: LocalResourceSnapshot;
-    constructor(snapshot: LocalResourceSnapshot) {
+    constructor(
+        snapshot: LocalResourceSnapshot,
+        private readonly host?: Pick<
+            ResourceAdapter,
+            "list" | "versions" | "dependents" | "versionOptions" | "versionOption"
+        >,
+        readonly temporaryTables: TemporaryTableTransport = unavailableLocalTables,
+    ) {
         if (
             snapshot.resources.some((r) => r.workspaceId !== snapshot.workspaceId) ||
             snapshot.versions.some(
@@ -201,12 +249,25 @@ export class LocalResourceAdapter implements ResourceAdapter {
     private check(signal?: AbortSignal) {
         signal?.throwIfAborted();
     }
-    list = async (kind?: ResourceKind, _cursor?: string, signal?: AbortSignal) => {
+    private requireHost() {
+        if (!this.host) throw new Error("LOCAL_QUERY_UNAVAILABLE");
+        return this.host;
+    }
+    list: ResourceAdapter["list"] = (...args) => this.requireHost().list(...args);
+    version = async (id: string, versionId: string, signal?: AbortSignal) => {
         this.check(signal);
-        return {
-            items: structuredClone(this.snapshot.resources.filter((r) => !kind || r.kind === kind)),
-            nextCursor: null,
-        };
+        this.requireVersion(id, versionId);
+        return structuredClone(this.snapshot.versions.find((row) => row.resourceId === id && row.id === versionId)!);
+    };
+    versions: ResourceAdapter["versions"] = (...args) => this.requireHost().versions(...args);
+    dependents: ResourceAdapter["dependents"] = (...args) => this.requireHost().dependents(...args);
+    versionOptions: ResourceAdapter["versionOptions"] = (...args) => this.requireHost().versionOptions(...args);
+    versionOption: ResourceAdapter["versionOption"] = (...args) => this.requireHost().versionOption(...args);
+    resource = async (id: string, signal?: AbortSignal) => {
+        this.check(signal);
+        const resource = this.snapshot.resources.find((entry) => entry.id === id);
+        if (!resource) throw new Error("SNAPSHOT_RESOURCE_NOT_FOUND");
+        return structuredClone(resource);
     };
     draft = async (id: string, signal?: AbortSignal): Promise<Draft> => {
         this.check(signal);
@@ -221,47 +282,6 @@ export class LocalResourceAdapter implements ResourceAdapter {
             content: structuredClone(v.content),
             updatedAt: v.publishedAt,
             documentHash: v.sha256,
-        };
-    };
-    versions = async (id: string, _cursor?: string, signal?: AbortSignal) => {
-        this.check(signal);
-        return {
-            items: structuredClone(this.snapshot.versions.filter((v) => v.resourceId === id)),
-            nextCursor: null,
-        };
-    };
-    dependents = async (id: string, _cursor?: string, signal?: AbortSignal) => {
-        this.check(signal);
-        const ids = new Set(this.snapshot.versions.filter((v) => v.resourceId === id).map((v) => v.id));
-        const referenced = (content: ResourceDocumentV1): boolean => {
-            const doc = content.document;
-            const refs: string[] = [];
-            if (content.kind === "CASE")
-                refs.push(
-                    content.document.catalogVersionId,
-                    content.document.fixtureVersionId ?? "",
-                    content.document.datasetVersionId ?? "",
-                );
-            if (content.kind === "SUITE")
-                for (const c of content.document.cases) refs.push(c.versionId, c.datasetVersionId ?? "");
-            const assertions = "assertions" in doc ? [...doc.assertions] : [];
-            if ("steps" in doc)
-                for (const step of doc.steps) {
-                    if (step.action === "callFlow") refs.push(step.versionId);
-                    assertions.push(...(step.beforeAssertions ?? []), ...(step.afterAssertions ?? []));
-                }
-            for (const a of assertions) if (a.type === "template") refs.push(a.versionId);
-            return refs.some((ref) => ids.has(ref));
-        };
-        return {
-            items: structuredClone(
-                this.snapshot.resources.filter((r) =>
-                    this.snapshot.versions.some(
-                        (v) => v.resourceId === r.id && referenced(v.content as ResourceDocumentV1),
-                    ),
-                ),
-            ),
-            nextCursor: null,
         };
     };
     sourceFiles = async (id: string, version: string, signal?: AbortSignal) => {

@@ -143,6 +143,7 @@ async def test_endpoint_revoked_during_generation_settles_without_exposing_outpu
             server.stop()
             await server.close_all_connections()
             await app.settings["notification_watcher"].close()
+            await app.settings["table_query_sweeper"].close()
 
 
 @pytest.mark.parametrize("adapter", ["OPENAI_COMPATIBLE", "ANTHROPIC"])
@@ -193,6 +194,14 @@ async def test_vendor_sdk_refuses_redirect_before_second_request(adapter, caplog
         await server.close_all_connections()
 
 
+def test_provider_config_assignments_keep_public_search_url_in_sync():
+    """新增及更新供应商配置时，合法地址和历史遮蔽值必须与公开列表的搜索投影一致，撤销网络授权不应改变公开地址本身。"""
+    row = AiProvider(config={"baseURL": "https://former.example/model"})
+    assert getattr(row, "public_base_url", None) == "https://former.example/model"
+    row.config = {"baseURL": "https://test:fixture@example/model"}
+    assert row.public_base_url == "[REDACTED]"
+
+
 async def test_malformed_legacy_config_and_price_receipt_remain_safe_to_read_and_repair(site):
     """模拟早期记录中含凭据的旧地址，确认列表与历史收据均隐藏敏感地址，同时仍可停用、修复并读取冻结费率。"""
     client, db = site
@@ -215,6 +224,9 @@ async def test_malformed_legacy_config_and_price_receipt_remain_safe_to_read_and
             assert "fixture-secret" not in response.text
         displayed = detail.json()["data"]["baseURL"]
         assert listing.json()["data"]["items"][0]["baseURL"] == displayed == "[REDACTED]"
+        for term, total in [("fixture-secret", 0), ("[REDACTED]", 1)]:
+            filtered = await client.get(base + "/providers", params={"q": term})
+            assert filtered.json()["data"]["total"] == total
         masked = receipt.json()["data"]
         assert masked["errorCode"] == "AI_OUTPUT_WITHHELD" and "output" not in masked
         assert masked["pricing"]["baseURL"] == displayed

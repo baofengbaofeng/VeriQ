@@ -12,6 +12,18 @@ type S = PlatformComponents["schemas"];
  */
 export type PublicSession = Pick<S["SessionDTO"], "user" | "expiresAt">;
 
+// 宿主使用服务端每名员工的查询配额及空闲期限，在途创建也预占一个位置，避免收到回执后无法登记。
+const maxIssuedTables = 32;
+const tableIdleMs = 30 * 60_000;
+type IssuedTable = {
+    params: { workspaceId: string; queryId: string };
+    identity: AbortSignal;
+    scope: AbortSignal;
+    expiresAt: number;
+    activeRequests: number;
+    closing?: Promise<unknown>;
+};
+
 export class HostHttpError extends Error {
     constructor(
         readonly status: number,
@@ -49,6 +61,9 @@ export function controlOrigin(value: string): string {
 export class HostSession {
     private csrf = "";
     private lifetime = new AbortController();
+    private tableReceipts = new AbortController();
+    private readonly issuedTables = new Set<IssuedTable>();
+    private readonly pendingTableCreates = new Set<symbol>();
     private authentication: Promise<unknown> = Promise.resolve();
     private retired = false;
     private streams = new Map<string, ReadableStreamDefaultReader<Uint8Array>>();
@@ -80,13 +95,13 @@ export class HostSession {
      * 。幂等键只来自操作策略认可的专用字段。正文在策略校验后才序列化。没有正文时不生成
      * JSON undefined 数据。Cookie 和响应 CSRF 均不加入 renderer 返回值。
      */
-    private async response(operation: ResolvedOperation): Promise<Response> {
+    private async response(operation: ResolvedOperation, lifetime = this.lifetime.signal): Promise<Response> {
         if (this.retired) throw new Error("HOST_SESSION_CHANGED");
         return diagnosticFetch(this.session.fetch.bind(this.session), "desktop.control", this.origin + operation.path, {
             method: operation.method,
             credentials: "include",
             redirect: "error",
-            signal: AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(60000)]),
+            signal: AbortSignal.any([lifetime, AbortSignal.timeout(60000)]),
             headers: {
                 "Content-Type": "application/json",
                 ...(operation.method === "GET" ? {} : { Origin: this.origin, "X-CSRF-Token": this.csrf }),
@@ -106,13 +121,19 @@ export class HostSession {
      * 其它 401 撤销用户摘要、工作区和旧订阅。HTTP 成功但没有 data 字段也视为协议错误。
      * 有 csrfToken 时只更新宿主私有字段。公开登录方法会另行构造无凭证的返回对象。
      */
-    private async json(operation: ResolvedOperation): Promise<unknown> {
-        const lifetime = this.lifetime.signal;
-        const response = await this.response(operation);
+    private async json(
+        operation: ResolvedOperation,
+        lifetime = this.lifetime.signal,
+        owner = this.lifetime.signal,
+    ): Promise<unknown> {
+        if (lifetime.aborted) throw new Error("HOST_SESSION_CHANGED");
+        const response = await this.response(operation, lifetime);
         if (lifetime.aborted) {
             await response.body?.cancel();
             throw new Error("HOST_SESSION_CHANGED");
         }
+        if (response.status === 204 && operation.method === "DELETE" && /\/table-queries\/[^/]+$/.test(operation.path))
+            return;
         const reader = response.body?.getReader();
         const parts: Uint8Array[] = [];
         let length = 0;
@@ -131,7 +152,7 @@ export class HostSession {
         if (lifetime.aborted) throw new Error("HOST_SESSION_CHANGED");
         const envelope = object(JSON.parse(Buffer.concat(parts).toString("utf8")));
         if (!response.ok) {
-            if (response.status === 401 && envelope.code !== "ENROLLMENT_INVALID") this.invalidate();
+            if (!owner.aborted && response.status === 401 && envelope.code !== "ENROLLMENT_INVALID") this.invalidate();
             throw new HostHttpError(
                 response.status,
                 typeof envelope.code === "string" && /^[A-Z_]{1,80}$/.test(envelope.code)
@@ -141,16 +162,29 @@ export class HostSession {
         }
         if (!Object.hasOwn(envelope, "data")) throw new Error("INVALID_HOST_RESPONSE");
         const data = envelope.data;
-        if (data && typeof data === "object" && "csrfToken" in data && typeof data.csrfToken === "string")
+        if (
+            !owner.aborted &&
+            data &&
+            typeof data === "object" &&
+            "csrfToken" in data &&
+            typeof data.csrfToken === "string"
+        )
             this.csrf = data.csrfToken;
         return data;
     }
 
-    private serializeAuthentication<T>(work: () => Promise<T>): Promise<T> {
+    private serializeAuthentication<T>(work: () => Promise<T>, changesCookies = false): Promise<T> {
         // 同一 Cookie 分区按请求顺序完成认证及清理，旧登出不能在新登录后删除 Cookie。
-        const next = this.authentication.then(() => {
+        const next = this.authentication.then(async () => {
             if (this.retired) throw new Error("HOST_SESSION_CHANGED");
-            return work();
+            if (!changesCookies) return work();
+            const receipts = this.tableReceipts;
+            this.revokeTables();
+            try {
+                return await work();
+            } finally {
+                if (this.tableReceipts === receipts) this.tableReceipts = new AbortController();
+            }
         });
         this.authentication = next.catch(() => {});
         return next;
@@ -175,7 +209,7 @@ export class HostSession {
             this.invalidate(false);
             this.user = { user: value.user, expiresAt: value.expiresAt };
             return this.user;
-        });
+        }, true);
     }
 
     /**
@@ -217,12 +251,132 @@ export class HostSession {
             if (lifetime.aborted) throw new Error("HOST_SESSION_CHANGED");
             return data;
         }
+        if (operation.operation === "createTableQuery")
+            return this.createTable(resolved, operation.params.workspaceId, lifetime);
+        if (
+            operation.operation === "queryTableRows" ||
+            operation.operation === "replaceTableQuery" ||
+            operation.operation === "closeTableQuery"
+        ) {
+            const table = this.findTable(operation.params);
+            if (table) return this.accessTable(table, resolved, lifetime);
+        }
         const data = await this.json(resolved);
         if (lifetime.aborted) throw new Error("HOST_SESSION_CHANGED");
         if (operation.operation === "archiveWorkspace" && workspace === this.workspace && workspace) {
             this.workspace = { ...workspace, archived: true };
         }
         return data;
+    }
+
+    private findTable(params: IssuedTable["params"]): IssuedTable | undefined {
+        for (const table of this.issuedTables)
+            if (table.params.workspaceId === params.workspaceId && table.params.queryId === params.queryId)
+                return table;
+    }
+
+    private pruneTables(): void {
+        const now = Date.now();
+        for (const table of this.issuedTables)
+            if (!table.closing && table.activeRequests === 0 && table.expiresAt <= now) this.issuedTables.delete(table);
+    }
+
+    /**
+     * 创建发送前预留登记位置，同一身份收到服务端回执并校验后，签发的标识才可用于跨工作区清理。
+     * 登记保留工作区和身份代次，正文、修订与查询结果均只随当前请求传递。
+     */
+    private async createTable(operation: ResolvedOperation, workspaceId: string, scope: AbortSignal) {
+        const identity = this.tableReceipts.signal;
+        this.pruneTables();
+        if (this.issuedTables.size + this.pendingTableCreates.size >= maxIssuedTables)
+            throw new HostHttpError(429, "TABLE_QUERY_LIMIT");
+        const slot = Symbol();
+        this.pendingTableCreates.add(slot);
+        let receipt: S["TableQueryDTO"];
+        try {
+            receipt = parseSchema("TableQueryDTO", await this.json(operation, identity, scope));
+        } finally {
+            this.pendingTableCreates.delete(slot);
+        }
+        if (identity.aborted) throw new Error("HOST_SESSION_CHANGED");
+        const params = { workspaceId, queryId: receipt.id };
+        const table = this.findTable(params) ?? { params, identity, scope, expiresAt: 0, activeRequests: 0 };
+        table.expiresAt = Date.now() + tableIdleMs;
+        this.issuedTables.add(table);
+        if (scope.aborted) {
+            await this.cleanupTable(table);
+            throw new Error("HOST_SESSION_CHANGED");
+        }
+        return receipt;
+    }
+
+    private forgetMissingTable(table: IssuedTable, error: unknown): void {
+        if (
+            error instanceof HostHttpError &&
+            ((error.status === 404 && error.code === "TABLE_QUERY_NOT_FOUND") ||
+                (error.status === 410 && error.code === "TABLE_QUERY_EXPIRED"))
+        )
+            this.issuedTables.delete(table);
+    }
+
+    private closeTable(table: IssuedTable): Promise<unknown> {
+        if (!table.closing) {
+            const close = resolveOperation(
+                { operation: "closeTableQuery", params: table.params },
+                table.params.workspaceId,
+            );
+            table.closing = this.json(close, table.identity, table.scope)
+                .then((data) => {
+                    this.issuedTables.delete(table);
+                    return data;
+                })
+                .catch((error: unknown) => {
+                    this.forgetMissingTable(table, error);
+                    throw error;
+                })
+                .finally(() => {
+                    delete table.closing;
+                });
+        }
+        return table.closing;
+    }
+
+    /**
+     * 读写请求仍随当前工作区一起撤销，响应确认服务端已使用上下文后才延长宿主登记的空闲期限。
+     * 待读取结束前保留登记，避免分页响应跨越原空闲期限时丢失归属。关闭请求与换区清理共享实际网络回执。
+     */
+    private async accessTable(table: IssuedTable, operation: ResolvedOperation, scope: AbortSignal): Promise<unknown> {
+        table.activeRequests++;
+        try {
+            const closing = operation.method === "DELETE";
+            const data = await (closing ? this.closeTable(table) : this.json(operation, scope));
+            if (scope.aborted) throw new Error("HOST_SESSION_CHANGED");
+            if (!closing) table.expiresAt = Date.now() + tableIdleMs;
+            return data;
+        } catch (error) {
+            this.forgetMissingTable(table, error);
+            if (scope.aborted) throw new Error("HOST_SESSION_CHANGED");
+            throw error;
+        } finally {
+            table.activeRequests--;
+        }
+    }
+
+    /**
+     * 换区时先等已经发出的正常关闭请求结束，成功或确认对象不存在均释放登记，其余失败补偿一次。
+     * 补偿结束即释放宿主登记，网络失败时服务端空闲期限处理剩余对象。
+     */
+    private async cleanupTable(table: IssuedTable): Promise<void> {
+        if (table.closing) await table.closing.catch(() => {});
+        if (!this.issuedTables.has(table) || table.identity.aborted) return;
+        await this.closeTable(table).catch(() => {});
+        this.issuedTables.delete(table);
+    }
+
+    private revokeTables(): void {
+        this.tableReceipts.abort();
+        this.issuedTables.clear();
+        this.pendingTableCreates.clear();
     }
 
     /**
@@ -238,7 +392,9 @@ export class HostSession {
             await this.json(resolveOperation({ operation: "getWorkspace", params: { workspaceId } }, workspaceId)),
         );
         if (lifetime.aborted) throw new Error("HOST_SESSION_CHANGED");
-        this.invalidate(false);
+        this.clearWorkspace();
+        this.pruneTables();
+        for (const table of this.issuedTables) if (table.scope === lifetime) void this.cleanupTable(table);
         this.workspace = value;
         return value;
     }
@@ -256,7 +412,7 @@ export class HostSession {
                 this.invalidate();
                 await this.session.clearStorageData({ storages: ["cookies"] });
             }
-        });
+        }, true);
     }
 
     /**
@@ -311,6 +467,7 @@ export class HostSession {
             await this.cloud({
                 operation: "getAttemptArtifacts",
                 params: { workspaceId, attemptId },
+                query: { page: 1, size: 1, q: artifactId },
             }),
         );
         const artifact = metadata.items.find((item) => item.id === artifactId && item.state === "AVAILABLE");
@@ -408,18 +565,24 @@ export class HostSession {
      * 求使用，不会复活已经结束的订阅。旧信号先 abort，新请求才获得新的控制器。pending
      * 集合清空不意味着迟到响应可以被接受。openStream 保存的旧 signal 会继续拒绝迟到响应。活动流逐个取消，单个取消失败
      * 不阻止其它句柄释放。工作区总被清空，避免延用过期授权。clearUser false
-     * 只用于已验证的新工作区切换。正常登出和认证过期还会清空用户与 CSRF。
+     * 用于认证流程另行保存新会话。正常登出和认证过期还会清空用户与 CSRF。
      */
     invalidate(clearUser = true): void {
+        this.revokeTables();
+        this.tableReceipts = new AbortController();
+        if (clearUser) {
+            this.user = undefined;
+            this.csrf = "";
+        }
+        this.clearWorkspace();
+    }
+
+    private clearWorkspace(): void {
         this.lifetime.abort();
         this.lifetime = new AbortController();
         this.pendingStreams.clear();
         for (const id of this.streams.keys()) void this.closeStream(id).catch(() => {});
         this.workspace = undefined;
-        if (clearUser) {
-            this.user = undefined;
-            this.csrf = "";
-        }
         this.onInvalidate?.();
     }
 }

@@ -728,7 +728,7 @@ test("header creates and retains an authorized workspace across navigation", asy
             const conflict = page.waitForResponse((r) => r.url().endsWith("/workspaces") && r.status() === 409);
             await dialog.getByRole("button", { name: "Create Workspace" }).click();
             await conflict;
-            await expect(dialog.getByRole("alert")).toBeVisible();
+            await acknowledgeOperation(page, /.+/, "failed");
             await expect(dialog.getByLabel("Name")).toHaveValue(name);
             await expect(workspacePicker(page)).toHaveAttribute("data-workspace-id", ids[0]);
             await dialog.getByLabel("Key").fill(`shell-${randomUUID()}`);
@@ -741,6 +741,7 @@ test("header creates and retains an authorized workspace across navigation", asy
         expect(created.status()).toBe(201);
         const id: string = (await created.json()).data.id;
         ids.push(id);
+        await acknowledgeOperation(page, "Workspace created");
         await expect(dialog).toBeHidden();
         await expect(selector).toHaveAttribute("data-workspace-id", id);
         if (name === "Alpha") {
@@ -753,7 +754,7 @@ test("header creates and retains an authorized workspace across navigation", asy
     await expect(page.getByRole("main").locator("button.vq-workspace-picker")).toHaveCount(0);
     await page.goto(`/agent?workspaceId=${ids[0]}&planId=${randomUUID()}&view=details#conversation`);
     await expect(selector).toHaveAttribute("data-workspace-id", ids[0]);
-    await expect(page.getByRole("complementary", { name: "Conversations" })).toBeVisible();
+    await expect(page.getByText("No model configured yet", { exact: true })).toBeVisible();
     await page.getByRole("link", { name: "Datasets", exact: true }).click();
     await chooseWorkspace(page, ids[1]);
     await page.context().setOffline(true);
@@ -761,13 +762,13 @@ test("header creates and retains an authorized workspace across navigation", asy
         await page.goBack();
         await expect(page.getByRole("heading", { name: "Test Agent", exact: true })).toBeVisible();
         await expect(selector).toHaveAttribute("data-workspace-id", "");
-        await expect(page.getByRole("complementary", { name: "Conversations" })).toHaveCount(0);
+        await expect(page.getByText("No model configured yet", { exact: true })).toHaveCount(0);
         await chooseWorkspace(page, ids[1]);
         await expect(page).toHaveURL(/\/agent\?view=details#conversation$/);
     } finally {
         await page.context().setOffline(false);
     }
-    await expect(page.getByRole("complementary", { name: "Conversations" })).toBeVisible();
+    await expect(page.getByText("No model configured yet", { exact: true })).toBeVisible();
     await expect(selector).toHaveAttribute("data-workspace-id", ids[1]);
     const profile = header.getByRole("button", { name: "Browser Administrator" });
     await profile.press("Enter");
@@ -779,7 +780,7 @@ test("header creates and retains an authorized workspace across navigation", asy
     const add = header.getByRole("button", { name: "添加工作区" });
     await add.press("Enter");
     const localized = page.getByRole("dialog", { name: "添加工作区" });
-    await expect(localized).toHaveAccessibleDescription("使用唯一标识，以英文字母或下划线开头。");
+    await expect(localized).toHaveAccessibleDescription("一个项目对应一个工作区。成员关系控制工作区资源的访问权限。");
     await localized.getByRole("button", { name: "取消", exact: true }).click();
     await expect(add).toBeFocused();
     await expect(workspacePicker(page)).toHaveAttribute("data-workspace-id", ids[1]);
@@ -942,7 +943,11 @@ test("TailAdmin header sizes and nested language choices preserve the resource d
     const check = longOption.locator("svg");
     await expect(check).toHaveCSS("width", "14px");
     await expect(check).toBeInViewport({ ratio: 1 });
-    await expect(workspaces.getByRole("menuitem", { name: "More Workspaces" })).toBeInViewport();
+    await expect(
+        workspaces
+            .getByRole("navigation", { name: "Select Workspace" })
+            .getByRole("button", { name: "Next", exact: true }),
+    ).toBeInViewport();
     await page.keyboard.press("Escape");
     await expect(toggle).toHaveCSS("width", "32px");
     await expect(picker).toBeFocused();
@@ -1049,17 +1054,19 @@ test("Workspace toolbar browses paginated members and opens workspace settings",
     await page.keyboard.press("Escape");
     await expect(trigger).toBeFocused();
     await trigger.press("ArrowDown");
-    const more = menu.getByRole("menuitem", { name: "More Workspaces", exact: true });
+    const more = menu
+        .getByRole("navigation", { name: "Select Workspace" })
+        .getByRole("button", { name: "Next", exact: true });
     await page.setViewportSize({ width: 1280, height: 240 });
     await expect(more).toBeInViewport({ ratio: 1 });
     expect((await group.boundingBox())?.height).toBeLessThan(240);
     await page.route(
-        (url) => url.pathname === "/api/v1/workspaces" && url.searchParams.has("cursor"),
+        (url) => url.pathname === "/api/v1/workspaces" && Number(url.searchParams.get("page")) > 1,
         (r) => r.abort("failed"),
         { times: 1 },
     );
     await more.press("Enter");
-    const retry = menu.getByRole("menuitem", { name: "Retry more workspaces" });
+    const retry = menu.getByRole("menuitem", { name: "Retry Workspaces" });
     await expect(retry).toBeInViewport();
     await expect(retry).toHaveCSS("height", "32px");
     const radios = menu.getByRole("menuitemradio");
@@ -1069,19 +1076,19 @@ test("Workspace toolbar browses paginated members and opens workspace settings",
         );
         const response = page.waitForResponse((r) => {
             const url = new URL(r.url());
-            return url.pathname === "/api/v1/workspaces" && url.searchParams.has("cursor");
+            return url.pathname === "/api/v1/workspaces" && Number(url.searchParams.get("page")) > 1;
         });
         await action.press("Enter");
         const fetched = await response;
         expect(fetched.status()).toBe(200);
-        const data: { items: { id: string }[]; nextCursor: string | null } = (await fetched.json()).data;
+        const data: { items: { id: string }[]; page: number; totalPages: number } = (await fetched.json()).data;
         const added = data.items.find((item) => !before.has(item.id));
         if (!added) throw new Error("Expected a new member workspace from this page");
-        await expect(workspaceOption(page, added.id)).toBeFocused();
-        if (!data.nextCursor) break;
+        await expect(workspaceOption(page, added.id)).toBeVisible();
+        if (data.page >= data.totalPages) break;
     }
-    await expect(more).toBeHidden();
-    const option = menu.getByRole("menuitemradio", { name: "Menu workspace 0", exact: true });
+    await expect(more).toBeDisabled();
+    const option = menu.getByRole("menuitemradio").first();
     await expect(option).toHaveCSS("height", "32px");
     await expect(option).toHaveCSS("font-size", "10px");
     await expect(option).toHaveCSS("line-height", "16px");

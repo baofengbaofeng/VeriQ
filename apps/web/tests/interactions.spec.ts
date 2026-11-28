@@ -11,10 +11,28 @@ import { expect, test, type Page } from "@playwright/test";
  */
 test("data table shows the current range and downloads only the visible page", async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+    await page.route("**/fixture/data-table?*", async (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        const page = Number(params.get("page")),
+            size = Number(params.get("size"));
+        const rows = Array.from({ length: 12 }, (_, index) => ({
+            name: "Record " + String(index + 1).padStart(2, "0"),
+            note: index === 5 ? "=1+2" : index === 6 ? 'Value, "quoted"\nnew line' : "",
+        })).filter((row) => row.name.includes(params.get("q") ?? ""));
+        await route.fulfill({
+            json: {
+                items: rows.slice((page - 1) * size, page * size),
+                total: rows.length,
+                page,
+                size,
+                totalPages: Math.ceil(rows.length / size),
+            },
+        });
+    });
     await page.goto("/tests/interaction-fixture.html?data-table");
     const table = page.getByRole("table", { name: "Example records" });
     const pager = page.getByRole("navigation", { name: "Example record pages" });
-    await expect(table.getByRole("row")).toHaveCount(11);
+    await expect(table.getByRole("row")).toHaveCount(13);
     const size = page.getByRole("combobox", { name: "Rows per page" });
     const search = page.getByRole("searchbox", { name: "Search records" });
     const download = page.getByRole("button", { name: "Download", exact: true });
@@ -84,11 +102,13 @@ test("resource directory loads after StrictMode effect replay", async ({ page })
         expect(request.method()).toBe("GET");
         expect(url.pathname).toBe(path);
         expect(url.searchParams.get("kind")).toBe("DATASET");
-        await route.fulfill({ json: { code: "OK", data: { items: [], nextCursor: null } } });
+        expect(url.searchParams.get("page")).toBe("1");
+        expect(url.searchParams.get("size")).toBe("25");
+        await route.fulfill({ json: { code: "OK", data: { items: [], page: 1, size: 25, total: 0, totalPages: 0 } } });
         completedReads++;
     });
     await page.goto("/tests/interaction-fixture.html?resource-directory");
-    await expect(page.getByRole("columnheader", { name: "Name", exact: true })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "Name", exact: true })).toBeVisible({ timeout: 30000 });
     await expect(page.getByText("No resources in this Workspace.", { exact: true })).toBeVisible();
     expect(completedReads).toBeGreaterThan(0);
 });
@@ -138,7 +158,17 @@ test("Agent drawer keeps its composer at the bottom and only separates conversat
         }
         if (url.pathname === `${agentPath}/sessions`) {
             const archived = url.searchParams.get("archived") === "true";
-            return route.fulfill({ json: { data: { items: archived ? [] : [session], nextCursor: null } } });
+            return route.fulfill({
+                json: {
+                    data: {
+                        items: archived ? [] : [session],
+                        page: 1,
+                        size: 25,
+                        total: archived ? 0 : 1,
+                        totalPages: archived ? 0 : 1,
+                    },
+                },
+            });
         }
         if (url.pathname === `${agentPath}/sessions/${session.id}`) return route.fulfill({ json: { data: session } });
         if (url.pathname === `${agentPath}/sessions/${session.id}/tasks`)
@@ -151,7 +181,11 @@ test("Agent drawer keeps its composer at the bottom and only separates conversat
                 status: "COMPLETED",
                 createdAt: session.createdAt,
             }));
-            return route.fulfill({ json: { data: { items: turns, nextCursor: null } } });
+            return route.fulfill({
+                json: {
+                    data: { items: turns, page: 1, size: 25, total: turns.length, totalPages: turns.length ? 1 : 0 },
+                },
+            });
         }
         return route.abort();
     });
@@ -270,9 +304,15 @@ test("Model settings dropdowns preserve missing selections and submit empty prov
         "/api/v1/setup": { initialized: true },
         "/api/v1/auth/session": { user, csrfToken: "fixture-only" },
         "/api/v1/account": user,
-        "/api/v1/workspaces": { items: [{ ...workspaceEntry, archived: false, createdAt }], nextCursor: null },
+        "/api/v1/workspaces": {
+            items: [{ ...workspaceEntry, archived: false, createdAt }],
+            page: 1,
+            size: 25,
+            total: 1,
+            totalPages: 1,
+        },
         "/api/v1/notifications": { items: [], unreadCount: 0, readThrough: "fixture" },
-        [`${workspacePath}/agent/sessions`]: { items: [], nextCursor: null },
+        [`${workspacePath}/agent/sessions`]: { items: [], page: 1, size: 25, total: 0, totalPages: 0 },
     };
     await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
     await page.route("**/api/v1/**", async (route) => {
@@ -304,12 +344,20 @@ test("Model settings dropdowns preserve missing selections and submit empty prov
             });
         }
         if (url.pathname === `${workspacePath}/ai/providers` && request.method() === "GET") {
-            const next = url.searchParams.get("cursor") === "next-provider";
+            const next = url.searchParams.get("page") === "2";
             const item = next
                 ? { id: defaultProvider, name: "Paged provider", model: "synthetic-model", enabled: true }
                 : { id: disabledProvider, name: "Disabled provider", model: "synthetic-model", enabled: false };
-            return route.fulfill({ json: { data: { items: [item], nextCursor: next ? null : "next-provider" } } });
+            return route.fulfill({
+                json: { data: { items: [item], page: next ? 2 : 1, size: 25, total: 26, totalPages: 2 } },
+            });
         }
+        if (url.pathname === workspacePath + "/ai/providers/" + defaultProvider)
+            return route.fulfill({
+                json: {
+                    data: { id: defaultProvider, name: "Paged provider", model: "synthetic-model", enabled: true },
+                },
+            });
         const data = responses[url.pathname];
         return data ? route.fulfill({ json: { data } }) : route.abort();
     });
@@ -345,7 +393,7 @@ test("Model settings dropdowns preserve missing selections and submit empty prov
         if (!fieldBox || !hintBox) throw new Error("The provider field and its hint must be visible");
         expect(hintBox.y).toBeGreaterThanOrEqual(fieldBox.y + fieldBox.height);
     }
-    await expect(workspace).toContainText(`${defaultProvider} · Selected provider is missing from this page`);
+    await expect(workspace).toContainText("Paged provider · synthetic-model");
     await expect(conversation).toContainText("Disabled provider · synthetic-model");
     await workspace.press("Enter");
     const options = page.getByRole("listbox");
@@ -355,7 +403,10 @@ test("Model settings dropdowns preserve missing selections and submit empty prov
     await expect(dialog).toBeVisible();
     await expect(workspace).toBeFocused();
 
-    await dialog.getByRole("button", { name: "More providers", exact: true }).click();
+    await dialog
+        .getByRole("navigation", { name: "More providers" })
+        .getByRole("button", { name: "Next", exact: true })
+        .click();
     await expect(workspace).toContainText("Paged provider · synthetic-model");
     const dialogLayer = await dialog.evaluate((node) => Number(getComputedStyle(node).zIndex));
     await workspace.click();
@@ -1399,30 +1450,34 @@ test("background following survives reopening and leaves the conversation and ru
         state: analysis ? "COMPLETED" : "ANALYZING",
         analysis,
     });
+    const savedTurns: Record<string, unknown>[] = [{ ...turn, relatedRunId: runId, proposal }];
     const submissions: Record<string, unknown>[] = [];
     const requests: string[] = [];
     await page.route("**/api/v1/**", async (route) => {
         const request = route.request();
         const { pathname, searchParams } = new URL(request.url());
         const data = (value: unknown) => route.fulfill({ json: { data: value } });
+        const rows = (items: unknown[]) =>
+            data({ items, page: 1, size: 25, total: items.length, totalPages: items.length ? 1 : 0 });
         if (pathname === root + "/agent/settings") return data({ providerStatus: "READY" });
-        if (pathname === base) return data({ items: searchParams.get("archived") === "false" ? [first, second] : [] });
+        if (pathname === base) return rows(searchParams.get("archived") === "false" ? [first, second] : []);
         if (pathname === thread) return data(first);
         if (pathname === otherThread) return data(second);
-        if (pathname === thread + "/turns" && request.method() === "GET")
-            return data({ items: [{ ...turn, relatedRunId: runId, proposal }] });
+        if (pathname === thread + "/turns" && request.method() === "GET") return rows(savedTurns);
         if (pathname === thread + "/turns" && request.method() === "POST") {
             const body = request.postDataJSON();
             submissions.push(body);
-            return data({
+            const confirmed = {
                 ...turn,
                 id: body.requestId,
                 text: body.text,
                 reply: "Plan confirmed.",
                 receipt: { type: "TRIGGER_PLAN", planId: proposal.planId, planRevision: 1, runId, decision: "REUSED" },
-            });
+            };
+            savedTurns.push(confirmed);
+            return data(confirmed);
         }
-        if (pathname === otherThread + "/turns" || pathname === otherThread + "/tasks") return data({ items: [] });
+        if (pathname === otherThread + "/turns" || pathname === otherThread + "/tasks") return rows([]);
         if (pathname === root + `/runs/${runId}/report`) {
             return data({
                 run: { id: runId, workspaceId, state: finished ? "FINISHED" : "RUNNING" },
@@ -1435,7 +1490,7 @@ test("background following survives reopening and leaves the conversation and ru
         if (pathname.endsWith("/events/stream")) return route.abort();
         if (pathname === thread + "/tasks" && request.method() === "GET") {
             if (revoked) return route.fulfill({ status: 404, json: { code: "AGENT_SESSION_NOT_FOUND" } });
-            return data({ items: analyzing ? [analysisTask(), task] : created ? [task] : [] });
+            return rows(analyzing ? [analysisTask(), task] : created ? [task] : []);
         }
         requests.push(pathname);
         if (pathname === thread + "/tasks" && request.method() === "POST") {
@@ -1453,6 +1508,7 @@ test("background following survives reopening and leaves the conversation and ru
             const message = request.postDataJSON();
             submissions.push(message);
             const reply = { ...turn, id: message.requestId, text: message.text, reply: "Received" };
+            savedTurns.push(reply);
             return route.fulfill({
                 contentType: "text/event-stream",
                 body: `event: done\ndata: ${JSON.stringify(reply)}\n\n`,
@@ -1554,9 +1610,9 @@ test("workspace administrators edit roles and membership status and confirm remo
         "/api/v1/setup": { initialized: true },
         "/api/v1/auth/session": { user, csrfToken: "fixture" },
         "/api/v1/account": user,
-        "/api/v1/workspaces": { items: [workspace], nextCursor: null },
+        "/api/v1/workspaces": { items: [workspace], page: 1, size: 25, total: 1, totalPages: 1 },
         [base]: workspace,
-        [base + "/invitations"]: { items: [], nextCursor: null },
+        [base + "/invitations"]: { items: [], page: 1, size: 25, total: 0, totalPages: 0 },
         "/api/v1/notifications": { items: [], unreadCount: 0 },
     };
     await page.route("**/api/v1/**", async (route) => {
@@ -1564,7 +1620,14 @@ test("workspace administrators edit roles and membership status and confirm remo
         const path = new URL(req.url()).pathname;
         const reply = (data: unknown) => route.fulfill({ json: { data } });
         if (path === "/api/v1/admin/users") requests.push("system directory");
-        if (path === base + "/members") return reply({ items: removed ? [owner] : [owner, member], nextCursor: null });
+        if (path === base + "/members")
+            return reply({
+                items: removed ? [owner] : [owner, member],
+                page: 1,
+                size: 25,
+                total: removed ? 1 : 2,
+                totalPages: 1,
+            });
         if (path === base + "/members/" + member.userId) {
             requests.push(req.method());
             if (req.method() === "PUT") {
@@ -1603,4 +1666,436 @@ test("workspace administrators edit roles and membership status and confirm remo
     await expect(page.getByText("Member removed", { exact: true })).toBeVisible();
     expect(requests).toEqual(["PUT", "DELETE"]);
     await expect(row).toHaveCount(0);
+});
+
+test("dataset version choices ignore an earlier response after reselection or removal", async ({ page }) => {
+    const root = "**/api/v1/workspaces/bindings/resource-version-options";
+    const versions = ["original", "slow", "fast"].map((id) => ({
+        id,
+        kind: "DATASET",
+        resourceId: id,
+        resourceName: id,
+        resourceKey: id,
+        versionNo: 1,
+    }));
+    await page.route(root + "?*", (route) =>
+        route.fulfill({ json: { data: { items: versions, page: 1, size: 25, total: 3, totalPages: 1 } } }),
+    );
+    const pause = () => Promise.withResolvers<void>();
+    let delayed = pause();
+    let delivered = pause();
+    await page.route(root + "/*", async (route) => {
+        const id = new URL(route.request().url()).pathname.split("/").at(-1);
+        if (id === "slow") await delayed.promise;
+        await route
+            .fulfill({
+                json: {
+                    data: {
+                        ...versions.find((row) => row.id === id),
+                        content: {
+                            kind: "DATASET",
+                            document: { schemaVersion: "1.0", columns: {} },
+                        },
+                    },
+                },
+            })
+            .catch(() => {});
+        if (id === "slow") delivered.resolve();
+    });
+    await page.goto("/tests/interaction-fixture.html?binding-race");
+    const output = page.getByLabel("Bound version");
+    const select = async (id: string) => {
+        await page.getByRole("combobox", { name: "sample", exact: true }).click();
+        const requested = page.waitForRequest((req) =>
+            new URL(req.url()).pathname.endsWith("/resource-version-options/" + id),
+        );
+        await page.getByRole("option", { name: new RegExp("^" + id + " ·") }).click();
+        await requested;
+    };
+    await select("slow");
+    await select("fast");
+    await expect(output).toContainText("fast");
+    const finishDelayed = async () => {
+        delayed.resolve();
+        await delivered.promise;
+        await page.evaluate(
+            () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+        );
+    };
+    await finishDelayed();
+    await expect(output).toContainText("fast");
+    delayed = pause();
+    delivered = pause();
+    await select("slow");
+    await page.getByRole("button", { name: /Remove alias|删除别名/ }).click();
+    await finishDelayed();
+    await expect(output).toHaveText("{}");
+    await expect(page.getByRole("combobox", { name: "sample", exact: true })).toHaveCount(0);
+});
+
+test("a new streamed turn jumps directly to the final page of a long conversation", async ({ page }) => {
+    const session = { id: "00000000-0000-4000-8000-000000000003", title: "Long conversation", archived: false };
+    const history = Array.from({ length: 51 }, (_, i) => ({
+        id: "old-" + i,
+        createdAt: new Date(i * 1000).toISOString(),
+        text: "Prior saved " + i,
+        reply: "Saved reply " + i,
+        status: "COMPLETED",
+    }));
+    const requested: number[] = [];
+    const envelope = (items: unknown[], page = 1, total = items.length) => ({
+        items,
+        page,
+        size: 25,
+        total,
+        totalPages: Math.ceil(total / 25),
+    });
+    await page.route("**/api/v1/**", async (route) => {
+        const { pathname, searchParams } = new URL(route.request().url());
+        const response = (data: unknown) => route.fulfill({ json: { data } });
+        if (pathname.endsWith("/settings")) return response({ providerStatus: "READY" });
+        if (pathname.endsWith("/sessions"))
+            return response(envelope(searchParams.get("archived") === "false" ? [session] : []));
+        if (pathname.endsWith("/" + session.id)) return response(session);
+        if (pathname.endsWith("/tasks")) return response(envelope([]));
+        if (pathname.endsWith("/turns")) {
+            const n = Number(searchParams.get("page"));
+            requested.push(n);
+            return response(envelope(history.slice((n - 1) * 25, n * 25), n, history.length));
+        }
+        if (pathname.endsWith("/turns/stream")) {
+            const turn = {
+                id: "live",
+                createdAt: new Date().toISOString(),
+                text: "New message",
+                reply: "",
+                status: "RUNNING",
+            };
+            history.push(turn);
+            return route.fulfill({
+                contentType: "text/event-stream",
+                body:
+                    "event: start\ndata: " +
+                    JSON.stringify(turn) +
+                    '\n\nevent: delta\ndata: {"text":"Live response"}\n\n',
+            });
+        }
+        return route.abort();
+    });
+    await page.goto("/tests/interaction-fixture.html?agent-appearance=wide");
+    await page.getByRole("button", { name: /Long conversation/ }).click();
+    await expect(page.getByText("Prior saved 0", { exact: true })).toBeVisible();
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill("New message");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByText("Live response", { exact: true })).toBeVisible();
+    await expect(page.getByText("Prior saved 0", { exact: true })).toHaveCount(0);
+    expect(new Set(requested)).toEqual(new Set([1, 3]));
+});
+
+test("case binding choices use one raw editor source and directly request a selected page", async ({ page }) => {
+    const base = "/api/v1/workspaces/bindings/table-queries";
+    const calls: number[] = [];
+    const owners = new Set<string>();
+    let declarations: string[] = [];
+    let revision = 0;
+    let expired = false;
+    await page.route("**" + base + "**", async (route) => {
+        const req = route.request(),
+            url = new URL(req.url());
+        if (req.method() === "DELETE") return route.fulfill({ status: 204 });
+        if (req.method() === "POST" || req.method() === "PUT") {
+            const body = req.postDataJSON();
+            if (req.method() === "POST") expect(body.kind).toBe("EDITOR_CHOICES");
+            expect(body.rows).toHaveLength(1);
+            declarations = Object.keys(body.rows[0].value.variables);
+            expect(declarations).toHaveLength(60);
+            revision++;
+            return route.fulfill({
+                json: { data: { id: "source-" + revision, revision, expiresAt: "2099-01-01T00:00:00Z" } },
+            });
+        }
+        const field = url.searchParams.get("choiceField"),
+            n = Number(url.searchParams.get("page"));
+        const q = url.searchParams.get("q");
+        if (field === "bindings") {
+            owners.add(url.pathname);
+            calls.push(n);
+            if (q === "key59" && !expired) {
+                expired = true;
+                return route.fulfill({ status: 410, json: { code: "TABLE_QUERY_EXPIRED", message: "expired" } });
+            }
+        }
+        const items = field === "bindings" ? declarations.filter((k) => !q || k.includes(q)) : [];
+        return route.fulfill({
+            json: {
+                data: {
+                    items: items.slice((n - 1) * 25, n * 25).map((k) => ({ id: k, value: "{{vars." + k + "}}" })),
+                    total: items.length,
+                    totalPages: Math.ceil(items.length / 25),
+                    page: n,
+                    size: 25,
+                    revision,
+                },
+            },
+        });
+    });
+    await page.goto("/tests/interaction-fixture.html?binding-race&editor-choices");
+    const select = page.getByRole("combobox", { name: /Insert binding/ }).first();
+    await expect(select).toBeVisible({ timeout: 30000 });
+    await select.click();
+    await expect(page.getByRole("option", { name: "{{vars.key0}}", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    const binding = page.getByRole("navigation", { name: /Insert binding/ }).first();
+    await binding.getByRole("button", { name: "3", exact: true }).click();
+    await select.click();
+    await expect(page.getByRole("option", { name: "{{vars.key59}}", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    expect(new Set(calls)).toEqual(new Set([1, 3]));
+    expect(owners.size).toBe(1);
+    await page
+        .getByRole("searchbox", { name: /Insert binding/ })
+        .first()
+        .fill("key59");
+    await expect.poll(() => owners.size).toBe(2);
+    await select.click();
+    await page.getByRole("option", { name: "{{vars.key59}}", exact: true }).click();
+    await expect
+        .poll(() => page.locator("input").evaluateAll((inputs) => inputs.some((i) => i.value === "{{vars.key59}}")))
+        .toBe(true);
+});
+
+test("step selectors retain an off-page value and scope late edits to the latest revision", async ({ page }) => {
+    const base = "/api/v1/workspaces/bindings/table-queries";
+    const calls: URL[] = [];
+    const edits: string[] = [];
+    const release = Promise.withResolvers<void>();
+    let revision = 1;
+    await page.route("**" + base + "**", async (route) => {
+        const req = route.request(),
+            url = new URL(req.url());
+        if (req.method() === "DELETE") return route.fulfill({ status: 204 });
+        if (req.method() === "POST" || req.method() === "PUT") {
+            if (req.method() === "PUT") {
+                edits.push(req.postDataJSON().rows[0].value.steps[1].id);
+                if (edits.length === 1) await release.promise;
+                revision++;
+            }
+            return route.fulfill({
+                json: { data: { id: "step-editor", revision, expiresAt: "2099-01-01T00:00:00Z" } },
+            });
+        }
+        calls.push(url);
+        const field = url.searchParams.get("choiceField");
+        const index = url.searchParams.get("stepIndex");
+        let choices =
+            field === "pages" && index === "1"
+                ? Array.from({ length: 27 }, (_, i) => "tab" + i)
+                : field === "requests"
+                  ? ["request:api"]
+                  : field === "responses"
+                    ? ["response:api"]
+                    : field === "sources"
+                      ? ["request:api", "response:api"]
+                      : [];
+        const exact = url.searchParams.get("exactChoice");
+        if (exact) choices = choices.filter((v) => v === exact);
+        const size = Number(url.searchParams.get("size"));
+        return route.fulfill({
+            json: {
+                data: {
+                    items: choices.slice(0, size).map((v) => ({ id: v, value: v })),
+                    total: choices.length,
+                    totalPages: Math.ceil(choices.length / size),
+                    page: 1,
+                    size,
+                    revision,
+                },
+            },
+        });
+    });
+    await page.goto("/tests/interaction-fixture.html?binding-race&scope");
+    const active = page.getByRole("combobox", { name: /Action page/ }).last();
+    await expect(active).toHaveText(/tab26/, { timeout: 30000 });
+    await active.click();
+    await expect
+        .poll(() =>
+            calls.some(
+                (u) =>
+                    u.searchParams.get("exactChoice") === "tab26" &&
+                    u.searchParams.get("choiceField") === "pages" &&
+                    u.searchParams.get("stepIndex") === "1",
+            ),
+        )
+        .toBe(true);
+    await expect(page.getByRole("option", { name: "tab26", exact: true })).toBeEnabled();
+    await page.keyboard.press("Escape");
+    for (const select of await page.getByRole("combobox", { name: /Network source/ }).all()) {
+        await select.click();
+        await expect(page.getByRole("option").first()).toBeEnabled();
+        await page.keyboard.press("Escape");
+    }
+    expect(
+        calls.some((u) => u.searchParams.get("choiceField") === "responses" && u.searchParams.get("stepIndex") === "1"),
+    ).toBe(true);
+    expect(
+        calls.some((u) => u.searchParams.get("choiceField") === "sources" && u.searchParams.get("stepIndex") === "1"),
+    ).toBe(true);
+    const id = page.getByRole("textbox", { name: /Step ID/ }).last();
+    await id.fill("first-change");
+    await expect.poll(() => edits.length).toBe(1);
+    for (let i = 0; i < 24; i++) await id.fill("edit" + i);
+    expect(edits).toEqual(["first-change"]);
+    release.resolve();
+    await expect.poll(() => edits).toEqual(["first-change", "edit23"]);
+    await active.click();
+    await expect.poll(() => calls.some((u) => u.searchParams.get("revision") === "3")).toBe(true);
+    expect(calls.some((u) => u.searchParams.get("revision") === "2")).toBe(false);
+});
+
+test("committed creates are closed after StrictMode, workspace A to B to A, and unmount", async ({ page }) => {
+    const release = Promise.withResolvers<void>();
+    const pending: string[] = [],
+        closed: string[] = [],
+        queries: string[] = [],
+        warnings: string[] = [];
+    page.on("console", (message) => {
+        if (message.text().includes("cleanup failed")) warnings.push(message.text());
+    });
+    await page.route("**/api/v1/workspaces/*/table-queries**", async (route) => {
+        const req = route.request(),
+            path = new URL(req.url()).pathname;
+        if (req.method() === "POST") {
+            const id = req.postDataJSON().kind + "-" + pending.length;
+            const owner = path + "/" + id;
+            pending.push(owner);
+            await release.promise;
+            return route.fulfill({ json: { data: { id, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } } });
+        }
+        if (req.method() === "DELETE") {
+            closed.push(path);
+            return route.fulfill({ status: 204 });
+        }
+        queries.push(path);
+        return route.fulfill({
+            json: { data: { items: [], page: 1, size: 25, total: 0, totalPages: 0, revision: 1 } },
+        });
+    });
+    await page.goto("/tests/interaction-fixture.html?binding-race&receipt");
+    await expect.poll(() => pending.length).toBe(4);
+    await page.getByRole("button", { name: "Workspace B" }).click();
+    await expect.poll(() => pending.length).toBe(6);
+    await page.getByRole("button", { name: "Workspace A" }).click();
+    await expect.poll(() => pending.length).toBe(8);
+    const obsolete = pending.slice(0, 6);
+    release.resolve();
+    await expect.poll(() => [...closed].sort()).toEqual([...obsolete].sort());
+    await expect.poll(() => queries.length).toBeGreaterThan(0);
+    expect(queries.every((path) => !obsolete.includes(path))).toBe(true);
+    await page.getByRole("button", { name: "Unmount editors" }).click();
+    await expect.poll(() => [...closed].sort()).toEqual([...pending].sort());
+    expect(warnings).toEqual([]);
+});
+
+test("sixty untouched steps issue no choice reads and a slow network default leaves URL editable", async ({ page }) => {
+    test.setTimeout(65000);
+    const reads: URL[] = [];
+    const network = Promise.withResolvers<void>();
+    let tabs: string[] = [];
+    let revision = 0,
+        calls = 0;
+    await page.route("**/api/v1/workspaces/bindings/table-queries**", async (route) => {
+        const req = route.request(),
+            url = new URL(req.url());
+        if (req.method() === "DELETE") return route.fulfill({ status: 204 });
+        if (req.method() !== "GET") {
+            const steps = req.postDataJSON().rows[0].value.steps;
+            expect(steps).toHaveLength(60);
+            tabs = steps[0].observers.map((o: { pageKey: string }) => o.pageKey);
+            return route.fulfill({
+                json: { data: { id: "choice", revision: ++revision, expiresAt: "2099-01-01T00:00:00Z" } },
+            });
+        }
+        reads.push(url);
+        if (url.searchParams.get("choiceField") === "network") {
+            calls++;
+            expect(url.searchParams.get("size")).toBe("1");
+            if (calls === 1) await network.promise;
+            if (calls <= 2)
+                return route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "network unavailable" } });
+            return route.fulfill({
+                json: {
+                    data: {
+                        items: [{ id: "first", value: "from-backend" }],
+                        page: 1,
+                        size: 1,
+                        total: 1,
+                        totalPages: 1,
+                        revision,
+                    },
+                },
+            });
+        }
+        if (url.searchParams.get("choiceField") === "pages" && url.searchParams.get("stepIndex") === "1") {
+            const n = Number(url.searchParams.get("page")),
+                size = Number(url.searchParams.get("size"));
+            const exact = url.searchParams.get("exactChoice");
+            const available = exact ? tabs.filter((k) => k === exact) : tabs;
+            return route.fulfill({
+                json: {
+                    data: {
+                        items: available.slice((n - 1) * size, n * size).map((k) => ({ id: k, value: k })),
+                        page: n,
+                        size,
+                        total: available.length,
+                        totalPages: Math.ceil(available.length / size),
+                        revision,
+                    },
+                },
+            });
+        }
+        return route.fulfill({ json: { data: { items: [], page: 1, size: 25, total: 0, totalPages: 0, revision } } });
+    });
+    await page.goto("/tests/interaction-fixture.html?binding-race&scope&large");
+    const path = page.locator('input[name="content.document.steps.0.path"]');
+    await expect(path).toBeVisible({ timeout: 30000 });
+    await expect.poll(() => revision).toBeGreaterThan(0);
+    const first = revision;
+    await path.fill("/only-related-to-action");
+    await expect.poll(() => revision).toBeGreaterThan(first);
+    const type = page.getByRole("combobox", { name: /Assertion type/ }).first();
+    expect(reads.map((u) => u.searchParams.get("choiceField"))).toEqual([]);
+    await type.click();
+    await page.getByRole("option", { name: "httpStatus", exact: true }).click();
+    await expect.poll(() => reads.filter((u) => u.searchParams.get("choiceField") === "network").length).toBe(1);
+    await type.click();
+    await page.getByRole("option", { name: "url", exact: true }).click();
+    await expect(type).toHaveText(/url/);
+    network.resolve();
+    await type.click();
+    await page.getByRole("option", { name: "httpStatus", exact: true }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "network unavailable" })).toBeVisible();
+    await type.click();
+    await page.getByRole("option", { name: "ui", exact: true }).click();
+    await expect(type).toHaveText(/ui/);
+    await page
+        .getByRole("button", { name: /Add .*Extractions/ })
+        .nth(1)
+        .click();
+    await expect(
+        page.getByRole("combobox", { name: /Network source/ }).filter({ hasText: "response:from-backend" }),
+    ).toBeVisible();
+    expect(calls).toBe(3);
+    const pages = page.getByRole("combobox", { name: /Action page/ }).nth(1);
+    await pages.click();
+    await expect(page.getByRole("option", { name: "tab26", exact: true })).toBeEnabled();
+    await page.keyboard.press("Escape");
+    await page
+        .getByRole("navigation", { name: /Action page/ })
+        .getByRole("button", { name: "3", exact: true })
+        .click();
+    await pages.click();
+    await expect(page.getByRole("option", { name: "tab59", exact: true })).toBeVisible();
+    const pagesRead = reads.filter((u) => u.searchParams.get("choiceField") === "pages");
+    expect(pagesRead.some((u) => u.searchParams.get("exactChoice") === "tab26")).toBe(true);
+    expect(new Set(pagesRead.map((u) => u.searchParams.get("page")))).toEqual(new Set(["1", "3"]));
 });

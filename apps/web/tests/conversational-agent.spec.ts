@@ -1,3 +1,4 @@
+import { origin as testOrigin } from "./editor-fixture";
 /**
  * 浏览器通过真实员工会话访问当前工作区，模型响应只在批准的本地协议边界产生，计划、回执和报告均由真实服务持久化。
  */
@@ -21,7 +22,7 @@ test.beforeAll(async ({ request }) => {
     const state = (await (await request.get("/api/v1/setup")).json()).data;
     if (!state.initialized) {
         const response = await request.post("/api/v1/setup", {
-            headers: { Origin: "http://127.0.0.1:5173", "X-CSRF-Token": state.csrfToken },
+            headers: { Origin: testOrigin, "X-CSRF-Token": state.csrfToken },
             data: {
                 installationSecret: "browser-operator-secret",
                 email: "browser-admin@example.com",
@@ -245,7 +246,7 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
     const report = run.getByRole("link", { name: "Open full report" });
     await expect(report).toBeVisible();
     const link = await report.getAttribute("href");
-    const reportHref = new URL(link!, "http://127.0.0.1:5173");
+    const reportHref = new URL(link!, testOrigin);
     const runId = reportHref.searchParams.get("runId");
     expect(reportHref.searchParams.get("workspaceId")).toBe(scope.workspaceId);
     const authorized = await page.request.get(`${base}/runs/${runId}/report`);
@@ -400,7 +401,7 @@ test("StrictMode preserves conversation requests and reload retries reuse the sa
     expect(modelCalls).toBe(callsBefore + 2);
 });
 
-const memberOrigin = "http://127.0.0.1:5173";
+const memberOrigin = testOrigin;
 
 /**
  * 两个浏览器上下文分别保有 Owner 和普通员工会话，禁用成员时继续使用同一个员工 Cookie 观察读取拒绝。
@@ -1173,7 +1174,9 @@ for (const status of ["ACTIVE", "DISABLED"] as const) {
             const confirmation = view.waitForResponse((response) => response.url().endsWith("/confirm"));
             const detail = view.waitForResponse((response) => response.url().endsWith(detailPath));
             const history = view.waitForResponse(
-                (response) => response.url().endsWith(`${detailPath}/turns`) && response.request().method() === "GET",
+                (response) =>
+                    new URL(response.url()).pathname.endsWith(`${detailPath}/turns`) &&
+                    response.request().method() === "GET",
             );
             await view.getByRole("button", { name: "Confirm run saved plan" }).click();
             const confirmed = await confirmation;

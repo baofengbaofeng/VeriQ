@@ -1,14 +1,13 @@
 from collections.abc import Sequence
 from typing import Any
 import re
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, select
 from ..auth.authorization import Permission, WorkspaceScope
 from ..datasets.bindings import authorize_dataset
 from ..datasets.policy import DatasetBinding
 from ..datasets.request import fetch_rows, masked_preview, verify_signature
 from ..db import Resource, ResourceVersion, ResourceDependency, ValidationReceipt, Attempt
-from ..contracts import validate_schema
-from ..pagination import Page
+from ..pagination import Page, enums, identifier_filter, text_filter
 from ..repositories.resource import ResourceRepository
 from ..service import Problem, audit, lock_installation
 from ..services.agent_form_receipts import FORM_ORIGIN_HEADER
@@ -114,23 +113,14 @@ class ResourceAPI(API):
         嵌套资源引用不得跨空间隐式放行。
         """
         scope = WorkspaceScope(workspace_id)
-        async with self.db.sessions() as s:
+        async with self.db.page_sessions() as s:
             user, _ = await self.identity(s)
             if self.action == "dataset-copies":
-                source = self.get_query_argument("sourceWorkspaceId")
-                if validate_schema("Id", source):
-                    raise Problem(400, "INVALID_FILTER", "Invalid source workspace ID")
+                source = identifier_filter(self, "sourceWorkspaceId")
+                if source is None:
+                    raise Problem(400, "INVALID_FILTER", "sourceWorkspaceId is required")
                 repo = await self.service(s, user).dataset_copy_source(scope, source)
-                page = Page.read(
-                    self,
-                    {
-                        "list": self.action,
-                        "actor": user.id,
-                        "workspaceId": workspace_id,
-                        "source": source,
-                    },
-                    self.config.signing_key.get_secret_value(),
-                )
+                page = Page.read(self)
                 self.respond(await repo.dataset_versions(page))
                 return
             await WorkspaceRepository(s, scope).authorize(user)
@@ -220,71 +210,30 @@ class ResourceAPI(API):
                     raise Problem(404, "VERSION_NOT_FOUND", "Version not found")
                 self.respond(version_dto(version))
                 return
-            filters: dict[str, Any] = {}
-            if self.action == "resources":
-                kind, status = (
-                    self.get_query_argument("kind", None),
-                    self.get_query_argument("status", None),
-                )
-                if (
-                    kind is not None
-                    and kind
-                    not in {
-                        "CASE",
-                        "ELEMENT_CATALOG",
-                        "ASSERTION_TEMPLATE",
-                        "DATASET",
-                        "FLOW",
-                        "FIXTURE",
-                        "SUITE",
-                        "ENVIRONMENT",
-                    }
-                    or status is not None
-                    and status not in {"DRAFT", "PUBLISHED", "ARCHIVED"}
-                ):
-                    raise Problem(400, "INVALID_FILTER", "Invalid resource filter")
-                filters = {"kind": kind, "status": status}
-            page = Page.read(
-                self,
-                {
-                    "list": self.action,
-                    "actor": user.id,
-                    "workspaceId": workspace_id,
-                    "resourceId": resource_id,
-                    **filters,
-                },
-                self.config.signing_key.get_secret_value(),
-            )
+            kinds = {
+                "CASE",
+                "ELEMENT_CATALOG",
+                "ASSERTION_TEMPLATE",
+                "DATASET",
+                "FLOW",
+                "FIXTURE",
+                "SUITE",
+                "ENVIRONMENT",
+            }
+            statuses = {"DRAFT", "PUBLISHED", "ARCHIVED"}
+            page = Page.read(self)
             if self.action == "versions":
                 query_v = select(ResourceVersion).where(
                     ResourceVersion.workspace_id == workspace_id,
                     ResourceVersion.resource_id == resource_id,
                 )
-                if page.last:
-                    query_v = query_v.where(ResourceVersion.version_no > int(page.last[0]))
-                rows_v = (
-                    (
-                        await s.execute(
-                            query_v.order_by(ResourceVersion.version_no).limit(page.limit + 1)
-                        )
-                    )
-                    .scalars()
-                    .all()
+                versions, total = await page.rows(
+                    s,
+                    query_v.order_by(ResourceVersion.version_no),
+                    ResourceVersion.id,
+                    ResourceVersion.version_no,
                 )
-                shown_v = rows_v[: page.limit]
-                self.respond(
-                    {
-                        "items": [version_dto(v) for v in shown_v],
-                        "nextCursor": (
-                            page.next(
-                                (str(shown_v[-1].version_no), shown_v[-1].id),
-                                len(rows_v) > page.limit,
-                            )
-                            if shown_v
-                            else None
-                        ),
-                    }
-                )
+                self.respond(page.result([version_dto(v) for (v,) in versions], total))
                 return
             query = select(Resource).where(Resource.workspace_id == workspace_id)
             if self.action == "dependents":
@@ -307,36 +256,35 @@ class ResourceAPI(API):
                     )
                 )
                 query = query.where(Resource.id.in_(dependents))
-            for key, value in filters.items():
-                if value is not None:
-                    query = query.where(getattr(Resource, key) == value)
-            if page.last:
-                query = query.where(
-                    or_(
-                        Resource.key > page.last[0],
-                        and_(Resource.key == page.last[0], Resource.id > page.last[1]),
-                    )
-                )
-            rows = (
-                (await s.execute(query.order_by(Resource.key, Resource.id).limit(page.limit + 1)))
-                .scalars()
-                .all()
+            selected_kinds: list[str] = []
+            if self.action == "resources":
+                if (key := text_filter(self, "key", key=True)) is not None:
+                    query = query.where(Resource.key == key)
+                selected_kinds = enums(self, "kind", kinds)
+                selected_status = enums(self, "status", statuses)
+                excluded_kinds = enums(self, "excludeKind", kinds, multiple=True)
+                excluded_status = enums(self, "excludeStatus", statuses)
+                if selected_kinds:
+                    query = query.where(Resource.kind.in_(selected_kinds))
+                if excluded_kinds:
+                    query = query.where(Resource.kind.not_in(excluded_kinds))
+                if selected_status:
+                    query = query.where(Resource.status.in_(selected_status))
+                if excluded_status:
+                    query = query.where(Resource.status.not_in(excluded_status))
+            rows, total = await page.rows(
+                s, query.order_by(Resource.key, Resource.id), Resource.name, Resource.key
             )
-            shown = rows[: page.limit]
             self.respond(
-                {
-                    "items": await _resource_list_items(
+                page.result(
+                    await _resource_list_items(
                         repo,
-                        shown,
+                        [row for (row,) in rows],
                         dataset_summary=self.action == "resources"
-                        and filters.get("kind") == "DATASET",
+                        and selected_kinds == ["DATASET"],
                     ),
-                    "nextCursor": (
-                        page.next((shown[-1].key, shown[-1].id), len(rows) > page.limit)
-                        if shown
-                        else None
-                    ),
-                }
+                    total,
+                )
             )
 
     async def _preview_binding(

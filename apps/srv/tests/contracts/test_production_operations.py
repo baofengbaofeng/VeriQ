@@ -82,4 +82,5 @@ async def test_openapi_matches_registered_production_methods_and_authentication(
         assert matched == set(routes)
     finally:
         await app.settings["notification_watcher"].close()
+        await app.settings["table_query_sweeper"].close()
         await db.close()

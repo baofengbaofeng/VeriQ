@@ -44,7 +44,7 @@ export function restoreDatasetListPosition(state: unknown, workspaceId: string):
         Number.isSafeInteger(position.page) &&
         position.page > 0 &&
         typeof position.pageSize === "number" &&
-        [5, 10, 20, 50].includes(position.pageSize)
+        [5, 10, 20, 25, 50, 100].includes(position.pageSize)
     )
         return {
             workspaceId,

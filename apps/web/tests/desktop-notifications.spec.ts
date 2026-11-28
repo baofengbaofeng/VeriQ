@@ -46,12 +46,16 @@ test("desktop inbox scopes writes, reports and polling to the current form", asy
             if (path === `/workspaces/${workspace}`) return { id: workspace, name: "Selected", role: "VIEWER" };
             if (path.startsWith("/notifications?")) {
                 if (deny) return "DENIED";
-                const cursor = new URLSearchParams(path.split("?")[1]).get("cursor");
+                const query = new URLSearchParams(path.split("?")[1]);
+                const page = Number(query.get("page"));
                 return {
-                    items: cursor ? [{ ...local, planName: cursor }] : notices,
+                    items: page > 1 ? [{ ...local, planName: page === 2 ? "older" : "oldest" }] : notices,
                     unreadCount: 3,
                     readThrough: "known-watermark",
-                    nextCursor: cursor === "oldest" ? null : cursor === "older" ? "oldest" : "older",
+                    page,
+                    size: Number(query.get("size")),
+                    total: 51,
+                    totalPages: 3,
                 };
             }
             if (path === "/notifications/read-all") return { updated: 3 };
@@ -97,8 +101,14 @@ test("desktop inbox scopes writes, reports and polling to the current form", asy
     await expect(table.getByText("oldest", { exact: true })).toBeVisible();
     const beforeRefresh = calls.length;
     await page.clock.fastForward(30_001);
-    await expect.poll(() => calls.slice(beforeRefresh).some((call) => call.path.endsWith("cursor=oldest"))).toBe(true);
-    expect(calls.slice(beforeRefresh).some((call) => call.path.endsWith("cursor=older"))).toBe(false);
+    await expect
+        .poll(() =>
+            calls.slice(beforeRefresh).some((call) => new URLSearchParams(call.path.split("?")[1]).get("page") === "3"),
+        )
+        .toBe(true);
+    expect(
+        calls.slice(beforeRefresh).some((call) => new URLSearchParams(call.path.split("?")[1]).get("page") === "2"),
+    ).toBe(false);
     deny = true;
     await page.clock.fastForward(30_001);
     await expect(table.getByText("oldest", { exact: true })).toBeHidden();

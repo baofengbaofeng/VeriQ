@@ -31,19 +31,34 @@
         "method": "GET",
         "ids": [],
         "queries": {
-            "cursor": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 4096
+            "archived": {
+                "type": "boolean"
             },
-            "limit": {
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
+            },
+            "size": {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 100,
                 "default": 25
             },
-            "archived": {
-                "type": "boolean"
+            "q": {
+                "type": "string",
+                "maxLength": 254
+            },
+            "role": {
+                "type": "string",
+                "pattern": "^(OWNER|ADMIN|EDITOR|EXECUTOR|VIEWER)(,(OWNER|ADMIN|EDITOR|EXECUTOR|VIEWER))*$"
+            },
+            "excludeId": {
+                "$ref": "#/components/schemas/Id"
+            },
+            "key": {
+                "$ref": "#/components/schemas/Key"
             }
         },
         "request": null,
@@ -74,16 +89,34 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
-            "cursor": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 4096
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
             },
-            "limit": {
+            "size": {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 100,
                 "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
+            },
+            "role": {
+                "type": "string",
+                "pattern": "^(OWNER|ADMIN|EDITOR|EXECUTOR|VIEWER)(,(OWNER|ADMIN|EDITOR|EXECUTOR|VIEWER))*$"
+            },
+            "active": {
+                "type": "boolean"
+            },
+            "userDisabled": {
+                "type": "boolean"
+            },
+            "userId": {
+                "$ref": "#/components/schemas/Id"
             }
         },
         "request": null,
@@ -125,16 +158,29 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
-            "cursor": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 4096
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
             },
-            "limit": {
+            "size": {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 100,
                 "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
+            },
+            "role": {
+                "type": "string",
+                "pattern": "^(OWNER|ADMIN|EDITOR|EXECUTOR|VIEWER)(,(OWNER|ADMIN|EDITOR|EXECUTOR|VIEWER))*$"
+            },
+            "status": {
+                "type": "string",
+                "enum": ["REVOKED", "ACCEPTED", "EXPIRED", "PENDING"]
             }
         },
         "request": null,
@@ -146,20 +192,38 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
-            "cursor": {
-                "type": "string"
-            },
-            "limit": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 100,
-                "default": 25
-            },
             "kind": {
                 "$ref": "#/components/schemas/ResourceKind"
             },
             "status": {
                 "enum": ["DRAFT", "PUBLISHED", "ARCHIVED"]
+            },
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
+            },
+            "size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
+            },
+            "excludeKind": {
+                "type": "string",
+                "pattern": "^(CASE|ELEMENT_CATALOG|ASSERTION_TEMPLATE|DATASET|FLOW|FIXTURE|SUITE|ENVIRONMENT)(,(CASE|ELEMENT_CATALOG|ASSERTION_TEMPLATE|DATASET|FLOW|FIXTURE|SUITE|ENVIRONMENT))*$"
+            },
+            "excludeStatus": {
+                "type": "string",
+                "enum": ["DRAFT", "PUBLISHED", "ARCHIVED"]
+            },
+            "key": {
+                "$ref": "#/components/schemas/Key"
             }
         },
         "request": null,
@@ -181,18 +245,24 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
-            "cursor": {
-                "type": "string",
-                "maxLength": 4096
+            "sourceWorkspaceId": {
+                "$ref": "#/components/schemas/Id"
             },
-            "limit": {
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
+            },
+            "size": {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 100,
                 "default": 25
             },
-            "sourceWorkspaceId": {
-                "$ref": "#/components/schemas/Id"
+            "q": {
+                "type": "string",
+                "maxLength": 254
             }
         },
         "request": null,
@@ -281,14 +351,21 @@
         "method": "GET",
         "ids": ["workspaceId", "resourceId"],
         "queries": {
-            "cursor": {
-                "type": "string"
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
             },
-            "limit": {
+            "size": {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 100,
                 "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
             }
         },
         "request": null,
@@ -309,14 +386,21 @@
         "method": "GET",
         "ids": ["workspaceId", "resourceId"],
         "queries": {
-            "cursor": {
-                "type": "string"
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
             },
-            "limit": {
+            "size": {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 100,
                 "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
             }
         },
         "request": null,
@@ -346,19 +430,25 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
-            "cursor": {
-                "type": "string",
-                "maxLength": 4096
+            "archived": {
+                "type": "boolean",
+                "default": false
             },
-            "limit": {
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
+            },
+            "size": {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 100,
                 "default": 25
             },
-            "archived": {
-                "type": "boolean",
-                "default": false
+            "q": {
+                "type": "string",
+                "maxLength": 254
             }
         },
         "request": null,
@@ -406,15 +496,21 @@
         "method": "GET",
         "ids": ["workspaceId", "sessionId"],
         "queries": {
-            "cursor": {
-                "type": "string",
-                "maxLength": 4096
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
             },
-            "limit": {
+            "size": {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 100,
                 "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
             }
         },
         "request": null,
@@ -434,7 +530,28 @@
         "path": "/api/v1/workspaces/{workspaceId}/agent/sessions/{sessionId}/tasks",
         "method": "GET",
         "ids": ["workspaceId", "sessionId"],
-        "queries": {},
+        "queries": {
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
+            },
+            "size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
+            },
+            "status": {
+                "type": "string",
+                "enum": ["QUEUED", "FOLLOWING", "COMPLETED", "STOPPED", "FAILED", "ANALYZING"]
+            }
+        },
         "request": null,
         "idempotency": false,
         "kind": "json"
@@ -489,14 +606,29 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
-            "cursor": {
-                "type": "string"
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
             },
-            "limit": {
+            "size": {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 100,
-                "default": 30
+                "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
+            },
+            "archived": {
+                "type": "boolean"
+            },
+            "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
             }
         },
         "request": null,
@@ -526,14 +658,28 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
-            "cursor": {
-                "type": "string"
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
             },
-            "limit": {
+            "size": {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 100,
-                "default": 30
+                "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
+            },
+            "adapter": {
+                "type": "string",
+                "enum": ["OPENAI_COMPATIBLE", "ANTHROPIC"]
+            },
+            "enabled": {
+                "type": "boolean"
             }
         },
         "request": null,
@@ -584,14 +730,24 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
-            "cursor": {
-                "type": "string"
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
             },
-            "limit": {
+            "size": {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 100,
-                "default": 30
+                "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
+            },
+            "id": {
+                "$ref": "#/components/schemas/Id"
             }
         },
         "request": null,
@@ -622,14 +778,21 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
-            "cursor": {
-                "type": "string"
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
             },
-            "limit": {
+            "size": {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 100,
-                "default": 30
+                "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
             }
         },
         "request": null,
@@ -686,14 +849,25 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
-            "cursor": {
-                "type": "string"
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
             },
-            "limit": {
+            "size": {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 100,
-                "default": 30
+                "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
+            },
+            "excludeStatus": {
+                "type": "string",
+                "enum": ["PENDING", "ONLINE", "OFFLINE", "REVOKED"]
             }
         },
         "request": null,
@@ -754,14 +928,21 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
-            "cursor": {
-                "type": "string"
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
             },
-            "limit": {
+            "size": {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 100,
-                "default": 30
+                "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
             }
         },
         "request": null,
@@ -800,14 +981,25 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
-            "cursor": {
-                "type": "string"
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
             },
-            "limit": {
+            "size": {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 100,
-                "default": 30
+                "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
+            },
+            "status": {
+                "type": "string",
+                "enum": ["RUNNING", "SUCCEEDED", "FAILED", "REVIEWED", "REJECTED", "CANCELLED"]
             }
         },
         "request": null,
@@ -837,8 +1029,21 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
-            "after": {
-                "$ref": "#/components/schemas/Id"
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
+            },
+            "size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
             }
         },
         "request": null,
@@ -860,13 +1065,25 @@
         "method": "GET",
         "ids": ["workspaceId", "serviceAccountId"],
         "queries": {
-            "cursor": {
-                "type": "string"
-            },
-            "limit": {
+            "page": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 100
+                "maximum": 9007199254740991,
+                "default": 1
+            },
+            "size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
+            },
+            "purpose": {
+                "type": "string",
+                "enum": ["MAINTENANCE", "EXECUTION", "RUNTIME_ENROLLMENT"]
             }
         },
         "request": null,
@@ -896,20 +1113,25 @@
         "method": "GET",
         "ids": [],
         "queries": {
-            "cursor": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 4096
+            "unread": {
+                "type": "boolean",
+                "default": false
             },
-            "limit": {
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
+            },
+            "size": {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 100,
                 "default": 25
             },
-            "unread": {
-                "type": "boolean",
-                "default": false
+            "q": {
+                "type": "string",
+                "maxLength": 254
             }
         },
         "request": null,
@@ -987,13 +1209,38 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
-            "limit": {
+            "page": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 100
+                "maximum": 9007199254740991,
+                "default": 1
             },
-            "cursor": {
-                "type": "string"
+            "size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
+            },
+            "revoked": {
+                "type": "boolean"
+            },
+            "identityId": {
+                "type": "string",
+                "minLength": 1
+            },
+            "versionId": {
+                "$ref": "#/components/schemas/Id"
+            },
+            "secretRef": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,159}$"
+            },
+            "distinctRef": {
+                "type": "boolean"
             }
         },
         "request": null,
@@ -1035,13 +1282,31 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
-            "limit": {
+            "page": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 100
+                "maximum": 9007199254740991,
+                "default": 1
             },
-            "cursor": {
-                "type": "string"
+            "size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
+            },
+            "revoked": {
+                "type": "boolean"
+            },
+            "kind": {
+                "type": "string",
+                "enum": ["HTTP_BEARER", "HTTP_SESSION", "BROWSER_SSO"]
+            },
+            "versionId": {
+                "$ref": "#/components/schemas/Id"
             }
         },
         "request": null,
@@ -1148,7 +1413,24 @@
         "path": "/api/v1/workspaces/{workspaceId}/attempts/{attemptId}/artifacts",
         "method": "GET",
         "ids": ["workspaceId", "attemptId"],
-        "queries": {},
+        "queries": {
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
+            },
+            "size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
+            }
+        },
         "request": null,
         "idempotency": false,
         "kind": "json"
@@ -1185,6 +1467,172 @@
         "method": "POST",
         "ids": ["workspaceId", "generationId"],
         "queries": {},
+        "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "createTableQuery": {
+        "path": "/api/v1/workspaces/{workspaceId}/table-queries",
+        "method": "POST",
+        "ids": ["workspaceId"],
+        "queries": {},
+        "request": "TableQueryCreate",
+        "idempotency": false,
+        "kind": "json"
+    },
+    "queryTableRows": {
+        "path": "/api/v1/workspaces/{workspaceId}/table-queries/{queryId}",
+        "method": "GET",
+        "ids": ["workspaceId", "queryId"],
+        "queries": {
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
+            },
+            "size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
+            },
+            "revision": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+            },
+            "choiceField": {
+                "type": "string",
+                "enum": [
+                    "bindings",
+                    "checkpoints",
+                    "pages",
+                    "afterPages",
+                    "network",
+                    "requests",
+                    "responses",
+                    "sources"
+                ]
+            },
+            "stepIndex": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 500000
+            },
+            "exactChoice": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 65535
+            }
+        },
+        "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "replaceTableQuery": {
+        "path": "/api/v1/workspaces/{workspaceId}/table-queries/{queryId}",
+        "method": "PUT",
+        "ids": ["workspaceId", "queryId"],
+        "queries": {},
+        "request": "TableQueryReplace",
+        "idempotency": false,
+        "kind": "json"
+    },
+    "closeTableQuery": {
+        "path": "/api/v1/workspaces/{workspaceId}/table-queries/{queryId}",
+        "method": "DELETE",
+        "ids": ["workspaceId", "queryId"],
+        "queries": {},
+        "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "listResourceVersionOptions": {
+        "path": "/api/v1/workspaces/{workspaceId}/resource-version-options",
+        "method": "GET",
+        "ids": ["workspaceId"],
+        "queries": {
+            "kind": {
+                "$ref": "#/components/schemas/ResourceKind"
+            },
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
+            },
+            "size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
+            },
+            "excludeArchived": {
+                "type": "boolean"
+            }
+        },
+        "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "getResourceVersionOption": {
+        "path": "/api/v1/workspaces/{workspaceId}/resource-version-options/{versionId}",
+        "method": "GET",
+        "ids": ["workspaceId", "versionId"],
+        "queries": {},
+        "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "getAgentTurn": {
+        "path": "/api/v1/workspaces/{workspaceId}/agent/sessions/{sessionId}/turns/{turnId}",
+        "method": "GET",
+        "ids": ["workspaceId", "sessionId", "turnId"],
+        "queries": {},
+        "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "previewTableImport": {
+        "path": "/api/v1/workspaces/{workspaceId}/table-queries/import-preview",
+        "method": "POST",
+        "ids": ["workspaceId"],
+        "queries": {},
+        "request": "TableImportPreviewRequest",
+        "idempotency": false,
+        "kind": "json"
+    },
+    "listRunReportCases": {
+        "path": "/api/v1/workspaces/{workspaceId}/runs/{runId}/report/cases",
+        "method": "GET",
+        "ids": ["workspaceId", "runId"],
+        "queries": {
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
+            },
+            "size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
+            }
+        },
         "request": null,
         "idempotency": false,
         "kind": "json"

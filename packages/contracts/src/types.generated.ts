@@ -2515,9 +2515,12 @@ export interface NotificationInboxDTO {
    * @maxItems 100
    */
   items: NotificationDTO[];
-  nextCursor?: string;
   unreadCount: number;
   readThrough: string;
+  page: number;
+  size: number;
+  total: number;
+  totalPages: number;
 }
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
@@ -4047,6 +4050,10 @@ export interface AgentTaskCollection {
    * @maxItems 100
    */
   items: AgentTask[];
+  page: number;
+  size: number;
+  total: number;
+  totalPages: number;
 }
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema

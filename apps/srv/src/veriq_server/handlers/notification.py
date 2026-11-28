@@ -14,7 +14,7 @@ from tornado.iostream import StreamClosedError
 from ..log import log
 from ..logging_context import new_trace, use_trace
 from ..db import Database, User, UserSession
-from ..pagination import boolean_filter
+from ..pagination import Page, boolean_filter
 from ..service import Problem, lock_installation
 from ..services.agent_form_receipts import FORM_ORIGIN_HEADER
 from ..services.notification_inbox import (
@@ -201,28 +201,16 @@ class NotificationAPI(API):  # pylint: disable=abstract-method
         """列表以当前用户筛选条件和有界分页读取，允许从离线状态回来时推进一批已经到期但尚未投递的消息。"""
         if self.action not in {"notification-list", "notification-detail"}:
             raise Problem(405, "METHOD_NOT_ALLOWED", "Method not allowed")
-        async with self.db.sessions.begin() as session:
+        async with self.db.page_sessions.begin() as session:
             # 先取得与注销和成员变更一致的写入护栏，再读取授权、通知列表和未读统计，避免分次命中不同快照。
             await lock_installation(session)
             user, _ = await self.identity(session)
             inbox = NotificationInbox(session, user, self.config)
             if self.action == "notification-list":
                 unread = boolean_filter(self, "unread") is True
-                cursor = self.get_query_argument("cursor", None)
-                if cursor is not None and not 1 <= len(cursor) <= 4096:
-                    raise Problem(400, "INVALID_CURSOR", "Inbox cursor is invalid")
-                raw_limit = self.get_query_argument("limit", "25")
-                if len(raw_limit) > 3 or not raw_limit.isascii() or not raw_limit.isdecimal():
-                    raise Problem(
-                        400, "INVALID_LIMIT", "Page limit must be an integer from 1 to 100"
-                    )
-                limit = int(raw_limit)
-                if not 1 <= limit <= 100:
-                    raise Problem(
-                        400, "INVALID_LIMIT", "Page limit must be an integer from 1 to 100"
-                    )
+                page = Page.read(self)
                 await deliver_due_notifications(session, limit=_BATCH_SIZE)
-                result = await inbox.list(cursor, limit, unread)
+                result = await inbox.list(page, unread)
             else:
                 result = await inbox.detail(notification_id.lower())
         self.respond(result)

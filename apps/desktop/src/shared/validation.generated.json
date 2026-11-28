@@ -465,11 +465,6 @@
                         "$ref": "#/$defs/NotificationDTO"
                     }
                 },
-                "nextCursor": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 4096
-                },
                 "unreadCount": {
                     "type": "integer",
                     "minimum": 0,
@@ -479,9 +474,27 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 4096
+                },
+                "page": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                },
+                "size": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                },
+                "total": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "totalPages": {
+                    "type": "integer",
+                    "minimum": 0
                 }
             },
-            "required": ["items", "unreadCount", "readThrough"],
+            "required": ["items", "unreadCount", "readThrough", "page", "size", "total", "totalPages"],
             "additionalProperties": false
         },
         "NotificationReadAllRequest": {
@@ -8190,9 +8203,27 @@
                         "$ref": "#/$defs/AgentTask"
                     },
                     "maxItems": 100
+                },
+                "page": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                },
+                "size": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                },
+                "total": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "totalPages": {
+                    "type": "integer",
+                    "minimum": 0
                 }
             },
-            "required": ["items"],
+            "required": ["items", "page", "size", "total", "totalPages"],
             "additionalProperties": false
         },
         "AgentDelegationMode": {
@@ -9834,13 +9865,29 @@
                             "type": "array",
                             "items": {
                                 "$ref": "#/$defs/api_DatasetCopySource"
-                            }
+                            },
+                            "maxItems": 100
                         },
-                        "nextCursor": {
-                            "type": ["string", "null"]
+                        "page": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                        },
+                        "size": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        },
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "totalPages": {
+                            "type": "integer",
+                            "minimum": 0
                         }
                     },
-                    "required": ["items", "nextCursor"],
+                    "required": ["items", "page", "size", "total", "totalPages"],
                     "additionalProperties": false
                 },
                 "requestId": {
@@ -10306,12 +10353,26 @@
                             },
                             "maxItems": 100
                         },
-                        "nextCursor": {
-                            "type": ["string", "null"],
-                            "maxLength": 4096
+                        "page": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                        },
+                        "size": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        },
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "totalPages": {
+                            "type": "integer",
+                            "minimum": 0
                         }
                     },
-                    "required": ["items", "nextCursor"],
+                    "required": ["items", "page", "size", "total", "totalPages"],
                     "additionalProperties": false
                 },
                 "requestId": {
@@ -10334,12 +10395,26 @@
                             },
                             "maxItems": 100
                         },
-                        "nextCursor": {
-                            "type": ["string", "null"],
-                            "maxLength": 4096
+                        "page": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                        },
+                        "size": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        },
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "totalPages": {
+                            "type": "integer",
+                            "minimum": 0
                         }
                     },
-                    "required": ["items", "nextCursor"],
+                    "required": ["items", "page", "size", "total", "totalPages"],
                     "additionalProperties": false
                 },
                 "requestId": {
@@ -11721,13 +11796,29 @@
                             "type": "array",
                             "items": {
                                 "$ref": "#/$defs/api_WorkspaceDTO"
-                            }
+                            },
+                            "maxItems": 100
                         },
-                        "nextCursor": {
-                            "type": ["string", "null"]
+                        "page": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                        },
+                        "size": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        },
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "totalPages": {
+                            "type": "integer",
+                            "minimum": 0
                         }
                     },
-                    "required": ["items", "nextCursor"],
+                    "required": ["items", "page", "size", "total", "totalPages"],
                     "additionalProperties": false
                 },
                 "requestId": {
@@ -11762,13 +11853,29 @@
                             "type": "array",
                             "items": {
                                 "$ref": "#/$defs/api_MemberDTO"
-                            }
+                            },
+                            "maxItems": 100
                         },
-                        "nextCursor": {
-                            "type": ["string", "null"]
+                        "page": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                        },
+                        "size": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        },
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "totalPages": {
+                            "type": "integer",
+                            "minimum": 0
                         }
                     },
-                    "required": ["items", "nextCursor"],
+                    "required": ["items", "page", "size", "total", "totalPages"],
                     "additionalProperties": false
                 },
                 "requestId": {
@@ -11817,13 +11924,29 @@
                             "type": "array",
                             "items": {
                                 "$ref": "#/$defs/api_ResourceDTO"
-                            }
+                            },
+                            "maxItems": 100
                         },
-                        "nextCursor": {
-                            "type": ["string", "null"]
+                        "page": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                        },
+                        "size": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        },
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "totalPages": {
+                            "type": "integer",
+                            "minimum": 0
                         }
                     },
-                    "required": ["items", "nextCursor"],
+                    "required": ["items", "page", "size", "total", "totalPages"],
                     "additionalProperties": false
                 },
                 "requestId": {
@@ -11900,13 +12023,29 @@
                             "type": "array",
                             "items": {
                                 "$ref": "#/$defs/api_ResourceVersionDTO"
-                            }
+                            },
+                            "maxItems": 100
                         },
-                        "nextCursor": {
-                            "type": ["string", "null"]
+                        "page": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                        },
+                        "size": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        },
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "totalPages": {
+                            "type": "integer",
+                            "minimum": 0
                         }
                     },
-                    "required": ["items", "nextCursor"],
+                    "required": ["items", "page", "size", "total", "totalPages"],
                     "additionalProperties": false
                 },
                 "requestId": {
@@ -11927,13 +12066,29 @@
                             "type": "array",
                             "items": {
                                 "$ref": "#/$defs/api_ExecutionPlanDTO"
-                            }
+                            },
+                            "maxItems": 100
                         },
-                        "nextCursor": {
-                            "type": ["string", "null"]
+                        "page": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                        },
+                        "size": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        },
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "totalPages": {
+                            "type": "integer",
+                            "minimum": 0
                         }
                     },
-                    "required": ["items", "nextCursor"],
+                    "required": ["items", "page", "size", "total", "totalPages"],
                     "additionalProperties": false
                 },
                 "requestId": {
@@ -11968,13 +12123,29 @@
                             "type": "array",
                             "items": {
                                 "$ref": "#/$defs/api_ProviderDTO"
-                            }
+                            },
+                            "maxItems": 100
                         },
-                        "nextCursor": {
-                            "type": ["string", "null"]
+                        "page": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                        },
+                        "size": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        },
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "totalPages": {
+                            "type": "integer",
+                            "minimum": 0
                         }
                     },
-                    "required": ["items", "nextCursor"],
+                    "required": ["items", "page", "size", "total", "totalPages"],
                     "additionalProperties": false
                 },
                 "requestId": {
@@ -12009,13 +12180,29 @@
                             "type": "array",
                             "items": {
                                 "$ref": "#/$defs/api_ServiceAccountDTO"
-                            }
+                            },
+                            "maxItems": 100
                         },
-                        "nextCursor": {
-                            "type": ["string", "null"]
+                        "page": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                        },
+                        "size": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        },
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "totalPages": {
+                            "type": "integer",
+                            "minimum": 0
                         }
                     },
-                    "required": ["items", "nextCursor"],
+                    "required": ["items", "page", "size", "total", "totalPages"],
                     "additionalProperties": false
                 },
                 "requestId": {
@@ -12063,13 +12250,29 @@
                             "type": "array",
                             "items": {
                                 "$ref": "#/$defs/api_RunDTO"
-                            }
+                            },
+                            "maxItems": 100
                         },
-                        "nextCursor": {
-                            "type": ["string", "null"]
+                        "page": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                        },
+                        "size": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        },
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "totalPages": {
+                            "type": "integer",
+                            "minimum": 0
                         }
                     },
-                    "required": ["items", "nextCursor"],
+                    "required": ["items", "page", "size", "total", "totalPages"],
                     "additionalProperties": false
                 },
                 "requestId": {
@@ -12104,13 +12307,29 @@
                             "type": "array",
                             "items": {
                                 "$ref": "#/$defs/api_JobDTO"
-                            }
+                            },
+                            "maxItems": 100
                         },
-                        "nextCursor": {
-                            "type": ["string", "null"]
+                        "page": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                        },
+                        "size": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        },
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "totalPages": {
+                            "type": "integer",
+                            "minimum": 0
                         }
                     },
-                    "required": ["items", "nextCursor"],
+                    "required": ["items", "page", "size", "total", "totalPages"],
                     "additionalProperties": false
                 },
                 "requestId": {
@@ -12145,13 +12364,29 @@
                             "type": "array",
                             "items": {
                                 "$ref": "#/$defs/api_RuntimeDTO"
-                            }
+                            },
+                            "maxItems": 100
                         },
-                        "nextCursor": {
-                            "type": ["string", "null"]
+                        "page": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                        },
+                        "size": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        },
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "totalPages": {
+                            "type": "integer",
+                            "minimum": 0
                         }
                     },
-                    "required": ["items", "nextCursor"],
+                    "required": ["items", "page", "size", "total", "totalPages"],
                     "additionalProperties": false
                 },
                 "requestId": {
@@ -12228,13 +12463,29 @@
                             "type": "array",
                             "items": {
                                 "$ref": "#/$defs/api_BundleDTO"
-                            }
+                            },
+                            "maxItems": 100
                         },
-                        "nextCursor": {
-                            "type": ["string", "null"]
+                        "page": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                        },
+                        "size": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        },
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "totalPages": {
+                            "type": "integer",
+                            "minimum": 0
                         }
                     },
-                    "required": ["items", "nextCursor"],
+                    "required": ["items", "page", "size", "total", "totalPages"],
                     "additionalProperties": false
                 },
                 "requestId": {
@@ -12311,13 +12562,29 @@
                             "type": "array",
                             "items": {
                                 "$ref": "#/$defs/api_GenerationDTO"
-                            }
+                            },
+                            "maxItems": 100
                         },
-                        "nextCursor": {
-                            "type": ["string", "null"]
+                        "page": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                        },
+                        "size": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        },
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "totalPages": {
+                            "type": "integer",
+                            "minimum": 0
                         }
                     },
-                    "required": ["items", "nextCursor"],
+                    "required": ["items", "page", "size", "total", "totalPages"],
                     "additionalProperties": false
                 },
                 "requestId": {
@@ -12352,13 +12619,29 @@
                             "type": "array",
                             "items": {
                                 "$ref": "#/$defs/api_SecretDTO"
-                            }
+                            },
+                            "maxItems": 100
                         },
-                        "nextCursor": {
-                            "type": ["string", "null"]
+                        "page": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                        },
+                        "size": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        },
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "totalPages": {
+                            "type": "integer",
+                            "minimum": 0
                         }
                     },
-                    "required": ["items", "nextCursor"],
+                    "required": ["items", "page", "size", "total", "totalPages"],
                     "additionalProperties": false
                 },
                 "requestId": {
@@ -12379,13 +12662,29 @@
                             "type": "array",
                             "items": {
                                 "$ref": "#/$defs/api_AuditDTO"
-                            }
+                            },
+                            "maxItems": 100
                         },
-                        "nextCursor": {
-                            "type": ["string", "null"]
+                        "page": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                        },
+                        "size": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        },
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "totalPages": {
+                            "type": "integer",
+                            "minimum": 0
                         }
                     },
-                    "required": ["items", "nextCursor"],
+                    "required": ["items", "page", "size", "total", "totalPages"],
                     "additionalProperties": false
                 },
                 "requestId": {
@@ -12723,13 +13022,29 @@
                     "type": "array",
                     "items": {
                         "$ref": "#/$defs/api_AdminUserDTO"
-                    }
+                    },
+                    "maxItems": 100
                 },
-                "nextCursor": {
-                    "type": ["string", "null"]
+                "page": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                },
+                "size": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                },
+                "total": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "totalPages": {
+                    "type": "integer",
+                    "minimum": 0
                 }
             },
-            "required": ["items", "nextCursor"],
+            "required": ["items", "page", "size", "total", "totalPages"],
             "additionalProperties": false
         },
         "api_AccountSessionsDTO": {
@@ -12739,13 +13054,29 @@
                     "type": "array",
                     "items": {
                         "$ref": "#/$defs/api_AccountSessionDTO"
-                    }
+                    },
+                    "maxItems": 100
                 },
-                "nextCursor": {
-                    "type": ["string", "null"]
+                "page": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                },
+                "size": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                },
+                "total": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "totalPages": {
+                    "type": "integer",
+                    "minimum": 0
                 }
             },
-            "required": ["items", "nextCursor"],
+            "required": ["items", "page", "size", "total", "totalPages"],
             "additionalProperties": false
         },
         "api_SetupDTOEnvelope": {
@@ -12897,13 +13228,29 @@
                             "type": "array",
                             "items": {
                                 "$ref": "#/$defs/api_InvitationSummaryDTO"
-                            }
+                            },
+                            "maxItems": 100
                         },
-                        "nextCursor": {
-                            "type": ["string", "null"]
+                        "page": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                        },
+                        "size": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        },
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "totalPages": {
+                            "type": "integer",
+                            "minimum": 0
                         }
                     },
-                    "required": ["items", "nextCursor"],
+                    "required": ["items", "page", "size", "total", "totalPages"],
                     "additionalProperties": false
                 },
                 "requestId": {
@@ -13042,13 +13389,29 @@
                     "type": "array",
                     "items": {
                         "$ref": "#/$defs/api_CredentialDTO"
-                    }
+                    },
+                    "maxItems": 100
                 },
-                "nextCursor": {
-                    "type": ["string", "null"]
+                "page": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                },
+                "size": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                },
+                "total": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "totalPages": {
+                    "type": "integer",
+                    "minimum": 0
                 }
             },
-            "required": ["items", "nextCursor"],
+            "required": ["items", "page", "size", "total", "totalPages"],
             "additionalProperties": false
         },
         "api_CredentialDTOEnvelope": {
@@ -13116,13 +13479,29 @@
                     "type": "array",
                     "items": {
                         "$ref": "#/$defs/api_AuthAdapterDTO"
-                    }
+                    },
+                    "maxItems": 100
                 },
-                "nextCursor": {
-                    "type": ["string", "null"]
+                "page": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                },
+                "size": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                },
+                "total": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "totalPages": {
+                    "type": "integer",
+                    "minimum": 0
                 }
             },
-            "required": ["items", "nextCursor"],
+            "required": ["items", "page", "size", "total", "totalPages"],
             "additionalProperties": false
         },
         "api_AuthAdapterDTOEnvelope": {
@@ -13739,10 +14118,29 @@
                     "type": "array",
                     "items": {
                         "$ref": "#/$defs/api_ReportArtifactDTO"
-                    }
+                    },
+                    "maxItems": 100
+                },
+                "page": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                },
+                "size": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                },
+                "total": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "totalPages": {
+                    "type": "integer",
+                    "minimum": 0
                 }
             },
-            "required": ["items"],
+            "required": ["items", "page", "size", "total", "totalPages"],
             "additionalProperties": false
         },
         "api_ReportAuditDTO": {
@@ -13771,13 +14169,29 @@
                         },
                         "required": ["id", "actorId", "targetId", "action", "createdAt"],
                         "additionalProperties": false
-                    }
+                    },
+                    "maxItems": 100
                 },
-                "nextCursor": {
-                    "type": ["string", "null"]
+                "page": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                },
+                "size": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                },
+                "total": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "totalPages": {
+                    "type": "integer",
+                    "minimum": 0
                 }
             },
-            "required": ["items", "nextCursor"],
+            "required": ["items", "page", "size", "total", "totalPages"],
             "additionalProperties": false
         },
         "api_RunReportDTOEnvelope": {
@@ -14320,13 +14734,29 @@
                     "type": "array",
                     "items": {
                         "$ref": "#/$defs/api_ServiceTokenMetadata"
-                    }
+                    },
+                    "maxItems": 100
                 },
-                "nextCursor": {
-                    "type": ["string", "null"]
+                "page": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                },
+                "size": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                },
+                "total": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "totalPages": {
+                    "type": "integer",
+                    "minimum": 0
                 }
             },
-            "required": ["items", "nextCursor"],
+            "required": ["items", "page", "size", "total", "totalPages"],
             "additionalProperties": false
         },
         "api_ServiceTokenPageEnvelope": {
@@ -14531,6 +14961,390 @@
             "properties": {
                 "data": {
                     "$ref": "#/$defs/api_SampleWorkspacePackageDTO"
+                },
+                "requestId": {
+                    "type": "string",
+                    "minLength": 1
+                }
+            },
+            "required": ["data", "requestId"],
+            "additionalProperties": false
+        },
+        "api_TableQueryRow": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                },
+                "value": {
+                    "$ref": "#/$defs/api_JsonValue"
+                }
+            },
+            "required": ["id", "value"],
+            "additionalProperties": false,
+            "description": "A private stable row; UTF-8 search projection per row is limited to 16777215 bytes."
+        },
+        "api_TableQueryCreate": {
+            "type": "object",
+            "properties": {
+                "kind": {
+                    "type": "string",
+                    "enum": ["DATASET_FIELDS", "DATASET_ROWS", "IMPORT_MAPPING", "MESSAGE_TABLE", "EDITOR_CHOICES"]
+                },
+                "rows": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/api_TableQueryRow"
+                    },
+                    "maxItems": 500000,
+                    "description": "EDITOR_CHOICES uses one editor row with value {fields, variables, steps}; project raw declarations and steps on the trusted backend."
+                }
+            },
+            "required": ["kind", "rows"],
+            "additionalProperties": false
+        },
+        "api_TableQueryReplace": {
+            "type": "object",
+            "properties": {
+                "revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                },
+                "rows": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/api_TableQueryRow"
+                    },
+                    "maxItems": 500000
+                }
+            },
+            "required": ["revision", "rows"],
+            "additionalProperties": false
+        },
+        "api_TableQueryDTO": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/api_Id"
+                },
+                "revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                },
+                "expiresAt": {
+                    "$ref": "#/$defs/api_Timestamp"
+                }
+            },
+            "required": ["id", "revision", "expiresAt"],
+            "additionalProperties": false
+        },
+        "api_TableQueryPage": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/api_TableQueryRow"
+                    },
+                    "maxItems": 100
+                },
+                "page": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                },
+                "size": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                },
+                "total": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "totalPages": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                }
+            },
+            "required": ["items", "page", "size", "total", "totalPages", "revision"],
+            "additionalProperties": false
+        },
+        "api_TableQueryDTOEnvelope": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/$defs/api_TableQueryDTO"
+                },
+                "requestId": {
+                    "type": "string",
+                    "minLength": 1
+                }
+            },
+            "required": ["data", "requestId"],
+            "additionalProperties": false
+        },
+        "api_TableQueryPageEnvelope": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/$defs/api_TableQueryPage"
+                },
+                "requestId": {
+                    "type": "string",
+                    "minLength": 1
+                }
+            },
+            "required": ["data", "requestId"],
+            "additionalProperties": false
+        },
+        "api_ResourceVersionOptionDTO": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/api_Id"
+                },
+                "resourceId": {
+                    "$ref": "#/$defs/api_Id"
+                },
+                "kind": {
+                    "type": "string",
+                    "enum": [
+                        "CASE",
+                        "ELEMENT_CATALOG",
+                        "ASSERTION_TEMPLATE",
+                        "DATASET",
+                        "FLOW",
+                        "FIXTURE",
+                        "SUITE",
+                        "ENVIRONMENT"
+                    ]
+                },
+                "versionNo": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "resourceName": {
+                    "type": "string"
+                },
+                "resourceKey": {
+                    "type": "string"
+                }
+            },
+            "required": ["id", "resourceId", "kind", "versionNo", "resourceName", "resourceKey"],
+            "additionalProperties": false
+        },
+        "api_ResourceVersionSelectionDTO": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/api_Id"
+                },
+                "resourceId": {
+                    "$ref": "#/$defs/api_Id"
+                },
+                "kind": {
+                    "type": "string",
+                    "enum": [
+                        "CASE",
+                        "ELEMENT_CATALOG",
+                        "ASSERTION_TEMPLATE",
+                        "DATASET",
+                        "FLOW",
+                        "FIXTURE",
+                        "SUITE",
+                        "ENVIRONMENT"
+                    ]
+                },
+                "versionNo": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "resourceName": {
+                    "type": "string"
+                },
+                "resourceKey": {
+                    "type": "string"
+                },
+                "content": {
+                    "$ref": "#/$defs/api_ResourceDocumentV1"
+                }
+            },
+            "required": ["id", "resourceId", "kind", "versionNo", "resourceName", "resourceKey", "content"],
+            "additionalProperties": false
+        },
+        "api_ResourceVersionOptionPageEnvelope": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "object",
+                    "properties": {
+                        "items": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/$defs/api_ResourceVersionOptionDTO"
+                            },
+                            "maxItems": 100
+                        },
+                        "page": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                        },
+                        "size": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        },
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "totalPages": {
+                            "type": "integer",
+                            "minimum": 0
+                        }
+                    },
+                    "required": ["items", "page", "size", "total", "totalPages"],
+                    "additionalProperties": false
+                },
+                "requestId": {
+                    "type": "string",
+                    "minLength": 1
+                }
+            },
+            "required": ["data", "requestId"],
+            "additionalProperties": false
+        },
+        "api_ResourceVersionSelectionDTOEnvelope": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/$defs/api_ResourceVersionSelectionDTO"
+                },
+                "requestId": {
+                    "type": "string",
+                    "minLength": 1
+                }
+            },
+            "required": ["data", "requestId"],
+            "additionalProperties": false
+        },
+        "api_TableImportPreviewRequest": {
+            "type": "object",
+            "properties": {
+                "dataset": {
+                    "$ref": "#/$defs/api_JsonObject"
+                },
+                "columns": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "header": {
+                                "type": "string"
+                            },
+                            "field": {
+                                "type": "string"
+                            },
+                            "type": {
+                                "type": "string",
+                                "enum": ["string", "number", "integer", "boolean", "object", "array"]
+                            }
+                        },
+                        "required": ["header", "field", "type"],
+                        "additionalProperties": false
+                    }
+                }
+            },
+            "required": ["dataset", "columns"],
+            "additionalProperties": false
+        },
+        "api_TableImportPreviewDTO": {
+            "type": "object",
+            "properties": {
+                "issues": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "row": {
+                                "type": "integer",
+                                "minimum": 1
+                            },
+                            "field": {
+                                "type": "string"
+                            },
+                            "code": {
+                                "type": "string"
+                            }
+                        },
+                        "required": ["row", "field", "code"],
+                        "additionalProperties": false
+                    }
+                }
+            },
+            "required": ["issues"],
+            "additionalProperties": false
+        },
+        "api_TableImportPreviewDTOEnvelope": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/$defs/api_TableImportPreviewDTO"
+                },
+                "requestId": {
+                    "type": "string",
+                    "minLength": 1
+                }
+            },
+            "required": ["data", "requestId"],
+            "additionalProperties": false
+        },
+        "api_ReportCasePageEnvelope": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "object",
+                    "properties": {
+                        "items": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/$defs/api_ReportCaseDTO"
+                            },
+                            "maxItems": 100
+                        },
+                        "page": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                        },
+                        "size": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        },
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "totalPages": {
+                            "type": "integer",
+                            "minimum": 0
+                        }
+                    },
+                    "required": ["items", "page", "size", "total", "totalPages"],
+                    "additionalProperties": false
                 },
                 "requestId": {
                     "type": "string",

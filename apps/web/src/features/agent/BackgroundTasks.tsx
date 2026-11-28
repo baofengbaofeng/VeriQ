@@ -1,8 +1,9 @@
+import { useCollectionPage, CollectionControls } from "../../collection-page";
 /**
  * 后台任务按员工、工作区和会话独立读取，用户切换会话会取消轮询和写入回执，停止跟进只影响对应任务。
  */
 import { useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { tx } from "../../locale";
 import { useOperationFeedback } from "../../operation-feedback";
 import { agentErrorCode, observeAgentRead, type AgentSchemas, type CloudAgentAdapter } from "./adapters";
@@ -39,12 +40,12 @@ export function useAgentTasks({ owner, workspaceId, sessionId, signal, adapter, 
     const mutation = useRef(false);
     const [busy, setBusy] = useState(false);
     const requests = useRef(new Map<string, { requestId: string; previousTaskId?: string; analyze: boolean }>());
-    const query = useQuery({
+    const query = useCollectionPage({
         queryKey: key,
         enabled,
-        queryFn: ({ signal: request }) => {
+        queryFn: ({ pageParam, signal: request }) => {
             const scope = AbortSignal.any([signal, request]);
-            return observeAgentRead(adapter.tasks(sessionId, scope), scope, onReadDenied);
+            return observeAgentRead(adapter.tasks(sessionId, pageParam, scope), scope, onReadDenied);
         },
         refetchOnMount: "always",
         refetchInterval: (query) => (query.state.data?.items.some(active) ? 2_000 : 8_000),
@@ -58,12 +59,8 @@ export function useAgentTasks({ owner, workspaceId, sessionId, signal, adapter, 
         try {
             const task = await send();
             signal.throwIfAborted();
-            await cache.cancelQueries({ queryKey: key, exact: true });
-            signal.throwIfAborted();
             requests.current.delete(task.runId);
-            cache.setQueryData<AgentSchemas["AgentTaskCollection"]>(key, (page) => ({
-                items: [task, ...(page?.items ?? []).filter((previous) => previous.id !== task.id)],
-            }));
+            await cache.invalidateQueries({ queryKey: key });
         } catch (failure) {
             if (!signal.aborted) {
                 if (agentErrorCode(failure) === "AUTHENTICATION_REQUIRED") onReadDenied(failure);
@@ -94,6 +91,7 @@ export function useAgentTasks({ owner, workspaceId, sessionId, signal, adapter, 
 
     return {
         items,
+        view: query.view,
         error: query.error,
         retry: () => void query.refetch(),
         busy,
@@ -116,10 +114,11 @@ export function BackgroundTasks({
     canReadAnalysis: boolean;
 }) {
     if (tasks.error) return <AgentError error={tasks.error} retry={tasks.retry} />;
-    if (!tasks.items?.length) return null;
+    if (!tasks.items || (!tasks.items.length && !tasks.view.search && tasks.view.page === 1)) return null;
     return (
         <section className="vq-agent-card" aria-label={tx("Background tasks")}>
             <h4>{tx("Background tasks")}</h4>
+            <CollectionControls label={tx("Background tasks")} view={tasks.view} />
             <ul>
                 {tasks.items.map((task) => (
                     <li key={task.id}>

@@ -21,7 +21,7 @@ export type User = Schemas["AdminUserDTO"];
  */
 export type Session = Schemas["SessionDTO"];
 /**
- * 当前账户活跃会话分页信封，包含可用的设备摘要与活动时间，不暴露 Cookie 或会话凭证；空游标表示已读取末页。
+ * 当前账户活跃会话分页信封，包含可用的设备摘要与活动时间，不暴露 Cookie 或会话凭证。
  */
 export type AccountSessions = Schemas["AccountSessionsDTO"];
 /**
@@ -31,20 +31,15 @@ export type AccountSessions = Schemas["AccountSessionsDTO"];
  */
 export type ResetLink = Schemas["ResetLinkDTO"];
 /**
- * 系统管理员用户列表的游标与过滤查询形状，绑定 GET /admin/users 的 OpenAPI 参数。email 过滤为前缀匹配语义。
- * limit/cursor 变更会触发 AdminUsers 重新拉取，避免跨页状态串扰。
+ * 系统管理员用户列表的页码与过滤查询形状，绑定 GET /admin/users 的 OpenAPI 参数。email 过滤为前缀匹配语义。
+ * page/size 变更会触发 AdminUsers 重新拉取，避免跨页状态串扰。
  */
 export type UserListQuery = NonNullable<PlatformPaths["/api/v1/admin/users"]["get"]["parameters"]["query"]>;
 /**
- * 账户会话列表查询形状，绑定 GET /account/sessions，支持 limit 与 cursor 分页。与管理端用户会话列表形状不同。Account
- * 页用其控制每页条数并在 Load more 时追加 items。
+ * 账户会话列表查询形状，绑定 GET /account/sessions，支持 page、size 和搜索。
  */
 export type SessionListQuery = NonNullable<PlatformPaths["/api/v1/account/sessions"]["get"]["parameters"]["query"]>;
-function queryString(options: Record<string, string | number | boolean | undefined>): string {
-    const query = new URLSearchParams();
-    for (const [key, value] of Object.entries(options)) if (value !== undefined) query.set(key, String(value));
-    return query.size ? "?" + query.toString() : "";
-}
+import { pageQueryString, type CollectionQuery, type PageQuery } from "./page-query";
 let csrfToken = "";
 let sessionOwner = 0;
 let authRequest: AbortController | undefined;
@@ -163,12 +158,15 @@ export async function request<T>(
             ? AbortSignal.any([signal, authentication.signal])
             : authentication.signal
         : signal;
+    // 保留已提交的创建回执供同一账号补偿关闭，独立超时限制卸载后视图和源正文等待回执的时间。
+    const retainCreate = method === "POST" && /^\/workspaces\/[^/]+\/table-queries$/.test(path);
+    if (retainCreate) active?.throwIfAborted();
     const owner = sessionOwner;
     try {
         const response = await tracedFetch("web.api.json", path, {
             method,
             credentials: "same-origin",
-            signal: active,
+            signal: retainCreate ? AbortSignal.timeout(60_000) : active,
             headers: {
                 ...requestHeaders,
                 "Content-Type": "application/json",
@@ -176,8 +174,12 @@ export async function request<T>(
             },
             ...(data === undefined ? {} : { body: JSON.stringify(data) }),
         });
-        const body = await response.json();
-        active?.throwIfAborted();
+        const empty =
+            response.status === 204 && method === "DELETE" && /^\/workspaces\/[^/]+\/table-queries\/[^/]+$/.test(path);
+        const body = empty ? {} : await response.json();
+        if (!retainCreate || !response.ok) active?.throwIfAborted();
+        if (retainCreate && response.ok && owner !== sessionOwner)
+            throw new DOMException("Session changed", "AbortError");
         if (response.status === 401) expireSession(owner, body.code, active);
         if (!response.ok) throw new ApiError(body.code, body.message, response.status, body.requestId);
         if (ownsSession(owner, active) && typeof body.data?.csrfToken === "string") csrfToken = body.data.csrfToken;
@@ -201,7 +203,7 @@ export const api = {
     logout: () => request<Schemas["Empty"]>("/auth/logout", "POST", {}),
     account: (signal?: AbortSignal) => request<User>("/account", "GET", undefined, signal),
     sessions: (options: SessionListQuery = {}, signal?: AbortSignal) =>
-        request<AccountSessions>("/account/sessions" + queryString({ ...options }), "GET", undefined, signal),
+        request<AccountSessions>("/account/sessions" + pageQueryString(options), "GET", undefined, signal),
     revokeSession: (sessionId: string, signal?: AbortSignal) =>
         request<Schemas["Empty"]>(`/account/sessions/${encodeURIComponent(sessionId)}`, "DELETE", undefined, signal),
     revokeOwn: () => request<Schemas["Empty"]>("/account/sessions/revoke", "POST", {}),
@@ -210,14 +212,14 @@ export const api = {
     resetConfirm: (data: Schemas["ResetPasswordRequest"]) =>
         request<Schemas["Empty"]>("/auth/password-reset/confirm", "POST", data),
     users: (options: UserListQuery = {}, signal?: AbortSignal) =>
-        request<Schemas["AdminUsersDTO"]>("/admin/users" + queryString({ ...options }), "GET", undefined, signal),
+        request<Schemas["AdminUsersDTO"]>("/admin/users" + pageQueryString(options), "GET", undefined, signal),
     createUser: (data: Schemas["CreateUserRequest"]) => request<User>("/admin/users", "POST", data),
     updateUser: (id: string, data: Schemas["UpdateUserRequest"]) => request<User>(`/admin/users/${id}`, "PATCH", data),
     resetLink: (id: string) => request<ResetLink>(`/admin/users/${id}/reset-link`, "POST", {}),
     revokeUser: (id: string) => request<Schemas["Empty"]>(`/admin/users/${id}/sessions/revoke`, "POST", {}),
-    workspaces: (cursor?: string, signal?: AbortSignal) =>
+    workspaces: (options?: CollectionQuery<"/api/v1/workspaces">, signal?: AbortSignal) =>
         request<Schemas["WorkspaceDTOPageEnvelope"]["data"]>(
-            "/workspaces" + queryString({ cursor }),
+            "/workspaces" + pageQueryString(options),
             "GET",
             undefined,
             signal,
@@ -230,9 +232,13 @@ export const api = {
         request<Schemas["WorkspaceDTO"]>(`/workspaces/${id}`, "PATCH", { name }, signal),
     archiveWorkspace: (id: string, signal?: AbortSignal) =>
         request<Schemas["Empty"]>(`/workspaces/${id}`, "DELETE", undefined, signal),
-    members: (id: string, cursor?: string, signal?: AbortSignal) =>
+    members: (
+        id: string,
+        options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/members">,
+        signal?: AbortSignal,
+    ) =>
         request<Schemas["MemberDTOPageEnvelope"]["data"]>(
-            `/workspaces/${id}/members` + queryString({ cursor }),
+            `/workspaces/${id}/members` + pageQueryString(options),
             "GET",
             undefined,
             signal,
@@ -241,9 +247,13 @@ export const api = {
         request<Schemas["MemberDTO"]>(`/workspaces/${ws}/members/${id}`, "PUT", data, signal),
     removeMember: (ws: string, id: string, signal?: AbortSignal) =>
         request<Schemas["Empty"]>(`/workspaces/${ws}/members/${id}`, "DELETE", undefined, signal),
-    invitations: (id: string, cursor?: string, signal?: AbortSignal) =>
+    invitations: (
+        id: string,
+        options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/invitations">,
+        signal?: AbortSignal,
+    ) =>
         request<Schemas["InvitationSummaryDTOPageEnvelope"]["data"]>(
-            `/workspaces/${id}/invitations` + queryString({ cursor }),
+            `/workspaces/${id}/invitations` + pageQueryString(options),
             "GET",
             undefined,
             signal,
@@ -279,6 +289,13 @@ export type Runtime = Schemas["RuntimeDTO"];
  * enrollment inspect/approve 跨空间，但 grant/trust/revoke 始终绑定 workspace 路径。
  */
 export const runtimeApi = {
+    detail: (ws: string, id: string, signal?: AbortSignal) =>
+        request<Runtime>(
+            "/workspaces/" + encodeURIComponent(ws) + "/runtimes/" + encodeURIComponent(id),
+            "GET",
+            undefined,
+            signal,
+        ),
     delivery: (ws: string, id: string, allowCredentialDelivery: boolean, signal?: AbortSignal) =>
         request<Runtime>(
             `/workspaces/${ws}/runtimes/${id}/credential-delivery`,
@@ -286,9 +303,9 @@ export const runtimeApi = {
             { allowCredentialDelivery },
             signal,
         ),
-    list: (ws: string, cursor?: string, signal?: AbortSignal) =>
+    list: (ws: string, options?: PageQuery, signal?: AbortSignal) =>
         request<Schemas["RuntimeDTOPageEnvelope"]["data"]>(
-            `/workspaces/${ws}/runtimes` + queryString({ cursor }),
+            `/workspaces/${ws}/runtimes` + pageQueryString(options),
             "GET",
             undefined,
             signal,
@@ -303,9 +320,9 @@ export const runtimeApi = {
         request<Runtime>(`/workspaces/${ws}/runtimes/${id}/trust`, "PUT", data, signal),
     revoke: (ws: string, id: string, signal?: AbortSignal) =>
         request<Runtime>(`/workspaces/${ws}/runtimes/${id}/revoke`, "POST", {}, signal),
-    accounts: (ws: string, cursor?: string, signal?: AbortSignal) =>
+    accounts: (ws: string, options?: PageQuery, signal?: AbortSignal) =>
         request<Schemas["ServiceAccountDTOPageEnvelope"]["data"]>(
-            `/workspaces/${ws}/service-accounts` + queryString({ cursor }),
+            `/workspaces/${ws}/service-accounts` + pageQueryString(options),
             "GET",
             undefined,
             signal,

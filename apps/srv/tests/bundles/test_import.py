@@ -198,6 +198,11 @@ async def test_import_raw_bytes_use_private_authorized_transfer_and_scoped_repor
     attempt = report["cases"][0]["attempts"][0]["id"]
     files = await c.get(f"/api/v1/workspaces/{ws}/attempts/{attempt}/artifacts")
     assert files.status_code == 200, files.text
+    assert files.json()["data"]["total"] == 1
+    tail = await c.get(
+        f"/api/v1/workspaces/{ws}/attempts/{attempt}/artifacts", params={"page": 2, "size": 1}
+    )
+    assert tail.json()["data"] == {"items": [], "page": 2, "size": 1, "total": 1, "totalPages": 1}
     assert files.json()["data"]["items"][0]["sensitivity"] == "CREDENTIAL_RESTRICTED"
     response = await c.get(f"/api/v1/workspaces/{ws}/attempts/{attempt}/artifacts/{upload['id']}")
     assert response.status_code == 200, response.text
@@ -696,7 +701,9 @@ async def test_unlisted_prestaged_and_inflight_evidence_cannot_attach_after_impo
         report = (await c.get(f"/api/v1/workspaces/{ws}/runs/{run}/report")).json()["data"]
         attempt = report["cases"][0]["attempts"][0]["id"]
         files = await c.get(f"/api/v1/workspaces/{ws}/attempts/{attempt}/artifacts")
-        assert files.json()["data"]["items"] == [], files.text
+        assert files.json()["data"]["items"] == [] and files.json()["data"]["total"] == 0, (
+            files.text
+        )
         assert (
             await c.get(f"/api/v1/workspaces/{ws}/attempts/{attempt}/artifacts/{completed['id']}")
         ).status_code == 404

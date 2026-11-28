@@ -27,13 +27,13 @@ from ..db import (
     WorkspaceInvite,
     WorkspaceMember,
 )
+from ..pagination import Page
 from ..service import Problem, lock_installation, stamp
 from ..settings import Settings
 from .agent_form_receipts import record_form_receipt
 from .notification_events import invalidate_inbox, notification_time
 from .workspace import WorkspaceRepository, add_invited_member, require_open_invitation
 
-_CURSOR = "veriq_inbox_cursor_v1"
 _READ_THROUGH = "veriq_inbox_read_through_v1"
 # 查询结果的内部行形状固定，左连接仅使邀请或对话信息为空，发给浏览器前由事件类型决定实际公开字段。
 InboxRow = tuple[
@@ -158,7 +158,7 @@ class NotificationInbox:
     """服务绑定独立事务当前认证用户，后端签发的标记范围不能跨账号重用，客户端不指定目标收件人的权限域。"""
 
     def __init__(self, session: AsyncSession, user: User, settings: Settings):
-        """保存认证主体与同源游标签名密钥，读取始终以当前账号为主键，写入调用方沿用现有认证事务及安装护栏。"""
+        """保存认证主体与批量已读水位的签名密钥，读取始终以当前账号为主键，写入调用方沿用现有认证事务及安装护栏。"""
         self.session = session
         self.user = user
         self.secret = settings.signing_key.get_secret_value()
@@ -223,7 +223,7 @@ class NotificationInbox:
         return cast(Select[InboxRow], query)
 
     def _sign(self, name: str, sequence: int, unread: bool = False) -> str:
-        """投递水位和翻页游标使用不同签名用途，同一数字位置不可替换成另一种操作的授权范围或绕过筛选条件。"""
+        """签名水位绑定当前用户和既有投递位置，批量已读仅更新该范围，分页或搜索不能扩大标记范围或包含后来送达的通知。"""
         payload = json.dumps([self.user.id, sequence, unread], separators=(",", ":"))
         return create_signed_value(self.secret, name, payload, version=2).decode()
 
@@ -246,10 +246,8 @@ class NotificationInbox:
                     pass
         raise Problem(400, code, "Notification position is invalid or expired")
 
-    async def list(self, cursor: str | None, limit: int, unread: bool) -> dict[str, Any]:
+    async def list(self, page: Page, unread: bool) -> dict[str, Any]:
         """用同一投递水位约束分页与未读查询，后续并发到达的通知不会被旧水位覆盖，其他节点的已读变更通过实时流刷新。"""
-        if not 1 <= limit <= 100:
-            raise Problem(400, "INVALID_LIMIT", "Page limit must be an integer from 1 to 100")
         current = await notification_time(self.session)
         watermark = (
             await self.session.scalar(
@@ -260,20 +258,14 @@ class NotificationInbox:
             or 0
         )
         query = self._rows().where(Notification.sequence <= watermark)
-        if cursor is not None:
-            query = query.where(
-                Notification.sequence < self._position(_CURSOR, cursor, "INVALID_CURSOR", unread)
-            )
         if unread:
             query = query.where(Notification.read_at.is_(None))
-        rows = (
-            (
-                await self.session.execute(
-                    query.order_by(Notification.sequence.desc()).limit(limit + 1)
-                )
-            )
-            .tuples()
-            .all()
+        rows, total = await page.rows(
+            self.session,
+            query.order_by(Notification.sequence.desc()),
+            Workspace.name,
+            NotificationEvent.kind,
+            AgentSession.title,
         )
         count = await self.session.scalar(
             select(func.count())
@@ -283,16 +275,11 @@ class NotificationInbox:
                 self._scope(), Notification.read_at.is_(None), Notification.sequence <= watermark
             )
         )
-        result: dict[str, Any] = {
-            "items": [_dto(row, current) for row in rows[:limit]],
+        return {
+            **page.result([_dto(row, current) for row in rows], total),
             "unreadCount": count or 0,
             "readThrough": self._sign(_READ_THROUGH, watermark),
         }
-        if len(rows) > limit:
-            position = rows[limit - 1][0].sequence
-            assert position is not None
-            result["nextCursor"] = self._sign(_CURSOR, position, unread)
-        return result
 
     async def _get(self, notification_id: str) -> InboxRow:
         """跨用户、未投递或已失权通知统一回复找不到，使知道任意记录标识无法区分目标存在性或获取事件数据。"""

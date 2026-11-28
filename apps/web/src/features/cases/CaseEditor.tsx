@@ -1,3 +1,6 @@
+import { EditorChoices, StepIndex, useNetworkDefault } from "../resources/editor-choices";
+import { VersionSelection, useVersionSource } from "../resources/version-selection";
+import { useOperationFeedback } from "../../operation-feedback";
 /**
  * 用例/流程步骤编辑器：动作参数、观察者、前后断言与数据集/变量绑定。callFlow 只引用已发布流程版本；callFlow 动作只允许
  * 引用已发布的流程版本。
@@ -5,7 +8,7 @@
  */
 
 import { ResourceSelectField, ResourceSelectItem } from "../resources/ResourceSelect";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FormProvider, useForm, useFormContext } from "react-hook-form";
 import { tx, useAppLocale } from "../../locale";
 import type { CaseDslV1, StepV1, ObserverV1 } from "@veriq/contracts";
@@ -23,20 +26,51 @@ import {
     useValue,
     type VersionOption,
 } from "../resources/fields";
-import { AssertionEditor } from "../assertions/AssertionEditor";
+import { AssertionEditor, type NetworkSourcePages } from "../assertions/AssertionEditor";
 /**
  * 将别名作为对象自有键整体写回，避免点号被表单解释成嵌套路径；用户只能从当前空间已发布版本中选择。
  */
-function DatasetBindingsEditor({ versions }: { versions: VersionOption[] }) {
+function DatasetBindingsEditor() {
     const path = "content.document.datasetBindings";
     const bindings = useValue<Record<string, string> | undefined>(path) ?? {};
     const [alias, setAlias] = useState("");
     const [version, setVersion] = useState("");
     const set = useSet();
     const { getValues } = useFormContext<{ content: { document: CaseDslV1 } }>();
-    const datasets = versions.filter((v) => v.kind === "DATASET");
-    function bindVersion(name: string, id: string) {
-        const selected = datasets.find((v) => v.id === id)?.content;
+    const source = useVersionSource();
+    const { showFailure } = useOperationFeedback();
+    const pending = useRef(new Map<string, AbortController>());
+    useEffect(() => {
+        const requests = pending.current;
+        return () => {
+            for (const request of requests.values()) request.abort();
+            requests.clear();
+        };
+    }, []);
+    function cancel(name: string) {
+        pending.current.get(name)?.abort();
+        pending.current.delete(name);
+    }
+    async function bindVersion(name: string, id: string) {
+        cancel(name);
+        if (!id) {
+            set(path, { ...getValues(path), [name]: id });
+            return;
+        }
+        // 同一数据集别名的重选和删除都会结束旧读取，迟到响应不能覆盖新选择、恢复已删别名或清除其他版本的断言参数。
+        const request = new AbortController();
+        pending.current.set(name, request);
+        const signal = AbortSignal.any([request.signal, source.signal]);
+        let selected: Awaited<ReturnType<typeof source.adapter.versionOption>>["content"];
+        try {
+            selected = (await source.adapter.versionOption(id, signal)).content;
+            signal.throwIfAborted();
+        } catch (failure) {
+            if (!signal.aborted) showFailure(failure instanceof Error ? failure.message : tx("Retry"));
+            return;
+        } finally {
+            if (pending.current.get(name) === request) pending.current.delete(name);
+        }
         if (
             selected?.kind === "DATASET" &&
             (selected.document.schemaVersion === "1.0" || selected.document.source.kind === "STATIC")
@@ -58,30 +92,26 @@ function DatasetBindingsEditor({ versions }: { versions: VersionOption[] }) {
                 }
             });
         }
-        set(path, { ...bindings, [name]: id });
+        set(path, { ...getValues("content.document.datasetBindings"), [name]: id });
     }
     return (
         <fieldset>
             <legend>{tx("命名数据集 / Named datasets")}</legend>
             {Object.entries(bindings).map(([name, id]) => (
                 <div key={name}>
-                    <ResourceSelectField
+                    <VersionSelection
                         label={name}
+                        kind="DATASET"
                         value={id}
-                        onValueChange={(selection) => bindVersion(name, selection)}
-                    >
-                        {!datasets.some((v) => v.id === id) && <ResourceSelectItem value={id}>{id}</ResourceSelectItem>}
-                        {datasets.map((v) => (
-                            <ResourceSelectItem key={v.id} value={v.id}>
-                                {v.name} · v{v.versionNo} · {v.id}
-                            </ResourceSelectItem>
-                        ))}
-                    </ResourceSelectField>
+                        onChange={(value) => void bindVersion(name, value)}
+                    />
                     <Button
                         tone="danger"
-                        onClick={() =>
-                            set(path, Object.fromEntries(Object.entries(bindings).filter(([k]) => k !== name)))
-                        }
+                        onClick={() => {
+                            cancel(name);
+                            const { [name]: _removed, ...remaining } = getValues(path) ?? {};
+                            set(path, remaining);
+                        }}
                     >
                         {tx("删除别名 / Remove alias")}
                     </Button>
@@ -91,18 +121,12 @@ function DatasetBindingsEditor({ versions }: { versions: VersionOption[] }) {
                 {tx("新数据集别名 / New dataset alias")}
                 <input value={alias} onChange={(e) => setAlias(e.target.value)} />
             </label>
-            <ResourceSelectField
+            <VersionSelection
                 label={tx("命名数据集版本 / Named dataset version")}
+                kind="DATASET"
                 value={version}
-                onValueChange={(selection) => setVersion(selection)}
-            >
-                <ResourceSelectItem value="">{tx("选择固定版本 / Select pinned version")}</ResourceSelectItem>
-                {datasets.map((v) => (
-                    <ResourceSelectItem key={v.id} value={v.id}>
-                        {v.name} · v{v.versionNo} · {v.id}
-                    </ResourceSelectItem>
-                ))}
-            </ResourceSelectField>
+                onChange={setVersion}
+            />
             <Button
                 disabled={!version || !/^[A-Za-z_][A-Za-z0-9_.-]{0,159}$/.test(alias) || Object.hasOwn(bindings, alias)}
                 onClick={() => {
@@ -164,16 +188,15 @@ export function CaseEditor({ versions, flow = false }: { versions: VersionOption
     const initialVariables = useValue<Record<string, string> | undefined>("content.document.initialVariables") ?? {};
     const datasetVersionId = useValue<string | undefined>("content.document.datasetVersionId");
     const dataset = versions.find((v) => v.id === datasetVersionId)?.content;
-    const datasetFields =
+    const fields =
         dataset?.kind === "DATASET"
-            ? Object.keys(dataset.document.schemaVersion === "1.0" ? dataset.document.columns : dataset.document.fields)
-            : [];
-    const fixtureBindings = [
-        ...datasetFields.map((key) => "{{data." + key + "}}"),
-        ...Object.keys(initialVariables).map((key) => "{{vars." + key + "}}"),
-    ];
+            ? dataset.document.schemaVersion === "1.0"
+                ? dataset.document.columns
+                : dataset.document.fields
+            : {};
+    const source = JSON.stringify({ fields, variables: initialVariables, steps });
     return (
-        <>
+        <EditorChoices source={source}>
             {flow ? (
                 <TypeMap name="content.document.parameters" label={tx("流程参数声明 / Flow parameters")} />
             ) : (
@@ -206,11 +229,11 @@ export function CaseEditor({ versions, flow = false }: { versions: VersionOption
                         versions={versions}
                         optional
                     />
-                    <DatasetBindingsEditor versions={versions} />
+                    <DatasetBindingsEditor />
                     <Field
                         name="content.document.persistenceCheckpointStepId"
                         label={tx("持久化检查点 / Persistence checkpoint")}
-                        options={steps.map((s) => s.id)}
+                        choice="checkpoints"
                         optional
                     />
                     <TypeMap
@@ -233,36 +256,34 @@ export function CaseEditor({ versions, flow = false }: { versions: VersionOption
                     <JsonField
                         name="content.document.fixtureInput"
                         label={tx("Fixture 输入绑定 / Fixture input bindings")}
-                        bindings={fixtureBindings}
+                        bindings
                         allowBinding
                     />
                 </>
             )}
             <List name="content.document.steps" title={tx("步骤 / Steps")} initial={newStep}>
                 {(path, index) => (
-                    <StepFields
-                        path={path}
-                        versions={versions}
-                        preceding={steps.slice(0, index)}
-                        scope={flow ? "FLOW" : "CASE"}
-                    />
+                    <StepIndex.Provider value={index}>
+                        <StepFields path={path} versions={versions} scope={flow ? "FLOW" : "CASE"} />
+                    </StepIndex.Provider>
                 )}
             </List>
-        </>
+        </EditorChoices>
     );
 }
 export function RecordingStepConfiguration({
     step,
     versions,
-    preceding,
     onChange,
     bindings,
+    recordingPages,
 }: {
     step: StepV1;
     versions: VersionOption[];
     preceding: StepV1[];
     onChange: (step: StepV1) => void;
     bindings: string[];
+    recordingPages: { before: string[]; after: string[]; network: string[]; sources: NetworkSourcePages };
 }) {
     const form = useForm<{ step: object }>({ defaultValues: { step } });
     const { getValues, watch } = form;
@@ -275,9 +296,9 @@ export function RecordingStepConfiguration({
             <StepFields
                 path="step"
                 versions={versions}
-                preceding={preceding}
                 scope="CASE"
                 recordingBindings={bindings}
+                recordingPages={recordingPages}
             />
         </FormProvider>
     );
@@ -286,32 +307,28 @@ export function RecordingStepConfiguration({
 function StepFields({
     path,
     versions,
-    preceding,
     scope,
     recordingBindings,
+    recordingPages,
 }: {
     path: string;
     versions: VersionOption[];
-    preceding: StepV1[];
     scope: "CASE" | "FLOW";
     recordingBindings?: string[];
+    recordingPages?: { before: string[]; after: string[]; network: string[]; sources: NetworkSourcePages };
 }) {
     useAppLocale();
     const step = useValue<StepV1>(path),
         set = useSet();
+    const defaults = useNetworkDefault(recordingPages?.network);
     if (!step) return null;
-    const observers = step.observers ?? [],
-        network = observers.filter((o) => !("kind" in o)).map((o) => o.id);
-    const inheritedPages = preceding
-        .flatMap((s) => s.observers ?? [])
-        .filter((o) => "kind" in o && o.kind === "newPage")
-        .map((o) => ("pageKey" in o ? String(o.pageKey) : ""));
-    const afterPages = [
-        ...inheritedPages,
-        ...observers
-            .filter((o) => "kind" in o && o.kind === "newPage")
-            .map((o) => ("pageKey" in o ? String(o.pageKey) : "")),
-    ];
+    const extraction = (first?: string) => ({
+        source: `response:${first ?? "observer"}`,
+        pointer: "",
+        to: "variable",
+        valueType: "string",
+        required: true,
+    });
     return (
         <>
             {!recordingBindings && <Field name={`${path}.id`} label={tx("步骤 ID / Step ID")} />}
@@ -360,7 +377,8 @@ function StepFields({
             <Field
                 name={`${path}.pageKey`}
                 label={tx("动作页面 / Action page")}
-                options={scope === "CASE" ? inheritedPages : undefined}
+                choice={!recordingPages && scope === "CASE" ? "pages" : undefined}
+                options={scope === "CASE" ? recordingPages?.before : undefined}
                 showUnlistedValue={scope === "CASE"}
                 optional
                 hint={
@@ -435,7 +453,8 @@ function StepFields({
                 scope={scope}
                 network={[]}
                 versions={versions}
-                pageKeys={inheritedPages}
+                editorChoices={!recordingPages}
+                pageKeys={recordingPages?.before}
             />
             <List
                 name={`${path}.observers`}
@@ -451,20 +470,17 @@ function StepFields({
             <List
                 name={`${path}.extract`}
                 title={tx("变量提取 / Extractions")}
-                initial={() => ({
-                    source: `response:${network[0] ?? "observer"}`,
-                    pointer: "",
-                    to: "variable",
-                    valueType: "string",
-                    required: true,
-                })}
+                disableAdd={!defaults.available || defaults.pending}
+                prepareAdd={(append) => defaults.apply((first) => append(extraction(first)))}
             >
                 {(extract) => (
                     <>
                         <Field
                             name={`${extract}.source`}
                             label={tx("网络来源 / Network source")}
-                            options={network.flatMap((id) => [`request:${id}`, `response:${id}`])}
+                            showUnlistedValue={!!recordingPages}
+                            choice={recordingPages ? undefined : "sources"}
+                            options={recordingPages?.sources.both}
                         />
                         <Field name={`${extract}.pointer`} label="JSON Pointer" />
                         <Field name={`${extract}.to`} label={tx("变量名 / Variable name")} />
@@ -473,14 +489,17 @@ function StepFields({
                     </>
                 )}
             </List>
+            {defaults.error && <p role="alert">{defaults.error}</p>}
             <AssertionEditor
                 name={`${path}.afterAssertions`}
                 title={tx("后置断言 / After assertions")}
                 phase="AFTER"
                 scope={scope}
-                network={network}
+                network={recordingPages?.network}
+                sourcePages={recordingPages?.sources}
                 versions={versions}
-                pageKeys={afterPages}
+                editorChoices={!recordingPages}
+                pageKeys={recordingPages?.after}
             />
         </>
     );

@@ -1,3 +1,4 @@
+import { origin as testOrigin } from "./editor-fixture";
 /**
  * VeriQ 的作用域测试直接挂载产品 Provider 与真实 QueryClient，并以已提交信号、订阅关闭及查询取消为观察依据；页面测试仅
  * 延迟真实服务器响应，不构造资源或替换权限数据。
@@ -208,12 +209,7 @@ test("three GUI routes retain manual selection across real directory refetch", a
     let phase = "setup";
     const observeRequest = (kind: string, original: Request) => {
         const url = new URL(original.url());
-        if (
-            original.method() !== "GET" ||
-            url.origin !== "http://127.0.0.1:5173" ||
-            url.pathname !== "/api/v1/workspaces"
-        )
-            return;
+        if (original.method() !== "GET" || url.origin !== testOrigin || url.pathname !== "/api/v1/workspaces") return;
         if (kind === "request") pendingLists.add(original);
         if (kind === "requestfinished" || kind === "requestfailed") pendingLists.delete(original);
         if (!requestIds.has(original)) requestIds.set(original, ++requestSequence);
@@ -338,7 +334,7 @@ test("three GUI routes retain manual selection across real directory refetch", a
                 expect(
                     (
                         await page.request.post("/api/v1/setup", {
-                            headers: { Origin: "http://127.0.0.1:5173", "X-CSRF-Token": setup.csrfToken },
+                            headers: { Origin: testOrigin, "X-CSRF-Token": setup.csrfToken },
                             data: {
                                 installationSecret: "browser-operator-secret",
                                 email: "browser-admin@example.com",
@@ -354,17 +350,17 @@ test("three GUI routes retain manual selection across real directory refetch", a
              * 在界面创建自己的两个空间，避免共享管理员列表污染三个入口。
              */
             const actorEmail = `w2b-${randomUUID()}@example.com`;
-            const administrator = await request.newContext({ baseURL: "http://127.0.0.1:5173" });
+            const administrator = await request.newContext({ baseURL: testOrigin });
             try {
                 const anonymous = (await (await administrator.get("/api/v1/setup")).json()).data;
                 const login = await administrator.post("/api/v1/auth/login", {
-                    headers: { Origin: "http://127.0.0.1:5173", "X-CSRF-Token": anonymous.csrfToken },
+                    headers: { Origin: testOrigin, "X-CSRF-Token": anonymous.csrfToken },
                     data: { email: "browser-admin@example.com", password: "Browser password 123!" },
                 });
                 expect(login.status()).toBe(200);
                 const session = (await login.json()).data;
                 const created = await administrator.post("/api/v1/admin/users", {
-                    headers: { Origin: "http://127.0.0.1:5173", "X-CSRF-Token": session.csrfToken },
+                    headers: { Origin: testOrigin, "X-CSRF-Token": session.csrfToken },
                     data: {
                         email: actorEmail,
                         displayName: "Workspace operator",
@@ -404,7 +400,7 @@ test("three GUI routes retain manual selection across real directory refetch", a
             const membership = (await (await page.request.get("/api/v1/workspaces")).json()).data;
             expect(membership.items.map((workspace: { id: string }) => workspace.id).sort()).toEqual([...ids].sort());
             expect(membership.items.map((workspace: { role: string }) => workspace.role)).toEqual(["OWNER", "OWNER"]);
-            expect(membership.nextCursor).toBeNull();
+            expect(membership.totalPages).toBe(1);
             const [alpha, beta] = ids;
             for (const entry of [
                 {
@@ -431,7 +427,7 @@ test("three GUI routes retain manual selection across real directory refetch", a
                     input: page.getByLabel("Plan name"),
                 },
             ]) {
-                const path = "http://127.0.0.1:5173/api/v1/workspaces";
+                const path = testOrigin + "/api/v1/workspaces";
                 await expect.poll(() => pendingLists.size).toBe(0);
                 const navigationList =
                     new URL(page.url()).pathname !== entry.pathname

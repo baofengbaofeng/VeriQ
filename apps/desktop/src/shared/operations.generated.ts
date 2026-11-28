@@ -255,6 +255,7 @@ export type CloudOperation =
               workspaceId: string;
               sessionId: string;
           };
+          query?: Record<string, string | number | boolean>;
       }
     | {
           operation: "createAgentTask";
@@ -726,6 +727,7 @@ export type CloudOperation =
               workspaceId: string;
               attemptId: string;
           };
+          query?: Record<string, string | number | boolean>;
       }
     | {
           operation: "downloadAttemptArtifact";
@@ -756,4 +758,71 @@ export type CloudOperation =
               workspaceId: string;
               generationId: string;
           };
+      }
+    | {
+          operation: "createTableQuery";
+          params: {
+              workspaceId: string;
+          };
+          data: S["TableQueryCreate"];
+      }
+    | {
+          operation: "queryTableRows";
+          params: {
+              workspaceId: string;
+              queryId: string;
+          };
+          query?: Record<string, string | number | boolean>;
+      }
+    | {
+          operation: "replaceTableQuery";
+          params: {
+              workspaceId: string;
+              queryId: string;
+          };
+          data: S["TableQueryReplace"];
+      }
+    | {
+          operation: "closeTableQuery";
+          params: {
+              workspaceId: string;
+              queryId: string;
+          };
+      }
+    | {
+          operation: "listResourceVersionOptions";
+          params: {
+              workspaceId: string;
+          };
+          query?: Record<string, string | number | boolean>;
+      }
+    | {
+          operation: "getResourceVersionOption";
+          params: {
+              workspaceId: string;
+              versionId: string;
+          };
+      }
+    | {
+          operation: "getAgentTurn";
+          params: {
+              workspaceId: string;
+              sessionId: string;
+              turnId: string;
+          };
+      }
+    | {
+          operation: "previewTableImport";
+          params: {
+              workspaceId: string;
+          };
+          data: S["TableImportPreviewRequest"];
+      }
+    | {
+          operation: "listRunReportCases";
+          params: {
+              workspaceId: string;
+              runId: string;
+          };
+          query?: Record<string, string | number | boolean>;
       };

@@ -19,12 +19,20 @@ async function shellFixture(page: Page, workspaces: unknown[]) {
         "/api/v1/setup": { initialized: true },
         "/api/v1/auth/session": { user, csrfToken: "fixture-only" },
         "/api/v1/account": user,
-        "/api/v1/workspaces": { items: workspaces, nextCursor: null },
+        "/api/v1/workspaces": {
+            items: workspaces,
+            page: 1,
+            size: 25,
+            total: workspaces.length,
+            totalPages: workspaces.length ? 1 : 0,
+        },
     };
     await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
     await page.route("**/api/v1/**", (route) => {
         const path = new URL(route.request().url()).pathname;
-        return route.fulfill({ json: { data: responses[path] ?? { items: [], nextCursor: null } } });
+        return route.fulfill({
+            json: { data: responses[path] ?? { items: [], page: 1, size: 25, total: 0, totalPages: 0 } },
+        });
     });
     await page.route("**/api/v1/notifications/stream", (route) =>
         route.fulfill({ contentType: "text/event-stream", body: 'event: inbox\ndata: {"revision":"1"}\n\n' }),
@@ -63,7 +71,19 @@ test("notification actions appear in Chinese and align to the right", async ({ p
         },
     ];
     await page.route("**/api/v1/notifications?*", (route) =>
-        route.fulfill({ json: { data: { items, unreadCount: items.length, readThrough: "watermark" } } }),
+        route.fulfill({
+            json: {
+                data: {
+                    items,
+                    page: 1,
+                    size: 25,
+                    total: items.length,
+                    totalPages: 1,
+                    unreadCount: items.length,
+                    readThrough: "watermark",
+                },
+            },
+        }),
     );
     await page.goto("/account");
     await chooseLanguage(page, "zh");
@@ -117,7 +137,17 @@ test("same-page notification navigation restores focus to the bell", async ({ pa
     );
     await page.route("**/api/v1/notifications?*", (route) =>
         route.fulfill({
-            json: { data: { items: [row], unreadCount: 1, readThrough: "watermark-1" } },
+            json: {
+                data: {
+                    items: [row],
+                    page: 1,
+                    size: 25,
+                    total: 1,
+                    totalPages: 1,
+                    unreadCount: 1,
+                    readThrough: "watermark-1",
+                },
+            },
         }),
     );
     await page.route(`**/api/v1/notifications/${row.id}/read`, (route) =>
@@ -164,6 +194,10 @@ test("open inbox refreshes elapsed invitation expiry without background polling"
             json: {
                 data: {
                     items: [{ ...row, invitationStatus: expired ? "EXPIRED" : "PENDING" }],
+                    page: 1,
+                    size: 25,
+                    total: 1,
+                    totalPages: 1,
                     unreadCount: 1,
                     readThrough: "watermark-1",
                 },
@@ -217,6 +251,10 @@ test("marking all as read keeps notices arriving behind the inbox watermark unre
             json: {
                 data: {
                     items: arrived ? [{ ...row, id: nextId, planName: "New plan", readAt: null }, row] : [row],
+                    page: 1,
+                    size: 25,
+                    total: arrived ? 2 : 1,
+                    totalPages: 1,
                     readThrough: arrived ? "watermark-2" : "watermark-1",
                     unreadCount: 1,
                 },
@@ -263,7 +301,17 @@ test("an Agent notification opens and acknowledges the exact reply on an older p
     };
     await page.route("**/api/v1/notifications?*", (route) =>
         route.fulfill({
-            json: { data: { items: [row], unreadCount: 1, readThrough: "watermark-1" } },
+            json: {
+                data: {
+                    items: [row],
+                    page: 1,
+                    size: 25,
+                    total: 1,
+                    totalPages: 1,
+                    unreadCount: 1,
+                    readThrough: "watermark-1",
+                },
+            },
         }),
     );
     await page.route(`**/api/v1/notifications/${row.id}/read`, (route) => {
@@ -287,14 +335,18 @@ test("an Agent notification opens and acknowledges the exact reply on an older p
         status: "COMPLETED",
     };
     const earlier = { ...latest, id: row.turnId, createdAt: "2026-11-24T12:00:00Z", reply: "Exact earlier reply" };
+    const requestedPages: string[] = [];
     await page.route(
-        (url) => url.pathname === `${sessionPath}/turns`,
+        (url) => url.pathname === sessionPath + "/turns",
         (route) => {
-            const older = new URL(route.request().url()).searchParams.get("cursor") === "older";
+            requestedPages.push(new URL(route.request().url()).searchParams.get("page") ?? "");
             return route.fulfill({
-                json: { data: { items: [older ? earlier : latest], nextCursor: older ? null : "older" } },
+                json: { data: { items: [latest], size: 25, page: 1, total: 26, totalPages: 2 } },
             });
         },
+    );
+    await page.route("**" + sessionPath + "/turns/" + earlier.id, (route) =>
+        route.fulfill({ json: { data: earlier } }),
     );
     const seen: string[] = [];
     await page.route("**/api/v1/notifications/agent-seen", (route) => {
@@ -317,6 +369,7 @@ test("an Agent notification opens and acknowledges the exact reply on an older p
     const drawer = page.getByRole("dialog", { name: "Test Agent", exact: true });
     const target = drawer.locator("[tabindex='-1']").filter({ hasText: "Exact earlier reply" });
     await expect(target).toBeFocused();
+    expect(new Set(requestedPages)).toEqual(new Set(["1"]));
     await target.evaluate(
         (node) =>
             new Promise<void>((resolve) => {

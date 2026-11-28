@@ -285,30 +285,28 @@ async def test_bounded_workspace_member_invite_lists_and_cursor_scope(site):
     await setup(c)
     await login(c)
     ids = [await workspace(c, f"ws-{i}") for i in range(4)]
-    page = (await c.get("/api/v1/workspaces?limit=2")).json()["data"]
+    page = (await c.get("/api/v1/workspaces?size=2")).json()["data"]
     assert [row["id"] for row in page["items"]] == ids[:2]
-    tail = (
-        await c.get("/api/v1/workspaces", params={"cursor": page["nextCursor"], "limit": 2})
-    ).json()["data"]
-    assert [row["id"] for row in tail["items"]] == ids[2:] and tail["nextCursor"] is None
+    tail = (await c.get("/api/v1/workspaces", params={"page": 2, "size": 2})).json()["data"]
+    assert [row["id"] for row in tail["items"]] == ids[2:] and tail["totalPages"] == 2
     for i in range(3):
         await invite(c, ids[0], f"m{i}@example.com")
-    page = (await c.get(f"/api/v1/workspaces/{ids[0]}/invitations?limit=1")).json()["data"]
-    assert len(page["items"]) == 1 and page["nextCursor"]
-    assert (
-        await c.get(
-            f"/api/v1/workspaces/{ids[1]}/invitations", params={"cursor": page["nextCursor"]}
-        )
-    ).status_code == 400
-    assert (
-        await c.get(f"/api/v1/workspaces/{ids[0]}/members", params={"cursor": page["nextCursor"]})
-    ).status_code == 400
+    page = (await c.get(f"/api/v1/workspaces/{ids[0]}/invitations?size=1")).json()["data"]
+    assert len(page["items"]) == 1 and page["totalPages"] == 3
+    other = (await c.get(f"/api/v1/workspaces/{ids[1]}/invitations", params={"page": 2})).json()[
+        "data"
+    ]
+    assert other["items"] == [] and other["total"] == 0
+    match = (
+        await c.get(f"/api/v1/workspaces/{ids[0]}/invitations", params={"q": "m2@", "size": 1})
+    ).json()["data"]
+    assert [item["email"] for item in match["items"]] == ["m2@example.com"] and match["total"] == 1
     for path in [
         "/api/v1/workspaces",
         f"/api/v1/workspaces/{ids[0]}/members",
         f"/api/v1/workspaces/{ids[0]}/invitations",
     ]:
-        assert (await c.get(path, params={"limit": 101})).status_code == 400
+        assert (await c.get(path, params={"size": 101})).status_code == 400
 
 
 async def test_scoped_policy_denies_foreign_references_and_private_dispatch():
@@ -479,20 +477,13 @@ async def test_members_and_invitations_traverse_real_bounded_pages(site):
             )
     for resource, total in [("members", 106), ("invitations", 105)]:
         route = f"/api/v1/workspaces/{ws}/{resource}"
-        cap = (await c.get(route, params={"limit": 100})).json()["data"]
-        assert len(cap["items"]) == 100 and cap["nextCursor"]
-        cursor = None
+        cap = (await c.get(route, params={"size": 100})).json()["data"]
+        assert len(cap["items"]) == 100 and cap["total"] == total
         emails = []
-        while True:
-            params = {"limit": 9}
-            if cursor:
-                params["cursor"] = cursor
-            page = (await c.get(route, params=params)).json()["data"]
-            assert 0 < len(page["items"]) <= 9
+        for number in range(1, (total + 8) // 9 + 1):
+            page = (await c.get(route, params={"size": 9, "page": number})).json()["data"]
+            assert 0 < len(page["items"]) <= 9 and page["total"] == total
             emails += [row["email"] for row in page["items"]]
-            cursor = page["nextCursor"]
-            if cursor is None:
-                break
         assert len(emails) == len(set(emails)) == total and emails == sorted(emails)
 
 

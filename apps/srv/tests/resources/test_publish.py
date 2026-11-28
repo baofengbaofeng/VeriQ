@@ -536,11 +536,11 @@ async def test_large_document_bounded_lists_and_small_auth_limit(site):
     assert (await c.get(path + "/draft")).json()["data"]["content"] == data
     await create(c, ws, "another")
     base = f"/api/v1/workspaces/{ws}/resources"
-    page = (await c.get(base + "?limit=1")).json()["data"]
-    assert len(page["items"]) == 1 and page["nextCursor"]
-    nextpage = (await c.get(base, params={"limit": 1, "cursor": page["nextCursor"]})).json()["data"]
+    page = (await c.get(base + "?size=1")).json()["data"]
+    assert len(page["items"]) == 1 and page["totalPages"] > 1
+    nextpage = (await c.get(base, params={"size": 1, "page": 2})).json()["data"]
     assert nextpage["items"][0]["id"] != page["items"][0]["id"]
-    assert (await c.get(base + "?limit=101")).status_code == 400
+    assert (await c.get(base + "?size=101")).status_code == 400
     assert (
         await c.post("/api/v1/auth/login", json={"email": "a@example.com", "password": "x" * 70000})
     ).status_code == 413
@@ -695,12 +695,10 @@ async def test_version_pages_receipt_polling_and_current_membership(site):
     assert (await c.get(jobpath + "/validation-receipt")).json()["data"]["id"] == receipt
     await c.put(path + "/draft", json={"revision": 1, "content": CATALOG})
     second, _, _ = await publish(c, db, path)
-    page = (await c.get(path + "/versions?limit=1")).json()["data"]
+    page = (await c.get(path + "/versions?size=1")).json()["data"]
     assert page["items"][0]["id"] == version["id"]
-    page = (
-        await c.get(path + "/versions", params={"limit": 1, "cursor": page["nextCursor"]})
-    ).json()["data"]
-    assert page["items"][0]["id"] == second["id"] and page["nextCursor"] is None
+    page = (await c.get(path + "/versions", params={"size": 1, "page": 2})).json()["data"]
+    assert page["items"][0]["id"] == second["id"] and page["totalPages"] == 2
     uid = await new_member(c, ws, role="VIEWER")
     async with client(c, "member@example.com") as viewer:
         assert (await viewer.get(jobpath)).status_code == 200

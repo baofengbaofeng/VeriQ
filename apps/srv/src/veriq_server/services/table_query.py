@@ -1,0 +1,307 @@
+"""受控临时表格通过共享工作副本执行 SQL 查询，版本锁让编辑、计数和页码结果具有同一数据身份。"""
+
+import asyncio
+from datetime import timedelta
+from typing import Any, cast
+from uuid import uuid4
+
+from sqlalchemy import delete, func, insert, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.engine import CursorResult
+
+from ..auth.authorization import WorkspaceScope
+from ..contracts import canonical_bytes
+from ..db import Database, User
+from ..pagination import Page
+from ..service import Problem, now, stamp
+from ..table_queries import TableQuery, TableQueryRow
+from . import editor_choices
+from .workspace import WorkspaceRepository
+
+# 业务正文仍独立限制十MiB；传输为UUID、位置和JSON包装留空间，不能缩小既有草稿可查询范围。
+TABLE_QUERY_BYTES = 64 * 1024 * 1024
+TABLE_QUERY_TTL = timedelta(minutes=30)
+TABLE_QUERY_KINDS = {
+    "DATASET_FIELDS",
+    "DATASET_ROWS",
+    "IMPORT_MAPPING",
+    "MESSAGE_TABLE",
+    "EDITOR_CHOICES",
+}
+
+
+def _search_value(kind: str, value: Any) -> str:
+    """每种表格只匹配其明确声明的展示字段，客户端不能通过传入列名或表达式改变数据库查询结构。"""
+    try:
+        if kind == "DATASET_FIELDS":
+            if not isinstance(value, list) or len(value) != 2:
+                raise ValueError
+            values = [value[0], value[1]["type"]]
+        elif kind == "DATASET_ROWS":
+            values = [value["row"]["key"]]
+            if type(value["index"]) is not int or value["index"] < 0:
+                raise ValueError
+        elif kind == "IMPORT_MAPPING":
+            values = [value["header"], value["field"], value["type"]]
+        else:
+            values = [cell["text"] for cell in value["cells"]]
+        if not all(isinstance(item, str) for item in values):
+            raise ValueError
+        return "\n".join(values).lower()
+    except (KeyError, TypeError, ValueError):
+        raise Problem(
+            400, "INVALID_REQUEST", "Table row does not match its declared kind"
+        ) from None
+
+
+def _prepare(kind: str, rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+    """只接纳有界可移植 JSON 和互不重复的稳定行标识，失败不会替换既有工作副本的部分内容。"""
+    if kind not in TABLE_QUERY_KINDS or not isinstance(rows, list) or len(rows) > 500000:
+        raise Problem(400, "INVALID_REQUEST", "Invalid temporary table kind or rows")
+    try:
+        size = len(canonical_bytes(rows))
+    except (ValueError, TypeError, RecursionError):
+        raise Problem(400, "INVALID_REQUEST", "Table rows must be portable JSON") from None
+    if size > TABLE_QUERY_BYTES:
+        raise Problem(413, "BODY_TOO_LARGE", "Temporary table exceeds its size limit")
+    if kind == "EDITOR_CHOICES":
+        return editor_choices.project(rows, size, TABLE_QUERY_BYTES)
+    prepared, seen = [], set()
+    for position, item in enumerate(rows):
+        if not isinstance(item, dict) or set(item) != {"id", "value"}:
+            raise Problem(400, "INVALID_REQUEST", "A table row requires id and value")
+        identifier = item["id"]
+        if not isinstance(identifier, str) or not 1 <= len(identifier) <= 160 or identifier in seen:
+            raise Problem(400, "INVALID_REQUEST", "Table row identifiers must be unique")
+        seen.add(identifier)
+        search_text = _search_value(kind, item["value"])
+        if len(search_text.encode("utf-8")) > 16777215:
+            raise Problem(413, "BODY_TOO_LARGE", "Temporary row search text exceeds its size limit")
+        prepared.append(
+            {
+                "row_id": identifier,
+                "position": position,
+                "value": item["value"],
+                "search_text": search_text,
+            }
+        )
+    if kind == "IMPORT_MAPPING":
+        prepared.sort(key=lambda row: (bool(row["value"].get("_known")), row["position"]))
+        for position, row in enumerate(prepared):
+            row["position"] = position
+    return prepared, size
+
+
+async def cleanup_table_queries(session: AsyncSession, *, owner: str | None = None) -> int:
+    """每批最多删除一百个已过期上下文，行由外键级联回收，多服务节点可安全重复执行此清理。"""
+    cutoff = now()
+    query = select(TableQuery.id).where(TableQuery.expires_at <= cutoff)
+    if owner is not None:
+        query = query.where(TableQuery.user_id == owner)
+    identifiers = list(
+        (
+            await session.scalars(query.order_by(TableQuery.expires_at, TableQuery.id).limit(100))
+        ).all()
+    )
+    if not identifiers:
+        return 0
+    # 候选选择与删除之间可能有查询续期；写入谓词重新核对截止时间，不能仅凭旧快照中的标识删除。
+    result = await session.execute(
+        delete(TableQuery).where(
+            TableQuery.id.in_(identifiers),
+            TableQuery.expires_at <= cutoff,
+        )
+    )
+    return max(0, cast(CursorResult[Any], result).rowcount)
+
+
+class TableQueryService:
+    """所有操作重新核验当前员工及工作区授权，上下文不会成为读取他人或原工作区数据的授权凭据。"""
+
+    def __init__(self, session: AsyncSession, user: User, scope: WorkspaceScope):
+        """业务服务只接收已认证主体及结构化工作区，不接收任意数据库列、服务地址或可执行查询。"""
+        self.session, self.user, self.scope = session, user, scope
+
+    async def _authorize(self) -> None:
+        """临时查询不要求资源写入权，但每次操作都重新检查员工停用状态、工作区活动成员关系及当前可读权限，
+        不能复用创建时授权。
+        """
+        await WorkspaceRepository(self.session, self.scope).authorize(self.user)
+
+    async def _context(self, identifier: str) -> TableQuery:
+        """同一私有上下文的读写共用数据库行锁，计数与取页期间内容不能被其他服务节点替换或删除。"""
+        await self._authorize()
+        context = await self.session.scalar(
+            select(TableQuery)
+            .where(
+                TableQuery.id == identifier,
+                TableQuery.user_id == self.user.id,
+                TableQuery.workspace_id == self.scope.workspace_id,
+            )
+            .with_for_update()
+        )
+        if context is None:
+            raise Problem(404, "TABLE_QUERY_NOT_FOUND", "Temporary table is unavailable")
+        if context.expires_at <= now():
+            raise Problem(410, "TABLE_QUERY_EXPIRED", "Temporary table has expired")
+        context.expires_at = now() + TABLE_QUERY_TTL
+        return context
+
+    @staticmethod
+    def metadata(context: TableQuery) -> dict[str, Any]:
+        """创建或替换工作副本只响应上下文身份、修订号和续期时间，不返回完整行集合，后续数据必须按该修订逐页查询。"""
+        return {
+            "id": context.id,
+            "revision": context.revision,
+            "expiresAt": stamp(context.expires_at),
+        }
+
+    async def _quota(self, size: int, *, replacing: str | None = None) -> None:
+        """每个员工的上下文容量共用账号行锁，跨节点同时创建也不能绕过活跃数量与总字节限制。"""
+        await self.session.scalar(select(User.id).where(User.id == self.user.id).with_for_update())
+        query = select(func.count(), func.coalesce(func.sum(TableQuery.byte_count), 0)).where(
+            TableQuery.user_id == self.user.id,
+            TableQuery.expires_at > now(),
+        )
+        if replacing:
+            query = query.where(TableQuery.id != replacing)
+        count, used = (await self.session.execute(query)).one()
+        if count >= 32 or used + size > 128 * 1024 * 1024:
+            raise Problem(429, "TABLE_QUERY_LIMIT", "Temporary table capacity has been reached")
+
+    async def _store(self, identifier: str, rows: list[dict[str, Any]]) -> None:
+        """按有界批次写入临时记录，整次替换保持在同一事务和上下文锁中，其他查询不会观察到只写入一部分的新版本。"""
+        for start in range(0, len(rows), 500):
+            await self.session.execute(
+                insert(TableQueryRow),
+                [{"query_id": identifier, **row} for row in rows[start : start + 500]],
+            )
+
+    async def create(self, kind: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
+        """创建私有临时查询并记录初始版本，不创建资源、不保存草稿，也不触发任何发布或运行操作。"""
+        await self._authorize()
+        prepared, size = _prepare(kind, rows)
+        await cleanup_table_queries(self.session, owner=self.user.id)
+        await self._quota(size)
+        context = TableQuery(
+            id=str(uuid4()),
+            user_id=self.user.id,
+            workspace_id=self.scope.workspace_id,
+            kind=kind,
+            revision=1,
+            byte_count=size,
+            expires_at=now() + TABLE_QUERY_TTL,
+        )
+        self.session.add(context)
+        await self.session.flush()
+        await self._store(context.id, prepared)
+        return self.metadata(context)
+
+    async def query(
+        self,
+        identifier: str,
+        revision: int,
+        page: Page,
+        *,
+        field: str | None = None,
+        index: int | None = None,
+        exact: str | None = None,
+    ) -> dict[str, Any]:
+        """搜索作用于工作副本的全部行，SQL 在排序和页码定位前执行匹配，响应保留稳定行标识。"""
+        context = await self._context(identifier)
+        if revision != context.revision:
+            raise Problem(409, "STALE_TABLE_QUERY", "Temporary table revision changed")
+        query = (
+            select(TableQueryRow)
+            .where(TableQueryRow.query_id == context.id)
+            .order_by(TableQueryRow.position)
+        )
+        editor = context.kind == "EDITOR_CHOICES"
+        if editor:
+            query = editor_choices.scoped(query, field, index, exact)
+            if index is not None:
+                step_count = await self.session.scalar(
+                    select(TableQueryRow.value).where(
+                        TableQueryRow.query_id == context.id,
+                        TableQueryRow.row_id == "editor",
+                    )
+                )
+                if type(step_count) is not int or index >= step_count:
+                    raise Problem(
+                        400, "INVALID_FILTER", "Step index is outside the editor revision"
+                    )
+        elif field is not None or index is not None or exact is not None:
+            raise Problem(400, "INVALID_FILTER", "Choice filters require an editor context")
+        rows, total = await page.rows(self.session, query, TableQueryRow.search_text)
+        return {
+            **page.result(
+                [
+                    {"id": row.row_id, "value": row.value[2] if editor else row.value}
+                    for (row,) in rows
+                ],
+                total,
+            ),
+            "revision": context.revision,
+        }
+
+    async def replace(
+        self, identifier: str, revision: int, rows: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        """替换要求精确修订号并原子推进版本，过期编辑不能覆盖新工作副本，永久草稿仍由显式保存提交。"""
+        context = await self._context(identifier)
+        if context.revision != revision:
+            raise Problem(409, "STALE_TABLE_QUERY", "Temporary table revision changed")
+        prepared, size = _prepare(context.kind, rows)
+        await self._quota(size, replacing=context.id)
+        await self.session.execute(
+            delete(TableQueryRow).where(TableQueryRow.query_id == context.id)
+        )
+        await self._store(context.id, prepared)
+        context.byte_count, context.revision = size, context.revision + 1
+        return self.metadata(context)
+
+    async def close(self, identifier: str) -> None:
+        """主动关闭先核验归属再删除工作副本及其记录，资源草稿和已发布版本不会随临时会话关闭而改变。"""
+        context = await self._context(identifier)
+        await self.session.delete(context)
+
+
+class TableQuerySweeper:
+    """应用启动后持续回收已过期的临时上下文，关闭先停止调度再等待当前批次，避免后台任务使用已关闭的数据库连接池。"""
+
+    def __init__(self, db: "Database"):
+        """每个节点可以独立运行同一批次清理，数据库外键和删除条件保证重复执行不会改变永久业务数据。"""
+        from tornado.ioloop import PeriodicCallback
+
+        self.db = db
+        self.callback = PeriodicCallback(self._tick, 60000)
+        self.running: "asyncio.Task[None] | None" = None
+
+    def start(self) -> None:
+        """启动或复用当前节点的定时回收器，查询到期本身仍由每次请求即时核验，不依赖定时器精度。"""
+        if not self.callback.is_running():
+            self.callback.start()
+
+    async def _tick(self) -> None:
+        """单次只回收一百个已到期的临时上下文，数据库暂时不可用时仅记录异常类型，下一轮继续重试。"""
+        import asyncio
+        from logging import ERROR
+        from sqlalchemy.exc import SQLAlchemyError
+        from ..log import log
+
+        self.running = asyncio.current_task()
+        try:
+            async with self.db.sessions.begin() as session:
+                await cleanup_table_queries(session)
+        except SQLAlchemyError as error:
+            log(
+                "_undef", "table_query.cleanup_failed", level=ERROR, error_type=type(error).__name__
+            )
+        finally:
+            self.running = None
+
+    async def close(self) -> None:
+        """停止调度后等待已经开始的批次结束，确保数据库连接池可由现有应用关闭流程安全释放。"""
+        self.callback.stop()
+        if self.running is not None:
+            await self.running

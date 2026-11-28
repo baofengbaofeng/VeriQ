@@ -466,11 +466,6 @@
                         "$ref": "#/$defs/NotificationDTO"
                     }
                 },
-                "nextCursor": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 4096
-                },
                 "unreadCount": {
                     "type": "integer",
                     "minimum": 0,
@@ -480,9 +475,13 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 4096
-                }
+                },
+                "page": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+                "size": {"type": "integer", "minimum": 1, "maximum": 100},
+                "total": {"type": "integer", "minimum": 0},
+                "totalPages": {"type": "integer", "minimum": 0}
             },
-            "required": ["items", "unreadCount", "readThrough"],
+            "required": ["items", "unreadCount", "readThrough", "page", "size", "total", "totalPages"],
             "additionalProperties": false
         },
         "NotificationReadAllRequest": {
@@ -8117,9 +8116,13 @@
                         "$ref": "#/$defs/AgentTask"
                     },
                     "maxItems": 100
-                }
+                },
+                "page": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+                "size": {"type": "integer", "minimum": 1, "maximum": 100},
+                "total": {"type": "integer", "minimum": 0},
+                "totalPages": {"type": "integer", "minimum": 0}
             },
-            "required": ["items"],
+            "required": ["items", "page", "size", "total", "totalPages"],
             "additionalProperties": false
         },
         "AgentDelegationMode": {

@@ -38,11 +38,11 @@ export async function chooseWorkspace(page: Page, id: string) {
     const options = menu.getByRole("menuitemradio");
     await expect(options.first()).toBeVisible();
     const target = workspaceOption(page, id);
-    const more = menu.getByRole("menuitem", { name: /^(More Workspaces|更多空间)$/ });
-    while (!(await target.count()) && (await more.count())) {
-        const count = await options.count();
-        await more.click();
-        await expect.poll(() => options.count()).toBeGreaterThan(count);
+    if (!(await target.count())) {
+        const detail = await page.request.get("/api/v1/workspaces/" + encodeURIComponent(id));
+        expect(detail.status()).toBe(200);
+        await menu.getByRole("searchbox").fill((await detail.json()).data.key);
+        await expect(target).toBeVisible();
     }
     await target.click();
     await expect(workspacePicker(page)).toHaveAttribute("data-workspace-id", id);

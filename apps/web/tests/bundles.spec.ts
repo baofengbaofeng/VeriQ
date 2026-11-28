@@ -1,3 +1,4 @@
+import { origin as testOrigin } from "./editor-fixture";
 import { test, expect } from "@playwright/test";
 
 test("MVP exposes connected runtime only", async ({ page }) => {
@@ -8,7 +9,7 @@ test("MVP exposes connected runtime only", async ({ page }) => {
             (
                 await page.request.post("/api/v1/setup", {
                     headers: {
-                        Origin: "http://127.0.0.1:5173",
+                        Origin: testOrigin,
                         "X-CSRF-Token": csrfToken,
                     },
                     data: {

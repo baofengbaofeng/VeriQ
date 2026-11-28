@@ -1,9 +1,10 @@
+import { useCollectionPage, type CollectionView } from "../../collection-page";
 /**
  * 服务端外壳只为本次登录维护一份成员空间目录。选中项的取消信号和查询缓存仍由原有作用域提供，
  * 因此普通换页保留选择，切换账户则随 Provider 一并销毁目录及目标授权结果。
  */
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { matchPath, useLocation, useNavigate } from "react-router-dom";
 import { Auth } from "../../auth-context";
 import { api, type Workspace } from "../../api";
@@ -22,10 +23,7 @@ type Directory = {
     requested: string;
     loading: boolean;
     error: Error | null;
-    nextCursor?: string | null;
-    loadingMore: boolean;
-    pagingError: boolean;
-    more: () => void;
+    view?: CollectionView;
     retry: () => void;
     choose: (id: string) => void;
     selectAuthorized: (workspace: Workspace) => void;
@@ -66,11 +64,9 @@ export function WorkspaceDirectory({ children }: { children: ReactNode }) {
         credentialTab ||
         linkedRoutes.some((path) => matchPath(path, location.pathname));
     const candidate = linked && superseded.current !== location.key && uuid.test(raw) ? raw.toLowerCase() : "";
-    const directory = useInfiniteQuery({
+    const directory = useCollectionPage({
         queryKey: ["workspaces", user?.id],
         queryFn: ({ pageParam, signal }) => api.workspaces(pageParam, signal),
-        initialPageParam: undefined as string | undefined,
-        getNextPageParam: (page) => page.nextCursor ?? undefined,
         enabled: !!user,
     });
     const { refetch } = directory;
@@ -78,7 +74,7 @@ export function WorkspaceDirectory({ children }: { children: ReactNode }) {
         if (previousPath.current !== location.pathname && user) void refetch();
         previousPath.current = location.pathname;
     }, [location.pathname, refetch, user]);
-    const items = directory.data?.pages.flatMap((page) => page.items) ?? [];
+    const items = directory.isSuccess ? directory.data.items : [];
     const requested =
         !formTarget &&
         matchPath("/reports", location.pathname) &&
@@ -115,7 +111,6 @@ export function WorkspaceDirectory({ children }: { children: ReactNode }) {
     if (requested) workspace = selected === requested ? authorized : undefined;
     // 凭证和数据集详情的无效目标不能回退到目录首项，避免刷新分享链接时短暂显示无关工作区的数据。
     if (invalidTarget) workspace = undefined;
-    if (workspace && !items.some((item) => item.id === workspace.id)) items.push(workspace);
 
     // 先标记此历史条目的选中意图已失效，再更新作用域并清理目标参数；慢响应不能在地址替换提交前抢回选择。
     function choose(id: string) {
@@ -158,13 +153,8 @@ export function WorkspaceDirectory({ children }: { children: ReactNode }) {
                 created,
                 loading: !!user && !workspace && (directory.isPending || lookup.fetchStatus !== "idle"),
                 error:
-                    invalidTargetError ??
-                    (requested || (!listed && selected) ? lookup.error : null) ??
-                    (directory.isFetchNextPageError ? null : directory.error),
-                nextCursor: directory.data?.pages.at(-1)?.nextCursor,
-                pagingError: directory.isFetchNextPageError,
-                loadingMore: directory.isFetchingNextPage,
-                more: () => void directory.fetchNextPage(),
+                    invalidTargetError ?? (requested || (!listed && selected) ? lookup.error : null) ?? directory.error,
+                view: directory.view,
                 retry: () => {
                     if (lookup.error) void lookup.refetch();
                     if (directory.error) void directory.refetch();
@@ -221,9 +211,6 @@ export function PinnedFormDirectory({
                 requested: id,
                 loading: member.isPending,
                 error: member.error,
-                loadingMore: false,
-                pagingError: false,
-                more: () => {},
                 choose: () => {},
                 created: () => {},
                 selectAuthorized: () => {},

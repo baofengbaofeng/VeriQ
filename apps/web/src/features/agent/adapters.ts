@@ -1,5 +1,6 @@
+import { pageQueryString, type PageQuery } from "../../page-query";
 /**
- * 对话适配器将工作区、会话、轮次标识和签名游标交给现有员工传输，Web Cookie 与桌面白名单使用相同的返回契约。
+ * 对话适配器将工作区、会话、轮次标识和查询条件交给现有员工传输，Web Cookie 与桌面白名单使用相同的返回契约。
  * 计划确认不接收模型参数，所有真实副作用必须通过服务端对已持久化提议的校验。
  */
 import type { PlatformComponents } from "@veriq/contracts";
@@ -30,12 +31,11 @@ export class CloudAgentAdapter {
     saveSettings = (data: AgentSchemas["AgentSettingsWrite"], signal?: AbortSignal) =>
         request<AgentSchemas["AgentSettingsDTO"]>(`${this.base}/settings`, "PUT", data, signal);
 
-    // 签名游标只在同一个筛选下继续使用，归档筛选始终显式提交且不与活动列表共享分页状态。
-    sessions = (archived: boolean, cursor?: string, signal?: AbortSignal) => {
-        const query = new URLSearchParams({ archived: String(archived) });
-        if (cursor) query.set("cursor", cursor);
+    // 会话页码随搜索条件重新计算，归档状态始终作为明确的后端条件提交，归档列表不与活动列表共享相同的分页状态。
+    sessions = (archived: boolean, options?: PageQuery, signal?: AbortSignal) => {
+        const query = pageQueryString({ ...options, archived });
         return request<AgentSchemas["AgentSessionDTOPageEnvelope"]["data"]>(
-            `${this.base}/sessions?${query}`,
+            `${this.base}/sessions${query}`,
             "GET",
             undefined,
             signal,
@@ -58,18 +58,31 @@ export class CloudAgentAdapter {
     archive = (id: string, signal?: AbortSignal) =>
         request<AgentSchemas["Empty"]>(this.sessionPath(id), "DELETE", undefined, signal);
 
-    // 对话轮次按服务端时间顺序读取；签名游标只交给所属会话续页，未换页时当前线程保留首段历史。
-    turns = (id: string, cursor?: string, signal?: AbortSignal) =>
+    // 轮次页码查询和精确详情始终绑定所属会话，通知通过目标轮次标识直接读取正文，不需要遍历前面的历史页。
+    turns = (id: string, options?: PageQuery, signal?: AbortSignal) =>
         request<AgentSchemas["AgentTurnDTOPageEnvelope"]["data"]>(
-            `${this.sessionPath(id)}/turns${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
+            `${this.sessionPath(id)}/turns${pageQueryString(options)}`,
+            "GET",
+            undefined,
+            signal,
+        );
+
+    turn = (id: string, turnId: string, signal?: AbortSignal) =>
+        request<AgentSchemas["AgentTurnDTO"]>(
+            this.sessionPath(id) + "/turns/" + encodeURIComponent(turnId),
             "GET",
             undefined,
             signal,
         );
 
     // 后台跟进状态来自当前员工的私有会话，切换会话时旧列表的取消信号会随同读取一起结束。
-    tasks = (id: string, signal: AbortSignal) =>
-        request<AgentSchemas["AgentTaskCollection"]>(`${this.sessionPath(id)}/tasks`, "GET", undefined, signal);
+    tasks = (id: string, options: PageQuery, signal: AbortSignal) =>
+        request<AgentSchemas["AgentTaskCollection"]>(
+            `${this.sessionPath(id)}/tasks` + pageQueryString(options),
+            "GET",
+            undefined,
+            signal,
+        );
 
     // 手动委托只接收已有运行标识和幂等编号，请求成功即返回服务器记录的任务，无需等待运行结束。
     follow = (id: string, data: AgentSchemas["AgentTaskCreate"], signal: AbortSignal) =>

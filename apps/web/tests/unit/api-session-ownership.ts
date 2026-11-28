@@ -68,6 +68,30 @@ test("transport side effects belong to the current session and request lifetime"
             assert.equal(sentToken, "current-token");
             assert.equal(expiries, 0);
         });
+        await context.test("temporary create receipts cannot be reused by a new login", async (t) => {
+            const response = deferred();
+            const calls: string[] = [];
+            const deadlines: number[] = [];
+            const timeout = AbortSignal.timeout.bind(AbortSignal);
+            t.mock.method(AbortSignal, "timeout", (ms: number) => {
+                deadlines.push(ms);
+                return timeout(ms);
+            });
+            t.mock.method(globalThis, "fetch", async (url: string) => {
+                calls.push(url);
+                return url.endsWith("/auth/login") ? envelope({ csrfToken: "new-owner" }) : response.response;
+            });
+            const path = "/workspaces/receipt/table-queries";
+            await assert.rejects(request(path, "POST", {}, AbortSignal.abort()), { name: "AbortError" });
+            assert.equal(calls.length, 0);
+            const controller = new AbortController();
+            const pending = request(path, "POST", {}, controller.signal);
+            controller.abort();
+            await api.login(credentials);
+            response.deliver(envelope({ id: "previous-owner" }));
+            await assert.rejects(pending, { name: "AbortError" });
+            assert.deepEqual(deadlines, [60000]);
+        });
         await context.test(
             "credential errors stay local and current authentication expiry remains active",
             async (t) => {

@@ -1,3 +1,4 @@
+import { pageQueryString, type CollectionQuery } from "../../page-query";
 /**
  * 报告适配：Cloud 拉 runs/report/history/artifacts 并 SSE 订阅；Local 只读宿主已验签快照。
  * 原始证据下载仍受 Workspace 角色约束；脱敏展示字段由 display 接口提供。
@@ -53,27 +54,52 @@ export interface ReportAdapter {
         action: "save" | "trace" | "preview",
         signal?: AbortSignal,
     ): Promise<void>;
-    list(cursor?: string, signal?: AbortSignal): Promise<S["RunDTOPageEnvelope"]["data"]>;
+    list(
+        options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/runs">,
+        signal?: AbortSignal,
+    ): Promise<S["RunDTOPageEnvelope"]["data"]>;
+    cases(
+        runId: string,
+        options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/runs/{runId}/report/cases">,
+        signal?: AbortSignal,
+    ): Promise<S["ReportCasePageEnvelope"]["data"]>;
     report(runId: string, signal?: AbortSignal): Promise<RunReport>;
     display(runId: string, attemptId: string, signal?: AbortSignal): Promise<ReportDisplay>;
     history(attemptId: string, after: number, signal?: AbortSignal): Promise<S["ReportHistoryDTO"]>;
-    artifacts(attemptId: string, signal?: AbortSignal): Promise<S["ReportArtifactsDTO"]>;
+    artifacts(
+        attemptId: string,
+        options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/attempts/{attemptId}/artifacts">,
+        signal?: AbortSignal,
+    ): Promise<S["ReportArtifactsDTO"]>;
     download(attemptId: string, artifactId: string, signal?: AbortSignal): Promise<Blob>;
-    audit(after?: string, signal?: AbortSignal): Promise<S["ReportAuditDTO"]>;
+    audit(
+        options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/audit">,
+        signal?: AbortSignal,
+    ): Promise<S["ReportAuditDTO"]>;
     subscribe(runId: string, receive: (report: RunReport) => void, signal: AbortSignal): Promise<void>;
 }
 /**
  * Workspace 作用域 HTTP+SSE：streamRequest 解析 report 事件，authorization 事件则抛错要求重载。download 用
- * same-origin fetch；audit 支持
- * after 游标。
+ * same-origin fetch，审计由服务端按指定页码查询。
  */
 export class CloudReportAdapter implements ReportAdapter {
     readonly readOnly = false;
     constructor(readonly workspaceId: string) {}
     private base = () => `/workspaces/${this.workspaceId}`;
-    list = (cursor?: string, signal?: AbortSignal) =>
+    list = (options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/runs">, signal?: AbortSignal) =>
         request<S["RunDTOPageEnvelope"]["data"]>(
-            this.base() + "/runs" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""),
+            this.base() + "/runs" + pageQueryString(options),
+            "GET",
+            undefined,
+            signal,
+        );
+    cases = (
+        id: string,
+        options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/runs/{runId}/report/cases">,
+        signal?: AbortSignal,
+    ) =>
+        request<S["ReportCasePageEnvelope"]["data"]>(
+            this.base() + "/runs/" + encodeURIComponent(id) + "/report/cases" + pageQueryString(options),
             "GET",
             undefined,
             signal,
@@ -89,15 +115,19 @@ export class CloudReportAdapter implements ReportAdapter {
             undefined,
             signal,
         );
-    artifacts = (id: string, signal?: AbortSignal) =>
-        request<S["ReportArtifactsDTO"]>(this.base() + `/attempts/${id}/artifacts`, "GET", undefined, signal);
-    audit = (after?: string, signal?: AbortSignal) =>
-        request<S["ReportAuditDTO"]>(
-            this.base() + "/audit" + (after ? "?after=" + encodeURIComponent(after) : ""),
+    artifacts = (
+        id: string,
+        options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/attempts/{attemptId}/artifacts">,
+        signal?: AbortSignal,
+    ) =>
+        request<S["ReportArtifactsDTO"]>(
+            this.base() + `/attempts/${id}/artifacts` + pageQueryString(options),
             "GET",
             undefined,
             signal,
         );
+    audit = (options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/audit">, signal?: AbortSignal) =>
+        request<S["ReportAuditDTO"]>(this.base() + "/audit" + pageQueryString(options), "GET", undefined, signal);
     async download(attemptId: string, artifactId: string, signal?: AbortSignal) {
         const response = await binaryRequest(this.base() + `/attempts/${attemptId}/artifacts/${artifactId}`, signal);
         if (!response.ok) throw new Error((await response.json()).message);
@@ -173,6 +203,7 @@ export class LocalReportAdapter implements ReportAdapter {
     constructor(
         snapshot: LocalReportSnapshot,
         private readonly readRaw?: (attempt: string, artifact: string, signal?: AbortSignal) => Promise<Blob>,
+        private readonly host?: Pick<ReportAdapter, "list" | "artifacts" | "audit" | "cases" | "history">,
     ) {
         this.snapshot = structuredClone(snapshot);
         if (this.snapshot.reports.some((report) => report.run.workspaceId !== snapshot.workspaceId))
@@ -195,10 +226,12 @@ export class LocalReportAdapter implements ReportAdapter {
         if (!report) throw new Error("Report not found");
         return structuredClone(report);
     }
-    list = async () => ({
-        items: this.snapshot.reports.map((r) => structuredClone(r.run)),
-        nextCursor: null,
-    });
+    private requireHost() {
+        if (!this.host) throw new Error("LOCAL_QUERY_UNAVAILABLE");
+        return this.host;
+    }
+    cases: ReportAdapter["cases"] = (...args) => this.requireHost().cases(...args);
+    list: ReportAdapter["list"] = (...args) => this.requireHost().list(...args);
     report = (id: string) => this.found(id);
     display = async (runId: string, attemptId: string): Promise<ReportDisplay> => {
         const report = await this.found(runId);
@@ -212,19 +245,9 @@ export class LocalReportAdapter implements ReportAdapter {
             },
         );
     };
-    history = async (id: string, after: number) => {
-        const rows = (this.snapshot.history[id] ?? []).filter((e) => e.sequence > after);
-        const items = structuredClone(rows.slice(0, 100));
-        return {
-            items,
-            nextSequence: items.at(-1)?.sequence ?? after,
-            hasMore: rows.length > 100,
-        };
-    };
-    artifacts = async (id: string) => ({
-        items: structuredClone(this.snapshot.artifacts[id] ?? []),
-    });
-    audit = async () => ({ items: [], nextCursor: null });
+    history: ReportAdapter["history"] = (...args) => this.requireHost().history(...args);
+    artifacts: ReportAdapter["artifacts"] = (...args) => this.requireHost().artifacts(...args);
+    audit: ReportAdapter["audit"] = (...args) => this.requireHost().audit(...args);
     download = async (attempt: string, artifact: string, signal?: AbortSignal) => {
         if (
             !this.readRaw ||
