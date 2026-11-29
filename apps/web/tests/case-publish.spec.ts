@@ -1590,6 +1590,9 @@ test("T11-R3 reusable flow/template page keys round-trip and resolve only in cal
                 await page.request.get(`/api/v1/workspaces/${scope.workspaceId}/jobs/${failed.id}/validation-receipt`)
             ).status(),
         ).toBe(409);
+        // 编译失败仍显示真实结果弹窗；先核对未解析页面错误并确认关闭，再检查底层发布按钮继续被禁止，避免只匹配到被
+        // 模态焦点圈隐藏的编辑器，也不能把错误弹窗的出现误当作发布门禁已经生效。
+        await acknowledgeOperation(page, "UNKNOWN_PAGE_KEY", "failed");
         await expect(page.getByRole("button", { name: "Publish version" })).toBeDisabled();
     } finally {
         await compiler.close();
