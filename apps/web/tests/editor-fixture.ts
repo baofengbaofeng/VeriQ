@@ -187,12 +187,22 @@ export async function replaceEditorJson(page: Page, text: string) {
 export async function applyDocument(page: Page, content: ResourceDocumentV1) {
     const dataset = content.kind === "DATASET";
     const mode = dataset || content.kind === "ELEMENT_CATALOG" ? "tab" : "button";
-    await page.getByRole(mode, { name: dataset ? "Data (JSON)" : "JSON source", exact: true }).click();
+    await page
+        .getByRole(mode, {
+            name: dataset ? "Data (JSON)" : mode === "tab" ? "Elements (JSON)" : "JSON source",
+            exact: true,
+        })
+        .click();
     await replaceEditorJson(page, JSON.stringify(content, null, 2));
     await page.getByRole("button", { name: "Apply JSON" }).click();
-    if (dataset) await acknowledgeOperation(page, "JSON applied to the draft editor");
+    if (mode === "tab") await acknowledgeOperation(page, "JSON applied to the draft editor");
     await expect(page.getByText("Unapplied JSON changes")).toHaveCount(0);
-    await page.getByRole(mode, { name: dataset ? "Data (Form)" : "Visual form", exact: true }).click();
+    await page
+        .getByRole(mode, {
+            name: dataset ? "Data (Form)" : mode === "tab" ? "Elements (Form)" : "Visual form",
+            exact: true,
+        })
+        .click();
     await expect(page.locator('ul[role="alert"]')).toHaveCount(0);
 }
 export async function queueValidation(page: Page): Promise<S["JobDTO"]> {
@@ -274,7 +284,7 @@ export async function managedCompiler(page: Page, scope: Pick<EditorScope, "work
         expect(code, "Independent compiler worker exit status").toBe(expectedCode);
     };
     const publish = async (): Promise<S["ResourceVersionDTO"]> => {
-        const datasetTab = page.getByRole("tab", { name: "Data (JSON)", exact: true });
+        const datasetTab = page.getByRole("tab", { name: /^(Data|Elements) \(JSON\)$/, exact: true });
         const isDatasetDetail = (await datasetTab.count()) === 1;
         const isDatasetJson = isDatasetDetail && (await datasetTab.getAttribute("aria-selected")) === "true";
         const job = await queueValidation(page);

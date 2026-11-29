@@ -3510,6 +3510,7 @@ test.describe("element catalog upgrade", () => {
                     updatedAt: stamp,
                 },
             };
+            const draftWrites: unknown[] = [];
             let created = false;
             let fail = true;
             let writes = 0;
@@ -3542,6 +3543,18 @@ test.describe("element catalog upgrade", () => {
                         page: 1,
                         size: 25,
                     });
+                }
+                if (path.endsWith("/draft") && route.request().method() === "PUT") {
+                    const next = route.request().postDataJSON().content;
+                    draftWrites.push(next);
+                    responses[path] = {
+                        resourceId: id,
+                        revision: 2,
+                        documentHash: "b".repeat(64),
+                        content: next,
+                        updatedAt: stamp,
+                    };
+                    return reply(responses[path]);
                 }
                 if (path.endsWith("/draft")) draftReads.push(path);
                 if (path in responses) return reply(responses[path]);
@@ -3588,13 +3601,46 @@ test.describe("element catalog upgrade", () => {
                 name: language === "en" ? "Element catalog editor" : "元素目录编辑器",
             });
             const visualTab = editorTabs.getByRole("tab", {
-                name: language === "en" ? "Visual form" : "图形表单",
+                name: language === "en" ? "Elements (Form)" : "元素（表单）",
                 exact: true,
             });
             const jsonTab = editorTabs.getByRole("tab", {
-                name: language === "en" ? "JSON source" : "JSON 源码",
+                name: language === "en" ? "Elements (JSON)" : "元素（JSON）",
                 exact: true,
             });
+            await expect(editorTabs.getByRole("tab")).toHaveCount(4);
+            const versionsTab = editorTabs.getByRole("tab", {
+                name: language === "en" ? "Versions" : "版本",
+                exact: true,
+            });
+            const settingsTab = editorTabs.getByRole("tab", {
+                name: language === "en" ? "Settings & references" : "设置与引用",
+                exact: true,
+            });
+            const rename = page.getByRole("textbox", { name: language === "en" ? "Name" : "名称", exact: true });
+            const css = page.getByRole("textbox", { name: "CSS", exact: true });
+            const versionHeading = page.getByRole("heading", {
+                name: language === "en" ? "Immutable versions and diff" : "不可变版本与差异",
+                exact: true,
+            });
+            await expect(rename).not.toBeVisible();
+            await expect(versionHeading).not.toBeVisible();
+            await css.fill("button.unsaved");
+            await versionsTab.click();
+            await expect(versionHeading).toBeVisible();
+            await expect(css).not.toBeVisible();
+            await expect(rename).not.toBeVisible();
+            await settingsTab.click();
+            await expect(rename).toHaveValue(resource.name);
+            await expect(versionHeading).not.toBeVisible();
+            await expect(
+                page.getByRole("heading", {
+                    name: language === "en" ? "Reference impact" : "引用影响",
+                    exact: true,
+                }),
+            ).toBeVisible();
+            await visualTab.click();
+            await expect(css).toHaveValue("button.unsaved");
             await expect(visualTab).toHaveAttribute("aria-selected", "true");
             await expect(visualTab).toHaveCSS("border-bottom-style", "solid");
             await expect(visualTab).toHaveCSS("border-bottom-width", "2px");
@@ -3605,14 +3651,54 @@ test.describe("element catalog upgrade", () => {
             await jsonTab.press("Enter");
             await expect(jsonTab).toHaveAttribute("aria-selected", "true");
             await expect(page.getByRole("tabpanel")).toHaveCount(1);
+            const source = page.getByRole("textbox", {
+                name: language === "en" ? "JSON source" : "JSON 源码",
+                exact: true,
+            });
+            await expect(source).toBeVisible();
+            await page.locator(".vq-monaco .view-lines").click();
+            await page.keyboard.press("ControlOrMeta+End");
+            await page.keyboard.insertText(" ");
+            const pendingJson = page.getByRole("alert").filter({
+                hasText: language === "en" ? "Unapplied JSON changes" : "JSON 有尚未应用的更改",
+            });
+            await expect(pendingJson).toBeVisible();
+            await versionsTab.click();
+            await expect(pendingJson).not.toBeVisible();
+            await jsonTab.click();
+            await expect(pendingJson).toBeVisible();
+            await page
+                .getByRole("button", {
+                    name: language === "en" ? "Discard JSON changes" : "放弃 JSON 更改",
+                    exact: true,
+                })
+                .click();
+            await page.getByRole("dialog").getByRole("button").last().click();
             await visualTab.click();
-            await expect(page.getByRole("textbox", { name: "CSS", exact: true })).toHaveValue("button.submit");
+            await expect(css).toHaveValue("button.unsaved");
+            await page
+                .getByRole("button", {
+                    name: language === "en" ? "Save draft" : "保存草稿",
+                    exact: true,
+                })
+                .click();
+            await expect(page.getByRole("dialog")).toContainText(language === "en" ? "Saved" : "已保存");
+            await page.getByRole("dialog").getByRole("button").last().click();
+            expect(draftWrites).toEqual([
+                {
+                    ...content,
+                    document: {
+                        ...content.document,
+                        elements: [{ key: "submit", locator: { by: "css", value: "button.unsaved" } }],
+                    },
+                },
+            ]);
             const breadcrumb = page.getByRole("navigation", { name: language === "en" ? "Breadcrumb" : "面包屑" });
             await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText(
                 language === "en" ? "Element catalog details" : "元素目录详情",
             );
             await page.reload();
-            await expect(page.getByRole("textbox", { name: "CSS", exact: true })).toHaveValue("button.submit");
+            await expect(css).toHaveValue("button.unsaved");
             expect(draftReads.length).toBeGreaterThan(0);
             expect(writes).toBe(2);
             expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -3629,7 +3715,27 @@ test.describe("element catalog upgrade", () => {
                 fullPage: true,
             });
             await page.getByRole("link", { name: /Checkout catalog/ }).click();
-            await expect(page.getByRole("textbox", { name: "CSS", exact: true })).toBeVisible();
+            await expect(css).toBeVisible();
+            if (language === "en") workspace.role = "VIEWER";
+            else resource.status = "ARCHIVED";
+            await page.reload();
+            await expect(css).toBeDisabled();
+            await expect(
+                page.getByRole("button", {
+                    name: language === "en" ? "Save draft" : "保存草稿",
+                    exact: true,
+                }),
+            ).toBeDisabled();
+            await jsonTab.click();
+            await expect(
+                page.getByRole("button", {
+                    name: language === "en" ? "Apply JSON" : "应用 JSON",
+                    exact: true,
+                }),
+            ).toBeDisabled();
+            await settingsTab.click();
+            await expect(rename).toBeDisabled();
+            expect(draftWrites).toHaveLength(1);
         });
     }
 });
