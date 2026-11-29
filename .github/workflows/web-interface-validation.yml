@@ -2,7 +2,7 @@ name: Web interface end-to-end verification
 on:
     workflow_dispatch:
     push:
-        branches: [codex/master-suite-repair-ci]
+        branches: [codex/master-suite-repair-ci, codex/master-suite-web-recheck-ci]
         paths:
             - .github/workflows/web-interface-validation.yml
             - apps/web/**
@@ -116,6 +116,8 @@ jobs:
         timeout-minutes: 60
         env:
             VERIQ_WEB_EVIDENCE: ${{ github.workspace }}/.superpowers/cache/r02-web-full
+            VERIQ_WEB_USERNS_EVIDENCE: ${{ github.workspace }}/.superpowers/sdd/veriq-1/evidence/t20/web-${{ github.sha }}
+            PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.superpowers/cache/playwright
             PLAYWRIGHT_JUNIT_OUTPUT_FILE: ${{ github.workspace }}/.superpowers/cache/r02-web-full/junit.xml
         services:
             mysql:
@@ -172,9 +174,9 @@ jobs:
               run: |
                   pnpm --filter @veriq/web exec node --input-type=module <<'JS'
                   import { createHash } from "node:crypto";
-                  import { readFileSync, writeFileSync } from "node:fs";
+                  import { appendFileSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
                   import { execFileSync } from "node:child_process";
-                  import { join } from "node:path";
+                  import { isAbsolute, join } from "node:path";
                   import { chromium } from "@playwright/test";
                   const root = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
                   const sha256 = (name) => createHash("sha256").update(readFileSync(join(root, name))).digest("hex");
@@ -187,6 +189,13 @@ jobs:
                       throw new Error("PLAYWRIGHT_PIN_MISMATCH");
                   }
                   const browser = chromium.executablePath();
+                  const expected = join(process.env.PLAYWRIGHT_BROWSERS_PATH, "chromium-1254/chrome-linux64/chrome");
+                  const environmentFile = process.env.GITHUB_ENV;
+                  if (!environmentFile || !isAbsolute(environmentFile)) throw new Error("GITHUB_ENV_PATH_REQUIRED");
+                  if (!/^\/[A-Za-z0-9_./@+-]+$/.test(browser) || browser !== expected || realpathSync(browser) !== expected) {
+                      throw new Error("WEB_PROFILE_BROWSER_PATH_MISMATCH");
+                  }
+                  appendFileSync(environmentFile, `VERIQ_TEST_HEADED_BROWSER=${browser}\n`);
                   const identity = {
                       source: head,
                       run: process.env.GITHUB_RUN_ID,
@@ -225,6 +234,15 @@ jobs:
                       .superpowers/sdd/veriq-1/state/approved-engine-inventory.json
                   printf '%s\n' 'TEST_ONLY_ENGINE_INVENTORY; NOT_DISTRIBUTION_ACCEPTANCE' \
                       > "$VERIQ_WEB_EVIDENCE/test-engine-status.log"
+            - name: Allow user namespaces for this hosted Web job's exact Chrome
+              id: runtime_userns
+              env:
+                  VERIQ_CI_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+              run: |
+                  set -o pipefail
+                  mkdir -p "$VERIQ_WEB_USERNS_EVIDENCE"
+                  python tests/e2e/test_ci_userns.py 2>&1 | tee "$VERIQ_WEB_USERNS_EVIDENCE/userns-boundary-tests.log"
+                  python tests/e2e/ci_userns.py prepare --purpose web
             - name: Run the complete existing Web browser suite
               run: |
                   set -o pipefail
@@ -232,6 +250,19 @@ jobs:
                       --output ../../.superpowers/cache/r02-web-full/results \
                       --reporter list,junit --trace retain-on-failure \
                       2>&1 | tee "$VERIQ_WEB_EVIDENCE/web-e2e.log"
+            - name: Record actual Runtime doctor browser readiness under the job profile
+              if: ${{ !cancelled() && steps.runtime_userns.outcome == 'success' }}
+              run: |
+                  set -o pipefail
+                  pnpm --filter @veriq/runtime exec node --import tsx src/cli.ts doctor \
+                      2>&1 | tee "$VERIQ_WEB_USERNS_EVIDENCE/userns-doctor.log"
+            - name: Remove only this hosted Web job's user namespace profile
+              if: >-
+                  ${{ always() && (steps.runtime_userns.outcome == 'success' || steps.runtime_userns.outcome == 'failure'
+                  || steps.runtime_userns.outcome == 'cancelled') }}
+              env:
+                  VERIQ_CI_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+              run: python tests/e2e/ci_userns.py cleanup --purpose web
             - name: Run Web recovery and protocol unit regressions
               timeout-minutes: 2
               if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
@@ -260,4 +291,8 @@ jobs:
                       .superpowers/cache/r02-web-full/*.log
                       .superpowers/cache/r02-web-full/*.xml
                       .superpowers/cache/r02-web-full/results/**
+                      .superpowers/sdd/veriq-1/evidence/t20/web-${{ github.sha }}/userns-*.json
+                      .superpowers/sdd/veriq-1/evidence/t20/web-${{ github.sha }}/userns-*.jsonl
+                      .superpowers/sdd/veriq-1/evidence/t20/web-${{ github.sha }}/userns-*.profile
+                      .superpowers/sdd/veriq-1/evidence/t20/web-${{ github.sha }}/userns-*.log
                   if-no-files-found: error

@@ -314,7 +314,8 @@ test("workspace audit reads on demand and requests the selected page", async ({ 
             },
         });
     });
-    await page.goto(`/reports?workspaceId=${workspace}`);
+    await page.goto("/reports");
+    await chooseWorkspace(page, workspace);
     await chooseLanguage(page, "en");
     await expect(workspacePicker(page)).toHaveAttribute("data-workspace-id", workspace);
     await expect(page.getByText("No runs in this Workspace.", { exact: true })).toBeVisible();

@@ -1,5 +1,5 @@
-"""仅 GitHub-hosted Ubuntu24.04 的已知桌面与服务端验收为当前任务已验证二进制建立精确 userns 例外，并卸载自有策略；
-本模块不改变全局 sysctl，不适合作为用户安装步骤，也不运行带 sudo 的应用程序。
+"""仅 GitHub-hosted Ubuntu24.04 的已知桌面、服务端与 Web 验收为当前任务已验证二进制建立精确 userns 例外，
+并卸载自有策略；本模块不改变全局 sysctl，不适合作为用户安装步骤，也不运行带 sudo 的应用程序。
 """
 
 import hashlib
@@ -41,6 +41,13 @@ PURPOSES: dict[str, PurposeSpec] = {
         "kinds": ("shell", "chrome"),
         "evidence": "VERIQ_SERVER_EVIDENCE",
     },
+    "web": {
+        "workflow": "Web interface end-to-end verification",
+        "job": "web-full",
+        "stem": "veriq-t20-web",
+        "kinds": ("chrome",),
+        "evidence": "VERIQ_WEB_USERNS_EVIDENCE",
+    },
 }
 LIMITS = {
     "apparmor_restrict_unprivileged_userns": "/proc/sys/kernel/apparmor_restrict_unprivileged_userns",
@@ -50,7 +57,7 @@ LIMITS = {
 
 
 def purpose_spec(purpose: str) -> PurposeSpec:
-    """目的只能选择预先审核的两份完整授权规格，未知值在读取宿主配置或执行命令前拒绝，不允许按任意名字推导策略范围。"""
+    """目的只能选择预先审核的完整授权规格，未知值在读取宿主配置或执行命令前拒绝，不允许按任意名字推导策略范围。"""
     if purpose not in PURPOSES:
         raise ValueError("CI_PROFILE_PURPOSE_INVALID")
     return PURPOSES[purpose]
@@ -204,11 +211,12 @@ def binaries(root: Path, evidence: Path, purpose: str = "desktop") -> dict[str, 
         raise ValueError("CI_BROWSER_ROOT_MISMATCH")
     if Path(os.environ["PLAYWRIGHT_BROWSERS_PATH"]).resolve(strict=True) != browser_root:
         raise ValueError("CI_BROWSER_ROOT_MISMATCH")
-    selected = {
+    browsers = {
         "shell": browser_root
         / "chromium_headless_shell-1254/chrome-headless-shell-linux64/chrome-headless-shell",
         "chrome": browser_root / "chromium-1254/chrome-linux64/chrome",
     }
+    selected = {kind: path for kind, path in browsers.items() if kind in spec["kinds"]}
     expected = {
         "chrome": os.environ["VERIQ_TEST_HEADED_BROWSER"],
     }

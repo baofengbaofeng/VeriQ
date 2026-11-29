@@ -802,6 +802,78 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                 self.assertIn(f"{stem}-{first}", files)
             self.assertEqual(len(commands), 2 if fail or unconfirmed else 3)
 
+    def test_web_purpose_is_bound_to_exact_workflow_job_and_evidence(self):
+        """Web 的单浏览器例外只属于独立完整作业，拒绝组件作业、另一工作流、自托管环境及异源证据目录。"""
+        environment = {
+            "GITHUB_ACTIONS": "true",
+            "VERIQ_CI_RUNNER_ENVIRONMENT": "github-hosted",
+            "RUNNER_OS": "Linux",
+            "GITHUB_WORKFLOW": "Web interface end-to-end verification",
+            "GITHUB_JOB": "web-full",
+            "GITHUB_RUN_ID": "12345",
+            "GITHUB_RUN_ATTEMPT": "2",
+            "GITHUB_SHA": "a" * 40,
+        }
+        release = {"ID": "ubuntu", "VERSION_ID": "24.04"}
+        stem = ci_userns.job_identity(environment, release, "web")
+        self.assertEqual(stem, "veriq-t20-web-12345-2")
+        for key, value in [
+            ("GITHUB_WORKFLOW", "Server release verification"),
+            ("GITHUB_JOB", "web-components"),
+            ("VERIQ_CI_RUNNER_ENVIRONMENT", "self-hosted"),
+        ]:
+            with self.assertRaisesRegex(ValueError, "CI_HOSTED_CONTEXT_REQUIRED"):
+                ci_userns.job_identity({**environment, key: value}, release, "web")
+        for suffix in ("electron", "shell"):
+            with self.assertRaisesRegex(ValueError, "CI_PROFILE_NAME_INVALID"):
+                ci_userns.profile_text(f"{stem}-{suffix}", "/job/executable", "web")
+        with tempfile.TemporaryDirectory(prefix="veriq-web-userns-evidence-") as directory:
+            root = Path(directory).resolve()
+            evidence = root / (".superpowers/sdd/veriq-1/evidence/t20/web-" + "a" * 40)
+            evidence.mkdir(parents=True)
+            values = {**environment, "VERIQ_WEB_USERNS_EVIDENCE": str(evidence)}
+            self.assertEqual(ci_userns.evidence_path(root, values, "web"), evidence)
+            with self.assertRaisesRegex(ValueError, "CI_EVIDENCE_PATH_MISMATCH"):
+                ci_userns.evidence_path(root, {**values, "GITHUB_SHA": "b" * 40}, "web")
+
+    def test_web_only_qualifies_the_locked_full_chrome(self):
+        """Web 正常资格只证明完整 Chrome 的准确路径和版本，无头壳和 Electron 不进入授权或版本探测。"""
+        with tempfile.TemporaryDirectory(prefix="veriq-web-userns-browser-") as directory:
+            root = Path(directory).resolve()
+            evidence = root / "evidence"
+            evidence.mkdir()
+            browsers = root / ".superpowers/cache/playwright"
+            chrome = browsers / "chromium-1254/chrome-linux64/chrome"
+            chrome.parent.mkdir(parents=True)
+            chrome.write_bytes(b"test Chrome bytes")
+            chrome.chmod(0o755)
+            with (
+                patch.dict(
+                    os.environ,
+                    {
+                        "PLAYWRIGHT_BROWSERS_PATH": str(browsers),
+                        "VERIQ_TEST_HEADED_BROWSER": str(chrome),
+                    },
+                    clear=True,
+                ),
+                patch.object(
+                    ci_userns, "cookie_electron", side_effect=AssertionError("Electron accessed")
+                ),
+                patch.object(ci_userns, "invoke") as invoke,
+            ):
+                invoke.return_value = ci_userns.subprocess.CompletedProcess(
+                    [str(chrome), "--version"], 0, "Chromium 158.0.8127.18", ""
+                )
+                result = ci_userns.binaries(root, evidence, "web")
+                self.assertEqual(list(result), ["chrome"])
+                self.assertEqual(
+                    result["chrome"]["sha256"], hashlib.sha256(chrome.read_bytes()).hexdigest()
+                )
+                invoke.assert_called_once_with(evidence, [str(chrome), "--version"])
+                with patch.dict(os.environ, {"VERIQ_TEST_HEADED_BROWSER": str(browsers)}):
+                    with self.assertRaisesRegex(ValueError, "CI_BINARY_PATH_MISMATCH"):
+                        ci_userns.binaries(root, evidence, "web")
+
 
 if __name__ == "__main__":
     unittest.main()
