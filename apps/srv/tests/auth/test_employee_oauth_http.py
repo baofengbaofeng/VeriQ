@@ -246,44 +246,50 @@ async def test_oauth_obeys_current_membership_and_cross_workspace_denial(oauth_d
         ).status_code == 200
 
 
-async def test_revocation_reaches_independent_application_and_database_pool(oauth_deployment, site):
-    """第二应用使用独立公钥缓存与数据库连接池，先接纳授权再由第一应用撤销，不能靠本节点缓存恢复旧授权。"""
+async def test_revocation_reaches_independent_application_and_database_pool(
+    oauth_deployment, site, monkeypatch
+):
+    """第二应用从实际测试连接派生独立数据库池，不依赖显式环境路径；先接纳再跨应用撤销，旧授权不能由本地缓存恢复。"""
     c, db = site
     token, _ = await authorize(c, oauth_deployment)
-    settings = Settings(
-        database_url=db.engine.url.render_as_string(hide_password=False),
-        public_url=str(c.base_url).rstrip("/"),
-        master_key="a" * 64,
-        signing_key="b" * 64,
-        environment="development",
-        employee_oauth=oauth_deployment.configuration,
-    )
-    peer_db = Database(settings)
-    peer = make_app(settings, peer_db)
-    sockets = bind_sockets(0, "127.0.0.1")
-    server = HTTPServer(peer)
-    origin = f"http://127.0.0.1:{sockets[0].getsockname()[1]}"
-    server.add_sockets(sockets)
-    try:
-        async with httpx.AsyncClient(
-            base_url=origin, headers={"Authorization": "Bearer " + token}
-        ) as native:
-            assert (await native.get("/api/v1/account")).status_code == 200
-            assert (await c.post("/api/v1/account/sessions/revoke", json={})).status_code == 200
-            old = oauth_deployment.tokens[token]
-            refreshed = oauth_deployment.issue(grant_id=old["grant_id"], auth_time=old["auth_time"])
-            for value in [token, refreshed]:
-                assert (
-                    await native.get(
-                        "/api/v1/account", headers={"Authorization": "Bearer " + value}
-                    )
-                ).status_code == 401
-    finally:
-        server.stop()
-        await server.close_all_connections()
-        await peer.settings["notification_watcher"].close()
-        await peer.settings["table_query_sweeper"].close()
-        await peer_db.close()
+    with monkeypatch.context() as patch:
+        patch.delenv("VERIQ_TEST_ENV_PATH", raising=False)
+        settings = Settings(
+            database_url=db.engine.url.render_as_string(hide_password=False),
+            public_url=str(c.base_url).rstrip("/"),
+            master_key="a" * 64,
+            signing_key="b" * 64,
+            environment="development",
+            employee_oauth=oauth_deployment.configuration,
+        )
+        peer_db = Database(settings)
+        peer = make_app(settings, peer_db)
+        sockets = bind_sockets(0, "127.0.0.1")
+        server = HTTPServer(peer)
+        origin = f"http://127.0.0.1:{sockets[0].getsockname()[1]}"
+        server.add_sockets(sockets)
+        try:
+            async with httpx.AsyncClient(
+                base_url=origin, headers={"Authorization": "Bearer " + token}
+            ) as native:
+                assert (await native.get("/api/v1/account")).status_code == 200
+                assert (await c.post("/api/v1/account/sessions/revoke", json={})).status_code == 200
+                old = oauth_deployment.tokens[token]
+                refreshed = oauth_deployment.issue(
+                    grant_id=old["grant_id"], auth_time=old["auth_time"]
+                )
+                for value in [token, refreshed]:
+                    assert (
+                        await native.get(
+                            "/api/v1/account", headers={"Authorization": "Bearer " + value}
+                        )
+                    ).status_code == 401
+        finally:
+            server.stop()
+            await server.close_all_connections()
+            await peer.settings["notification_watcher"].close()
+            await peer.settings["table_query_sweeper"].close()
+            await peer_db.close()
 
 
 async def test_idle_notification_stream_closes_after_upstream_revoke(oauth_deployment, site):
@@ -374,7 +380,7 @@ assert.equal((await response.json()).data.user.email, 'desktop-admin@example.com
 await oauth.logout();
 assert.equal((await read()).status, 401);
 assert.equal(saved, undefined);
-""".replace("MODULE", json.dumps(module))
+""".replace("MODULE", json.dumps(module)),
     )
     process = None
     try:

@@ -1,4 +1,4 @@
-import { beforeAll, afterAll, afterEach, it, expect } from "vitest";
+import { beforeAll, afterAll, afterEach, it, expect, vi } from "vitest";
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -288,6 +288,19 @@ it("fails a second popup observed during a later child within the wrapper step",
 });
 it("a captured dialog does not time out while later children finish their business assertions", async () => {
     const ctx = createStepContext(f.options);
+    let reach!: () => void, release!: () => void;
+    const reached = new Promise<void>((resolve) => {
+            reach = resolve;
+        }),
+        held = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+    f.hooks.set("/save", async () => {
+        reach();
+        await held;
+    });
+    // 捕获与后续业务断言分开推进时间：原生点击耗时不应决定本例是否覆盖到「已捕获」分支。
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const wrapper = step({
         id: "flow",
         action: "callFlow",
@@ -321,9 +334,20 @@ it("a captured dialog does not time out while later children finish their busine
             ],
         ),
     ];
-    const result = await executeStep(wrapper, ctx);
-    expect(result.status, JSON.stringify(result)).toBe("PASSED");
-    ctx.dispose();
+    try {
+        const running = executeStep(wrapper, ctx);
+        await reached;
+        await vi.advanceTimersByTimeAsync(301);
+        vi.useRealTimers();
+        release();
+        const result = await running;
+        expect(result.status, JSON.stringify(result)).toBe("PASSED");
+    } finally {
+        vi.useRealTimers();
+        release();
+        f.hooks.delete("/save");
+        ctx.dispose();
+    }
 });
 it("rejects a second popup arriving during the after-assertion phase", async () => {
     const ctx = createStepContext(f.options);

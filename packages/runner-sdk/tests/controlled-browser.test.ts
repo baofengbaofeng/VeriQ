@@ -305,119 +305,122 @@ test.skipIf(process.platform === "win32")(
             expect(facts.htmlZipEntries).toBeGreaterThan(0);
             expect(facts.fixedFailure).toBe(true);
             expect(facts.hits).toBe(0);
-            // 单独的无浏览器通过用例验证公开 reporter 的顺序和状态覆盖，错误配置负例不会混入上述完整保密扫描结果，
-            // 也不能被当作可交付报告。
-            const { verifyEndpointJsonFile } = await import("../src/endpoint-json-reporter.js");
-            const statusRoot = join(root, "status");
-            await mkdir(statusRoot, { mode: 0o700 });
-            const statusJson = join(statusRoot, "playwright.json"),
-                statusConfig = join(root, "public-status.config.mjs");
+        } finally {
+            for (const socket of sockets) socket.destroy();
+            server.closeAllConnections();
+            await new Promise<void>((resolve) => server.close(() => resolve()));
+            const current = await lstat(root);
+            expect(
+                current.dev === identity.dev &&
+                    current.ino === identity.ino &&
+                    (await readFile(join(root, ".owner"), "utf8")) === marker,
+            ).toBe(true);
+            await rm(root, { recursive: true, force: true });
+        }
+    },
+);
+
+/**
+ * Reporter 顺序和连接失败保密是独立契约；每例只启动一次真实 CLI，并保留原有进程与测试时间上限。
+ */
+test.skipIf(process.platform === "win32").each(["correct", "incorrect"] as const)(
+    "public reporter preserves real status with %s ordering",
+    async (order) => {
+        const { verifyEndpointJsonFile } = await import("../src/endpoint-json-reporter.js");
+        const parent = await realpath(tmpdir()),
+            free = await statfs(parent);
+        expect(free.bavail * free.bsize >= LIMIT + RESERVE).toBe(true);
+        const root = await mkdtemp(join(parent, "veriq-public-status-")),
+            marker = randomUUID(),
+            identity = await lstat(root);
+        await writeFile(join(root, ".owner"), marker, { mode: 0o600, flag: "wx" });
+        const endpoint = `ws://127.0.0.1:1/${randomBytes(32).toString("hex")}`;
+        try {
+            const statusJson = join(root, "playwright.json"),
+                statusConfig = join(root, "playwright.config.mjs");
             const publicManifest = require.resolve("@playwright/test/package.json"),
                 publicExports = JSON.parse(await readFile(publicManifest, "utf8"));
             expect(publicExports.exports["."].import).toBe("./index.mjs");
             const publicModule = fileURLToPath(
                 new URL(publicExports.exports["."].import, pathToFileURL(publicManifest)),
             );
+            await writeFile(join(root, "package.json"), '{"type":"module"}', { mode: 0o600, flag: "wx" });
             await writeFile(
                 join(root, "public-status.spec.ts"),
                 `import {test} from ${JSON.stringify(publicModule)};test("public reporter status",()=>{});`,
                 { mode: 0o600, flag: "wx" },
             );
-            const statusConfiguration = {
-                testDir: root,
-                testMatch: "public-status.spec.ts",
-                workers: 1,
-                retries: 0,
-                use: configuration.use,
-                outputDir: join(statusRoot, "results"),
-                reporter: [
-                    ["json", { outputFile: statusJson }],
-                    [finalReporter, { outputFile: statusJson }],
-                ],
-            };
-            await writeFile(statusConfig, `export default ${JSON.stringify(statusConfiguration)};`, {
-                mode: 0o600,
-                flag: "wx",
-            });
-            const passed = await command(
+            const finalReporter = fileURLToPath(new URL("../src/endpoint-json-reporter.ts", import.meta.url));
+            const reporter = [
+                ["json", { outputFile: statusJson }],
+                [finalReporter, { outputFile: statusJson }],
+            ];
+            if (order === "incorrect") reporter.push(["dot"]);
+            await writeFile(
+                statusConfig,
+                `export default ${JSON.stringify({
+                    testDir: root,
+                    testMatch: "public-status.spec.ts",
+                    workers: 1,
+                    retries: 0,
+                    outputDir: join(root, "results"),
+                    use: { browserName: "chromium", connectOptions: { wsEndpoint: endpoint } },
+                    reporter,
+                })};`,
+                { mode: 0o600, flag: "wx" },
+            );
+            const actual = await command(
                 process.execPath,
                 [require.resolve("@playwright/test/cli"), "test", "--config", statusConfig],
                 root,
             );
-            let statusReport: any;
-            try {
-                statusReport = JSON.parse(await readFile(statusJson, "utf8"));
-            } catch {}
-            const statusFacts = {
-                reportPresent: statusReport !== undefined,
-                expected: Number(statusReport?.stats?.expected ?? -1),
-                unexpected: Number(statusReport?.stats?.unexpected ?? -1),
-                topErrors: Array.isArray(statusReport?.errors) ? statusReport.errors.length : -1,
+            const report = JSON.parse(await readFile(statusJson, "utf8"));
+            const diagnostic = Buffer.concat([
+                actual.stdout,
+                actual.stderr,
+                Buffer.from(JSON.stringify(report)),
+            ]).toString();
+            const facts = {
+                cliCode: actual.code,
+                expected: report.stats.expected,
+                unexpected: report.stats.unexpected,
+                topErrors: report.errors.length,
+                moduleMissing: /ERR_MODULE_NOT_FOUND|Cannot find module/.test(diagnostic),
+                namedExport: /does not provide an export|Named export .* not found/.test(diagnostic),
+                unexpectedTestCall: /did not expect test\(|test\(\) to be called|No tests found/.test(diagnostic),
+                syntax: /SyntaxError|Cannot use import statement/.test(diagnostic),
+                endpointResidual: diagnostic.includes(endpoint),
+            };
+            process.stdout.write(JSON.stringify({ publicReporterStatus: { order, ...facts } }) + "\n");
+            expect(facts).toEqual({
+                cliCode: order === "correct" ? 0 : 1,
+                expected: 1,
+                unexpected: 0,
+                topErrors: 0,
                 moduleMissing: false,
                 namedExport: false,
                 unexpectedTestCall: false,
                 syntax: false,
-                endpointResidual: false,
+                endpointResidual: order === "incorrect",
+            });
+            if (order === "correct") await verifyEndpointJsonFile(statusJson, [endpoint]);
+            else
+                await expect(verifyEndpointJsonFile(statusJson, [endpoint])).rejects.toThrow(
+                    "REPORT_PRIVACY_UNCONFIRMED",
+                );
+            let treeBytes = 0;
+            const count = async (path: string): Promise<void> => {
+                for (const entry of await readdir(path, { withFileTypes: true })) {
+                    const file = join(path, entry.name);
+                    if (entry.isDirectory()) await count(file);
+                    else treeBytes += (await lstat(file)).size;
+                }
             };
-            const diagnostic = Buffer.concat([
-                passed.stdout,
-                passed.stderr,
-                Buffer.from(JSON.stringify(statusReport ?? {})),
-            ]).toString();
-            statusFacts.moduleMissing = /ERR_MODULE_NOT_FOUND|Cannot find module/.test(diagnostic);
-            statusFacts.namedExport = /does not provide an export|Named export .* not found/.test(diagnostic);
-            statusFacts.unexpectedTestCall = /did not expect test\(|test\(\) to be called|No tests found/.test(
-                diagnostic,
-            );
-            statusFacts.syntax = /SyntaxError|Cannot use import statement/.test(diagnostic);
-            statusFacts.endpointResidual = diagnostic.includes(endpoint);
-            process.stdout.write(
-                JSON.stringify({ publicReporterProbe: { cliCode: passed.code, ...statusFacts } }) + "\n",
-            );
-            expect(passed.code).toBe(0);
-            await verifyEndpointJsonFile(statusJson, [endpoint]);
-            const passedJson = JSON.parse(await readFile(statusJson, "utf8"));
-            expect(passedJson.stats.expected).toBe(1);
-            expect(passedJson.stats.unexpected).toBe(0);
-            await writeFile(
-                statusConfig,
-                `export default ` +
-                    `${JSON.stringify({
-                        ...statusConfiguration,
-                        reporter: [...statusConfiguration.reporter, ["dot"]],
-                    })};`,
-            );
-            const refused = await command(
-                process.execPath,
-                [require.resolve("@playwright/test/cli"), "test", "--config", statusConfig],
-                root,
-            );
-            expect(refused.code).toBe(1);
-            const refusedJson = JSON.parse(await readFile(statusJson, "utf8"));
-            expect(refusedJson.stats.expected).toBe(1);
-            expect(refusedJson.stats.unexpected).toBe(0);
-            await expect(verifyEndpointJsonFile(statusJson, [endpoint])).rejects.toThrow("REPORT_PRIVACY_UNCONFIRMED");
-            treeBytes = 0;
             await count(root);
-            const afterStatus = await statfs(parent);
-            expect(afterStatus.bavail * afterStatus.bsize >= RESERVE).toBe(true);
-            process.stdout.write(
-                JSON.stringify({
-                    publicReporterStatus: {
-                        correctOrderExit: passed.code,
-                        incorrectOrderExit: refused.code,
-                        actualPassed: refusedJson.stats.expected,
-                        actualUnexpected: refusedJson.stats.unexpected,
-                        incorrectOrderDeliveryBlocked: true,
-                        fullPrivacyGroup: false,
-                        treeBytes,
-                    },
-                }) + "\n",
-            );
+            expect(treeBytes <= LIMIT).toBe(true);
+            const reserve = await statfs(parent);
+            expect(reserve.bavail * reserve.bsize >= RESERVE).toBe(true);
         } finally {
-            for (const socket of sockets) socket.destroy();
-            server.closeAllConnections();
-            await new Promise<void>((resolve) => server.close(() => resolve()));
             const current = await lstat(root);
             expect(
                 current.dev === identity.dev &&

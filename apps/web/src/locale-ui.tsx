@@ -2,7 +2,7 @@
  * 应用语言和键盘导航组件直接渲染真实 React 控件并保留原生交互语义，语言偏好通过共享实例更新；路由焦点只随页面路径变化
  * ，不能因为字段编辑、报告刷新或语言切换抢走用户当前光标。
  */
-import { useEffect, useId, useRef, type ComponentProps, type ReactNode } from "react";
+import { useLayoutEffect, useId, useRef, type ComponentProps, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { I18nextProvider } from "react-i18next";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
@@ -101,16 +101,23 @@ export function LanguageDropdown() {
 }
 
 /**
- * 跳转链接指向可聚焦主内容地标，真正路径导航后聚焦页面标题或加载中的主内容；查询参数及语言变更不会重置焦点，首次打开也
- * 不抢走浏览器或自动填充已拥有的输入焦点。
+ * 路径导航在布局提交时聚焦标题；若用户已经打开新菜单，保留其更晚的弹层焦点，不让旧导航再次关闭菜单。
+ * 查询参数及语言变更不会重置焦点，首次打开也不抢走浏览器或自动填充已拥有的输入焦点。
  */
 export function AccessibilityNavigation() {
     useAppLocale();
     const { pathname } = useLocation();
     const previous = useRef(pathname);
-    useEffect(() => {
+    useLayoutEffect(() => {
         if (previous.current === pathname) return;
         previous.current = pathname;
+        const active = document.activeElement;
+        if (
+            active instanceof Element &&
+            (active.closest('[role="menu"][data-state="open"]') ||
+                active.matches('[aria-haspopup="menu"][aria-expanded="true"]'))
+        )
+            return;
         const main = document.getElementById("main-content");
         const heading = main?.querySelector<HTMLElement>("h1[tabindex='-1']");
         (heading ?? main)?.focus({ preventScroll: true });

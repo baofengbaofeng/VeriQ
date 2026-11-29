@@ -284,6 +284,9 @@ test("Agent drawer keeps its composer at the bottom and only separates conversat
     const expectComposerInset = async () => {
         const [drawerBox, composerBox] = await Promise.all([drawer.boundingBox(), composer.boundingBox()]);
         if (!drawerBox || !composerBox) throw new Error("The drawer and composer must be visible");
+        const helpBox = await composer.locator(".vq-agent-attachment-help").boundingBox();
+        if (!helpBox) throw new Error("Attachment guidance must be visible");
+        expect(helpBox.width).toBeGreaterThan(composerBox.width - 50);
         const inset = drawerBox.y + drawerBox.height - composerBox.y - composerBox.height;
         expect(inset).toBeGreaterThanOrEqual(12);
         expect(inset).toBeLessThanOrEqual(36);
@@ -862,6 +865,24 @@ test.beforeEach(async ({ page }) => {
         });
         return route.fulfill({ json: { data: { issues: [] } } });
     });
+    await page.route("**/api/v1/workspaces/*/resource-version-options?*", (route) =>
+        route.fulfill({ json: { data: { items: [], page: 1, size: 25, total: 0, totalPages: 0 } } }),
+    );
+    await page.route("**/api/v1/workspaces/bindings/resource-version-options/original", (route) =>
+        route.fulfill({
+            json: {
+                data: {
+                    id: "original",
+                    kind: "DATASET",
+                    resourceId: "original",
+                    resourceName: "Original dataset",
+                    resourceKey: "original",
+                    versionNo: 1,
+                    content: { kind: "DATASET", document: { schemaVersion: "1.0", columns: {}, rows: [] } },
+                },
+            },
+        }),
+    );
     await page.goto("/tests/interaction-fixture.html");
     await expect(page.getByRole("heading", { name: "Synthetic resource interactions" })).toBeVisible();
 });
@@ -1793,6 +1814,10 @@ test("workspace administrators edit roles and membership status and confirm remo
 });
 
 test("dataset version choices ignore an earlier response after reselection or removal", async ({ page }) => {
+    const failedResponses: string[] = [];
+    page.on("response", (response) => {
+        if (response.status() >= 500) failedResponses.push(new URL(response.url()).pathname);
+    });
     const root = "**/api/v1/workspaces/bindings/resource-version-options";
     const versions = ["original", "slow", "fast"].map((id) => ({
         id,
@@ -1826,6 +1851,38 @@ test("dataset version choices ignore an earlier response after reselection or re
             .catch(() => {});
         if (id === "slow") delivered.resolve();
     });
+    const editors = new Map<string, number>();
+    await page.route("**/api/v1/workspaces/bindings/table-queries**", async (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        const id = url.pathname.split("/").at(-1) ?? "";
+        if (request.method() === "POST") {
+            const body = request.postDataJSON();
+            if (body.kind !== "EDITOR_CHOICES") return route.fallback();
+            expect(body.rows).toEqual([{ id: "editor", value: { fields: {}, variables: {}, steps: [] } }]);
+            const id = randomUUID();
+            editors.set(id, 1);
+            return route.fulfill({ json: { data: { id, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } } });
+        }
+        const revision = editors.get(id);
+        if (!revision) return route.fallback();
+        if (request.method() === "DELETE") {
+            editors.delete(id);
+            return route.fulfill({ status: 204 });
+        }
+        if (request.method() === "PUT") {
+            const body = request.postDataJSON();
+            expect(body.revision).toBe(revision);
+            expect(body.rows).toEqual([{ id: "editor", value: { fields: {}, variables: {}, steps: [] } }]);
+            editors.set(id, revision + 1);
+            return route.fulfill({
+                json: { data: { id, revision: revision + 1, expiresAt: "2099-01-01T00:00:00Z" } },
+            });
+        }
+        return route.fulfill({
+            json: { data: { items: [], page: 1, size: 25, total: 0, totalPages: 0, revision } },
+        });
+    });
     await serveFormPages(page);
     await page.goto("/tests/interaction-fixture.html?binding-race");
     const output = page.getByLabel("Bound version");
@@ -1856,6 +1913,7 @@ test("dataset version choices ignore an earlier response after reselection or re
     await finishDelayed();
     await expect(output).toHaveText("{}");
     await expect(page.getByRole("combobox", { name: "sample", exact: true })).toHaveCount(0);
+    expect(failedResponses).toEqual([]);
 });
 
 test("a new streamed turn jumps directly to the final page of a long conversation", async ({ page }) => {
@@ -1986,7 +2044,13 @@ test("case binding choices use one raw editor source and directly request a sele
     await select.click();
     await page.getByRole("option", { name: "{{vars.key59}}", exact: true }).click();
     await expect
-        .poll(() => page.locator("input").evaluateAll((inputs) => inputs.some((i) => i.value === "{{vars.key59}}")))
+        .poll(() =>
+            page
+                .locator("input")
+                .evaluateAll((inputs) =>
+                    inputs.some((i) => i instanceof HTMLInputElement && i.value === "{{vars.key59}}"),
+                ),
+        )
         .toBe(true);
 });
 
@@ -3358,7 +3422,8 @@ test.describe("element catalog upgrade", () => {
             .getByRole("navigation", { name: "Breadcrumb" })
             .getByRole("link", { name: "Element catalogs", exact: true })
             .click();
-        await expect(search).toHaveValue("Catalog");
+        await expect(page).toHaveURL(/\/resources\/element-catalogs$/);
+        await expect(page.getByRole("searchbox", { name: "Search name or key", exact: true })).toHaveValue("Catalog");
         await expect(page.getByRole("combobox", { name: "Rows per page" })).toHaveText("5▾");
         await expect(page.getByRole("button", { name: "2", exact: true })).toHaveAttribute("aria-current", "page");
         await expect(page.getByRole("cell", { name: "Catalog 6", exact: true })).toBeVisible();

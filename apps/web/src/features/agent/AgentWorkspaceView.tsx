@@ -476,9 +476,8 @@ function WorkspaceConversation({
 
     return (
         <div className="vq-agent">
-            {!configured ? (
-                <p className="vq-agent-empty">{tx("No model configured yet")}</p>
-            ) : wide ? (
+            {!configured && <p className="vq-agent-empty">{tx("No model configured yet")}</p>}
+            {wide ? (
                 <div className="vq-agent-columns">
                     <aside className="vq-agent-sessions" aria-label={tx("Conversations")}>
                         {!workspace.archived && (

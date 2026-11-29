@@ -1,7 +1,8 @@
+import { test } from "../editor-fixture";
 /**
  * 正常设置路由使用真实 Provider 控件与共享反馈层，浏览器拦截边界只控制本地响应，避免调用真实模型或写开发数据库。
  */
-import { expect, test, type Page, type Route } from "@playwright/test";
+import { expect, type Page, type Route } from "@playwright/test";
 
 const userId = "2369cfe0-f0f9-42af-a745-bbda9fdbb5fd";
 const workspaceId = "c1298643-acdc-4316-8aaa-d6a731597b3b";
@@ -46,7 +47,7 @@ async function providerSettings(page: Page, edit = true, providers: (typeof prov
     });
     let posts = 0;
     await page.route("**/api/v1/**", async (route) => {
-        const { pathname } = new URL(route.request().url());
+        const { pathname, searchParams } = new URL(route.request().url());
         if (pathname === `${base}/providers/${providerId}/connection-tests`) {
             expect(route.request().method()).toBe("POST");
             posts++;
@@ -67,7 +68,26 @@ async function providerSettings(page: Page, edit = true, providers: (typeof prov
             "/api/v1/account": user,
             "/api/v1/workspaces": items([workspace]),
             [`/api/v1/workspaces/${workspaceId}`]: workspace,
-            [`${base}/providers`]: items(providers),
+            [`${base}/providers`]: (() => {
+                const q = (searchParams.get("q") ?? "").toLowerCase();
+                const adapter = searchParams.get("adapter");
+                const enabled = searchParams.get("enabled");
+                const selected = providers.filter(
+                    (item) =>
+                        item.name.toLowerCase().includes(q) &&
+                        (!adapter || item.adapter === adapter) &&
+                        (!enabled || item.enabled === (enabled === "true")),
+                );
+                const page = Number(searchParams.get("page") ?? 1);
+                const size = Number(searchParams.get("size") ?? 25);
+                return {
+                    items: selected.slice((page - 1) * size, page * size),
+                    page,
+                    size,
+                    total: selected.length,
+                    totalPages: Math.ceil(selected.length / size),
+                };
+            })(),
             [`${base}/generations/${generationId}`]: generation("SUCCEEDED"),
         };
         await route.fulfill({ json: { code: "OK", data: data[pathname] ?? items([]) } });
@@ -75,7 +95,7 @@ async function providerSettings(page: Page, edit = true, providers: (typeof prov
     await page.goto(`/workspaces?tab=ai-providers&workspaceId=${workspaceId}`);
     if (edit) await page.getByRole("button", { name: "Edit · Synthetic provider", exact: true }).click();
     const trigger = page.getByRole("button", { name: "Test connection", exact: true });
-    const table = page.getByRole("table", { includeHidden: true });
+    const table = page.getByRole("table", { name: "Provider", exact: true, includeHidden: true });
     return { trigger, table, posted, posts: () => posts };
 }
 

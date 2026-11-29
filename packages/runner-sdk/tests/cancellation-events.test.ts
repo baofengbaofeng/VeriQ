@@ -60,16 +60,38 @@ it.each([false, true])(
                     controller.abort();
             },
         });
-        const plan = step({ id: "assertion", action: "reload" }, [
-            a({
-                id: "first",
-                type: "ui",
-                target: "text",
-                operator: "textEquals",
-                expected: "never",
-                severity: "ERROR",
-                timeoutMs: priorFailure ? 100 : 5000,
-            }),
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        let assertionStarted = false;
+        // 请求已到达而响应尚未完成时取消，确保覆盖断言进行中，而不是动作启动前的时间竞争。
+        f.hooks.set("/cancellation-query", async () => {
+            assertionStarted = true;
+            controller.abort();
+            await held;
+        });
+        const plan = step({ id: "assertion", action: "apiRequest", method: "GET", path: "/save" }, [
+            priorFailure
+                ? a({
+                      id: "first",
+                      type: "ui",
+                      target: "text",
+                      operator: "textEquals",
+                      expected: "never",
+                      severity: "ERROR",
+                      timeoutMs: 100,
+                  })
+                : a({
+                      id: "first",
+                      type: "eventually",
+                      query: { method: "GET", path: "/cancellation-query" },
+                      pointer: "/code",
+                      operator: "equals",
+                      expected: 0,
+                      severity: "ERROR",
+                      timeoutMs: 5000,
+                  }),
             a({
                 id: "second",
                 type: "ui",
@@ -80,14 +102,14 @@ it.each([false, true])(
                 timeoutMs: 5000,
             }),
         ]);
-        const timer = priorFailure ? undefined : setTimeout(() => controller.abort(), 150);
         try {
             const result = await executeStep(plan, context);
             expect(result.status).toBe(priorFailure ? "FAILED" : "CANCELLED");
             expect(events.filter((e) => e.type === "ASSERTION_RESULT")).toHaveLength(priorFailure ? 1 : 0);
             if (priorFailure) expect(result.assertions[0]?.status).toBe("FAILED");
+            expect(assertionStarted).toBe(!priorFailure);
         } finally {
-            clearTimeout(timer);
+            release();
             context.dispose();
             await f.close();
         }

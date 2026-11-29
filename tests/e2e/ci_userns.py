@@ -1,4 +1,4 @@
-"""仅 GitHub-hosted Ubuntu24.04 的已知桌面与服务端验收为当前任务已验证二进制建立精确 userns 例外，并卸载自有策略；
+"""仅 GitHub-hosted Ubuntu24.04 的已知桌面、服务端及 Web 验收为当前任务二进制建立精确 userns 例外；
 本模块不改变全局 sysctl，不适合作为用户安装步骤，也不运行带 sudo 的应用程序。
 """
 
@@ -41,6 +41,13 @@ PURPOSES: dict[str, PurposeSpec] = {
         "kinds": ("shell", "chrome"),
         "evidence": "VERIQ_SERVER_EVIDENCE",
     },
+    "web": {
+        "workflow": "Interface end-to-end verification",
+        "job": "web-full",
+        "stem": "veriq-r02-web",
+        "kinds": ("shell", "chrome"),
+        "evidence": "VERIQ_WEB_USERNS_EVIDENCE",
+    },
 }
 LIMITS = {
     "apparmor_restrict_unprivileged_userns": "/proc/sys/kernel/apparmor_restrict_unprivileged_userns",
@@ -50,7 +57,7 @@ LIMITS = {
 
 
 def purpose_spec(purpose: str) -> PurposeSpec:
-    """目的只能选择预先审核的两份完整授权规格，未知值在读取宿主配置或执行命令前拒绝，不允许按任意名字推导策略范围。"""
+    """目的只能选择预先审核的三份完整授权规格，未知值在读取宿主配置或执行命令前拒绝，不允许按任意名字推导策略范围。"""
     if purpose not in PURPOSES:
         raise ValueError("CI_PROFILE_PURPOSE_INVALID")
     return PURPOSES[purpose]

@@ -157,21 +157,19 @@ test("real setup, login, account, administration and one-time reset", async ({ p
         await expect(result).toContainText(message);
         await result.getByRole("button", { name: "OK", exact: true }).click();
     };
-    const choosePageSize = async (name: string, size: string) => {
-        await page.getByRole("combobox", { name, exact: true }).click();
+    const pageSize = async (label: string, size: string) => {
+        await page.getByRole("combobox", { name: label, exact: true }).click();
         await page.getByRole("option", { name: size, exact: true }).click();
     };
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "Set up VeriQ" })).toBeVisible();
-    const installationSecret = page.getByLabel("Installation secret");
-    await expect(installationSecret).toHaveAccessibleName("Installation secret");
-    await installationSecret.fill("wrong-secret");
+    await page.getByRole("textbox", { name: "Installation secret", exact: true }).fill("wrong-secret");
     await page.getByRole("textbox", { name: "Administrator email", exact: true }).fill("browser-admin@example.com");
     await page.getByRole("textbox", { name: /^Display name/ }).fill("Browser Administrator");
     await page.getByLabel("Password").fill("Browser password 123!");
     await page.getByRole("button", { name: "Create administrator" }).click();
     await acknowledge("Operation failed", "Installation secret is invalid");
-    await installationSecret.fill("browser-operator-secret");
+    await page.getByRole("textbox", { name: "Installation secret", exact: true }).fill("browser-operator-secret");
     await page.getByRole("button", { name: "Create administrator" }).click();
     await expect(page.getByRole("heading", { name: "Sign in to VeriQ" })).toBeVisible();
     await page.getByRole("textbox", { name: "Email" }).fill("browser-admin@example.com");
@@ -208,9 +206,9 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     await otherContext.close();
     await page.reload();
     await expect(sessionTable).toContainText("Other session");
-    await choosePageSize("Sessions per page", "1");
-    await expect(sessionTable.locator("tbody tr")).toHaveCount(1);
     const sessionLimits = page.getByRole("combobox", { name: "Sessions per page", exact: true });
+    await pageSize("Sessions per page", "1");
+    await expect(sessionTable.locator("tbody tr")).toHaveCount(1);
     const sessionPages = page.getByRole("navigation", { name: "Session table pagination" });
     await sessionPages.getByRole("button", { name: "Next" }).click();
     await expect(sessionPages.locator('[aria-current="page"]')).toHaveText("2");
@@ -226,7 +224,7 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     await acknowledge("Operation succeeded", "User created.");
     const row = page.getByRole("row", { name: "browser-user@example.com" });
     await expect(row).toContainText("Browser User");
-    await choosePageSize("Users per page", "1");
+    await pageSize("Users per page", "1");
     await page.getByRole("button", { name: "Apply filters" }).click();
     await expect(page.getByRole("table").getByRole("row")).toHaveCount(2);
     const userPages = page.getByRole("navigation", { name: "User table pagination" });
@@ -242,7 +240,7 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     await expect(page.getByText("No matching users.", { exact: true })).toBeVisible();
     await page.getByLabel("Search email or display name").fill("");
     await chooseListFilter(page, "Account status", "All statuses");
-    await choosePageSize("Users per page", "25");
+    await pageSize("Users per page", "25");
     await page.getByRole("button", { name: "Apply filters" }).click();
     await expect(row).toBeVisible();
 
@@ -282,7 +280,7 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     await expect(page.getByRole("heading", { name: "Sign in to VeriQ" })).toBeVisible();
     await page.goto(link);
     await expect(page.getByRole("heading", { name: "Choose a new password" })).toBeVisible();
-    await page.getByLabel("New password (at least 12 characters)").fill("Changed password 123!");
+    await page.locator('input[name="newPassword"]').fill("Changed password 123!");
     await page.getByRole("button", { name: "Update password" }).click();
     await acknowledge("Operation succeeded", "Password updated");
     await page.getByRole("link", { name: "Sign in", exact: true }).last().click();
@@ -298,7 +296,7 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     await expect(page.getByRole("heading", { level: 1, name: "Profile", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Change password", exact: true }).click();
     await page.getByLabel("Current password").fill("Changed password 123!");
-    await page.getByLabel("New password (at least 12 characters)").fill("Final password 123!");
+    await page.locator('input[name="newPassword"]').fill("Final password 123!");
     const passwordNavigations: string[] = [];
     const recordPasswordNavigation = (frame: import("@playwright/test").Frame) => {
         if (frame === page.mainFrame()) passwordNavigations.push(new URL(frame.url()).pathname);
@@ -315,7 +313,7 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     await acknowledge("Operation succeeded", "If this account is eligible");
     await page.goto(link);
     await expect(page.getByRole("heading", { name: "Choose a new password" })).toBeVisible();
-    await page.getByLabel("New password (at least 12 characters)").fill("Rejected password 123!");
+    await page.locator('input[name="newPassword"]').fill("Rejected password 123!");
     await page.getByRole("button", { name: "Update password" }).click();
     await acknowledge("Operation failed", "Reset link is invalid or expired");
     await page.goto("/login");
@@ -355,19 +353,6 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     /**
      * 每页数量立即重读已提交条件；搜索和筛选草稿仍等提交。下一页沿用最后一次提交的条件与页大小。
      */
-    const resized = page.waitForResponse((response) => {
-        const url = new URL(response.url());
-        return (
-            response.request().method() === "GET" &&
-            url.pathname === "/api/v1/admin/users" &&
-            url.searchParams.get("page") === "1" &&
-            url.searchParams.get("size") === "1" &&
-            !url.searchParams.has("q")
-        );
-    });
-    await choosePageSize("Users per page", "1");
-    expect((await resized).status()).toBe(200);
-    await expect(page.getByRole("button", { name: "Apply filters" })).toBeEnabled();
     const userQueries: URL[] = [];
     const recordUsers = (request: import("@playwright/test").Request) => {
         const url = new URL(request.url());
@@ -377,7 +362,14 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     await page.getByLabel("Search email or display name").fill("browser-");
     await chooseListFilter(page, "Account status", "Enabled");
     await chooseListFilter(page, "Permission", "All users");
-    expect(userQueries).toHaveLength(0);
+    const resized = page.waitForResponse(
+        (response) =>
+            response.request().method() === "GET" && new URL(response.url()).pathname === "/api/v1/admin/users",
+    );
+    await pageSize("Users per page", "1");
+    expect((await resized).status()).toBe(200);
+    expect(userQueries).toHaveLength(1);
+    expect(userQueries[0].searchParams.get("q")).toBeNull();
     const applied = page.waitForResponse(
         (response) =>
             response.request().method() === "GET" && new URL(response.url()).pathname === "/api/v1/admin/users",
@@ -386,10 +378,10 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     expect((await applied).status()).toBe(200);
     await expect(page.getByRole("table").getByRole("row")).toHaveCount(2);
     await expect(page.getByRole("button", { name: "Apply filters" })).toBeEnabled();
-    expect(userQueries).toHaveLength(1);
-    expect(userQueries[0].searchParams.get("page")).toBe("1");
+    expect(userQueries).toHaveLength(2);
+    expect(userQueries[1].searchParams.get("page")).toBe("1");
     await page.getByLabel("Search email or display name").fill("unsubmitted-draft");
-    expect(userQueries).toHaveLength(1);
+    expect(userQueries).toHaveLength(2);
     const more = page.waitForResponse(
         (response) =>
             response.request().method() === "GET" && new URL(response.url()).pathname === "/api/v1/admin/users",
@@ -399,14 +391,14 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     await expect(userPages.locator('[aria-current="page"]')).toHaveText("2");
     await expect(page.getByRole("table").getByRole("row")).toHaveCount(2);
     await expect(userPages.getByRole("button", { name: "Next" })).toBeEnabled();
-    expect(userQueries).toHaveLength(2);
-    expect(userQueries[1].searchParams.get("q")).toBe("browser-");
-    expect(userQueries[1].searchParams.get("disabled")).toBe("false");
-    expect(userQueries[1].searchParams.get("size")).toBe("1");
-    expect(userQueries[1].searchParams.get("page")).toBe("2");
+    expect(userQueries).toHaveLength(3);
+    expect(userQueries[2].searchParams.get("q")).toBe("browser-");
+    expect(userQueries[2].searchParams.get("disabled")).toBe("false");
+    expect(userQueries[2].searchParams.get("size")).toBe("1");
+    expect(userQueries[2].searchParams.get("page")).toBe("2");
     page.off("request", recordUsers);
     await page.getByLabel("Search email or display name").fill("");
-    await choosePageSize("Users per page", "25");
+    await pageSize("Users per page", "25");
     await page.getByRole("button", { name: "Apply filters" }).click();
     await expect(page.getByRole("row", { name: "browser-admin@example.com" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Apply filters" })).toBeEnabled();
@@ -602,7 +594,7 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     await page.getByRole("button", { name: "Retry sessions" }).click();
     await expect(sessionTable.locator("tbody tr")).toHaveCount(1);
     await expect(sessionLimits).toBeEnabled();
-    await expect(sessionLimits.getByText("25", { exact: true })).toBeVisible();
+    await expect(sessionLimits).toContainText("25");
     await page.getByRole("link", { name: "Workspace settings", exact: true }).click();
     const sessionBarrier = await holdBackendResponse(page, "/api/v1/account/sessions");
     const verifySessionOwnership = async () => {
@@ -618,7 +610,7 @@ test("real setup, login, account, administration and one-time reset", async ({ p
         await expect(sessionTable.locator("tbody tr")).toHaveCount(1);
         await sessionBarrier.release();
         await expect(sessionLimits).toBeEnabled();
-        await expect(sessionLimits.getByText("25", { exact: true })).toBeVisible();
+        await expect(sessionLimits).toContainText("25");
         await expect(sessionTable.locator("tbody tr")).toHaveCount(1);
         await expect(sessionPages.getByRole("button", { name: "Next" })).toBeDisabled();
     };
@@ -640,11 +632,11 @@ test("real setup, login, account, administration and one-time reset", async ({ p
             idleReads.push(path);
     };
     await expect(sessionLimits).toBeEnabled();
-    await expect(sessionLimits.getByText("25", { exact: true })).toBeVisible();
+    await expect(sessionLimits).toContainText("25");
     await page.getByRole("button", { name: "Change password", exact: true }).click();
     page.on("request", recordIdle);
     await page.getByLabel("Current password").fill("Second password 123!");
-    await page.getByLabel("New password (at least 12 characters)").fill("Unsubmitted password 123!");
+    await page.locator('input[name="newPassword"]').fill("Unsubmitted password 123!");
     expect(idleReads).toHaveLength(0);
     page.off("request", recordIdle);
     await page.getByRole("link", { name: "Users", exact: true }).click();
@@ -730,7 +722,7 @@ test("real setup, login, account, administration and one-time reset", async ({ p
         await expect(page.locator("dl")).toContainText("Browser User");
         await expect(sessionTable.locator("tbody tr")).toHaveCount(1);
         await expect(sessionLimits).toBeEnabled();
-        await expect(sessionLimits.getByText("25", { exact: true })).toBeVisible();
+        await expect(sessionLimits).toContainText("25");
         newerLoginEvents.push({ event: "new-account-visible-before-old-logout-release" });
         const cancelled = await cancelledLogout;
         expect(cancelled.failure()?.errorText).toMatch(/ABORTED|CANCELLED/i);

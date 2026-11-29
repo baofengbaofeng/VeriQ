@@ -220,9 +220,10 @@ class ReportAPI(API):
                 if state == previous:
                     return state, None
                 summary = await service.header(scope, run_id, state.authorities)
-                return state, "event: header\ndata: " + json.dumps(
-                    summary, separators=(",", ":")
-                ) + "\n\n"
+                return (
+                    state,
+                    "event: header\ndata: " + json.dumps(summary, separators=(",", ":")) + "\n\n",
+                )
             binding = {"workspaceId": scope.workspace_id, "runId": run_id, "userId": user.id}
             secret = self.config.signing_key.get_secret_value()
             if previous is None and cursor:

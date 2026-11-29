@@ -1,0 +1,139 @@
+import { constants } from "node:fs";
+import { open, readFile, stat, type FileHandle } from "node:fs/promises";
+import { join } from "node:path";
+
+const states = new Set(["ALLOCATED", "ACTIVATING", "ACTIVATED", "SPAWNING", "RUNNING", "STOPPED"]);
+const id = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * 同一受控档案的日志通过有限只读句柄观察，只有成员尚未创建可以继续等待，权限、链接和损坏均保留原失败。
+ */
+async function record(path: string): Promise<Record<string, unknown> | undefined> {
+    let file: FileHandle;
+    try {
+        file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+        throw error;
+    }
+    try {
+        const state = await file.stat();
+        if (
+            !state.isFile() ||
+            state.size < 1 ||
+            state.size > 65536 ||
+            (process.getuid && (state.uid !== process.getuid() || state.mode & 0o077))
+        )
+            throw new Error("TEST_ATTEMPT_JOURNAL_UNSAFE");
+        const bytes = Buffer.alloc(state.size);
+        let offset = 0;
+        while (offset < bytes.length) {
+            const { bytesRead } = await file.read(bytes, offset, bytes.length - offset, offset);
+            if (!bytesRead) throw new Error("TEST_ATTEMPT_JOURNAL_CHANGED");
+            offset += bytesRead;
+        }
+        let value: unknown;
+        try {
+            value = JSON.parse(bytes.toString("utf8"));
+        } catch {
+            throw new Error("TEST_ATTEMPT_JOURNAL_INVALID");
+        }
+        if (!value || typeof value !== "object" || Array.isArray(value))
+            throw new Error("TEST_ATTEMPT_JOURNAL_INVALID");
+        return value as Record<string, unknown>;
+    } finally {
+        await file.close();
+    }
+}
+
+async function processStat(pid: number): Promise<{ raw: string; uid: number } | undefined> {
+    try {
+        const [raw, owner] = await Promise.all([readFile(`/proc/${pid}/stat`, "utf8"), stat(`/proc/${pid}`)]);
+        return { raw, uid: owner.uid };
+    } catch (error) {
+        if (["ENOENT", "ESRCH"].includes((error as NodeJS.ErrnoException).code ?? "")) return;
+        throw error;
+    }
+}
+
+/**
+ * 只把平台指定 Attempt 的持久运行记录及仍存活的同代 worker、guardian 视为准备完成，不把在线标志或平台心跳当作启动证明。
+ */
+export async function observeAttemptReadiness(
+    profile: string,
+    attemptId: string,
+    runtimeId: string,
+    readProcess: (pid: number) => Promise<{ raw: string; uid: number | undefined } | undefined> = processStat,
+): Promise<{ state: string; pid?: number; guardianPid?: number }> {
+    if (!id.test(attemptId) || !id.test(runtimeId)) throw new Error("TEST_ATTEMPT_IDENTITY_MISMATCH");
+    const attempt = await record(join(profile, "agent", "attempts", attemptId + ".json"));
+    if (!attempt) return { state: "PENDING" };
+    const claim = attempt.claim as { attemptId?: unknown } | null;
+    const phase = attempt.state;
+    if (!claim || typeof claim !== "object" || claim.attemptId !== attemptId || attempt.runnerId !== runtimeId)
+        throw new Error("TEST_ATTEMPT_IDENTITY_MISMATCH");
+    if (typeof phase !== "string" || !states.has(phase)) throw new Error("TEST_ATTEMPT_JOURNAL_INVALID");
+    if (phase === "STOPPED") {
+        const stop = attempt.stop as { reason?: unknown } | null;
+        const reason =
+            stop && typeof stop.reason === "string" && /^[A-Z][A-Z0-9_]{0,119}$/.test(stop.reason)
+                ? stop.reason
+                : "UNKNOWN";
+        throw new Error("TEST_ATTEMPT_STOPPED:" + reason);
+    }
+    const child = await record(join(profile, "agent", "processes", attemptId + ".process.json"));
+    if (!child) {
+        if (phase === "RUNNING") throw new Error("TEST_ATTEMPT_PROCESS_EXITED");
+        return { state: phase };
+    }
+    if (
+        child.attemptId !== attemptId ||
+        child.uid !== process.getuid?.() ||
+        typeof child.state !== "string" ||
+        !["SPAWNING", "RUNNING", "STOPPED"].includes(child.state)
+    )
+        throw new Error("TEST_ATTEMPT_IDENTITY_MISMATCH");
+    if (child.state === "STOPPED") throw new Error("TEST_ATTEMPT_PROCESS_EXITED");
+    if (child.state === "SPAWNING") {
+        if (phase === "RUNNING") throw new Error("TEST_ATTEMPT_PROCESS_EXITED");
+        return { state: phase };
+    }
+    for (const [pid, start] of [
+        [child.pid, child.startTime],
+        [child.guardianPid, child.guardianStartTime],
+    ]) {
+        if (
+            typeof pid !== "number" ||
+            !Number.isSafeInteger(pid) ||
+            pid < 2 ||
+            typeof start !== "string" ||
+            !/^\d+$/.test(start)
+        )
+            throw new Error("TEST_ATTEMPT_IDENTITY_MISMATCH");
+        const observed = await readProcess(pid);
+        if (observed && observed.uid !== child.uid) throw new Error("TEST_ATTEMPT_PROCESS_OWNER_MISMATCH");
+        const raw = observed?.raw;
+        const fields = raw?.slice(raw.lastIndexOf(")") + 2).split(" ");
+        if (!fields || ["Z", "X"].includes(fields[0]!) || fields[19] !== start)
+            throw new Error("TEST_ATTEMPT_PROCESS_EXITED");
+    }
+    return phase === "RUNNING"
+        ? { state: "RUNNING", pid: child.pid as number, guardianPid: child.guardianPid as number }
+        : { state: phase };
+}
+
+/**
+ * 平台所选 Attempt 的终态独立于 Run 收束过程，任何终态证据都必须先于本机运行日志阻止后续业务观察。
+ */
+export function requireUnfinishedAttempt(attempt: {
+    phase: string;
+    finishedAt?: string | null;
+    outcome?: string | null;
+}): void {
+    if (
+        attempt.phase === "FINISHED" ||
+        (attempt.finishedAt !== undefined && attempt.finishedAt !== null) ||
+        (attempt.outcome !== undefined && attempt.outcome !== null)
+    )
+        throw new Error("TEST_ATTEMPT_FINISHED_BEFORE_BUSINESS");
+}

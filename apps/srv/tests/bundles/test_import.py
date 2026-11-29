@@ -701,9 +701,8 @@ async def test_unlisted_prestaged_and_inflight_evidence_cannot_attach_after_impo
         report = (await c.get(f"/api/v1/workspaces/{ws}/runs/{run}/report")).json()["data"]
         attempt = report["cases"][0]["attempts"][0]["id"]
         files = await c.get(f"/api/v1/workspaces/{ws}/attempts/{attempt}/artifacts")
-        assert files.json()["data"]["items"] == [] and files.json()["data"]["total"] == 0, (
-            files.text
-        )
+        artifacts = files.json()["data"]
+        assert artifacts["items"] == [] and artifacts["total"] == 0, files.text
         assert (
             await c.get(f"/api/v1/workspaces/{ws}/attempts/{attempt}/artifacts/{completed['id']}")
         ).status_code == 404

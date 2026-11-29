@@ -18,6 +18,51 @@ import { leaseDeadline } from "../src/lease.ts";
 import { businessLeaseWindow } from "./fixtures/business-engine.ts";
 
 /**
+ * 原生失败的真实错误可含私有端点、堆栈和嵌套原因，诊断只交付固定错误分类与数值启动事实，不复制任何动态字符串。
+ */
+test("native business failure diagnostics expose only safe classes and launch facts", async () => {
+    const helper = await import("./fixtures/business-engine.ts");
+    const classify = Reflect.get(helper, "nativeBusinessFailure");
+    assert.equal(typeof classify, "function");
+    const marker = "ws://127.0.0.1:12345/private-native-diagnostic-marker";
+    const timeout = new Error(marker, { cause: new Error(marker) });
+    timeout.name = "TimeoutError";
+    const custom = new Error(marker);
+    custom.name = marker;
+    for (const [error, errorClass, timeoutError] of [
+        [new Error(marker), "Error", false],
+        [new TypeError(marker), "TypeError", false],
+        [timeout, "TimeoutError", true],
+        [custom, "OTHER_ERROR", false],
+        [{ name: "TimeoutError", message: marker, stack: marker }, "NON_ERROR", false],
+    ] as const) {
+        const result = classify("BROWSER_LAUNCH", error, { elapsedMs: 1234.6, publicServerReturned: false });
+        assert.deepEqual(result, {
+            nativeFailure: {
+                phase: "BROWSER_LAUNCH",
+                error: true,
+                code: "OTHER",
+                moduleMissing: false,
+                connectionError: false,
+                errorClass,
+                timeoutError,
+                elapsedMs: 1235,
+                publicServerReturned: false,
+            },
+        });
+        assert.equal(JSON.stringify(result).includes(marker), false);
+    }
+    const changing = new Error(marker);
+    let nameReads = 0;
+    Object.defineProperty(changing, "name", { get: () => (++nameReads === 1 ? "Error" : marker) });
+    const stable = classify("BROWSER_LAUNCH", changing);
+    assert.equal(nameReads, 1);
+    assert.equal(stable.nativeFailure.errorClass, "Error");
+    assert.equal(JSON.stringify(stable).includes(marker), false);
+    assert.equal(classify("OFFLINE_RUN", new Error("COMMIT_UNCONFIRMED")).nativeFailure.code, "COMMIT_UNCONFIRMED");
+});
+
+/**
  * 失去激活回执的第三次探针必须提供恰好六十秒的租约窗口，注入固定及前进一毫秒的真实时间样本后交给生产截止计算校验，避免
  * 独立墙钟采样让有效探针提前失败而掩盖后续激活丢失断言。
  */

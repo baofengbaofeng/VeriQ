@@ -189,9 +189,11 @@ class ResourceAPI(API):
                     repo,
                     resource_id,
                     version_id,
-                    self.get_query_argument("path", None)
-                    if self.action == "compiled-source"
-                    else None,
+                    (
+                        self.get_query_argument("path", None)
+                        if self.action == "compiled-source"
+                        else None
+                    ),
                 )
                 self.set_header("Cache-Control", "private, no-store")
                 self.set_header("X-Content-Type-Options", "nosniff")

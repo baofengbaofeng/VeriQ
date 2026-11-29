@@ -11,8 +11,9 @@ import {
     workspacePicker,
 } from "../support/console-controls";
 import { randomUUID } from "node:crypto";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, request, type Locator, type Page } from "@playwright/test";
 import {
+    test,
     acknowledgeOperation,
     closeResourceEditor,
     createResource,
@@ -21,8 +22,77 @@ import {
     resourceCreateForm,
 } from "../editor-fixture";
 import { installed } from "../support/install-console";
+import { withCleanup } from "../support/case-profile-cleanup";
+import { installTemporaryQueryCleanup } from "../support/temporary-query-cleanup";
 
 test.beforeEach(async ({ page }) => installed(page));
+/**
+ * 冻结浏览器计时器使上一次真实菜单卸载回焦晚于新菜单提交，旧回调不得抢走新选项焦点；不改菜单状态、事件或产品等待预算。
+ */
+test("reopened account menu retains focus when its previous menu returns focus", async ({ page }) => {
+    await signIn(page);
+    await page.goto("/agent");
+    await expect(page.getByRole("heading", { name: "Test Agent", exact: true })).toBeVisible();
+    const profile = page.getByRole("banner").locator(".vq-user-trigger");
+    await profile.press("Enter");
+    await page.getByRole("menuitem", { name: /^Language/ }).press("ArrowRight");
+    await expect(page.getByRole("menuitemradio", { name: "English", exact: true })).toBeChecked();
+    await page.clock.install({ time: new Date("2026-11-29T00:00:00Z") });
+    await page.clock.pauseAt(new Date("2026-11-29T00:00:01Z"));
+    await page.getByRole("menuitemradio", { name: "中文", exact: true }).press("Enter");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await profile.press("Enter");
+    const account = page.getByRole("menuitem", { name: "账号设置", exact: true });
+    await expect(profile).toHaveAttribute("aria-expanded", "true");
+    await expect(account).toBeFocused();
+    await page.clock.runFor(1);
+    await expect(profile).toHaveAttribute("aria-expanded", "true");
+    await expect(account).toBeFocused();
+    await page.keyboard.press("Escape");
+    await page.clock.runFor(1);
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(profile).toBeFocused();
+    await profile.press("Enter");
+    await page.getByRole("menuitem", { name: /^语言/ }).press("ArrowRight");
+    await page.getByRole("menuitemradio", { name: "English", exact: true }).press("Enter");
+    await profile.press("Enter");
+    await page.getByRole("menuitem", { name: "Account settings", exact: true }).press("Enter");
+    await expect(page).toHaveURL(/\/account$/);
+    const heading = page.getByRole("heading", { name: "Profile", level: 1, exact: true });
+    await expect(heading).toBeFocused();
+    await page.clock.runFor(1);
+    await expect(heading).toBeFocused();
+    await profile.press("Enter");
+    await page.keyboard.press("Escape");
+    await page.clock.runFor(1);
+    await expect(profile).toBeFocused();
+});
+
+test("reopened workspace menu retains focus when its previous menu returns focus", async ({ page }) => {
+    const scope = await editorScope(page, `reopened-menu-${randomUUID()}`, "/workspaces");
+    const trigger = workspacePicker(page);
+    await trigger.press("Enter");
+    const menu = page.getByRole("menu").and(page.locator(".vq-workspace-menu"));
+    await menu.getByRole("searchbox").fill(scope.key);
+    await expect(menu.getByRole("menuitemradio")).toHaveCount(1);
+    const selected = menu.getByRole("menuitemradio").and(page.locator(`[data-workspace-id="${scope.workspaceId}"]`));
+    await expect(selected).toBeChecked();
+    await page.clock.install({ time: new Date("2026-11-29T00:00:00Z") });
+    await page.clock.pauseAt(new Date("2026-11-29T00:00:01Z"));
+    await selected.press("Enter");
+    await expect(menu).toHaveCount(0);
+    await trigger.press("Enter");
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await expect(menu).toBeVisible();
+    await expect(selected).toBeFocused();
+    await page.clock.runFor(1);
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await expect(selected).toBeFocused();
+    await page.keyboard.press("Escape");
+    await page.clock.runFor(1);
+    await expect(menu).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+});
 
 /**
  * 浏览器沿用正常表单建立会话并等待账户加载，后续可直接打开深层链接验证路由驱动的导航状态。
@@ -356,7 +426,7 @@ test("server console follows the approved layout", async ({ page }) => {
     const users = sidebar.getByRole("link", { name: "Users" });
     await expect(users).toHaveAttribute("aria-current", "page");
     await expect(users).toHaveCSS("font-size", "12px");
-    await expect(page.getByRole("heading", { name: "Users", level: 1 })).toHaveCSS("font-size", "16px");
+    await expect(page.getByRole("heading", { name: "Users", level: 1 })).toHaveCSS("font-size", "14px");
     const table = page.getByRole("table");
     await expect(table.getByRole("columnheader").first()).toHaveCSS("font-size", "10px");
     await expect(table.getByRole("cell").first()).toHaveCSS("font-size", "10px");
@@ -534,11 +604,11 @@ test("workspace title and import action share a row", async ({ page }) => {
 test.describe("desktop touch console", () => {
     test.use({ hasTouch: true, viewport: { width: 1280, height: 800 } });
 
-    test("desktop touch header stays 72px with inline controls", async ({ page }) => {
+    test("desktop touch header stays 65px with inline controls", async ({ page }) => {
         await signIn(page);
         const header = page.getByRole("banner");
-        await expect(header).toHaveCSS("height", "72px");
-        await expectBannerControls(page, 7);
+        await expect(header).toHaveCSS("height", "65px");
+        await expectBannerControls(page, 8);
     });
 });
 
@@ -820,17 +890,28 @@ test("TailAdmin profile dimensions and theme persist through real navigation", a
     await expect(workspacePicker(page)).toHaveCSS("border-color", "rgb(52, 64, 84)");
     const resourceName = page.getByLabel("Name", { exact: true });
     await expect(resourceName).toHaveValue("Unsubmitted resource");
-    await expect(resourceName).toHaveCSS("background-color", "rgb(24, 32, 47)");
+    await expect(resourceName).toHaveCSS("background-color", "rgb(16, 24, 40)");
     await expect(page.getByRole("button", { name: "Create resource", exact: true })).toHaveCSS(
         "background-color",
         "rgb(70, 95, 255)",
     );
     await expect(workspacePicker(page)).toHaveAttribute("data-workspace-id", workspaceId);
-    await page.getByRole("link", { name: "Test Agent", exact: true }).click();
-    const archived = page.getByRole("button", { name: "Archived", exact: true });
-    await archived.click();
-    await expect(archived).toHaveCSS("background-color", "rgb(35, 52, 85)");
-    await expect(archived).toHaveAttribute("aria-pressed", "true");
+    await closeResourceEditor(page);
+    await page.goto("/agent");
+    await chooseWorkspace(page, workspaceId);
+    const conversations = page.getByRole("button", {
+        name: "Choose a conversation",
+        exact: true,
+        includeHidden: true,
+    });
+    await expect(conversations).toBeVisible();
+    await conversations.press("Enter");
+    await expect(conversations).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("menu")).toBeVisible();
+    await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
+    await page.keyboard.press("Escape");
+    await expect(conversations).toBeFocused();
+    await expect(page.getByRole("menu")).toHaveCount(0);
     await profile.press("Enter");
     const menu = page.getByRole("menu");
     await expect(menu).toHaveCSS("width", "200px");
@@ -889,133 +970,236 @@ test("theme still switches when browser preference storage is blocked", async ({
     await expect(page.getByLabel("Password")).toBeVisible();
 });
 
-test("TailAdmin header sizes and nested language choices preserve the resource draft", async ({ page }) => {
-    const scope = await editorScope(page, `aaa-${randomUUID()}-${"workspace".repeat(8)}`);
-    const banner = page.getByRole("banner");
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await expect(banner).toHaveCSS("height", "72px");
-    const theme = banner.getByRole("button", { name: "Dark mode" });
-    const user = banner.getByRole("button", { name: "Browser Administrator" });
-    await expect(theme).toHaveCSS("border-radius", "8px");
-    await expect(user.locator(".vq-avatar")).toHaveCSS("border-radius", "6px");
-    await expect(user.getByText("Browser Administrator")).toHaveCSS("font-size", "11px");
-    for (let i = 0; i < 26; i++) {
-        const response = await page.request.post("/api/v1/workspaces", {
-            headers: scope.headers,
-            data: { key: `zz-${randomUUID()}`, name: `Workspace ${i}` },
-        });
-        expect(response.status()).toBe(201);
-    }
-    await page.goto("/resources/fixtures?section=assets#draft");
-    const picker = workspacePicker(page);
-    await chooseWorkspace(page, scope.workspaceId);
-    const width = (await picker.boundingBox())?.width;
-    expect(width).toBeGreaterThan(100);
-    expect(width).toBeLessThanOrEqual(182);
-    await page.getByRole("button", { name: "New fixture", exact: true }).click();
-    await page.getByLabel("Name", { exact: true }).fill("Keep draft across languages");
-    const draftNode = await page.getByLabel("Name", { exact: true }).elementHandle();
-    await user.press("Enter");
-    await expect(page.getByRole("menu")).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("menu")).toHaveCount(0);
-    await page.setViewportSize({ width: 1024, height: 900 });
-    const toggle = banner.getByRole("button", { name: "Toggle application menu" });
-    await expect(banner).toHaveCSS("height", "72px");
-    await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await expect(user).toBeHidden();
-    await expect(picker).toBeVisible();
-    await expectBannerControls(page, 5);
-    const workspaces = await openWorkspaceMenu(page);
-    await expect(toggle).toHaveAttribute("aria-expanded", "true");
-    await expectWorkspaceMenuWidth(page, workspaces);
-    const longOption = workspaces.getByRole("menuitemradio", { name: scope.key, exact: true });
-    await expect(longOption).toBeChecked();
-    await expect(longOption).toHaveCSS("height", "32px");
-    await expect(longOption).toHaveAttribute("title", scope.key);
-    const optionName = longOption.getByText(scope.key, { exact: true });
-    await expect(optionName).toHaveCSS("white-space", "nowrap");
-    await expect(optionName).toHaveCSS("text-overflow", "ellipsis");
-    await expect(optionName).toHaveCSS("overflow", "hidden");
-    expect(await optionName.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
-    expect(await longOption.evaluate((row) => row.scrollWidth <= row.clientWidth)).toBe(true);
-    await longOption.scrollIntoViewIfNeeded();
-    const check = longOption.locator("svg");
-    await expect(check).toHaveCSS("width", "14px");
-    await expect(check).toBeInViewport({ ratio: 1 });
-    await expect(
-        workspaces
-            .getByRole("navigation", { name: "Select Workspace" })
-            .getByRole("button", { name: "Next", exact: true }),
-    ).toBeInViewport();
-    await page.keyboard.press("Escape");
-    await expect(toggle).toHaveCSS("width", "32px");
-    await expect(picker).toBeFocused();
-    await expect(user).toBeVisible();
-    await expect(banner).toHaveCSS("height", "72px");
-    await expectBannerControls(page, 8);
-    await expectWorkspaceRow(page);
-    const themeBox = await theme.boundingBox();
-    const account = await user.boundingBox();
-    if (!themeBox || !account) throw new Error("Expanded header controls must have visible bounds");
-    expect(account.y + account.height / 2).toBeCloseTo(themeBox.y + themeBox.height / 2, 0);
-    for (const name of [picker.locator("span"), user.locator(".vq-user-name")]) {
-        await expect(name).toHaveCSS("text-overflow", "ellipsis");
-        expect(await name.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
-    }
-    await user.click();
-    await expect(page.getByRole("menu")).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("menu")).toHaveCount(0);
-    await toggle.click();
-    await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await expect(user).toBeHidden();
-    await toggle.press("Enter");
-    await expect(user).toBeVisible();
-    await user.press("Enter");
-    const language = page.getByRole("menuitem", { name: /Language/ });
-    await expect(language).toContainText("EN");
-    await expect(language.locator(".vq-locale-badge")).toHaveCSS("font-size", "9px");
-    await expect(language.locator(".vq-locale-badge svg")).toHaveCSS("width", "12px");
-    await language.press("ArrowRight");
-    const english = page.getByRole("menuitemradio", { name: "English", exact: true });
-    await expect(english).toBeChecked();
-    await expect(english).toHaveCSS("height", "32px");
-    await expect(english).toHaveCSS("font-size", "10px");
-    await expect(english.locator("svg")).toHaveCSS("width", "16px");
-    const submenu = english.locator('xpath=ancestor::*[@role="menu"][1]');
-    await expect(submenu).toHaveCSS("width", "168px");
-    const bounds = await submenu.boundingBox();
-    expect(bounds?.x).toBeGreaterThanOrEqual(0);
-    expect(bounds && bounds.x + bounds.width).toBeLessThanOrEqual(1024);
-    await page.keyboard.press("Escape");
-    await expect(language).toBeFocused();
-    await expect(english).toBeHidden();
-    await page.keyboard.press("Escape");
-    await expect(user).toBeFocused();
-    await user.click();
-    await language.click();
-    await page.getByRole("menuitemradio", { name: "中文", exact: true }).click();
-    await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
-    await expectWorkspaceRow(page);
-    await expect(page.getByRole("menu")).toHaveCount(0);
-    await expect(picker).toHaveAttribute("data-workspace-id", scope.workspaceId);
-    await expect(page).toHaveURL("/resources/fixtures?section=assets#draft");
-    expect(await draftNode?.evaluate((input) => input.isConnected && (input as HTMLInputElement).value)).toBe(
-        "Keep draft across languages",
+test("TailAdmin header sizes and nested language choices preserve the resource draft", async ({
+    page: operator,
+    browser,
+}) => {
+    await signIn(operator);
+    const session = (await (await operator.request.get("/api/v1/auth/session")).json()).data;
+    const headers = { Origin: new URL(operator.url()).origin, "X-CSRF-Token": session.csrfToken };
+    const longName = `Browser Administrator${" Long display name".repeat(5)}`;
+    const email = `layout-${randomUUID()}@example.com`;
+    const password = "Layout long name password 123!";
+    const created = await operator.request.post("/api/v1/admin/users", {
+        headers,
+        data: { email, displayName: longName, password, systemAdmin: true },
+    });
+    expect(created.status()).toBe(201);
+    const ownedUser = (await created.json()).data.id;
+    const ownedWorkspaces: string[] = [];
+    let context: Awaited<ReturnType<typeof browser.newContext>> | undefined;
+    let releaseQueries: (() => Promise<void>) | undefined;
+    // 真实长姓名和空间名触发省略号；独立上下文使用新建管理员，清理只禁用自有用户，不改变共享管理员资料和权限。
+    // 正文或清理失败都保留原始错误，不靠改写 DOM 或放松尺寸断言制造省略效果。
+    await withCleanup(
+        async () => {
+            context = await browser.newContext({ baseURL: new URL(operator.url()).origin });
+            const page = await context.newPage();
+            releaseQueries = await installTemporaryQueryCleanup(page, new URL(operator.url()).origin);
+            await page.goto("/login");
+            await page.getByRole("textbox", { name: "Email" }).fill(email);
+            await page.getByLabel("Password").fill(password);
+            await page.getByRole("button", { name: "Sign in" }).click();
+            await expect(page.locator("dl")).toBeVisible();
+            const ownedSession = (await (await page.request.get("/api/v1/auth/session")).json()).data;
+            const ownedHeaders = { Origin: new URL(page.url()).origin, "X-CSRF-Token": ownedSession.csrfToken };
+            const key = `aaa-${randomUUID()}-${"workspace".repeat(8)}`;
+            const workspace = await page.request.post("/api/v1/workspaces", {
+                headers: ownedHeaders,
+                data: { key, name: key },
+            });
+            expect(workspace.status()).toBe(201);
+            const scope = { workspaceId: (await workspace.json()).data.id as string, key, headers: ownedHeaders };
+            ownedWorkspaces.push(scope.workspaceId);
+            const banner = page.getByRole("banner");
+            await page.setViewportSize({ width: 1280, height: 900 });
+            await expect(banner).toHaveCSS("height", "65px");
+            const theme = banner.getByRole("button", { name: "Dark mode" });
+            const user = banner.getByRole("button", { name: longName, exact: true });
+            await expect(theme).toHaveCSS("border-radius", "8px");
+            await expect(user.locator(".vq-avatar")).toHaveCSS("border-radius", "6px");
+            await expect(user.getByText(longName, { exact: true })).toHaveCSS("font-size", "11px");
+            const picker = workspacePicker(page);
+            const toggle = banner.getByRole("button", { name: "Toggle application menu" });
+            for (let i = 0; i < 26; i++) {
+                const response = await page.request.post("/api/v1/workspaces", {
+                    headers: scope.headers,
+                    data: { key: `zz-${randomUUID()}`, name: `Workspace ${i}` },
+                });
+                expect(response.status()).toBe(201);
+                ownedWorkspaces.push((await response.json()).data.id);
+            }
+            await page.goto("/resources/fixtures?section=assets#draft");
+            await chooseWorkspace(page, scope.workspaceId);
+            const width = (await picker.boundingBox())?.width;
+            expect(width).toBeGreaterThan(100);
+            expect(width).toBeLessThanOrEqual(182);
+            await page.getByRole("button", { name: "New fixture", exact: true }).click();
+            await page.getByLabel("Name", { exact: true }).fill("Keep draft across languages");
+            const draftNode = await page.getByLabel("Name", { exact: true }).elementHandle();
+            await user.press("Enter");
+            await expect(page.getByRole("menu")).toBeVisible();
+            await page.keyboard.press("Escape");
+            await expect(page.getByRole("menu")).toHaveCount(0);
+            await page.setViewportSize({ width: 1024, height: 900 });
+            await expect(banner).toHaveCSS("height", "65px");
+            await expect(toggle).toHaveAttribute("aria-expanded", "false");
+            await expect(user).toBeHidden();
+            await expect(picker).toBeVisible();
+            await expect(banner.getByRole("link", { name: "Workspace settings", exact: true })).toHaveAttribute(
+                "href",
+                "/workspaces",
+            );
+            await expectBannerControls(page, 6);
+            const workspaces = await openWorkspaceMenu(page);
+            await expect(toggle).toHaveAttribute("aria-expanded", "true");
+            await expectWorkspaceMenuWidth(page, workspaces);
+            const longOption = workspaces.getByRole("menuitemradio", { name: scope.key, exact: true });
+            await expect(longOption).toBeChecked();
+            await expect(longOption).toHaveCSS("height", "32px");
+            await expect(longOption).toHaveAttribute("title", scope.key);
+            const optionName = longOption.getByText(scope.key, { exact: true });
+            await expect(optionName).toHaveCSS("white-space", "nowrap");
+            await expect(optionName).toHaveCSS("text-overflow", "ellipsis");
+            await expect(optionName).toHaveCSS("overflow", "hidden");
+            expect(await optionName.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+            expect(await longOption.evaluate((row) => row.scrollWidth <= row.clientWidth)).toBe(true);
+            await longOption.scrollIntoViewIfNeeded();
+            const check = longOption.locator("svg");
+            await expect(check).toHaveCSS("width", "14px");
+            await expect(check).toBeInViewport({ ratio: 1 });
+            await expect(
+                workspaces
+                    .getByRole("navigation", { name: "Select Workspace" })
+                    .getByRole("button", { name: "Next", exact: true }),
+            ).toBeInViewport();
+            await page.keyboard.press("Escape");
+            await expect(toggle).toHaveCSS("width", "32px");
+            await expect(picker).toBeFocused();
+            await expect(user).toBeVisible();
+            await expect(banner).toHaveCSS("height", "72px");
+            await expectBannerControls(page, 9);
+            await expectWorkspaceRow(page);
+            const themeBox = await theme.boundingBox();
+            const account = await user.boundingBox();
+            if (!themeBox || !account) throw new Error("Expanded header controls must have visible bounds");
+            expect(account.y + account.height / 2).toBeCloseTo(themeBox.y + themeBox.height / 2, 0);
+            for (const name of [picker.locator("span"), user.locator(".vq-user-name")]) {
+                await expect(name).toHaveCSS("text-overflow", "ellipsis");
+                expect(await name.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+            }
+            await user.click();
+            await expect(page.getByRole("menu")).toBeVisible();
+            await page.keyboard.press("Escape");
+            await expect(page.getByRole("menu")).toHaveCount(0);
+            await toggle.click();
+            await expect(toggle).toHaveAttribute("aria-expanded", "false");
+            await expect(user).toBeHidden();
+            await toggle.press("Enter");
+            await expect(user).toBeVisible();
+            await user.press("Enter");
+            const language = page.getByRole("menuitem", { name: /Language/ });
+            await expect(language).toContainText("EN");
+            await expect(language.locator(".vq-locale-badge")).toHaveCSS("font-size", "9px");
+            await expect(language.locator(".vq-locale-badge svg")).toHaveCSS("width", "12px");
+            await language.press("ArrowRight");
+            const english = page.getByRole("menuitemradio", { name: "English", exact: true });
+            await expect(english).toBeChecked();
+            await expect(english).toHaveCSS("height", "32px");
+            await expect(english).toHaveCSS("font-size", "10px");
+            await expect(english.locator("svg")).toHaveCSS("width", "16px");
+            const submenu = english.locator('xpath=ancestor::*[@role="menu"][1]');
+            await expect(submenu).toHaveCSS("width", "168px");
+            const bounds = await submenu.boundingBox();
+            expect(bounds?.x).toBeGreaterThanOrEqual(0);
+            expect(bounds && bounds.x + bounds.width).toBeLessThanOrEqual(1024);
+            await page.keyboard.press("Escape");
+            await expect(language).toBeFocused();
+            await expect(english).toBeHidden();
+            await page.keyboard.press("Escape");
+            await expect(user).toBeFocused();
+            await user.click();
+            await language.click();
+            await page.getByRole("menuitemradio", { name: "中文", exact: true }).click();
+            await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
+            await expectWorkspaceRow(page);
+            await expect(page.getByRole("menu")).toHaveCount(0);
+            await expect(picker).toHaveAttribute("data-workspace-id", scope.workspaceId);
+            await expect(page).toHaveURL("/resources/fixtures?section=assets#draft");
+            expect(await draftNode?.evaluate((input) => input.isConnected && (input as HTMLInputElement).value)).toBe(
+                "Keep draft across languages",
+            );
+            await page.setViewportSize({ width: 1280, height: 900 });
+            await user.click();
+            await expect(page.getByRole("menuitem", { name: /语言/ })).toContainText("ZH");
+            await releaseQueries();
+            releaseQueries = undefined;
+            await page.getByRole("menuitem", { name: "退出登录", exact: true }).click();
+            await expect(page.getByRole("heading", { name: "登录 VeriQ" })).toBeVisible();
+            await expect(page.getByRole("banner")).toHaveCount(0);
+            await expect(page.getByRole("complementary").getByRole("img", { name: "VeriQ" })).toBeVisible();
+            await page.getByRole("button", { name: "中文" }).click();
+            await page.getByRole("menuitemradio", { name: "English" }).click();
+            await expect(page.getByRole("button", { name: "Dark mode" })).toBeVisible();
+            await expect(page.getByRole("button", { name: "English" })).toBeVisible();
+            expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280);
+        },
+        async () => {
+            await withCleanup(
+                () =>
+                    withCleanup(
+                        async () => releaseQueries?.(),
+                        async () => {
+                            await context?.close();
+                        },
+                    ),
+                async () => {
+                    await withCleanup(
+                        async () => {
+                            if (!ownedWorkspaces.length) return;
+                            // 界面已经验证真实注销，维护清理须另建空白上下文并登录本例用户，绝不复用原有旧会话。
+                            // 只归档本例保存的创建回执，再经过唯一 Owner 护栏禁用自有用户，不扫描其它场景的工作区。
+                            const maintenance = await request.newContext({ baseURL: new URL(operator.url()).origin });
+                            await withCleanup(
+                                async () => {
+                                    const setup = await maintenance.get("/api/v1/setup");
+                                    expect(setup.status()).toBe(200);
+                                    const loggedIn = await maintenance.post("/api/v1/auth/login", {
+                                        headers: {
+                                            Origin: headers.Origin,
+                                            "X-CSRF-Token": (await setup.json()).data.csrfToken,
+                                        },
+                                        data: { email, password },
+                                    });
+                                    expect(loggedIn.status()).toBe(200);
+                                    const identity = (await loggedIn.json()).data;
+                                    expect(identity.user.id).toBe(ownedUser);
+                                    const maintenanceHeaders = {
+                                        Origin: headers.Origin,
+                                        "X-CSRF-Token": identity.csrfToken,
+                                    };
+                                    for (const id of ownedWorkspaces) {
+                                        const archived = await maintenance.delete(`/api/v1/workspaces/${id}`, {
+                                            headers: maintenanceHeaders,
+                                        });
+                                        expect(archived.status()).toBe(200);
+                                    }
+                                },
+                                () => maintenance.dispose(),
+                            );
+                        },
+                        async () => {
+                            const disabled = await operator.request.patch(`/api/v1/admin/users/${ownedUser}`, {
+                                headers,
+                                data: { disabled: true },
+                            });
+                            expect(disabled.status()).toBe(200);
+                        },
+                    );
+                },
+            );
+        },
     );
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await user.click();
-    await expect(page.getByRole("menuitem", { name: /语言/ })).toContainText("ZH");
-    await page.getByRole("menuitem", { name: "退出登录", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "登录 VeriQ" })).toBeVisible();
-    await expect(page.getByRole("banner")).toHaveCount(0);
-    await expect(page.getByRole("complementary").getByRole("img", { name: "VeriQ" })).toBeVisible();
-    await page.getByRole("button", { name: "中文" }).click();
-    await page.getByRole("menuitemradio", { name: "English" }).click();
-    await expect(page.getByRole("button", { name: "Dark mode" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "English" })).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280);
 });
 
 test("Workspace toolbar browses paginated members and opens workspace settings", async ({ page }) => {

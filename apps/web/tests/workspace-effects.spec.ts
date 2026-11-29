@@ -1,4 +1,4 @@
-import { acknowledgeOperation, origin as testOrigin } from "./editor-fixture";
+import { test, acknowledgeOperation, origin as testOrigin } from "./editor-fixture";
 /**
  * VeriQ 的作用域测试直接挂载产品 Provider 与真实 QueryClient，并以已提交信号、订阅关闭及查询取消为观察依据；页面测试仅
  * 延迟真实服务器响应，不构造资源或替换权限数据。
@@ -14,7 +14,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { test, expect, request, type Request } from "@playwright/test";
+import { expect, request, type Request } from "@playwright/test";
 import { withCleanup } from "./support/case-profile-cleanup";
 
 /**
@@ -53,7 +53,7 @@ declare global {
 
 test("actual Provider preserves scopes and releases the latest committed scope", async ({ page }) => {
     await page.goto("/");
-    await expect(page.locator("header")).toBeVisible();
+    await expect(page.getByRole("main")).toBeVisible();
     await page.goto("/@fs" + fileURLToPath(new URL("../package.json", import.meta.url)));
     const result = await page.evaluate(async () => {
         const refreshPath = "/@react-refresh";
@@ -573,7 +573,11 @@ test("three GUI routes retain manual selection across real directory refetch", a
                         await markPhase(`${entry.link}:select Alpha`);
                         await ownedPicker.click();
                         await workspaceOption(page, alpha).click();
-                        if (entry.link === "Runtimes" || entry.link === "Plans") await expect(input).toHaveValue("");
+                        if (entry.link === "Workspaces") {
+                            await renameButton.click();
+                            await expect(input).toHaveValue("W2B Alpha");
+                            await rename.getByRole("button", { name: "Cancel", exact: true }).click();
+                        } else await expect(input).toHaveValue("");
                     },
                     async () => {
                         await withCleanup(

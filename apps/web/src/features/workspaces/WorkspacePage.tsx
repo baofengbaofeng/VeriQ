@@ -105,7 +105,14 @@ export function WorkspacePage({ capability }: { capability?: WorkspaceCapability
         );
     }
     return (
-        <Panel title={workspace ? `${tx("Workspaces")}: ${workspace.name}` : tx("Workspaces")}>
+        <Panel
+            title={workspace ? `${tx("Workspaces")}: ${workspace.name}` : tx("Workspaces")}
+            action={
+                <Button ref={sampleTrigger} size="regular" onClick={() => setSampleOpen(true)}>
+                    {tx("Import sample workspace")}
+                </Button>
+            }
+        >
             <p>{tx("One project is one Workspace. Membership controls access to its resources.")}</p>
             <WorkspaceStatus />
             {sampleOpen && (

@@ -9,6 +9,12 @@
     margin-block-start: 1rem;
 }
 
+.vq-agent-thread-actions {
+    display: flex;
+    flex-shrink: 0;
+    justify-content: flex-end;
+}
+
 .vq-agent-model,
 .vq-agent-sessions,
 .vq-agent-thread {
@@ -282,8 +288,11 @@
     align-items: center;
     gap: 0.65rem;
 }
+/*
+ * 附件说明在输入框底部独占完整宽度，避免窄抽屉中被右侧操作挤成细长文本列而遮住最新一轮对话消息。
+ */
 .vq-agent-composer-attachments {
-    min-inline-size: 0;
+    display: contents;
 }
 .vq-agent-composer-actions {
     grid-column: 2;
@@ -358,6 +367,8 @@
     color: var(--vq-brand);
 }
 .vq-agent-composer .vq-agent-attachment-help {
+    grid-column: 1 / -1;
+    grid-row: 2;
     margin: 0;
     font-size: 10px;
     color: var(--vq-muted);

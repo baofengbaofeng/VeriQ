@@ -27,6 +27,7 @@ async def test_reset_migration_refuses_active_cooldown_but_allows_old_history(si
     config = Config()
     config.set_main_option("script_location", str(Path(migrate.__file__).parent / "migrations"))
     head = ScriptDirectory.from_config(config).get_current_head()
+    table = "veriq_user_tokens"
     async with db.engine.connect() as connection:
 
         def downgrade(sync):
@@ -40,8 +41,7 @@ async def test_reset_migration_refuses_active_cooldown_but_allows_old_history(si
             await connection.execute(text("SELECT version_num FROM veriq_alembic_version"))
         ).scalar() == head
         assert await connection.run_sync(
-            lambda sync: "issued_at"
-            in {column["name"] for column in inspect(sync).get_columns("veriq_user_tokens")}
+            lambda s: "issued_at" in {c["name"] for c in inspect(s).get_columns(table)}
         )
         await connection.rollback()
     async with db.sessions.begin() as session:
@@ -56,8 +56,7 @@ async def test_reset_migration_refuses_active_cooldown_but_allows_old_history(si
         try:
             await connection.run_sync(downgrade)
             assert await connection.run_sync(
-                lambda sync: "issued_at"
-                not in {column["name"] for column in inspect(sync).get_columns("veriq_user_tokens")}
+                lambda s: "issued_at" not in {c["name"] for c in inspect(s).get_columns(table)}
             )
         finally:
 

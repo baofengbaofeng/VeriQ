@@ -339,15 +339,35 @@ async def test_inspection_csrf_token_scope_and_unsupported_methods(site):
     assert d["deviceCode"] not in r.text
     denied = await c.post(inspect_path, json=body, headers={"X-CSRF-Token": ""})
     assert (denied.status_code, denied.json()["code"]) == (403, "CSRF_FORBIDDEN")
+    await new_member(c, ws, role="VIEWER")
+    async with client(c, "member@example.com") as viewer:
+        denied = await viewer.post(
+            f"/api/v1/runtime-enrollments/{d['id']}/approve",
+            json={
+                "userCode": d["userCode"],
+                "workspaceId": ws,
+                "private": True,
+                "sharedWithUserIds": [],
+            },
+        )
+        assert denied.status_code == 403 and denied.json()["code"] == "WORKSPACE_FORBIDDEN"
     credential = await enroll(c, ws)
     headers = {"Authorization": "Bearer " + credential["deviceToken"]}
+    mixed = await c.post(
+        "/api/v1/runtime-enrollments/inspect", json={"userCode": d["userCode"]}, headers=headers
+    )
+    assert mixed.status_code == 401 and mixed.json()["code"] == "EMPLOYEE_SESSION_REQUIRED"
     # 用同一设备令牌访问 Web 管理接口和内部 Runtime 接口，验证设备身份只能认证后者，登出后该令牌随即失效。
     import httpx
 
     async with httpx.AsyncClient(base_url=c.base_url, headers=headers) as native:
         assert (await native.get(f"/api/v1/workspaces/{ws}/runtimes")).status_code == 401
-        denied = await native.post(inspect_path, json=body)
-        assert (denied.status_code, denied.json()["code"]) == (401, "EMPLOYEE_SESSION_REQUIRED")
+        inspected = await native.post(
+            "/api/v1/runtime-enrollments/inspect", json={"userCode": d["userCode"]}
+        )
+        assert (
+            inspected.status_code == 401 and inspected.json()["code"] == "EMPLOYEE_SESSION_REQUIRED"
+        )
         assert (await native.get("/internal/v1/runtime")).status_code == 200
         assert (await native.post("/internal/v1/runtime", json={})).status_code == 405
         assert (await native.get("/internal/v1/runtime/token/rotate")).status_code == 405

@@ -34,13 +34,47 @@ test.beforeAll(async ({ request }) => {
         expect(response.status()).toBe(201);
     }
     model = createServer(async (request, response) => {
-        for await (const _chunk of request) {
-            // 清空协议请求体后才发布模型响应，让测试可以确定调用已经到达实际服务端网关，未截断输入。
-        }
+        const chunks: Buffer[] = [];
+        for await (const chunk of request) chunks.push(Buffer.from(chunk));
+        const body = JSON.parse(Buffer.concat(chunks).toString()) as {
+            stream?: boolean;
+            messages: { role: string }[];
+        };
         modelCalls++;
         if (hold) {
             hold.entered();
             await hold.released;
+        }
+        // 模型夹具跟随当前网关协商真实流式事件，非流式标题仍返回完整响应，不能把错误的协议当作业务验证结果。
+        if (body.stream) {
+            response.setHeader("Content-Type", "text/event-stream");
+            const answer = output as { reply: string; proposal?: unknown };
+            const preview = answer.proposal && body.messages.at(-1)?.role !== "tool";
+            const delta = preview
+                ? {
+                      tool_calls: [
+                          {
+                              index: 0,
+                              id: "conversation-preview",
+                              type: "function",
+                              function: {
+                                  name: "prepare_execution_action_v1",
+                                  arguments: JSON.stringify({ proposal: answer.proposal }),
+                              },
+                          },
+                      ],
+                  }
+                : { content: answer.reply };
+            const event = {
+                id: "conversation-emulator",
+                object: "chat.completion.chunk",
+                created: 0,
+                model: "emulator",
+                choices: [{ index: 0, delta, finish_reason: preview ? "tool_calls" : "stop" }],
+                usage: { prompt_tokens: 40, completion_tokens: 20, total_tokens: 60 },
+            };
+            response.end(`data: ${JSON.stringify(event)}\n\ndata: [DONE]\n\n`);
+            return;
         }
         response.setHeader("Content-Type", "application/json");
         response.end(
@@ -161,7 +195,7 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
     };
     await newAgentSession(page, "Smoke history");
     output = { reply: "Payment is outside this smoke plan.", proposal: { type: "SAVE_PLAN", plan } };
-    await page.getByLabel("Message").fill("Plan the reader smoke coverage");
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill("Plan the reader smoke coverage");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(page.getByText("Payment is outside this smoke plan.")).toBeVisible();
     await expect(page.getByRole("region", { name: "Plan preview" })).toContainText("Conversation smoke");
@@ -178,7 +212,7 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
             plan: { revision: saved.revision, name: "Revised smoke" },
         },
     };
-    await page.getByLabel("Message").fill("Rename the saved plan");
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill("Rename the saved plan");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(page.getByRole("region", { name: "Plan preview" }).last()).toContainText("Revised smoke");
     await expect(page.getByRole("region", { name: "Plan preview" }).last()).toContainText("Conversation smoke");
@@ -186,7 +220,7 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
         reply: "Run the smoke plan once.",
         proposal: { type: "TRIGGER_PLAN", planId: saved.id, planRevision: saved.revision },
     };
-    await page.getByLabel("Message").fill("Execute the saved reader smoke plan now");
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill("Execute the saved reader smoke plan now");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(page.getByRole("button", { name: "Confirm run saved plan" })).toBeVisible();
     const lastIntent = "**/agent/sessions/*/turns";
@@ -204,7 +238,7 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
         expect(lostTurn.receipt).toMatchObject({ decision: "ENQUEUED" });
         await route.abort();
     });
-    await page.getByLabel("Message").fill("confirm run");
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill("confirm run");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await acknowledgeOperation(page, "Unable to complete the request. Try again.", "failed");
     const sessionList = await page.request.get(`${base}/agent/sessions`);
@@ -239,7 +273,7 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
     const replay = page.waitForResponse(
         (response) => response.url().endsWith("/turns") && response.request().method() === "POST",
     );
-    await page.getByLabel("Message").fill("confirm run");
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill("confirm run");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     const repeated = await replay;
     expect(repeated.status(), await repeated.text()).toBe(200);
@@ -284,16 +318,19 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
     await page.getByRole("menuitem", { name: "Archive conversation", exact: true }).click();
     await selectAgentSession(page, "Smoke history");
     await expect(page.getByRole("link", { name: "Open full report" })).toBeVisible();
-    await expect(page.getByLabel("Message")).toHaveCount(0);
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveCount(0);
     await page.getByRole("link", { name: "Open full report" }).click();
     await expect(page.getByRole("region", { name: "Run report" })).toContainText("CANCELLED");
 
     await page.goto(`/execution-plans?workspaceId=${scope.workspaceId}&planId=${saved.id}`);
-    const entry = page.getByRole("region", { name: plan.name }).getByRole("link", { name: "Discuss with Test Agent" });
+    const planRow = page
+        .getByRole("row")
+        .filter({ has: page.getByRole("rowheader", { name: plan.name, exact: true }) });
+    const entry = planRow.getByRole("link", { name: "Discuss with Test Agent", exact: true });
     await expect(entry).toHaveAttribute("href", `/agent?workspaceId=${scope.workspaceId}&planId=${saved.id}`);
     await entry.click();
     await page.getByRole("button", { name: "New conversation", exact: true }).click();
-    await expect(page.getByLabel("Message")).toHaveValue(new RegExp(saved.id));
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(new RegExp(saved.id));
     expect(modelCalls).toBe(previousCalls);
 });
 
@@ -326,7 +363,7 @@ test("a delayed model reply cannot repopulate another Workspace", async ({ page 
     output = { reply: "Private delayed reply." };
     hold = { entered: entered.resolve, released: released.promise };
     try {
-        await page.getByLabel("Message").fill("Assess this Workspace");
+        await page.getByRole("textbox", { name: "Message", exact: true }).fill("Assess this Workspace");
         await page.getByRole("button", { name: "Send", exact: true }).click();
         await entered.promise;
         await chooseWorkspace(page, secondId);
@@ -361,12 +398,12 @@ test("StrictMode preserves conversation requests and reload retries reuse the sa
     });
     expect(settings.status()).toBe(200);
     await page.goto(`/tests/agent-strict-fixture.html?workspaceId=${scope.workspaceId}`);
-    await newAgentSession(page, "Replay safe");
+    const strictSessionId = await newAgentSession(page, "Replay safe");
 
     output = { reply: "The strict workspace replied once." };
     const callsBefore = modelCalls;
     const text = "Assess this reload-safe Workspace";
-    const boundary = "**/agent/sessions/*/turns";
+    const boundary = "**/agent/sessions/*/turns/stream";
     let originalId = "";
     // 第一次 POST 已送达真实服务，浏览器只丢失响应；随后交给默认网络，避免用拦截器伪造业务重放。
     await page.route(boundary, async (route) => {
@@ -376,7 +413,7 @@ test("StrictMode preserves conversation requests and reload retries reuse the sa
         expect(response.status(), await response.text()).toBe(200);
         await route.abort();
     });
-    await page.getByLabel("Message").fill(text);
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill(text);
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await acknowledgeOperation(page, "Unable to complete the request. Try again.", "failed");
     const stored = await page.evaluate(() =>
@@ -390,26 +427,36 @@ test("StrictMode preserves conversation requests and reload retries reuse the sa
     await selectAgentSession(page, "Replay safe");
     await expect(page.getByText("The strict workspace replied once.")).toBeVisible();
     const replay = page.waitForResponse(
-        (response) => response.url().endsWith("/turns") && response.request().method() === "POST",
+        (response) => response.url().endsWith("/turns/stream") && response.request().method() === "POST",
     );
-    await page.getByLabel("Message").fill(text);
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill(text);
     await page.getByRole("button", { name: "Send", exact: true }).click();
     const repeated = await replay;
-    expect(repeated.status(), await repeated.text()).toBe(200);
+    expect(repeated.status()).toBe(200);
     expect(repeated.request().postDataJSON().requestId).toBe(originalId);
     await expect(page.getByText(text, { exact: true })).toHaveCount(1);
     expect(modelCalls).toBe(callsBefore + 1);
-    await expect(page.getByLabel("Message")).toHaveValue("");
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue("");
     const next = page.waitForResponse(
-        (response) => response.url().endsWith("/turns") && response.request().method() === "POST",
+        (response) => response.url().endsWith("/turns/stream") && response.request().method() === "POST",
     );
-    await page.getByLabel("Message").fill(text);
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill(text);
     await page.getByRole("button", { name: "Send", exact: true }).click();
     const fresh = await next;
-    expect(fresh.status(), await fresh.text()).toBe(200);
+    expect(fresh.status()).toBe(200);
     expect(fresh.request().postDataJSON().requestId).not.toBe(originalId);
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue("");
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeEnabled();
     await expect(page.getByText(text, { exact: true })).toHaveCount(2);
     expect(modelCalls).toBe(callsBefore + 2);
+    const persisted = await page.request.get(`${base}/sessions/${strictSessionId}/turns`);
+    expect(persisted.status(), await persisted.text()).toBe(200);
+    const turns = (await persisted.json()).data.items as S["AgentTurnDTO"][];
+    expect(turns.map((turn) => ({ text: turn.text, status: turn.status }))).toEqual([
+        { text, status: "COMPLETED" },
+        { text, status: "COMPLETED" },
+    ]);
+    expect(new Set(turns.map((turn) => turn.id)).size).toBe(2);
 });
 
 const memberOrigin = testOrigin;
@@ -582,12 +629,26 @@ test("R12 settles a superseded confirmation before the same phrase can confirm t
     const phrase = "confirm run";
 
     // 真实轮次响应同时提供新提议标识和提交正文，对旧窗口只观察网络请求，所有确认都经过人工点击入口。
-    async function send(view: Page) {
+    async function send(view: Page, streaming = false) {
+        const target = streaming ? `${endpoint}/stream` : endpoint;
         const posted = view.waitForResponse(
-            (response) => new URL(response.url()).pathname === endpoint && response.request().method() === "POST",
+            (response) => new URL(response.url()).pathname === target && response.request().method() === "POST",
         );
         await view.getByRole("button", { name: "Send", exact: true }).click();
         return posted;
+    }
+
+    // 流式正文由真实组件消费，待完成后读取同一员工授权的持久历史，避免把 SSE 当成普通 JSON 或依赖浏览器保留响应正文。
+    async function submittedTurn(view: Page, response: BrowserResponse) {
+        expect(response.status()).toBe(200);
+        await expect(view.getByRole("textbox", { name: "Message", exact: true })).toHaveValue("");
+        await expect(view.getByRole("textbox", { name: "Message", exact: true })).toBeEnabled();
+        const history = await view.request.get(endpoint);
+        expect(history.status(), await history.text()).toBe(200);
+        const turns = (await history.json()).data.items as S["AgentTurnDTO"][];
+        const turn = turns.find((item) => item.text === response.request().postDataJSON().text);
+        expect(turn?.status).toBe("COMPLETED");
+        return turn!;
     }
 
     output = {
@@ -602,13 +663,12 @@ test("R12 settles a superseded confirmation before the same phrase can confirm t
         const data = (await response.json()).data as S["AgentTurnDTOPageEnvelope"]["data"];
         return data.items.some((turn) => turn.text === originalText);
     });
-    await page.getByLabel("Message").fill(originalText);
-    const proposed = await send(page);
-    expect(proposed.status(), await proposed.text()).toBe(200);
-    const first = (await proposed.json()).data as S["AgentTurnDTO"];
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill(originalText);
+    const proposed = await send(page, true);
+    const first = await submittedTurn(page, proposed);
     await expect(page.getByText("Review the original run proposal.")).toBeVisible();
     await cached;
-    await page.getByLabel("Message").fill(phrase);
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill(phrase);
 
     const releaseHistory = Promise.withResolvers<void>();
     const other = await browser.newContext({
@@ -624,10 +684,9 @@ test("R12 settles a superseded confirmation before the same phrase can confirm t
             reply: "Review the replacement run proposal.",
             proposal: { type: "TRIGGER_PLAN", planId: nextPlan.id, planRevision: nextPlan.revision },
         };
-        await second.getByLabel("Message").fill("Propose the replacement saved plan");
-        const superseding = await send(second);
-        expect(superseding.status(), await superseding.text()).toBe(200);
-        const newer = (await superseding.json()).data as S["AgentTurnDTO"];
+        await second.getByRole("textbox", { name: "Message", exact: true }).fill("Propose the replacement saved plan");
+        const superseding = await send(second, true);
+        const newer = await submittedTurn(second, superseding);
         expect(newer.id).not.toBe(first.id);
         await expect(second.getByText("Review the replacement run proposal.")).toBeVisible();
         await expect(page.getByText("Review the replacement run proposal.")).toHaveCount(0);
@@ -668,7 +727,7 @@ test("R12 settles a superseded confirmation before the same phrase can confirm t
         const rejection = (await rejected.json()) as S["ErrorEnvelope"];
         expect(rejection.code).toBe("AGENT_PROPOSAL_SUPERSEDED");
         await acknowledgeOperation(page, rejection.code, "failed");
-        await expect(page.getByLabel("Message")).toHaveValue(phrase);
+        await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(phrase);
         await firstRefresh.promise;
         await selectAgentSession(page, away);
         await expectSelectedSession(page, away);
@@ -677,7 +736,7 @@ test("R12 settles a superseded confirmation before the same phrase can confirm t
         await reopenedRefresh.promise;
         await expect(page.getByText("Review the original run proposal.")).toBeVisible();
         await expect(page.getByText("Review the replacement run proposal.")).toHaveCount(0);
-        await page.getByLabel("Message").fill(phrase);
+        await page.getByRole("textbox", { name: "Message", exact: true }).fill(phrase);
         const beforeReview = {
             textEnabled: await page.getByRole("button", { name: "Send", exact: true }).isEnabled(),
             quickEnabled: await page.getByRole("button", { name: "Confirm run saved plan", disabled: false }).count(),
@@ -698,7 +757,7 @@ test("R12 settles a superseded confirmation before the same phrase can confirm t
         const beforeRuns = await page.request.get(`${workspace}/runs`);
         expect(beforeRuns.status(), await beforeRuns.text()).toBe(200);
         expect((await beforeRuns.json()).data.items).toHaveLength(0);
-        await expect(page.getByLabel("Message")).toHaveValue(phrase);
+        await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(phrase);
 
         const accepted = await send(page);
         const attempted = accepted.request().postDataJSON() as S["AgentTurnSubmit"];
@@ -844,24 +903,31 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         await refresh.click();
         await expect(view.getByRole("alert")).toHaveCount(0);
 
+        await expect(message).toBeEnabled();
+        const readableHistory = await member.request.get(historyPath);
+        expect(readableHistory.status(), await readableHistory.text()).toBe(200);
+        const priorTurns = (await readableHistory.json()).data.items.map((turn: S["AgentTurnDTO"]) => turn.id);
         await membership("VIEWER", "ACTIVE");
         const afterWriteDetail = view.waitForResponse(
             (response) => response.url().endsWith(detailPath) && response.request().method() === "GET",
         );
         const afterWriteHistory = view.waitForResponse(
-            (response) => response.url().endsWith(historyPath) && response.request().method() === "GET",
+            (response) => new URL(response.url()).pathname === historyPath && response.request().method() === "GET",
         );
         const forbiddenWrite = view.waitForResponse(
-            (response) => response.url().endsWith(historyPath) && response.request().method() === "POST",
+            (response) => response.url().endsWith(`${historyPath}/stream`) && response.request().method() === "POST",
         );
         await message.fill("This member can still read but cannot write");
         await send.click();
         const refused = await forbiddenWrite;
-        expect(refused.status(), await refused.text()).toBe(403);
-        expect((await refused.json()).code).toBe("WORKSPACE_FORBIDDEN");
+        expect(refused.status()).toBe(200);
+        expect(refused.headers()["content-type"]).toContain("text/event-stream");
+        expect(await refused.text()).toBe('event: error\ndata: {"code": "WORKSPACE_FORBIDDEN"}\n\n');
         expect((await afterWriteDetail).status()).toBe(200);
-        expect((await afterWriteHistory).status()).toBe(200);
-        await expect(view.getByRole("alert")).toHaveText("WORKSPACE_FORBIDDEN");
+        const stillReadable = await afterWriteHistory;
+        expect(stillReadable.status()).toBe(200);
+        expect((await stillReadable.json()).data.items.map((turn: S["AgentTurnDTO"]) => turn.id)).toEqual(priorTurns);
+        await acknowledgeOperation(view, "WORKSPACE_FORBIDDEN", "failed");
         await expect(view.getByText(reply, { exact: true })).toBeVisible();
         await membership("EDITOR", "ACTIVE");
 
@@ -924,7 +990,7 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         // 暂停浏览器正在消费的真实报告流，使本轮明确由历史读取交付拒绝，流只能经视图取消信号解除门控。
         await view.evaluate(() => window.dispatchEvent(new Event("pauseAgentReportRead")));
         const denied = view.waitForResponse(
-            (response) => response.url().endsWith(historyPath) && response.status() === 403,
+            (response) => new URL(response.url()).pathname === historyPath && response.status() === 403,
         );
         await membership("EDITOR", "DISABLED");
         releaseHistory.resolve();
@@ -987,7 +1053,7 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
             await route.fulfill({ response });
         });
         const newHistory = view.waitForResponse(
-            (response) => response.url().endsWith(historyPath) && response.request().method() === "GET",
+            (response) => new URL(response.url()).pathname === historyPath && response.request().method() === "GET",
         );
         await selectAgentSession(view, title);
         try {
@@ -1006,7 +1072,7 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         expect(await record()).toEqual(stored);
 
         const replay = view.waitForResponse(
-            (response) => response.url().endsWith(historyPath) && response.request().method() === "POST",
+            (response) => new URL(response.url()).pathname === historyPath && response.request().method() === "POST",
         );
         await message.fill("confirm plan");
         await send.click();
@@ -1138,28 +1204,35 @@ test("R15 fix1 keeps a private session retry within its original filter", async 
         await expect(view.getByText(retainedReply, { exact: true })).toBeVisible();
         await expect(listEntry(removed)).toHaveCount(0);
 
-        // 活动列表重取与第一次归档读取各持有真实响应，必须先完成旧筛选的恢复，再放行归档首读。
+        // 恢复探针只确认两类会话仍可读，不得把未筛选结果写入当前列表；旧探针完成后仍须按当前筛选重新取页。
         const activeList = Promise.withResolvers<void>();
         const archiveList = Promise.withResolvers<void>();
+        const activeReleased = Promise.withResolvers<void>();
         const releaseActive = Promise.withResolvers<void>();
         const releaseArchive = Promise.withResolvers<void>();
+        let filteredArchiveReads = 0;
         await view.route(
             (url) => url.pathname === `${workspace}/agent/sessions`,
             async (route) => {
-                const isArchive = new URL(route.request().url()).searchParams.get("archived") === "true";
+                const query = new URL(route.request().url()).searchParams;
+                const isArchive = query.get("archived") === "true";
                 const response = await route.fetch();
                 expect(response.status(), await response.text()).toBe(200);
                 if (isArchive) {
                     expect(
                         (await response.json()).data.items.map((item: S["AgentSessionDTO"]) => item.title),
                     ).toContain(archived);
-                    if (new URL(route.request().url()).searchParams.get("search") === archived) archiveList.resolve();
-                    await releaseArchive.promise;
+                    if (query.get("q") === archived) {
+                        filteredArchiveReads++;
+                        archiveList.resolve();
+                        await releaseArchive.promise;
+                    }
                 } else {
                     activeList.resolve();
                     await releaseActive.promise;
                 }
                 await route.fulfill({ response });
+                if (!isArchive && !query.get("q")) activeReleased.resolve();
             },
         );
         try {
@@ -1167,11 +1240,19 @@ test("R15 fix1 keeps a private session retry within its original filter", async 
             await activeList.promise;
             await view.getByRole("searchbox", { name: "Search conversations" }).fill(archived);
             await archiveList.promise;
+            const beforeRecovery = filteredArchiveReads;
             releaseActive.resolve();
-            await expect(view.getByRole("alert")).toHaveCount(0);
+            await activeReleased.promise;
+            await expect.poll(() => filteredArchiveReads).toBeGreaterThan(beforeRecovery);
+            await expect(listEntry(retained)).toHaveCount(0);
+            await expect(listEntry(removed)).toHaveCount(0);
             await expect(listEntry(archived)).toHaveCount(0);
             releaseArchive.resolve();
             await expect(listEntry(archived)).toBeVisible();
+            await expect(view.getByRole("alert")).toHaveCount(0);
+            await expect(view.getByRole("searchbox", { name: "Search conversations" })).toHaveValue(archived);
+            await expect(listEntry(retained)).toHaveCount(0);
+            await expect(listEntry(removed)).toHaveCount(0);
         } finally {
             releaseActive.resolve();
             releaseArchive.resolve();
@@ -1316,10 +1397,19 @@ for (const status of ["ACTIVE", "DISABLED"] as const) {
             await expect.poll(() => writes.map((response) => response.status())).toEqual([403]);
             expect((await writes[0].json()).code).toBe("WORKSPACE_FORBIDDEN");
             await acknowledgeOperation(view, "WORKSPACE_FORBIDDEN", "failed");
+            // 共享观察者撤权会回收缓存并触发头部重读，每一次都必须核对当前权限，不能用固定请求次数代替授权验证。
             await expect
-                .poll(() => checks.map((response) => response.status()))
-                .toEqual([status === "ACTIVE" ? 200 : 403]);
+                .poll(
+                    () =>
+                        checks.length > 0 &&
+                        checks.every((response) => response.status() === (status === "ACTIVE" ? 200 : 403)),
+                )
+                .toBe(true);
             if (status === "ACTIVE") {
+                await view
+                    .getByRole("dialog", { name: "Model settings", exact: true })
+                    .getByRole("button", { name: "Close", exact: true })
+                    .click();
                 await expect(view.getByText(reply)).toBeVisible();
                 await expect(sessionEntry(view, title)).toBeVisible();
             } else {
@@ -1328,6 +1418,32 @@ for (const status of ["ACTIVE", "DISABLED"] as const) {
                 await expect(view.getByText(reply)).toHaveCount(0);
                 await expect(sessionEntry(view, title)).toHaveCount(0);
                 await expect(save).toHaveCount(0);
+
+                // 恢复管理员后仍由原工作区重试重新取得真实读取许可，旧拒绝和未保存草稿不能覆盖新代会话及设置。
+                await membership("ADMIN", "ACTIVE");
+                const recoveredSettings = view.waitForResponse(
+                    (response) =>
+                        response.url().endsWith(settingsPath) &&
+                        response.request().method() === "GET" &&
+                        response.status() === 200,
+                );
+                await view.getByRole("button", { name: "Retry", exact: true }).click();
+                const reloadedSettings = (await (await recoveredSettings).json()).data as S["AgentSettingsDTO"];
+                expect(reloadedSettings.defaultProviderId).not.toBeNull();
+                await expect(sessionEntry(view, title)).toBeVisible();
+                await selectAgentSession(view, title);
+                await expect(view.getByText(reply, { exact: true })).toBeVisible();
+                const controls = view.getByRole("button", { name: "Model settings", exact: true });
+                await expect(controls).toBeEnabled();
+                await controls.click();
+                const restoredDialog = view.getByRole("dialog", { name: "Model settings", exact: true });
+                await expect(
+                    restoredDialog.getByRole("combobox", { name: "Workspace default provider", exact: true }),
+                ).toContainText("Conversation emulator");
+                await expect(
+                    restoredDialog.getByRole("button", { name: "Save model settings", exact: true }),
+                ).toBeDisabled();
+                await restoredDialog.getByRole("button", { name: "Close", exact: true }).click();
             }
             expect(writes).toHaveLength(1);
         } finally {

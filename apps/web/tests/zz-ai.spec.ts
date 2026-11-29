@@ -1,3 +1,4 @@
+import { test } from "./editor-fixture";
 import {
     chooseLanguage,
     chooseListFilter,
@@ -7,7 +8,7 @@ import {
     workspaceOption,
     workspacePicker,
 } from "./support/console-controls";
-import { test, expect, type Page, type Response } from "@playwright/test";
+import { expect, type Page, type Response } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import type { PlatformComponents } from "@veriq/contracts";
 import { acknowledgeOperation, editorScope, selectResourceOption } from "./editor-fixture";

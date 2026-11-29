@@ -3,8 +3,8 @@
  */
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { expect, test, type Page } from "@playwright/test";
-import { acknowledgeOperation, editorScope } from "../editor-fixture";
+import { expect, type Page } from "@playwright/test";
+import { test, acknowledgeOperation, editorScope } from "../editor-fixture";
 import { chooseLanguage } from "../support/console-controls";
 import { installed } from "../support/install-console";
 
@@ -127,8 +127,10 @@ test("user creation and changes are acknowledged from the directory", async ({ p
         (response) => response.request().method() === "POST" && response.url().endsWith("/api/v1/admin/users"),
     );
     await submit.click();
-    expect((await conflict).status()).toBe(409);
-    await acknowledgeOperation(page, "Account already exists", "failed");
+    const conflictResponse = await conflict;
+    expect(conflictResponse.status()).toBe(409);
+    expect((await conflictResponse.json()).code).toBe("CONFLICT");
+    await acknowledgeOperation(page, "Request conflicts with existing data", "failed");
     await expect(emailField).toHaveValue(duplicate);
     await emailField.fill(email);
     await submit.click();

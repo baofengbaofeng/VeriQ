@@ -1,5 +1,5 @@
-"""执行计划与服务令牌契约测试覆盖有效范围和用途混合等负样本，并核对历史查询与 AI 员工认证的公开声明。
-测试通过 JSON Schema 校验公开边界。
+"""执行计划与服务令牌契约测试同时覆盖有效全量范围和用途混合等负样本，并核对历史查询及 AI 的真实员工认证声明；
+测试只验证公开边界，不以源文本比较代替实际 JSON Schema 校验。
 """
 
 from uuid import uuid4
@@ -83,8 +83,8 @@ def test_plan_overlap_matches_binding_scheduler_semantics(policy, valid):
 
 
 def test_history_queries_and_ai_authentication_match_implemented_routes():
-    """工作区审计使用页码和搜索条件，Attempt 历史使用事件序号补读。公开查询参数必须与路由实现一致。
-    AI 声明员工 Cookie 和 OAuth 两种授权，Cookie 写请求仍需 CSRF。
+    """审计使用后端页码和搜索，事件历史保留序号断点；AI 只接受员工 Cookie 或 OAuth，不接受服务令牌。
+    核对公开文档对象帮助生成客户端与实际路由保持一致。
     """
     paths = api_document()["paths"]
     workspace = "/api/v1/workspaces/{workspaceId}"
@@ -101,17 +101,19 @@ def test_history_queries_and_ai_authentication_match_implemented_routes():
     }
     assert history_query == {"after"}
     for path, operations in paths.items():
-        if "/ai/" not in path:
-            continue
-        for method, operation in operations.items():
-            if not isinstance(operation, dict) or "operationId" not in operation:
-                continue
-            web = {"WebSession": []}
-            if method not in {"get", "head", "options"}:
-                web["CsrfToken"] = []
-            security = operation["security"]
-            assert len(security) == 2 and web in security, (method, path)
-            assert {"EmployeeOAuth": ["veriq:employee"]} in security, (method, path)
+        if path.endswith("/audit") or ("/attempts/" in path and path.endswith("/history")):
+            queries = {p["name"] for p in operations["get"]["parameters"] if p["in"] == "query"}
+            assert queries == ({"page", "size", "q"} if path.endswith("/audit") else {"after"})
+        if "/ai/" in path:
+            for method, operation in operations.items():
+                if isinstance(operation, dict) and "operationId" in operation:
+                    browser = {"WebSession": []}
+                    if method not in {"get", "head", "options"}:
+                        browser["CsrfToken"] = []
+                    assert operation["security"] == [
+                        browser,
+                        {"EmployeeOAuth": ["veriq:employee"]},
+                    ]
     trigger = paths["/api/v1/workspaces/{workspaceId}/execution-plans/{planId}/trigger"]["post"]
     assert set(trigger["responses"]) >= {"200", "202", "409"}
     assert trigger["responses"]["202"]["content"]["application/json"]["schema"]["$ref"].endswith(

@@ -17,15 +17,23 @@ import { QueryClientProvider, QueryClient } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import type { RecordingEvent } from "../../src/shared/recording.ts";
 import { RecordingStepList } from "../../src/renderer/recording/RecordingStepList.tsx";
-import { applyRecordingEvent, buildCaseDraft, newRecordingDraft } from "../../src/renderer/recording/draft-model.ts";
+import {
+    applyRecordingEvent,
+    buildCaseDraft,
+    newRecordingDraft,
+    type CatalogVersion,
+} from "../../src/renderer/recording/draft-model.ts";
 
 const versionId = "6091645d-c261-4042-bad0-2229628e9078";
-const keys = ["ordinary", "unmarked", "typo", "toggle", "written", "suggest"];
-const catalog = {
+const keys = ["ordinary", "unmarked", "typo", "toggle", "written", "suggest"] as const;
+const catalog: CatalogVersion = {
     versionId,
     document: {
         schemaVersion: "1.0" as const,
-        elements: keys.map((key) => ({ key, locator: { by: "veriqId" as const, value: key } })),
+        elements: [
+            { key: keys[0], locator: { by: "veriqId", value: keys[0] } },
+            ...keys.slice(1).map((key) => ({ key, locator: { by: "veriqId" as const, value: key } })),
+        ],
     },
 };
 
@@ -142,10 +150,125 @@ function LocalTablePreview() {
     useTemporaryTable([{ cells: [{ text: "local" }] }], { kind: "MESSAGE_TABLE" });
     return null;
 }
-
 function LocalChoices({ source }: { source: RecordingChoiceSource }) {
     useChoiceSource("fixture", source);
     return null;
+}
+
+type ScopeObservation = { workspaceId: string; reader: string | undefined; error: string | undefined };
+
+/**
+ * 跨空间探针保留同一组件和源对象，用实际 hook 回执报告每次渲染的读者及错误，不在夹具外模拟状态转换。
+ */
+function ScopedSourceChoices({
+    workspaceId,
+    source,
+    observe,
+}: {
+    workspaceId: string;
+    source: RecordingChoiceSource;
+    observe: (value: ScopeObservation) => void;
+}) {
+    const { reader, error } = useChoiceSource(workspaceId, source);
+    useEffect(() => observe({ workspaceId, reader: reader?.key, error }), [workspaceId, reader, error, observe]);
+    return null;
+}
+
+/**
+ * 每个屏障只由对应源请求或渲染回执释放，保持真实异步先后关系，不用任意延时推测旧空间已经完成清理。
+ */
+function receiptBarrier() {
+    let resolve!: () => void;
+    const promise = new Promise<void>((done) => {
+        resolve = done;
+    });
+    return { promise, resolve };
+}
+
+/**
+ * 同一源引用分别覆盖已有读者、已有错误和迟到创建三种切换，B 等待新回执时绝不暴露 A，迟到 A 只能补偿关闭。
+ */
+async function verifyWorkspaceSourceIsolation() {
+    const source: RecordingChoiceSource = {
+        type: "workspace",
+        variables: "{}",
+        candidates: [],
+        phases: { steps: [], prepare: [], SUCCESS: [], FAILURE: [], CANCELLED: [] },
+    };
+    for (const previous of ["ready", "failed", "pending"] as const) {
+        const aId = crypto.randomUUID(),
+            bId = crypto.randomUUID();
+        const aStarted = receiptBarrier(),
+            bStarted = receiptBarrier();
+        const releaseA = receiptBarrier(),
+            releaseB = receiptBarrier();
+        const aClosed = receiptBarrier(),
+            bClosed = receiptBarrier();
+        const aObserved = receiptBarrier(),
+            bObserved = receiptBarrier();
+        const observations: ScopeObservation[] = [];
+        const observe = (value: ScopeObservation) => {
+            observations.push(value);
+            if (value.workspaceId === "fixture-a" && (value.reader === aId || value.error)) aObserved.resolve();
+            if (value.workspaceId === "fixture-b" && value.reader === bId) bObserved.resolve();
+        };
+        const original = Object.getOwnPropertyDescriptor(window, "veriq");
+        Object.defineProperty(window, "veriq", {
+            configurable: true,
+            value: {
+                localTable: async (cmd: TableCommand) => {
+                    if (cmd.action === "close") {
+                        if (cmd.id === aId) aClosed.resolve();
+                        else if (cmd.id === bId) bClosed.resolve();
+                        else throw new Error("UNEXPECTED_SCOPE_RECEIPT");
+                        return;
+                    }
+                    if (cmd.action !== "source") throw new Error("UNEXPECTED_SCOPE_OPERATION");
+                    if (cmd.workspaceId === "fixture-a") {
+                        aStarted.resolve();
+                        if (previous === "failed") throw new Error("OLD_WORKSPACE_SOURCE_FAILURE");
+                        if (previous === "pending") await releaseA.promise;
+                        return { id: aId, revision: 1 };
+                    }
+                    if (cmd.workspaceId !== "fixture-b") throw new Error("UNEXPECTED_WORKSPACE");
+                    bStarted.resolve();
+                    await releaseB.promise;
+                    return { id: bId, revision: 1 };
+                },
+            },
+        });
+        const node = document.body.appendChild(document.createElement("aside"));
+        const root = createRoot(node);
+        const render = (workspaceId: string) =>
+            flushSync(() =>
+                root.render(<ScopedSourceChoices workspaceId={workspaceId} source={source} observe={observe} />),
+            );
+        try {
+            render("fixture-a");
+            await (previous === "pending" ? aStarted.promise : aObserved.promise);
+            render("fixture-b");
+            await bStarted.promise;
+            const first = observations.at(-1);
+            if (first?.workspaceId !== "fixture-b" || first.reader || first.error)
+                throw new Error("OLD_WORKSPACE_SOURCE_EXPOSED");
+            releaseA.resolve();
+            if (previous === "pending") await aClosed.promise;
+            releaseB.resolve();
+            await bObserved.promise;
+            if (
+                observations.some((value) => value.workspaceId === "fixture-b" && (value.reader === aId || value.error))
+            )
+                throw new Error("LATE_WORKSPACE_SOURCE_COMMITTED");
+        } finally {
+            root.unmount();
+            releaseA.resolve();
+            releaseB.resolve();
+            await Promise.all([previous === "failed" ? Promise.resolve() : aClosed.promise, bClosed.promise]);
+            if (original) Object.defineProperty(window, "veriq", original);
+            else Reflect.deleteProperty(window, "veriq");
+            node.remove();
+        }
+    }
 }
 
 export async function cancelledTables() {
@@ -241,5 +364,6 @@ export async function cancelledTables() {
         else Reflect.deleteProperty(window, "veriq");
         node.remove();
     }
+    await verifyWorkspaceSourceIsolation();
     return { count, remaining: open.size, registered, closedSources };
 }

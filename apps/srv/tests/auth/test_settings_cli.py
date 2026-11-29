@@ -53,6 +53,8 @@ async def test_real_cli_init_migrate_create_admin_and_serve(site, tmp_path):
     env["VERIQ_DATABASE_URL"] = database.engine.url.render_as_string(hide_password=False)
     artifacts = (tmp_path / "artifacts").resolve()
     env["VERIQ_ARTIFACT_DIRECTORY"] = str(artifacts)
+    port = os.environ.get("VERIQ_TEST_CLI_PORT", "18890")
+    public_url = f"http://127.0.0.1:{port}"
     path = tmp_path / "veriq.json"
     binary = str(Path("apps/srv/.venv/bin/veriq_server").resolve())
 
@@ -68,13 +70,12 @@ async def test_real_cli_init_migrate_create_admin_and_serve(site, tmp_path):
             stderr=asyncio.subprocess.PIPE,
         )
         stdout, stderr = await p.communicate(stdin_text.encode() if stdin_text else None)
-        assert (
-            p.returncode == expected_exit
-        ), "Operator command failed (output withheld to protect secrets)"
+        failure = "Operator command failed (output withheld to protect secrets)"
+        assert p.returncode == expected_exit, failure
         assert env["VERIQ_DATABASE_URL"].encode() not in stdout + stderr
         return stdout.decode()
 
-    await command("--public-url", "http://127.0.0.1:18890", "--environment", "development", "init")
+    await command("--public-url", public_url, "--environment", "development", "init")
     assert path.stat().st_mode & 0o777 == 0o600
     secret_path = path.with_suffix(".installation-secret")
     assert secret_path.stat().st_mode & 0o777 == 0o600
@@ -102,7 +103,7 @@ async def test_real_cli_init_migrate_create_admin_and_serve(site, tmp_path):
         "--config",
         str(path),
         "--port",
-        "18890",
+        port,
         "serve",
         env=env,
         stdout=asyncio.subprocess.PIPE,
@@ -110,7 +111,7 @@ async def test_real_cli_init_migrate_create_admin_and_serve(site, tmp_path):
     )
     try:
         # 回环验收直接连接本次启动的进程，系统代理可能在监听就绪前返回 502，不能用该响应冒充服务已启动。
-        async with httpx.AsyncClient(base_url="http://127.0.0.1:18890", trust_env=False) as other:
+        async with httpx.AsyncClient(base_url=public_url, trust_env=False) as other:
             for _ in range(100):
                 try:
                     response = await other.get("/api/v1/setup")
@@ -220,6 +221,16 @@ def test_resolve_settings_reads_every_declared_environment_field(tmp_path, monke
             "user_ids": ["reader"],
             "identity_id": "reader",
         }
+    }
+    expected["employee_oauth"] = {
+        "issuer": "https://identity.example.com",
+        "audience": "veriq-api",
+        "client_id": "desktop-client",
+        "jwks_url": "https://identity.example.com/keys",
+        "introspection_url": "https://identity.example.com/introspect",
+        "introspection_client_id": "resource-client",
+        "introspection_client_secret": "synthetic-introspection-secret",
+        "subjects": {"employee": "11111111-1111-4111-8111-111111111111"},
     }
     for key, value in expected.items():
         monkeypatch.setenv(

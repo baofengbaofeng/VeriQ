@@ -2,8 +2,8 @@
  * 设置页使用真实工作区和停用的模型提供方，验证键盘、浏览器历史与服务端权限，不发起收费的模型调用。
  */
 import { randomUUID } from "node:crypto";
-import { expect, test, type APIResponse, type Locator, type Page } from "@playwright/test";
-import { acknowledgeOperation, editorScope, resourceCreateForm } from "../editor-fixture";
+import { expect, type APIResponse, type Locator, type Page } from "@playwright/test";
+import { test, acknowledgeOperation, editorScope, resourceCreateForm } from "../editor-fixture";
 import { installed } from "../support/install-console";
 import { chooseLanguage, chooseWorkspace } from "../support/console-controls";
 
@@ -700,7 +700,7 @@ test("workspace settings tabs isolate member management and provider configurati
         captured = resolve;
     });
     await page.route(
-        `**${providerPath}`,
+        (url) => url.pathname === providerPath,
         async (route) => {
             const response = await route.fetch();
             captured(response);

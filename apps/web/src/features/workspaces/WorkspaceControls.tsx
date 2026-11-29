@@ -27,9 +27,11 @@ function workspaceLabel(item: Workspace) {
 function WorkspaceMenu() {
     const { workspace, items, choose, loading, error, retry, view } = useWorkspaceDirectory();
     const label = workspace ? workspaceLabel(workspace) : tx("Select Workspace");
+    const trigger = useRef<HTMLButtonElement>(null);
     return (
         <DropdownMenu.Root modal={false}>
             <DropdownMenu.Trigger
+                ref={trigger}
                 className="vq-workspace-picker"
                 data-workspace-id={workspace?.id ?? ""}
                 aria-label={`${tx("Workspace")}: ${label}`}
@@ -42,6 +44,10 @@ function WorkspaceMenu() {
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>
                 <DropdownMenu.Content
+                    onCloseAutoFocus={(event) => {
+                        // 旧菜单卸载回焦可能晚于同一入口的新菜单提交，此时不能把新选项焦点拉回触发器并关闭新菜单。
+                        if (trigger.current?.getAttribute("aria-expanded") === "true") event.preventDefault();
+                    }}
                     onKeyDown={(event) => {
                         if (event.target instanceof HTMLInputElement && event.key.length === 1) event.stopPropagation();
                     }}

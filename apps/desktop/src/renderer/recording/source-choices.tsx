@@ -16,30 +16,35 @@ export const RecordingChoiceContext = createContext<Reader | undefined>(undefine
  * 宿主收到冻结的选项源后签发上下文，编辑或卸载会关闭旧版本；迟到的创建回执仍携带标识并立即清理。
  */
 export function useChoiceSource(workspaceId: string, source: RecordingChoiceSource | undefined) {
-    const scope = useMemo(() => ({ workspaceId, source, key: crypto.randomUUID() }), [workspaceId, source]);
-    const [ready, setReady] = useState<{ scope: typeof scope; reader: Reader }>();
-    const [failure, setFailure] = useState<{ scope: typeof scope; attempt: number; message: string }>();
-    const [attempt, setAttempt] = useState(0);
+    // 源身份绑定空间及原始源引用；重试只更换请求代次，保留分页缓存键并阻止旧空间回执进入新视图。
+    const identity = useMemo(() => ({ workspaceId, source, key: crypto.randomUUID() }), [workspaceId, source]);
+    const [ready, setReady] = useState<{ identity: typeof identity; reader: Reader }>();
+    const [failure, setFailure] = useState<{ identity: typeof identity; retry: number; message: string }>();
+    const [retry, setRetry] = useState(0);
+    const request = useMemo(() => ({ identity, retry }), [identity, retry]);
     type Task = { run: () => Promise<void>; failed: (error: unknown) => void };
-    const worker = useRef<{ workspaceId: string; queue: ReturnType<typeof latestTask<Task>> }>();
+    const worker = useRef<{ workspaceId: string; task: ReturnType<typeof latestTask<Task>> }>();
     useEffect(() => {
         const current = latestTask<Task>({
             run: (task) => task.run(),
             failed: (task, error) => task.failed(error),
             busy: () => {},
         });
-        worker.current = { workspaceId, queue: current };
-        return () => current.close();
+        worker.current = { workspaceId, task: current };
+        return () => {
+            if (worker.current?.task === current) worker.current = undefined;
+            current.close();
+        };
     }, [workspaceId]);
     useEffect(() => {
-        const { workspaceId, source, key: sourceKey } = scope;
+        const { workspaceId, source, key: sourceKey } = request.identity;
         const current = worker.current;
         if (!source || current?.workspaceId !== workspaceId) return;
         let closed = false,
             id: string | undefined;
         const close = (value: string) =>
             void window.veriq.localTable({ workspaceId, action: "close", id: value }).catch(() => {});
-        current.queue.submit({
+        current.task.submit({
             run: async () => {
                 if (closed) return;
                 const value = await window.veriq.localTable({ workspaceId, action: "source", source });
@@ -54,7 +59,7 @@ export function useChoiceSource(workspaceId: string, source: RecordingChoiceSour
                     key: ctx.id,
                     sourceKey,
                     renew: () => {
-                        if (!closed) setAttempt((value) => value + 1);
+                        if (!closed) setRetry((value) => value + 1);
                     },
                     page: async (selector, query) =>
                         (await window.veriq.localTable({
@@ -79,21 +84,21 @@ export function useChoiceSource(workspaceId: string, source: RecordingChoiceSour
                     },
                 };
                 setFailure(undefined);
-                setReady({ scope, reader });
+                setReady({ identity: request.identity, reader });
             },
             failed: (error) => {
-                if (!closed) setFailure({ scope, attempt, message: String(error) });
+                if (!closed) setFailure({ identity: request.identity, retry: request.retry, message: String(error) });
             },
         });
         return () => {
             closed = true;
             if (id) close(id);
         };
-    }, [scope, attempt]);
+    }, [request]);
     return {
-        reader: ready?.scope === scope ? ready.reader : undefined,
-        error: failure?.scope === scope && failure.attempt === attempt ? failure.message : undefined,
-        retry: () => setAttempt((value) => value + 1),
+        reader: source && ready?.identity === identity ? ready.reader : undefined,
+        error: source && failure?.identity === identity && failure.retry === retry ? failure.message : undefined,
+        retry: () => setRetry((i) => i + 1),
     };
 }
 export function expiredChoiceSource(error: unknown) {

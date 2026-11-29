@@ -6,8 +6,27 @@ import { spawn } from "node:child_process";
 import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, type Locator, type Page } from "@playwright/test";
+import { test as baseTest, expect, type Locator, type Page } from "@playwright/test";
+import { installTemporaryQueryCleanup } from "./support/temporary-query-cleanup";
 import type { PlatformComponents, ResourceDocumentV1, ResourceKind } from "@veriq/contracts";
+/**
+ * 资源用例在浏览器关闭前显式释放自己通过真实接口取得的临时查询，避免页面销毁跳过组件卸载后挤占后续用例的员工配额。
+ */
+export const test = baseTest.extend<{ temporaryQueries: void }>({
+    temporaryQueries: [
+        async ({ page, baseURL }, use) => {
+            if (!baseURL) throw new Error("Temporary query cleanup requires the test origin");
+            const cleanup = await installTemporaryQueryCleanup(page, new URL(baseURL).origin);
+            try {
+                await use();
+            } finally {
+                await cleanup();
+            }
+        },
+        { auto: true },
+    ],
+});
+
 type S = PlatformComponents["schemas"];
 export const origin = "http://127.0.0.1:" + (process.env.VERIQ_TEST_WEB_PORT ?? "5173");
 const resourceEntry = {
@@ -53,8 +72,9 @@ export async function editorScope(
  * 资源选择器打开真实的可访问列表框后按展示名称点选，使用正则时可定位带版本编号或摘要的完整可见选项。
  */
 export async function selectResourceOption(control: Locator, name: string | RegExp) {
-    await control.click();
-    await control
+    const selector = control.and(control.page().getByRole("combobox"));
+    await selector.click();
+    await selector
         .page()
         .getByRole("listbox")
         .getByRole("option", { name, exact: typeof name === "string" })
@@ -84,10 +104,10 @@ export async function createResource(page: Page, kind: ResourceKind, key: string
     expect(created.status(), await created.text()).toBe(201);
     await acknowledgeOperation(page, "Resource created");
     const label = kind === "FIXTURE" ? "Fixture" : kind === "ASSERTION_TEMPLATE" ? "Assertion" : kind;
-    const standalone = kind === "DATASET" || kind === "ELEMENT_CATALOG";
-    const heading = standalone
-        ? page.getByRole("main").getByRole("heading", { name: key, exact: true, level: 1 })
-        : page.getByRole("article").getByRole("heading", { name: `${key} · ${label}`, exact: true });
+    const heading =
+        kind === "DATASET" || kind === "ELEMENT_CATALOG"
+            ? page.getByRole("main").getByRole("heading", { name: key, exact: true, level: 1 })
+            : page.getByRole("article").getByRole("heading", { name: `${key} · ${label}`, exact: true });
     await expect(heading).toBeVisible();
     return (await created.json()).data;
 }
@@ -101,14 +121,13 @@ export function resourceCreateForm(page: Page) {
  * 独立数据集和元素目录详情通过面包屑返回，抽屉使用关闭按钮；嵌套确认由对应操作处理。
  */
 export async function closeResourceEditor(page: Page) {
-    const pathname = new URL(page.url()).pathname;
-    const standalone = [resourceEntry.DATASET, resourceEntry.ELEMENT_CATALOG].find(({ path }) =>
-        pathname.startsWith(`/resources/${path}/`),
-    );
-    if (standalone) {
+    const detail = new URL(page.url()).pathname.match(/^\/resources\/(datasets|element-catalogs)\//);
+    if (detail) {
         const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb", exact: true });
-        await breadcrumb.getByRole("link", { name: standalone.link, exact: true }).click();
-        await expect(page).toHaveURL((url) => url.pathname === `/resources/${standalone.path}`);
+        await breadcrumb
+            .getByRole("link", { name: detail[1] === "datasets" ? "Datasets" : "Element catalogs", exact: true })
+            .click();
+        await expect(page).toHaveURL(new RegExp("/resources/" + detail[1] + "$"));
         return;
     }
     const drawer = page.getByRole("dialog").filter({ has: page.getByRole("article") });
@@ -194,8 +213,12 @@ export async function managedCompiler(page: Page, scope: Pick<EditorScope, "work
         root,
         process.env.VERIQ_TEST_ENGINE_INVENTORY ?? ".superpowers/cache/t11/release/inventory.json",
     );
-    const testEnvironment = resolve(root, process.env.VERIQ_TEST_ENV_PATH ?? ".superpowers/sdd/veriq-1/test-env.json");
-    const database = JSON.parse(await readFile(testEnvironment, "utf8")).mysql_dsn as string;
+    const database = JSON.parse(
+        await readFile(
+            resolve(root, process.env.VERIQ_TEST_ENV_PATH ?? ".superpowers/sdd/veriq-1/test-env.json"),
+            "utf8",
+        ),
+    ).mysql_dsn as string;
     if (typeof database !== "string" || new URL(database).pathname !== "/veriq_test")
         throw new Error("Compiler fixture requires the isolated veriq_test database");
     const npm = await realpath(join(dirname(process.execPath), "npm"));

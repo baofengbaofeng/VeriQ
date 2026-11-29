@@ -100,9 +100,13 @@ interface Props {
 }
 
 export function RecordingWorkspace(props: Props) {
-    const transport = useMemo(() => localTables(props.workspaceId), [props.workspaceId]);
+    // 身份与工作区共同界定本机临时表的生命周期，员工切换时必须新建传输对象并关闭旧作用域中的上下文。
+    const scope = useMemo(
+        () => ({ owner: props.owner, tables: localTables(props.workspaceId) }),
+        [props.workspaceId, props.owner],
+    );
     return (
-        <TemporaryTableScope workspaceId={props.workspaceId} transport={transport}>
+        <TemporaryTableScope workspaceId={props.workspaceId} transport={scope.tables}>
             <RecordingEditor {...props} />
         </TemporaryTableScope>
     );

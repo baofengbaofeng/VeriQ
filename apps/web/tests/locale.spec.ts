@@ -1,8 +1,9 @@
+import { test } from "./editor-fixture";
 /**
  * 语言回归通过真实安装状态、浏览器表单和已挂载的独立翻译实例观察当前界面，不构造权限、资源或报告响应；切换语言只改变展
  * 示与持久化偏好，未提交输入及其实际 DOM 节点必须保持原样。
  */
-import { test, expect } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { createResource, editorScope } from "./editor-fixture";
 
@@ -15,7 +16,7 @@ test("global locale preserves unsent login fields and persists a supported prefe
     await page.goto("/login");
     await expect(page.getByRole("heading", { name: "Sign in to VeriQ", exact: true })).toBeVisible();
     const email = page.getByRole("textbox", { name: "Email" });
-    const password = page.getByLabel("Password");
+    const password = page.locator('input[type="password"]');
     await email.fill("unsubmitted@example.com");
     await password.fill("unsubmitted password");
     const node = await email.elementHandle();

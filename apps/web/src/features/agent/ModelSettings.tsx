@@ -3,7 +3,7 @@ import { useCollectionPage, useSelectedOptions, CollectionControls } from "../..
  * 工作区对话的模型设置由服务端解析。顶栏按钮与生效状态由 AgentModelControls 持有，只读详情与编辑表单以弹窗呈现，
  * 避免占用对话首屏；保存与读取仍共用同一份设置缓存。
  */
-import { useId, useState, type FormEvent } from "react";
+import { useId, useLayoutEffect, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import * as Dialog from "@radix-ui/react-dialog";
 import { tx } from "../../locale";
@@ -11,13 +11,7 @@ import icons from "../../admin-icons.svg?no-inline";
 import type { Workspace } from "../../api";
 import { Button, Field, Select, SelectItem } from "../../components";
 import type { AiAdapter } from "../ai/adapters";
-import {
-    agentErrorCode,
-    agentWorkspaceReadDenied,
-    observeAgentRead,
-    type AgentSchemas,
-    type CloudAgentAdapter,
-} from "./adapters";
+import { agentErrorCode, agentWorkspaceReadDenied, type AgentSchemas, type CloudAgentAdapter } from "./adapters";
 import { AgentError, agentOperationError, agentProblem } from "./feedback";
 import { useOperationFeedback } from "../../operation-feedback";
 import { useRequestLifetime } from "../../request-lifetime";
@@ -41,11 +35,21 @@ export function useAgentSettings(
     const key = ["workspace", workspace.id, "agent", owner, "settings"];
     const settings = useQuery({
         queryKey: key,
-        queryFn: ({ signal: request }) => {
+        queryFn: async ({ signal: request }) => {
             const active = AbortSignal.any([signal, request]);
-            return observeAgentRead(adapter.settings(active), active, onWorkspaceReadDenied);
+            const current = await adapter.settings(active);
+            active.throwIfAborted();
+            return current;
         },
     });
+    /**
+     * 同一设置查询会被顶栏与正文去重执行，每个观察者仍须独立交付已确认的读拒绝，不能依赖实际执行的请求回调。
+     * 新代恢复等待本次挂载后的读取结果，旧缓存错误不能提前撤销新一代。
+     */
+    useLayoutEffect(() => {
+        if (!signal.aborted && settings.isFetchedAfterMount && agentWorkspaceReadDenied(settings.error))
+            onWorkspaceReadDenied(settings.error);
+    }, [settings.error, settings.isFetchedAfterMount, signal, onWorkspaceReadDenied]);
     return { key, settings };
 }
 
@@ -269,6 +273,11 @@ function AgentModelControlsView({
     const { key: settingsKey, settings } = useAgentSettings(workspace, owner, adapter, signal);
     const current = settings.data;
     const [open, setOpen] = useState(false);
+    const readDenied = agentWorkspaceReadDenied(settings.error);
+    // 共享读取已明确拒绝时关闭当前设置编辑器，正文各自撤销私有状态；恢复继续使用原查询和工作区重试边界。
+    useLayoutEffect(() => {
+        if (readDenied) setOpen(false);
+    }, [readDenied]);
     return (
         <>
             <button
@@ -276,13 +285,14 @@ function AgentModelControlsView({
                 className="vq-sheet-size-toggle"
                 aria-label={tx("Model settings")}
                 title={tx("Model settings")}
+                disabled={readDenied}
                 onClick={() => setOpen(true)}
             >
                 <svg aria-hidden="true" width="16" height="16">
                     <use href={`${icons}#settings`} />
                 </svg>
             </button>
-            {current && (
+            {current && !readDenied && (
                 <span className="vq-agent-model-state">
                     <strong className="vq-agent-status" data-status={current.providerStatus}>
                         {tx(labels[current.providerStatus])}
@@ -290,7 +300,7 @@ function AgentModelControlsView({
                     {current.agentProviderId ? tx("Uses conversation provider") : tx("Inherits workspace default")}
                 </span>
             )}
-            <Dialog.Root open={open} onOpenChange={setOpen}>
+            <Dialog.Root open={open && !readDenied} onOpenChange={setOpen}>
                 <Dialog.Portal>
                     <Dialog.Overlay className="vq-overlay vq-workspace-overlay" />
                     <Dialog.Content className="vq-dialog vq-workspace-dialog">
@@ -300,7 +310,7 @@ function AgentModelControlsView({
                                 ×
                             </Dialog.Close>
                         </div>
-                        {open && (
+                        {open && !readDenied && (
                             <ModelSettings
                                 workspace={workspace}
                                 owner={owner}

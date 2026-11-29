@@ -928,6 +928,11 @@ function Thread({
     return (
         <article className="vq-agent-thread">
             <div className="vq-agent-message-scroll" ref={messagesRef}>
+                <div className="vq-agent-thread-actions">
+                    <button type="button" className="vq-filter-button" onClick={() => void refresh()}>
+                        {tx("Refresh conversation")}
+                    </button>
+                </div>
                 {messages}
             </div>
             {execute && (plan || canRetryConfirmation || allowed(proposalType)) && (
