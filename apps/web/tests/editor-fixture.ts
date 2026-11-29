@@ -1,3 +1,4 @@
+import { resourcePageAt } from "../src/features/resources/resource-routes";
 /**
  * 这些测试辅助通过真实的编辑器界面和控制接口准备数据，并启动独立服务端编译进程生成可信回执。
  */
@@ -101,11 +102,7 @@ export async function createResource(page: Page, kind: ResourceKind, key: string
     const created = await response;
     expect(created.status(), await created.text()).toBe(201);
     await acknowledgeOperation(page, "Resource created");
-    const label = kind === "FIXTURE" ? "Fixture" : kind === "ASSERTION_TEMPLATE" ? "Assertion" : kind;
-    const heading =
-        kind === "DATASET" || kind === "ELEMENT_CATALOG"
-            ? page.getByRole("main").getByRole("heading", { name: key, exact: true, level: 1 })
-            : page.getByRole("article").getByRole("heading", { name: `${key} · ${label}`, exact: true });
+    const heading = page.getByRole("main").getByRole("heading", { name: key, exact: true, level: 1 });
     await expect(heading).toBeVisible();
     return (await created.json()).data;
 }
@@ -119,13 +116,10 @@ export function resourceCreateForm(page: Page) {
  * 独立数据集和元素目录详情通过面包屑返回，抽屉使用关闭按钮；嵌套确认由对应操作处理。
  */
 export async function closeResourceEditor(page: Page) {
-    const detail = new URL(page.url()).pathname.match(/^\/resources\/(datasets|element-catalogs)\//);
+    const detail = resourcePageAt(new URL(page.url()).pathname);
     if (detail) {
-        const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb", exact: true });
-        await breadcrumb
-            .getByRole("link", { name: detail[1] === "datasets" ? "Datasets" : "Element catalogs", exact: true })
-            .click();
-        await expect(page).toHaveURL(new RegExp("/resources/" + detail[1] + "$"));
+        await page.getByRole("navigation", { name: "Breadcrumb", exact: true }).getByRole("link").last().click();
+        await expect(page).toHaveURL(detail.path);
         return;
     }
     const drawer = page.getByRole("dialog").filter({ has: page.getByRole("article") });
@@ -186,10 +180,16 @@ export async function replaceEditorJson(page: Page, text: string) {
 }
 export async function applyDocument(page: Page, content: ResourceDocumentV1) {
     const dataset = content.kind === "DATASET";
-    const mode = dataset || content.kind === "ELEMENT_CATALOG" ? "tab" : "button";
+    const mode = resourcePageAt(new URL(page.url()).pathname) ? "tab" : "button";
     await page
         .getByRole(mode, {
-            name: dataset ? "Data (JSON)" : mode === "tab" ? "Elements (JSON)" : "JSON source",
+            name: dataset
+                ? "Data (JSON)"
+                : mode === "tab"
+                  ? content.kind === "ELEMENT_CATALOG"
+                      ? "Elements (JSON)"
+                      : "Content (JSON)"
+                  : "JSON source",
             exact: true,
         })
         .click();
@@ -199,7 +199,13 @@ export async function applyDocument(page: Page, content: ResourceDocumentV1) {
     await expect(page.getByText("Unapplied JSON changes")).toHaveCount(0);
     await page
         .getByRole(mode, {
-            name: dataset ? "Data (Form)" : mode === "tab" ? "Elements (Form)" : "Visual form",
+            name: dataset
+                ? "Data (Form)"
+                : mode === "tab"
+                  ? content.kind === "ELEMENT_CATALOG"
+                      ? "Elements (Form)"
+                      : "Content (Form)"
+                  : "Visual form",
             exact: true,
         })
         .click();
@@ -284,7 +290,7 @@ export async function managedCompiler(page: Page, scope: Pick<EditorScope, "work
         expect(code, "Independent compiler worker exit status").toBe(expectedCode);
     };
     const publish = async (): Promise<S["ResourceVersionDTO"]> => {
-        const datasetTab = page.getByRole("tab", { name: /^(Data|Elements) \(JSON\)$/, exact: true });
+        const datasetTab = page.getByRole("tab", { name: /^(Data|Elements|Content) \(JSON\)$/, exact: true });
         const isDatasetDetail = (await datasetTab.count()) === 1;
         const isDatasetJson = isDatasetDetail && (await datasetTab.getAttribute("aria-selected")) === "true";
         const job = await queueValidation(page);

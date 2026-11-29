@@ -24,9 +24,9 @@ async function expectDrawerWidth(drawer: Locator, width: number) {
 }
 
 /**
- * 夹具编辑抽屉支持从左缘拖动和切换宽度，保留跨宽度的未保存值，关闭后回到当前夹具列表入口。
+ * 夹具详情改为独立页面后不再出现抽屉宽度控制，内容页签切换仍保留未保存输入并可返回对应列表。
  */
-test("fixture editors retain the right drawer width control", async ({ page }) => {
+test("fixture details retain drafts on the standalone page", async ({ page }) => {
     await installed(page);
     const { workspaceId, headers } = await editorScope(page, `sheet-resource-${randomUUID()}`);
     const name = "Drawer fixture";
@@ -53,33 +53,22 @@ test("fixture editors retain the right drawer width control", async ({ page }) =
     expect(created.status()).toBe(201);
     await page.goto("/resources/fixtures");
     await chooseWorkspace(page, workspaceId);
-    const details = page.getByRole("table").getByRole("button", { name, exact: true });
+    const details = page
+        .getByRole("table")
+        .getByRole("link", { name: "Details for Drawer fixture (drawer_fixture)", exact: true });
     await details.press("Enter");
-    const editor = page.getByRole("dialog", { name, exact: true });
-    await expectDrawerWidth(editor, viewport.width / 3);
-    const value = editor.getByRole("textbox", { name: "Prepare path", exact: true });
+    await expect(page.getByRole("heading", { name, level: 1, exact: true })).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    const value = page.getByRole("textbox", { name: "Prepare path", exact: true });
     await value.fill("/unsaved");
-    const handle = await editor.locator(".vq-sheet-resizer").boundingBox();
-    if (!handle) throw new Error("The fixture editor must offer a resize handle");
-    const x = handle.x + handle.width / 2;
-    const y = handle.y + handle.height / 2;
-    await page.mouse.move(x, y);
-    await page.mouse.down();
-    await page.mouse.move(x - 80, y, { steps: 5 });
-    await page.mouse.up();
-    await expectDrawerWidth(editor, viewport.width / 3 + 80);
-    await editor.getByRole("button", { name: "Full width", exact: true }).press("Enter");
-    await expectDrawerWidth(editor, viewport.width);
-    const shrink = editor.getByRole("button", { name: "One third width", exact: true });
-    await expect(shrink).toBeFocused();
-    await shrink.press("Enter");
-    await expectDrawerWidth(editor, viewport.width / 3);
+    await page.getByRole("tab", { name: "Content (JSON)", exact: true }).click();
+    await page.getByRole("tab", { name: "Content (Form)", exact: true }).click();
     await expect(value).toHaveValue("/unsaved");
-    await editor.getByRole("button", { name: "Close", exact: true }).click();
-    await expect(editor).toHaveCount(0);
-    await expect(details).toBeFocused();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByRole("navigation", { name: "Breadcrumb", exact: true }).getByRole("link").last().click();
+    await expect(page).toHaveURL("/resources/fixtures");
     await details.press("Enter");
-    await expectDrawerWidth(editor, viewport.width / 3);
+    await expect(value).toHaveValue("/prepare");
 });
 
 /**

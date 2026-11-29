@@ -14,6 +14,7 @@ import adminIcons from "../admin-icons.svg?no-inline";
 import { Notice, Field, useAction, values } from "../ui";
 import { DataTable } from "../table-view";
 import { ConfirmDialog } from "../locale-ui";
+import { FormDialog } from "../components/FormDialog";
 import "./account-management.css";
 
 type AccountSession = AccountSessions["items"][number];
@@ -144,7 +145,7 @@ export function Account() {
                     <button
                         type="button"
                         className="vq-profile-edit"
-                        aria-expanded={showPassword}
+                        aria-haspopup="dialog"
                         onClick={() => setShowPassword(!showPassword)}
                     >
                         <svg aria-hidden="true" width="18" height="18">
@@ -170,41 +171,51 @@ export function Account() {
                         </div>
                     </dl>
                 </section>
-                {showPassword && (
-                    <section className="vq-profile-card">
-                        <h3>{tx("Change password")}</h3>
-                        <form
-                            className="vq-password-form"
-                            onSubmit={(e) => {
-                                const v = values(e);
-                                void a.submit(async () => {
+                <FormDialog
+                    open={showPassword}
+                    onOpenChange={setShowPassword}
+                    title={tx("Change password")}
+                    busy={a.busy}
+                >
+                    <form
+                        className="vq-password-form"
+                        onSubmit={(e) => {
+                            const v = values(e);
+                            const submitter = (e.nativeEvent as SubmitEvent).submitter;
+                            void a.submit(
+                                async (complete) => {
                                     await api.password({
                                         currentPassword: v.currentPassword,
                                         newPassword: v.newPassword,
                                     });
+                                    complete(
+                                        "Password updated. Your previous sessions have been revoked. " +
+                                            "Sign in with your new password.",
+                                    );
                                     await refresh();
-                                });
-                            }}
-                        >
-                            <Field
-                                name="currentPassword"
-                                label={tx("Current password")}
-                                type="password"
-                                hint={tx("Current password guidance")}
-                            />
-                            <Field
-                                name="newPassword"
-                                label={tx("New password (at least 12 characters)")}
-                                type="password"
-                                minLength={12}
-                                hint={tx("至少 12 个字符，建议混用字母、数字与符号。")}
-                            />
-                            <Button type="submit" size="regular" disabled={a.busy}>
-                                {tx("Change password and sign out")}
-                            </Button>
-                        </form>
-                    </section>
-                )}
+                                },
+                                { waitingFrom: submitter, dismissible: false },
+                            );
+                        }}
+                    >
+                        <Field
+                            name="currentPassword"
+                            label={tx("Current password")}
+                            type="password"
+                            hint={tx("Current password guidance")}
+                        />
+                        <Field
+                            name="newPassword"
+                            label={tx("New password (at least 12 characters)")}
+                            type="password"
+                            minLength={12}
+                            hint={tx("至少 12 个字符，建议混用字母、数字与符号。")}
+                        />
+                        <Button type="submit" size="regular" disabled={a.busy}>
+                            {tx("Change password and sign out")}
+                        </Button>
+                    </form>
+                </FormDialog>
                 <section className="vq-profile-card">
                     <h3>{tx("Active sessions")}</h3>
                     <DataTable

@@ -37,6 +37,7 @@ export const agentMessages: Record<string, readonly [string, string]> = {
         "当前页未列出选定的供应商",
         "Selected provider is missing from this page",
     ],
+    "Conversation renamed.": ["会话已重命名。", "Conversation renamed."],
     "Conversation title": ["会话标题", "Conversation title"],
     "New conversation": ["新建会话", "New conversation"],
     Active: ["活动", "Active"],

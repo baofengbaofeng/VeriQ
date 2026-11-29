@@ -560,17 +560,18 @@ test("workspace settings tabs isolate member management and provider configurati
     await ai.press("Space");
     const panel = page.getByRole("tabpanel", { name: "AI providers" });
     const newProvider = panel.getByRole("button", { name: "New provider", exact: true });
-    const nameField = panel.getByRole("textbox", { name: "Name", exact: true });
-    const adapterField = panel.getByRole("combobox", { name: "Adapter", exact: true });
-    const secretField = panel.getByLabel("Write-only API key");
-    const save = panel.getByRole("button", { name: "Save provider" });
+    const providerForm = page.locator(".vq-ai-form");
+    const nameField = providerForm.getByRole("textbox", { name: "Name", exact: true });
+    const adapterField = providerForm.getByRole("combobox", { name: "Adapter", exact: true });
+    const secretField = providerForm.getByLabel("Write-only API key");
+    const save = providerForm.getByRole("button", { name: "Save provider" });
     const operationResult = page.getByRole("dialog", { name: "Operation succeeded", exact: true });
     const providerPath = `/api/v1/workspaces/${scope.workspaceId}/ai/providers`;
     const table = panel.getByRole("table");
     const providerRow = (name: string) =>
         table.getByRole("row").filter({ has: page.getByRole("cell", { name, exact: true }) });
     await newProvider.click();
-    await expect(panel.getByRole("heading", { name: "New provider", exact: true })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "New provider", exact: true })).toBeVisible();
     await expect(nameField).toHaveAccessibleDescription(
         "Use a name that identifies this configuration in the provider list.",
     );
@@ -585,9 +586,9 @@ test("workspace settings tabs isolate member management and provider configurati
     await adapterField.click();
     await page.getByRole("option", { name: "OPENAI_COMPATIBLE", exact: true }).click();
     await nameField.fill("Disabled UI provider");
-    await panel.getByRole("textbox", { name: "Model", exact: true }).fill("disabled-fixture");
+    await providerForm.getByRole("textbox", { name: "Model", exact: true }).fill("disabled-fixture");
     await secretField.fill("disabled-ui-test-key");
-    await panel.getByLabel("Monthly budget USD").fill("7");
+    await providerForm.getByLabel("Monthly budget USD").fill("7");
     const created = page.waitForResponse(
         (response) => new URL(response.url()).pathname === providerPath && response.request().method() === "POST",
     );
@@ -597,10 +598,11 @@ test("workspace settings tabs isolate member management and provider configurati
     await operationResult.getByRole("button", { name: "OK" }).click();
     const originalId: string = (await createdResponse.json()).data.id;
     const original = providerRow("Disabled UI provider");
+    await expect(providerForm.getByRole("button", { name: "Test connection" })).toBeDisabled();
+    await expect(secretField).toHaveValue("");
+    await page.keyboard.press("Escape");
     await expect(original.getByRole("cell", { name: "Disabled", exact: true })).toBeVisible();
     await expect(table.getByRole("columnheader", { name: "Budget", exact: true })).toBeVisible();
-    await expect(panel.getByRole("button", { name: "Test connection" })).toBeDisabled();
-    await expect(secretField).toHaveValue("");
     await expect(panel.getByText("Call history", { exact: true })).toHaveCount(0);
     expect(requests).toContain(providerPath);
     expect(requests).not.toContain(`${providerPath}/${originalId}/connection-tests`);
@@ -624,14 +626,18 @@ test("workspace settings tabs isolate member management and provider configurati
         await expect(button).toBeInViewport({ ratio: 1 });
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280);
+    await original.getByRole("button", { name: "Edit · Disabled UI provider", exact: true }).click();
     await secretField.fill("unsubmitted-fixture-key");
+    await page.keyboard.press("Escape");
     await chooseWorkspace(page, otherId);
     await expect(panel.getByText("No providers configured.", { exact: false })).toBeVisible();
     await expect(original).toHaveCount(0);
-    await expect(secretField).toHaveValue("");
+    await expect(secretField).toHaveCount(0);
     await chooseWorkspace(page, scope.workspaceId);
     await expect(original).toBeVisible();
+    await original.getByRole("button", { name: "Edit · Disabled UI provider", exact: true }).click();
     await expect(secretField).toHaveValue("");
+    await page.keyboard.press("Escape");
     const aiPicker = page.getByRole("combobox", { name: "Provider", exact: true });
     /*
      * 按服务端列表对应的原始标识核对选中项，再验证触发器显示相同名称且下拉选项确实处于选中状态。
@@ -653,7 +659,7 @@ test("workspace settings tabs isolate member management and provider configurati
     await page.getByRole("link", { name: "Workspace settings", exact: true }).click();
     await ai.click();
     await original.getByRole("button", { name: "Edit · Disabled UI provider", exact: true }).click();
-    await expect(panel.getByRole("heading", { name: "Edit · Disabled UI provider", exact: true })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Edit · Disabled UI provider", exact: true })).toBeVisible();
     await expect(nameField).toHaveValue("Disabled UI provider");
     await expect(secretField).toHaveValue("");
     await nameField.fill("Updated UI provider");
@@ -665,15 +671,16 @@ test("workspace settings tabs isolate member management and provider configurati
     await save.click();
     expect((await updated).status()).toBe(200);
     await operationResult.getByRole("button", { name: "OK" }).click();
+    await page.keyboard.press("Escape");
     const edited = providerRow("Updated UI provider");
     await expect(edited).toBeVisible();
     await expect(original).toHaveCount(0);
     await newProvider.click();
     await expect(nameField).toHaveValue("");
     await nameField.fill("Remaining UI provider");
-    await panel.getByRole("textbox", { name: "Model", exact: true }).fill("disabled-fixture");
+    await providerForm.getByRole("textbox", { name: "Model", exact: true }).fill("disabled-fixture");
     await secretField.fill("remaining-ui-test-key");
-    await panel.getByLabel("Monthly budget USD").fill("4");
+    await providerForm.getByLabel("Monthly budget USD").fill("4");
     const added = page.waitForResponse(
         (response) => new URL(response.url()).pathname === providerPath && response.request().method() === "POST",
     );
@@ -682,17 +689,18 @@ test("workspace settings tabs isolate member management and provider configurati
     expect(addedResponse.status()).toBe(201);
     await operationResult.getByRole("button", { name: "OK" }).click();
     const remainingId: string = (await addedResponse.json()).data.id;
+    await page.keyboard.press("Escape");
     const remaining = providerRow("Remaining UI provider");
     await expect(remaining).toBeVisible();
     await edited.getByRole("button", { name: "Edit · Updated UI provider", exact: true }).click();
-    const deleteProvider = panel.getByRole("button", { name: "Delete provider", exact: true });
+    const deleteProvider = providerForm.getByRole("button", { name: "Delete provider", exact: true });
     await expect(deleteProvider).toBeEnabled();
     await deleteProvider.click();
     const dialog = page.getByRole("dialog", { name: "Delete provider", exact: true });
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(dialog).toBeHidden();
-    await expect(edited).toBeVisible();
+    await expect(nameField).toHaveValue("Updated UI provider");
 
     // 保留服务端列表的真实响应，延后浏览器收到它的时机，以检查删除确认期间仍显示原编辑对象且禁止重复提交。
     // 等新目录加载完后应清空被删记录的表单，AI 页从剩余目录重新选中唯一可用的已保存项。
@@ -731,8 +739,10 @@ test("workspace settings tabs isolate member management and provider configurati
         expect(refreshed.status()).toBe(200);
         const providers: { id: string }[] = (await refreshed.json()).data.items;
         expect(providers.map(({ id }) => id)).toEqual([remainingId]);
-        await expect(dialog).toBeVisible();
-        await expect(confirm).toBeDisabled();
+        await expect(page.locator(".vq-operation-result")).toHaveAttribute("data-result", "pending");
+        await expect(
+            page.locator(".vq-ai-form").getByRole("button", { name: "Delete provider", includeHidden: true }),
+        ).toBeDisabled();
         // 确认弹窗打开时背景仍然绘制，但从无障碍树隐藏；这里只读取背景文本和字段值，不操作背景控件。
         await expect(page.getByText("Updated UI provider", { exact: true })).toBeVisible();
         await expect(page.locator(".vq-ai-form").getByLabel(/^\*?\s*Name$/)).toHaveValue("Updated UI provider");
@@ -741,8 +751,9 @@ test("workspace settings tabs isolate member management and provider configurati
     }
     await expect(dialog).toBeHidden();
     await operationResult.getByRole("button", { name: "OK" }).click();
-    await expect(edited).toHaveCount(0);
     await expect(nameField).toHaveValue("");
+    await page.keyboard.press("Escape");
+    await expect(edited).toHaveCount(0);
     await expect(remaining.getByRole("cell", { name: /Available 4(?:\.0+)?$/ })).toBeVisible();
     await page.getByRole("link", { name: "AI", exact: true }).click();
     await expectSelectedProvider(remainingId, "Remaining UI provider");

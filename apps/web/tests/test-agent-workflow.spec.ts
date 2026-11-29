@@ -167,6 +167,10 @@ test("Test Agent sends files, keeps manual titles, and applies a draft only afte
         const rename = page.getByRole("dialog", { name: "Rename conversation", exact: true });
         await rename.getByLabel("Conversation title").fill("Reviewed checkout");
         await rename.getByRole("button", { name: "Save", exact: true }).click();
+        await page
+            .getByRole("dialog", { name: "Operation succeeded", exact: true })
+            .getByRole("button", { name: "OK", exact: true })
+            .click();
         await expect(rename).toBeHidden();
         await message.fill("Design billing retry tests");
         await send.click();

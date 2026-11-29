@@ -6,7 +6,6 @@ import { TemporaryTableScope } from "../../temporary-table";
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import * as Dialog from "@radix-ui/react-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { tx, useAppLocale } from "../../locale";
 import icons from "../../admin-icons.svg?no-inline";
@@ -18,6 +17,8 @@ import { agentErrorCode, agentWorkspaceReadDenied, observeAgentRead, type AgentS
 import type { CloudAgentAdapter } from "./adapters";
 import { AgentError, agentOperationError } from "./feedback";
 import { useOperationFeedback } from "../../operation-feedback";
+import { FormDialog } from "../../components/FormDialog";
+import { Field } from "../../components/Field";
 import { Conversation } from "./Conversation";
 import { useRequestLifetime } from "../../request-lifetime";
 import { useAgentSettings } from "./ModelSettings";
@@ -204,7 +205,7 @@ function WorkspaceConversation({
     const [search, setSearch] = useState("");
     const [selected, setSelected] = useState<SelectedSession>();
     const [creating, setCreating] = useState(false);
-    const { showFailure } = useOperationFeedback();
+    const { showFailure, showPending } = useOperationFeedback();
     const [sessionDenial, setSessionDenial] = useState<unknown>();
     const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
     const [renameTitle, setRenameTitle] = useState("");
@@ -382,15 +383,21 @@ function WorkspaceConversation({
         if (!renaming || renamingBusy || signal.aborted) return;
         const next = renameTitle.trim();
         if (!next) return;
+        const trigger = document.activeElement;
+        if (!(trigger instanceof HTMLElement)) return;
+        const feedback = showPending(tx("Working…"), { trigger, onClose: () => {}, dismissible: false });
+        const dismiss = () => feedback.dismiss();
+        signal.addEventListener("abort", dismiss, { once: true });
         setRenamingBusy(true);
         try {
             await adapter.renameSession(renaming.id, { title: next }, signal);
             signal.throwIfAborted();
             await cache.invalidateQueries({ queryKey: key });
-            setRenaming(null);
+            feedback.complete("success", tx("Conversation renamed."), undefined, () => setRenaming(null));
         } catch (failure) {
-            if (!signal.aborted) showFailure(agentOperationError(failure));
+            if (!signal.aborted) feedback.complete("failure", agentOperationError(failure));
         } finally {
+            signal.removeEventListener("abort", dismiss);
             if (!signal.aborted) setRenamingBusy(false);
         }
     }
@@ -667,47 +674,45 @@ function WorkspaceConversation({
                     {conversation}
                 </>
             )}
-            <Dialog.Root open={!!renaming} onOpenChange={(open) => !open && setRenaming(null)}>
-                <Dialog.Portal>
-                    <Dialog.Overlay className="vq-overlay vq-workspace-overlay" />
-                    <Dialog.Content className="vq-dialog vq-workspace-dialog">
-                        <div className="vq-card-heading">
-                            <Dialog.Title>{tx("Rename conversation")}</Dialog.Title>
-                            <Dialog.Close className="vq-sheet-close" aria-label={tx("Close")}>
-                                ×
-                            </Dialog.Close>
-                        </div>
-                        <form
-                            className="vq-workspace-form"
-                            onSubmit={(event) => {
-                                event.preventDefault();
-                                void rename();
-                            }}
+            <FormDialog
+                open={!!renaming}
+                onOpenChange={(open) => {
+                    if (!open) setRenaming(null);
+                }}
+                title={tx("Rename conversation")}
+                busy={renamingBusy}
+            >
+                <form
+                    className="vq-workspace-form"
+                    onSubmit={(event) => {
+                        event.preventDefault();
+                        void rename();
+                    }}
+                >
+                    <Field label={tx("Conversation title")} required>
+                        <input
+                            required
+                            disabled={renamingBusy}
+                            value={renameTitle}
+                            maxLength={160}
+                            onChange={(event) => setRenameTitle(event.target.value)}
+                        />
+                    </Field>
+                    <div className="vq-workspace-form-actions">
+                        <button
+                            type="button"
+                            className="vq-btn-secondary"
+                            disabled={renamingBusy}
+                            onClick={() => setRenaming(null)}
                         >
-                            <label>
-                                {tx("Conversation title")}
-                                <input
-                                    value={renameTitle}
-                                    maxLength={160}
-                                    onChange={(event) => setRenameTitle(event.target.value)}
-                                />
-                            </label>
-                            <div className="vq-workspace-form-actions">
-                                <Dialog.Close type="button" className="vq-btn-secondary">
-                                    {tx("Cancel")}
-                                </Dialog.Close>
-                                <button
-                                    type="submit"
-                                    className="vq-btn-primary"
-                                    disabled={renamingBusy || !renameTitle.trim()}
-                                >
-                                    {tx("Save")}
-                                </button>
-                            </div>
-                        </form>
-                    </Dialog.Content>
-                </Dialog.Portal>
-            </Dialog.Root>
+                            {tx("Cancel")}
+                        </button>
+                        <button type="submit" className="vq-btn-primary" disabled={renamingBusy || !renameTitle.trim()}>
+                            {tx("Save")}
+                        </button>
+                    </div>
+                </form>
+            </FormDialog>
         </div>
     );
 }

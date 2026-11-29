@@ -5,7 +5,7 @@ import { useCollectionPage, useSelectedOptions, CollectionControls } from "../..
  */
 import { useCallback, useId, useLayoutEffect, useMemo, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import * as Dialog from "@radix-ui/react-dialog";
+import { FormDialog } from "../../components/FormDialog";
 import { tx } from "../../locale";
 import icons from "../../admin-icons.svg?no-inline";
 import type { Workspace } from "../../api";
@@ -90,7 +90,7 @@ function ModelSettingsForm({
     const manage = !workspace.archived && ["OWNER", "ADMIN"].includes(workspace.role);
     const defaultField = useId();
     const conversationField = useId();
-    const { showSuccess, showFailure } = useOperationFeedback();
+    const { showPending } = useOperationFeedback();
     const [draft, setDraft] = useState<Settings>();
     const [saving, setSaving] = useState(false);
     const cache = useQueryClient();
@@ -132,6 +132,11 @@ function ModelSettingsForm({
     async function save(event: FormEvent) {
         event.preventDefault();
         if (!manage || saving || !current || !draft) return;
+        const trigger = (event.nativeEvent as SubmitEvent).submitter ?? document.activeElement;
+        if (!(trigger instanceof HTMLElement)) return;
+        const feedback = showPending(tx("Working…"), { trigger, onClose: () => {}, dismissible: false });
+        const dismiss = () => feedback.dismiss();
+        signal.addEventListener("abort", dismiss, { once: true });
         setSaving(true);
         try {
             const updated = await adapter.saveSettings(draft, signal);
@@ -139,24 +144,31 @@ function ModelSettingsForm({
                 const state = cache.getQueryState<SettingsDTO>(settingsKey);
                 return !signal.aborted && !!state?.data && !agentWorkspaceReadDenied(state.error);
             };
-            if (!canApply()) return;
+            if (!canApply()) {
+                feedback.dismiss();
+                return;
+            }
             await cache.cancelQueries({ queryKey: settingsKey, exact: true });
-            if (!canApply()) return;
+            if (!canApply()) {
+                feedback.dismiss();
+                return;
+            }
             cache.setQueryData(settingsKey, updated);
             setDraft(undefined);
-            onSaved();
-            showSuccess(tx("Model settings saved"));
+            feedback.complete("success", tx("Model settings saved"), undefined, onSaved);
         } catch (failure) {
             if (!signal.aborted) {
                 if (agentErrorCode(failure) !== "AUTHENTICATION_REQUIRED") {
-                    showFailure(agentOperationError(failure));
+                    feedback.complete("failure", agentOperationError(failure));
                 }
                 // 写入拒绝不必然撤销读取。宿主认证失败也经过同一授权读取，避免弹窗持有不同的失效边界。
+                if (agentErrorCode(failure) === "AUTHENTICATION_REQUIRED") feedback.dismiss();
                 if (agentWorkspaceReadDenied(failure)) {
                     void settings.refetch();
                 }
             }
         } finally {
+            signal.removeEventListener("abort", dismiss);
             if (!signal.aborted) setSaving(false);
         }
     }
@@ -318,38 +330,27 @@ function AgentModelControlsView({
                     {current.agentProviderId ? tx("Uses conversation provider") : tx("Inherits workspace default")}
                 </span>
             )}
-            <Dialog.Root open={open && !readDenied} onOpenChange={setOpen}>
-                <Dialog.Portal>
-                    <Dialog.Overlay className="vq-overlay vq-workspace-overlay" />
-                    <Dialog.Content className="vq-dialog vq-workspace-dialog">
-                        <div className="vq-card-heading">
-                            <Dialog.Title>{tx("Model settings")}</Dialog.Title>
-                            <Dialog.Close className="vq-sheet-close" aria-label={tx("Close")}>
-                                ×
-                            </Dialog.Close>
+            <FormDialog open={open && !readDenied} onOpenChange={setOpen} title={tx("Model settings")}>
+                {open &&
+                    !readDenied &&
+                    (current ? (
+                        <ModelSettings
+                            workspace={workspace}
+                            owner={owner}
+                            adapter={adapter}
+                            providers={providers}
+                            signal={signal}
+                            onSaved={() => setOpen(false)}
+                            settings={settings}
+                            settingsKey={settingsKey}
+                        />
+                    ) : (
+                        <div className="vq-agent-dialog-body">
+                            <AgentError error={settings.error} retry={() => void settings.refetch()} />
+                            {settings.isPending && <p role="status">{tx("Loading VeriQ…")}</p>}
                         </div>
-                        {open &&
-                            !readDenied &&
-                            (current ? (
-                                <ModelSettings
-                                    workspace={workspace}
-                                    owner={owner}
-                                    adapter={adapter}
-                                    providers={providers}
-                                    signal={signal}
-                                    onSaved={() => setOpen(false)}
-                                    settings={settings}
-                                    settingsKey={settingsKey}
-                                />
-                            ) : (
-                                <div className="vq-agent-dialog-body">
-                                    <AgentError error={settings.error} retry={() => void settings.refetch()} />
-                                    {settings.isPending && <p role="status">{tx("Loading VeriQ…")}</p>}
-                                </div>
-                            ))}
-                    </Dialog.Content>
-                </Dialog.Portal>
-            </Dialog.Root>
+                    ))}
+            </FormDialog>
         </>
     );
 }

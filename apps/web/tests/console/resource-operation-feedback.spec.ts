@@ -669,19 +669,22 @@ test("provider save and Agent model settings show completed write results", asyn
     await page.goto("/workspaces?tab=ai-providers");
     await chooseWorkspace(page, workspaceId);
     const panel = page.getByRole("tabpanel", { name: "AI providers", exact: true });
-    await panel.getByRole("textbox", { name: "Name", exact: true }).fill("Feedback provider");
-    await panel.getByRole("textbox", { name: "Model", exact: true }).fill("test-model");
-    await panel.getByLabel("Write-only API key", { exact: true }).fill("feedback-key-only-for-database-test");
-    await panel.getByLabel("Enabled", { exact: true }).check();
+    await panel.getByRole("button", { name: "New provider", exact: true }).click();
+    const providerForm = page.getByRole("dialog", { name: "New provider", exact: true });
+    await providerForm.getByRole("textbox", { name: "Name", exact: true }).fill("Feedback provider");
+    await providerForm.getByRole("textbox", { name: "Model", exact: true }).fill("test-model");
+    await providerForm.getByLabel("Write-only API key", { exact: true }).fill("feedback-key-only-for-database-test");
+    await providerForm.getByLabel("Enabled", { exact: true }).check();
     const providerSaved = page.waitForResponse(
         (response) => response.url().endsWith("/ai/providers") && response.request().method() === "POST",
     );
-    await panel.getByRole("button", { name: "Save provider", exact: true }).click();
+    await providerForm.getByRole("button", { name: "Save provider", exact: true }).click();
     const provider = await providerSaved;
     expect(provider.status(), await provider.text()).toBe(201);
     const success = page.getByRole("dialog", { name: "Operation succeeded", exact: true });
     await expect(success.getByText("Provider saved", { exact: true })).toBeVisible();
     await success.getByRole("button", { name: "OK", exact: true }).click();
+    await page.keyboard.press("Escape");
     await expect(panel.getByRole("cell", { name: "Feedback provider", exact: true })).toBeVisible();
     const filter = panel.getByRole("button", { name: "Filter", exact: true });
     const adapter = page.getByRole("menuitem", { name: "Adapter", exact: true });

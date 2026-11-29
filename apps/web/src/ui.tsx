@@ -11,7 +11,7 @@ import { Input, Field as FormField } from "./components";
 import { useOperationFeedback } from "./operation-feedback";
 
 type CompleteAction = (message: ReactNode, onDismiss?: () => void) => boolean;
-type WaitingAction = { waitingFrom: HTMLElement | null; signal?: AbortSignal };
+type WaitingAction = { waitingFrom: HTMLElement | null; signal?: AbortSignal; dismissible?: boolean };
 /**
  * 按 role=alert/status 分别展示传入的错误和成功消息，使登录、账户与管理员表单拥有一致且可被辅助技术识别的反馈区域，并
  * 保持消息文本由调用页面决定。
@@ -102,6 +102,7 @@ export function useAction() {
                 options && trigger instanceof HTMLElement
                     ? feedback.showPending("Working…", {
                           trigger,
+                          dismissible: options.dismissible,
                           onClose: () => {
                               waitingClosed = true;
                           },
@@ -123,19 +124,14 @@ export function useAction() {
                 await fn((message, onDismiss) => {
                     if (!dialog || succeeded || !current() || options?.signal?.aborted || waitingClosed) return false;
                     succeeded = true;
-                    // 等待提示可在原弹窗内显示成功结果，若调用方须在关闭后交付内容，则保留独立成功弹窗的关闭回调。
-                    if (waiting && !onDismiss) {
-                        waiting.complete("success", message);
-                    } else {
-                        waiting?.dismiss();
-                        feedback.showSuccess(
-                            message,
-                            onDismiss &&
-                                (() => {
-                                    if (current() && !options?.signal?.aborted) onDismiss();
-                                }),
-                        );
-                    }
+                    const continuation =
+                        onDismiss &&
+                        (() => {
+                            if (current() && !options?.signal?.aborted) onDismiss();
+                        });
+                    // 结果与关闭后的后续动作附在原等待条目上，避免重新开窗造成焦点圈和输入状态闪动。
+                    if (waiting) waiting.complete("success", message, undefined, continuation);
+                    else feedback.showSuccess(message, continuation);
                     return true;
                 });
             } catch (e) {

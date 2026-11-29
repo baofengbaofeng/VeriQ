@@ -1,3 +1,4 @@
+import { resourcePageAt } from "./features/resources/resource-routes";
 /**
  * 应用外壳：登录后左列为全高侧栏，右列 sticky 头部集中工作区、主题、通知与账户操作，内容区独立滚动。访客没有侧栏，
  * 改由头部横向品牌标识承担入口；所有文案经 tx 单语展示，跟随当前语言切换而重渲染。
@@ -106,6 +107,7 @@ export function PageBreadcrumb({ currentLabel }: { currentLabel?: string }) {
     useAppLocale();
     const { pathname, state } = useLocation();
     const path = pathname.toLowerCase().replace(/\/+$/, "") || "/";
+    const resourceDetail = resourcePageAt(path);
     const datasetTrail: BreadcrumbItem[] | undefined = matchPath(datasetDetailRoute, path)
         ? [{ label: authoring.label }, { label: "Datasets", to: datasetListPath }, { label: "Dataset details" }]
         : matchPath(catalogDetailRoute, path)
@@ -114,7 +116,13 @@ export function PageBreadcrumb({ currentLabel }: { currentLabel?: string }) {
                 { label: "Element catalogs", to: catalogListPath },
                 { label: "Element catalog details" },
             ]
-          : undefined;
+          : resourceDetail
+            ? [
+                  { label: authoring.label },
+                  { label: resourceDetail.label, to: resourceDetail.path },
+                  { label: resourceDetail.detail },
+              ]
+            : undefined;
     const items = currentLabel
         ? [{ label: currentLabel }]
         : (datasetTrail ?? breadcrumbRoutes.get(path) ?? [{ label: "Page not found" }]);
@@ -130,7 +138,8 @@ export function PageBreadcrumb({ currentLabel }: { currentLabel?: string }) {
                             <Link
                                 to={to}
                                 state={
-                                    datasetTrail && (to === datasetListPath || to === catalogListPath)
+                                    datasetTrail &&
+                                    (to === datasetListPath || to === catalogListPath || to === resourceDetail?.path)
                                         ? state
                                         : undefined
                                 }

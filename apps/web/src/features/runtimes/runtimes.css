@@ -26,3 +26,28 @@
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+
+.vq-runtime-section,
+.vq-runtime-controls {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+}
+.vq-runtime-section h2,
+.vq-runtime-section p {
+    margin: 0;
+}
+.vq-runtime-section > .vq-btn {
+    justify-self: start;
+}
+.vq-runtime-workspace > [role="tabpanel"] {
+    min-width: 0;
+}
+.vq-runtime-workspace > [role="tabpanel"] > article {
+    padding-block: 12px;
+    border-bottom: 1px solid var(--vq-border);
+}
+.vq-runtime-workspace form,
+.vq-runtime-create-form {
+    grid-template-columns: minmax(0, 1fr);
+}

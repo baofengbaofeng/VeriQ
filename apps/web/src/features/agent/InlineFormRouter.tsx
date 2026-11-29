@@ -1,3 +1,4 @@
+import { resourcePages } from "../resources/resource-routes";
 /**
  * 在现有浏览器路由内部为工作区表单提供独立的位置和历史。领域页的导航钩子只操作本地记录，外层路由和聊天组件均保持挂载。
  */
@@ -20,7 +21,7 @@ import { InboxProvider } from "../notifications/InboxProvider";
 import { NotificationsPage } from "../notifications/NotificationsPage";
 import type { ReportAdapter } from "../reports/adapters";
 import { ReportPage } from "../reports/ReportPage";
-import { DatasetDetailPage, ResourcePage } from "../resources/ResourcePage";
+import { DatasetDetailPage, ResourceDetailPage, ResourcePage } from "../resources/ResourcePage";
 import { datasetDetailRoute, datasetListPath } from "../resources/dataset-routes";
 import { ExecutionPlansPage } from "../runs/ExecutionPlansPage";
 import { RuntimePage } from "../runtimes/RuntimePage";
@@ -97,6 +98,22 @@ export function InlineFormRouter({
                         <Route path="/resources/fixtures" element={<ResourcePage fixedKind="FIXTURE" />} />
                         <Route path={datasetListPath} element={<ResourcePage fixedKind="DATASET" />} />
                         <Route path={datasetDetailRoute} element={<DatasetFormDetail />} />
+                        {(["FIXTURE", "ENVIRONMENT"] as const).map((kind) => (
+                            <Route
+                                key={kind}
+                                path={`${resourcePages[kind].path}/:resourceId`}
+                                element={
+                                    <>
+                                        <nav aria-label={tx("Breadcrumb")}>
+                                            <Link to={resourcePages[kind].path} state={entry.state}>
+                                                {tx(resourcePages[kind].label)}
+                                            </Link>
+                                        </nav>
+                                        <ResourceDetailPage kind={kind} />
+                                    </>
+                                }
+                            />
+                        ))}
                         <Route path="/workspaces" element={<WorkspacePage capability={reference.capability} />} />
                         <Route
                             path="/execution-plans"

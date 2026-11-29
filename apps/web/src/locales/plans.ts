@@ -3,6 +3,9 @@
  * 原样提交，语言切换不会更换当前请求归属。
  */
 export const plansMessages: Record<string, readonly [string, string]> = {
+    "Search service accounts": ["搜索服务账号", "Search service accounts"],
+    "No matching service accounts.": ["没有匹配的服务账号。", "No matching service accounts."],
+    "Manage service tokens": ["管理服务令牌", "Manage service tokens"],
     "空间 / Workspace": ["空间", "Workspace"],
     "更多空间 / More Workspaces": ["更多空间", "More Workspaces"],
     "套件 / Suite": ["套件", "Suite"],

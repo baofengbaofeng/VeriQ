@@ -16,14 +16,14 @@ import { Button, Field, Select, SelectItem } from "../../components";
 import { useOperationFeedback } from "../../operation-feedback";
 import { canExportWorkspaceTable, DataTable } from "../../table-view";
 import { Panel } from "../../ui";
-import { ChoiceFilter } from "../workspaces/ChoiceFilter";
+import { WorkspaceTableFilters } from "../workspaces/WorkspaceTableFilters";
 import { useWorkspaceDirectory, WorkspaceStatus } from "../workspaces/WorkspaceDirectory";
 import { useWorkspace } from "../workspaces/WorkspaceContext";
 import { ResourceEditorView } from "../resources/ResourcePage";
 import { CloudResourceAdapter, type ResourceAdapter } from "../resources/adapters";
 import { CloudAiAdapter, type AiAdapter, type Generation, type GenerationRequest } from "./adapters";
 import { aiI18n } from "./i18n";
-import { useProviderDirectory } from "./ProviderControls";
+import { trackAiGeneration, useProviderDirectory } from "./ProviderControls";
 type S = PlatformComponents["schemas"];
 const useLabels = () => useTranslation("ai", { i18n: aiI18n }).t;
 const json = (v: unknown) => JSON.stringify(v, null, 2);
@@ -237,7 +237,7 @@ export function AiWorkspaceView({
                     >
                         {generationPurposes.map((value) => (
                             <SelectItem key={value} value={value}>
-                                {value}
+                                {t(value)}
                             </SelectItem>
                         ))}
                     </Select>
@@ -337,7 +337,7 @@ export function AiWorkspaceView({
                                 preview: p,
                                 reviewedRequest: { ...req, contextHash: p.contextHash },
                             }));
-                        }, null)
+                        }, t("contextReady"))
                     }
                 >
                     {t("preview")}
@@ -358,15 +358,26 @@ export function AiWorkspaceView({
                         onClick={(event) => {
                             if (!reviewedRequest) return;
                             // 关闭等待框只退出提示，已分配的调用仍可从历史刷新和取消，切换工作区才清理当前反馈。
+                            let unresolved = false;
+                            let closed = false;
+                            const cleanup = () => signal.removeEventListener("abort", dismiss);
+                            const dismiss = () => {
+                                feedback.dismiss();
+                                cleanup();
+                            };
                             const feedback = showPending(t("pending"), {
                                 trigger: event.currentTarget,
-                                onClose: () => {},
+                                onClose: () => {
+                                    closed = true;
+                                    cleanup();
+                                },
                             });
-                            signal.addEventListener("abort", feedback.dismiss, { once: true });
+                            signal.addEventListener("abort", dismiss, { once: true });
                             setGenerating(true);
                             setError("");
                             void adapter
                                 .generate(reviewedRequest, signal)
+                                .then((response) => trackAiGeneration(adapter, response, signal))
                                 .then(async (g) => {
                                     if (!signal.aborted) {
                                         setGeneration(g);
@@ -374,18 +385,23 @@ export function AiWorkspaceView({
                                             ...current,
                                             reviewedRequest: undefined,
                                         }));
-                                        // 仅 FAILED 显示失败反馈，取消时收起等待框，刷新历史后可查看该次生成的记录。
+                                        // 受理态继续在原弹窗等待；有界观察结束仍保留处理中。
+                                        // 后续查看和取消入口由历史记录提供。
                                         if (g.status === "FAILED") {
                                             feedback.complete("failure", g.errorCode ?? t("generationFailed"));
                                         } else if (g.status === "SUCCEEDED") {
                                             feedback.complete("success", t("generationSucceeded"));
+                                        } else if (g.status === "RUNNING") {
+                                            unresolved = true;
+                                            feedback.update(t("pending"));
                                         } else {
-                                            feedback.dismiss();
+                                            feedback.complete("success", t(g.status));
                                         }
                                         await refresh();
                                     }
                                 })
                                 .catch((failure: unknown) => {
+                                    unresolved = false;
                                     if (!signal.aborted) {
                                         feedback.complete(
                                             "failure",
@@ -394,7 +410,7 @@ export function AiWorkspaceView({
                                     }
                                 })
                                 .finally(() => {
-                                    signal.removeEventListener("abort", feedback.dismiss);
+                                    if (!unresolved || closed || signal.aborted) cleanup();
                                     if (!signal.aborted) setGenerating(false);
                                 });
                         }}
@@ -437,8 +453,8 @@ export function AiWorkspaceView({
                     exportAllowed={canExportWorkspaceTable(workspace.role)}
                     busy={history.isFetching || history.isError || signal.aborted}
                     exportColumns={[
-                        { label: t("purpose"), value: (call) => call.purpose },
-                        { label: t("status"), value: (call) => call.status },
+                        { label: t("purpose"), value: (call) => t(call.purpose) },
+                        { label: t("status"), value: (call) => t(call.status) },
                         { label: t("time"), value: (call) => call.createdAt },
                         {
                             label: t("cost"),
@@ -447,18 +463,28 @@ export function AiWorkspaceView({
                         { label: t("tokensIn"), value: (call) => call.inputTokens ?? "?" },
                         { label: t("tokensOut"), value: (call) => call.outputTokens ?? "?" },
                     ]}
-                    filters={
-                        <div className="vq-ai-call-filters">
-                            <ChoiceFilter
-                                label={t("filterCallStatus")}
-                                value={callStatus}
-                                choices={[["", t("all")], ...callStatuses.map((value) => [value, value] as const)]}
-                                onChange={(value) => {
-                                    setCallStatus(value);
-                                    callView.setPage(1);
-                                }}
-                            />
-                        </div>
+                    beforeDownload={
+                        <WorkspaceTableFilters
+                            filters={[
+                                {
+                                    label: t("filterCallStatus"),
+                                    value: callStatus,
+                                    choices: [
+                                        ["", t("all")],
+                                        ...callStatuses.map((value) => [value, t(value)] as const),
+                                    ],
+                                    onChange: (value) => {
+                                        setCallStatus(value);
+                                        callView.setPage(1);
+                                    },
+                                },
+                            ]}
+                            onReset={() => {
+                                setCallStatus("");
+                                callView.setSearch("");
+                                callView.setPage(1);
+                            }}
+                        />
                     }
                 >
                     {history.isPending && <p role="status">{t("loading")}</p>}
@@ -486,8 +512,8 @@ export function AiWorkspaceView({
                                     )}
                                     {callView.rows.map((g) => (
                                         <tr key={g.id}>
-                                            <td>{g.purpose}</td>
-                                            <td>{g.status}</td>
+                                            <td>{t(g.purpose)}</td>
+                                            <td>{t(g.status)}</td>
                                             <td>{g.createdAt}</td>
                                             <td>{g.costState === "UNKNOWN" ? t("unknown") : "USD " + g.costUsd}</td>
                                             <td>{g.inputTokens ?? "?"}</td>
@@ -513,7 +539,7 @@ export function AiWorkspaceView({
                                                             void action(async () => {
                                                                 await adapter.cancel(g.id, signal);
                                                                 await refresh();
-                                                            }, null)
+                                                            }, t("CANCELLED"))
                                                         }
                                                     >
                                                         {t("cancel")}
@@ -531,7 +557,7 @@ export function AiWorkspaceView({
             {generation && (
                 <section>
                     <h3>
-                        {t("output")} · {generation.status}
+                        {t("output")} · {t(generation.status)}
                     </h3>
                     <GenerationDetail
                         generation={generation}
@@ -572,7 +598,7 @@ export function AiWorkspaceView({
                     <Dialog.Content className="vq-ai-dialog">
                         <div className="vq-card-heading">
                             <Dialog.Title>
-                                {t("output")} · {viewed?.status ?? ""}
+                                {t("output")} · {viewed ? t(viewed.status) : ""}
                             </Dialog.Title>
                             <Dialog.Close className="vq-sheet-close" aria-label={tx("Close")}>
                                 ×
@@ -700,7 +726,7 @@ function GenerationDetail({
                                         if (signal.aborted) return;
                                         onReviewed(g);
                                         await refresh();
-                                    }, null)
+                                    }, t("reviewSaved"))
                                 }
                             >
                                 {t("apply")}
@@ -715,7 +741,7 @@ function GenerationDetail({
                                     if (signal.aborted) return;
                                     onReviewed(g);
                                     await refresh();
-                                }, null)
+                                }, t("reviewSaved"))
                             }
                         >
                             {t("reject")}

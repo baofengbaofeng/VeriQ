@@ -5,9 +5,10 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { ApiError } from "../../api";
-import { Button, Select, SelectItem } from "../../components";
+import { Button } from "../../components";
 import { tx, useAppLocale } from "../../locale";
 import { DataTable } from "../../table-view";
+import { WorkspaceTableFilters } from "../workspaces/WorkspaceTableFilters";
 import { Panel } from "../../ui";
 import { inboxKey, useInbox } from "./InboxProvider";
 import { inboxRefreshInterval } from "./model";
@@ -123,19 +124,28 @@ export function NotificationsPage() {
                 }}
                 searchLabel={label}
                 busy={list.isPending || unavailable}
-                actions={
-                    <Select
-                        value={filter}
-                        aria-label={tx("Filter notifications")}
-                        onValueChange={(value) => {
-                            setFilter(value);
-
+                beforeDownload={
+                    <WorkspaceTableFilters
+                        filters={[
+                            {
+                                label: tx("Filter notifications"),
+                                value: filter,
+                                choices: [
+                                    ["all", tx("All notifications")],
+                                    ["unread", tx("Unread notifications")],
+                                ],
+                                onChange: (value) => {
+                                    setFilter(value);
+                                    setSelectedPage(1);
+                                },
+                            },
+                        ]}
+                        onReset={() => {
+                            setFilter("all");
+                            setSearch("");
                             setSelectedPage(1);
                         }}
-                    >
-                        <SelectItem value="all">{tx("All notifications")}</SelectItem>
-                        <SelectItem value="unread">{tx("Unread notifications")}</SelectItem>
-                    </Select>
+                    />
                 }
             >
                 {unavailable && (
@@ -189,7 +199,13 @@ export function NotificationsPage() {
                             {!unavailable && !rows.length && (
                                 <tr>
                                     <td colSpan={5} className="vq-notification-empty" role="status">
-                                        {tx(list.isPending ? "Loading VeriQ…" : "No notifications yet.")}
+                                        {tx(
+                                            list.isPending
+                                                ? "Loading VeriQ…"
+                                                : search || filter !== "all"
+                                                  ? "No matching notifications."
+                                                  : "No notifications yet.",
+                                        )}
                                     </td>
                                 </tr>
                             )}

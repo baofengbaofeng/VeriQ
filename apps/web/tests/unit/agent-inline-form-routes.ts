@@ -72,3 +72,20 @@ test("notification detail and its own workspace report stay inside the private r
         assert.equal(inlineFormPath(scope, path), undefined);
     }
 });
+
+// 同一能力只准进入其固定资源类型的详情，不允许借新路由跨空间或打开其他能力的资源。
+for (const [capability, list] of [
+    ["FIXTURE", "/resources/fixtures"],
+    ["ENVIRONMENT", "/resources/environments"],
+] as const) {
+    test(`${capability} details retain the pinned workspace and capability`, () => {
+        const scope = { workspaceId, capability };
+        assert.equal(
+            inlineFormPath(scope, `${list}/${dataset}`),
+            `${list}/${dataset}?workspaceId=${workspaceId}&fromAgentForm=1`,
+        );
+        assert.equal(inlineFormPath(scope, `${list}/${dataset}?workspaceId=${dataset}`), undefined);
+        assert.equal(inlineFormPath(scope, `/resources/cases/${dataset}`), undefined);
+        assert.equal(inlineFormPath(scope, `${list}/not-an-id`), undefined);
+    });
+}

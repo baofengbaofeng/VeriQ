@@ -39,11 +39,16 @@ test("CI plan account writes carry the reviewed turn only inside the conversatio
         ]);
 
         await page.goto(`/execution-plans?workspaceId=${workspaceId}`);
-        await page.getByRole("textbox", { name: "Service account name", exact: true }).fill("Ordinary CI account");
+        await page.getByRole("tab", { name: "Service accounts", exact: true }).click();
+        await page.getByRole("button", { name: "Create account", exact: true }).click();
+        const ordinaryForm = page.getByRole("dialog", { name: "Create account", exact: true });
+        await ordinaryForm
+            .getByRole("textbox", { name: "Service account name", exact: true })
+            .fill("Ordinary CI account");
         const plain = page.waitForResponse(
             (reply) => reply.url().endsWith(collection) && reply.request().method() === "POST",
         );
-        await page.getByRole("button", { name: "Create account", exact: true }).click();
+        await ordinaryForm.getByRole("button", { name: "Create account", exact: true }).click();
         const ordinary = await plain;
         expect(ordinary.status()).toBe(201);
         expect(await ordinary.request().headerValue("X-VeriQ-Agent-Form")).toBeNull();

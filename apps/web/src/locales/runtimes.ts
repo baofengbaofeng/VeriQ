@@ -3,6 +3,7 @@
  * 事实、原始技术标识和秘密值不参与翻译。
  */
 export const runtimesMessages: Record<string, readonly [string, string]> = {
+    "Manage device": ["管理设备", "Manage device"],
     Workspace: ["工作区", "Workspace"],
     "Register a device and choose who may use it. Registration alone does not start a worker.": [
         "登记设备并选择可使用它的成员。完成登记不会自动启动 Worker。",

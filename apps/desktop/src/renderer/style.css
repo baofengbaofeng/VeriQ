@@ -547,3 +547,17 @@ main {
 .recording-locator-menu {
     overflow: hidden;
 }
+
+/*
+ * 宿主工作台标题、品牌和统计值遵循字号上限，专用类只作用于桌面壳层，不改变共享资源与数据集视图的字号继承。
+ */
+.desktop-header h1,
+.desktop-brand strong,
+.desktop-brand .brand-mark,
+.desktop-task-panel > h2,
+.desktop-shell .metric {
+    font-size: 16px;
+}
+.desktop-sidebar nav > button {
+    font-size: 14px;
+}

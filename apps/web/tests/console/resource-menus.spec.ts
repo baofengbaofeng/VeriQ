@@ -102,8 +102,10 @@ test("resource menu links, history and refresh keep only the current kind", asyn
     await expect(page).toHaveURL("/resources/fixtures");
     await expect(rows.nth(1)).toContainText("menu_fixture");
     await expect(rows).toHaveCount(2);
-    await expect(rows.nth(1).getByRole("button", { name: "Example fixture", exact: true })).toBeVisible();
-    await expect(page.getByRole("columnheader", { name: "Actions", exact: true })).toHaveCount(0);
+    await expect(
+        rows.nth(1).getByRole("link", { name: "Details for Example fixture (menu_fixture)", exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "Actions", exact: true })).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL("/resources/datasets");
     await expect(rows.nth(1)).toContainText("menu_dataset");
@@ -189,7 +191,11 @@ test("Chinese Fixture and Assertion labels stay consistent after creation and re
         await expect(page.getByRole("heading", { name: label, exact: true, level: 1 })).toBeVisible();
         const createLabel = `新建${label}`;
         await page.getByRole("button", { name: createLabel, exact: true }).click();
-        await expect(page.getByRole("heading", { name: createLabel, exact: true, level: 1 })).toBeFocused();
+        await expect(
+            page
+                .getByRole("dialog", { name: createLabel, exact: true })
+                .getByRole("textbox", { name: "名称", exact: true }),
+        ).toBeFocused();
 
         const key = `localized_${kind.toLowerCase()}`;
         const name = `${label}示例`;
@@ -206,18 +212,20 @@ test("Chinese Fixture and Assertion labels stay consistent after creation and re
         const feedback = page.getByRole("dialog", { name: "操作成功", exact: true });
         await expect(feedback).toContainText("资源已创建");
         await feedback.getByRole("button", { name: "确定", exact: true }).click();
-        const drawer = page.getByRole("dialog", { name, exact: true });
-        const detail = drawer.getByRole("heading", { name: `${name} · ${label}`, exact: true });
+        const detail = page.getByRole("main").getByRole("heading", { name, exact: true, level: 1 });
         await expect(detail).toBeVisible();
-        await drawer.getByRole("button", { name: "关闭", exact: true }).click();
+        await breadcrumb.getByRole("link", { name: label, exact: true }).click();
 
         await page.reload();
         await chooseWorkspace(page, workspaceId);
         await expect(page).toHaveURL(url);
         await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText(label);
-        await page.getByRole("table").getByRole("button", { name, exact: true }).click();
+        await page
+            .getByRole("table")
+            .getByRole("link", { name: new RegExp(name) })
+            .click();
         await expect(detail).toBeVisible();
-        await drawer.getByRole("button", { name: "关闭", exact: true }).click();
+        await breadcrumb.getByRole("link", { name: label, exact: true }).click();
     }
 });
 
@@ -650,10 +658,8 @@ test("seven resource menus expose creation only on demand and submit their own k
         }
         await expect(start).toBeEnabled();
         await start.press("Enter");
-        const createTitle =
-            menu.kind === "FIXTURE" || menu.kind === "ASSERTION_TEMPLATE" ? menu.create : "New resource";
-        const createHeading = page.getByRole("heading", { name: createTitle, exact: true, level: 1 });
-        if (menu.kind !== "DATASET") await expect(createHeading).toBeFocused();
+        await expect(page.getByRole("dialog", { name: menu.create, exact: true })).toBeVisible();
+        await expect(form.getByRole("textbox", { name: "Name", exact: true })).toBeFocused();
         await expect(form.getByRole("combobox", { name: "Kind", exact: true })).toHaveCount(0);
         const format = form.getByRole("combobox", { name: "Dataset format", exact: true });
         if (menu.kind === "DATASET") {
@@ -689,8 +695,8 @@ test("seven resource menus expose creation only on demand and submit their own k
         const editor = page.getByRole("article");
         await expect(editor).toBeVisible();
         await closeResourceEditor(page);
-        if (menu.kind === "DATASET") await expect(start).toBeVisible();
-        else await expect(start).toBeFocused();
+        // 独立详情通过面包屑回到列表；不再沿用关闭抽屉时的触发按钮焦点假设。
+        await expect(start).toBeVisible();
         const rows = page.getByRole("table").getByRole("row");
         await expect(rows.nth(1)).toContainText(key);
         await expect(rows).toHaveCount(2);

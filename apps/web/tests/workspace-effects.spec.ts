@@ -455,13 +455,38 @@ test("three GUI routes retain manual selection across real directory refetch", a
                 if (navigationList) expect(await (await navigationList).finished()).toBeNull();
                 const selector = workspacePicker(page);
                 const input = entry.input;
+                const openForm = async () => {
+                    if (entry.link === "Workspaces") await renameButton.click();
+                    else if (entry.link === "Runtimes") {
+                        await page.getByRole("tab", { name: "Approve device", exact: true }).click();
+                        await page.getByRole("button", { name: "Approve device", exact: true }).click();
+                    } else await page.getByRole("button", { name: "Create plan", exact: true }).click();
+                };
+                const closeForm = async () => {
+                    if (entry.link === "Workspaces")
+                        await rename.getByRole("button", { name: "Cancel", exact: true }).click();
+                    else
+                        await page
+                            .getByRole("dialog", {
+                                name: entry.link === "Runtimes" ? "Approve a device" : "Create plan",
+                                exact: true,
+                            })
+                            .getByRole("button", { name: "Close", exact: true })
+                            .click();
+                };
                 await openWorkspaceMenu(page);
                 await expect(workspaceOption(page, alpha)).toHaveText("W2B Alpha");
                 await expect(workspaceOption(page, beta)).toHaveText("W2B Beta");
                 await markPhase(`${entry.link}:prepare Alpha`);
                 await chooseWorkspace(page, alpha);
                 await expect(selector).toHaveAttribute("data-workspace-id", alpha);
-                await expect(entry.link === "Workspaces" ? renameButton : input).toBeVisible();
+                await expect(
+                    entry.link === "Workspaces"
+                        ? renameButton
+                        : entry.link === "Runtimes"
+                          ? page.getByRole("tab", { name: "Approve device", exact: true })
+                          : page.getByRole("button", { name: "Create plan", exact: true }),
+                ).toBeVisible();
                 await expect.poll(() => pendingLists.size).toBe(0);
                 /**
                  * 保存当前入口的选择器节点，持有响应期间只能操作这个仍连接的节点，不能让定位器在卸载后暗中重试新页；
@@ -551,7 +576,7 @@ test("three GUI routes retain manual selection across real directory refetch", a
                         await ownedPicker.click();
                         await workspaceOption(page, beta).click();
                         expect(await pickerIsCurrent()).toBe(true);
-                        if (entry.link === "Workspaces") await renameButton.click();
+                        await openForm();
                         await markPhase(`${entry.link}:write unsaved value`);
                         const unsaved = entry.link === "Runtimes" ? "ABCDEFGH2345" : "Beta unsaved " + entry.link;
                         await input.fill(unsaved);
@@ -568,18 +593,15 @@ test("three GUI routes retain manual selection across real directory refetch", a
                         expect(await pickerIsCurrent()).toBe(true);
                         await expect(selector).toHaveAttribute("data-workspace-id", beta);
                         await expect(input).toHaveValue(unsaved);
-                        if (entry.link === "Workspaces") {
-                            await rename.getByRole("button", { name: "Cancel", exact: true }).click();
+                        await closeForm();
+                        if (entry.link === "Workspaces")
                             await expect(page.getByRole("article")).toContainText("W2B Beta");
-                        }
                         await markPhase(`${entry.link}:select Alpha`);
                         await ownedPicker.click();
                         await workspaceOption(page, alpha).click();
-                        if (entry.link === "Workspaces") {
-                            await renameButton.click();
-                            await expect(input).toHaveValue("W2B Alpha");
-                            await rename.getByRole("button", { name: "Cancel", exact: true }).click();
-                        } else await expect(input).toHaveValue("");
+                        await openForm();
+                        await expect(input).toHaveValue(entry.link === "Workspaces" ? "W2B Alpha" : "");
+                        await closeForm();
                     },
                     async () => {
                         await withCleanup(
@@ -598,7 +620,12 @@ test("three GUI routes retain manual selection across real directory refetch", a
             }
             await markPhase("Plans:session reset");
             await chooseWorkspace(page, beta);
+            await page.getByRole("button", { name: "Create plan", exact: true }).click();
             await page.getByLabel("Plan name").fill("Beta unsaved Plan");
+            await page
+                .getByRole("dialog", { name: "Create plan", exact: true })
+                .getByRole("button", { name: "Close", exact: true })
+                .click();
             await signOut(page);
             await page.getByRole("textbox", { name: "Email" }).fill(actorEmail);
             await page.getByLabel("Password").fill("Workspace password 123!");
@@ -606,6 +633,7 @@ test("three GUI routes retain manual selection across real directory refetch", a
             await expect(page.locator("dl")).toBeVisible();
             await page.getByRole("link", { name: "Plans", exact: true }).click();
             await expect(workspacePicker(page)).toHaveAttribute("data-workspace-id", alpha);
+            await page.getByRole("button", { name: "Create plan", exact: true }).click();
             await expect(page.getByLabel("Plan name")).toHaveValue("");
         },
         async () => {

@@ -12,6 +12,7 @@ export const notificationMessages = {
     "All notifications": ["全部通知", "All notifications"],
     "Unread notifications": ["未读通知", "Unread notifications"],
     "Unread notifications: {{count}}": ["未读通知：{{count}}", "Unread notifications: {{count}}"],
+    "No matching notifications.": ["没有匹配的通知。", "No matching notifications."],
     "No notifications yet.": ["暂无通知。", "No notifications yet."],
     "Unable to load notifications.": ["无法加载通知。", "Unable to load notifications."],
     "Unable to update notifications. Try again.": [

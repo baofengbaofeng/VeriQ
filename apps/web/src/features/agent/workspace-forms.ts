@@ -1,6 +1,7 @@
 /**
  * 会话卡片只携带枚举；宿主使用这里的产品路由或桌面标签，供应商不能设置地址、请求方法、本机路径或表单值。
  */
+import { resourcePageAt } from "../resources/resource-routes";
 import type { PlatformComponents } from "@veriq/contracts";
 
 export type WorkspaceFormCard = PlatformComponents["schemas"]["AgentWorkspaceForm"];
@@ -65,7 +66,13 @@ const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
  * 仅对域内已实现的工作区表单承认来源标记；个人收件箱遵循员工身份，本机缓存使用桌面资料而非工作区地址。
  */
 export function isScopedFormPath(path: string) {
-    return scopedPaths.has(path);
+    const detail = resourcePageAt(path);
+    return (
+        scopedPaths.has(path) ||
+        (!!detail &&
+            ["/resources/fixtures", "/resources/environments"].includes(detail.path) &&
+            uuid.test(path.slice(detail.path.length + 1)))
+    );
 }
 
 /**

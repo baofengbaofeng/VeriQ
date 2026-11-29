@@ -36,6 +36,7 @@ export function VersionPicker({
     label,
     onChange,
     testid,
+    required = false,
 }: {
     adapter: ResourceAdapter;
     workspaceId: string;
@@ -44,6 +45,7 @@ export function VersionPicker({
     label: string;
     onChange: (id: string) => void;
     testid?: string | undefined;
+    required?: boolean;
 }) {
     const page = useCollectionPage({
         queryKey: ["workspace", workspaceId, "recording-options", kind],
@@ -55,8 +57,18 @@ export function VersionPicker({
     return (
         <>
             <label>
+                {required && (
+                    <span className="field-required" aria-hidden="true">
+                        *
+                    </span>
+                )}
                 {label}
-                <select value={value} data-testid={testid} onChange={(e) => onChange(e.target.value)}>
+                <select
+                    required={required}
+                    value={value}
+                    data-testid={testid}
+                    onChange={(e) => onChange(e.target.value)}
+                >
                     <option value="">选择版本 / Choose version</option>
                     {value && !items.some((row) => row.id === value) && (
                         <option value={value}>{retained.data?.name ?? value}</option>

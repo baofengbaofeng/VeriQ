@@ -1,7 +1,6 @@
 import { test } from "./editor-fixture";
 import {
     chooseLanguage,
-    chooseListFilter,
     chooseWorkspace,
     openWorkspaceMenu,
     selectedWorkspaceId,
@@ -72,7 +71,7 @@ test("AI configuration is a real workspace page and explains no-provider executi
         "Describe the request and the expected outcome to use as the review basis.",
     );
     await expect(runId).toHaveJSProperty("required", false);
-    await selectResourceOption(purpose, "FAILURE_ANALYSIS");
+    await selectResourceOption(purpose, "Failure analysis");
     await expect(runId).toHaveJSProperty("required", true);
     const history = page.getByRole("region", { name: "Call history" });
     await expect(history.getByRole("columnheader")).toHaveCount(7);
@@ -149,7 +148,9 @@ test("workspace AI provider connection results are acknowledged and retained in 
     await editorScope(page, `settings-model-${randomUUID()}`);
     await page.getByRole("link", { name: "Workspace settings", exact: true }).click();
     await page.getByRole("tab", { name: "AI providers", exact: true }).click();
-    const panel = page.getByRole("tabpanel", { name: "AI providers" });
+    const directory = page.getByRole("tabpanel", { name: "AI providers" });
+    await directory.getByRole("button", { name: "New provider", exact: true }).click();
+    const panel = page.locator(".vq-ai-form");
     await panel.getByRole("textbox", { name: "Name", exact: true }).fill("Local HTTP protocol emulator");
     await panel.getByLabel("Base URL").fill(modelBaseUrl);
     await panel.getByRole("textbox", { name: "Model", exact: true }).fill("emulator");
@@ -160,16 +161,21 @@ test("workspace AI provider connection results are acknowledged and retained in 
     await panel.getByRole("button", { name: "Test connection", exact: true }).click();
     await acknowledgeOperation(page, "Connection test succeeded");
     await panel.getByRole("textbox", { name: "Model", exact: true }).fill("updated-emulator");
-    await panel.getByRole("button", { name: "Save provider" }).click();
+    const save = panel.getByRole("button", { name: "Save provider", exact: true });
+    await save.click();
     await acknowledgeOperation(page, "Provider saved");
+    // Wait for Radix to return focus before Escape targets the underlying provider form.
+    await expect(save).toBeFocused();
+    await save.press("Escape");
+    await expect(panel).toBeHidden();
     await page.getByRole("link", { name: "AI", exact: true }).click();
     await expect(
         page
             .getByRole("region", { name: "Call history" })
             .getByRole("table")
             .getByRole("row")
-            .filter({ hasText: "CONNECTION_TEST" }),
-    ).toContainText("SUCCEEDED");
+            .filter({ hasText: "Connection test" }),
+    ).toContainText("Completed");
 });
 
 test("real UI config, paid-call preview, review, genuine compiler, cancel and scoped history", async ({ page }) => {
@@ -210,6 +216,7 @@ test("real UI config, paid-call preview, review, genuine compiler, cancel and sc
             .getByLabel("Supplied nonsecret test data JSON")
             .fill('{"password":"do-not-send","username":"test-user"}');
         await page.getByRole("button", { name: "Review selected context and estimate" }).click();
+        await acknowledgeOperation(page, "Context preview is ready for review.");
         await expect(page.getByRole("heading", { name: "Exact sanitized context" }).locator("..")).toContainText(
             "[REDACTED]",
         );
@@ -220,7 +227,7 @@ test("real UI config, paid-call preview, review, genuine compiler, cancel and sc
         await page.getByRole("button", { name: "Generate with reviewed context" }).click();
         await acknowledgeOperation(page, "Generation completed. Review the proposed output.");
         await expect(page.getByRole("heading", { name: "Proposed output", level: 3 }).locator("..")).toContainText(
-            "SUCCEEDED",
+            "Completed",
         );
         await expect(
             page.getByRole("heading", { name: "Proposed output", level: 4 }).locator("..").locator("pre"),
@@ -234,8 +241,9 @@ test("real UI config, paid-call preview, review, genuine compiler, cancel and sc
         await page.getByLabel("New resource key").fill("reviewed-ai-case");
         await expect(page.getByRole("button", { name: "Accept as DRAFT" })).toBeEnabled();
         await page.getByRole("button", { name: "Accept as DRAFT" }).click();
+        await acknowledgeOperation(page, "Generation review saved.");
         await expect(page.getByRole("heading", { name: "Proposed output", level: 3 }).locator("..")).toContainText(
-            "REVIEWED",
+            "Reviewed",
         );
         await page.screenshot({
             path: "../../.superpowers/sdd/veriq-1/evidence/t13/ai-reviewed.png",
@@ -246,8 +254,9 @@ test("real UI config, paid-call preview, review, genuine compiler, cancel and sc
         const beforeCompile = calls;
         await compiler.publish();
         expect(calls).toBe(beforeCompile);
-        await selectResourceOption(page.getByRole("combobox", { name: "Purpose" }), "BOUNDARY_SUGGESTION");
+        await selectResourceOption(page.getByRole("combobox", { name: "Purpose" }), "Boundary suggestions");
         await page.getByRole("button", { name: "Review selected context and estimate" }).click();
+        await acknowledgeOperation(page, "Context preview is ready for review.");
         await expect(page.getByRole("button", { name: "Generate with reviewed context" })).toBeEnabled();
         hold = true;
         await page.getByRole("button", { name: "Generate with reviewed context" }).click();
@@ -256,17 +265,18 @@ test("real UI config, paid-call preview, review, genuine compiler, cancel and sc
         await page.getByRole("button", { name: "Refresh" }).click();
         await expect(page.getByRole("button", { name: "Cancel local result" })).toBeVisible();
         await page.getByRole("button", { name: "Cancel local result" }).click();
+        await acknowledgeOperation(page, "Cancelled");
         await expect(
             page
                 .getByRole("region", { name: "Call history" })
                 .getByRole("table")
                 .getByRole("row")
-                .filter({ hasText: "BOUNDARY_SUGGESTION" }),
-        ).toContainText("CANCELLED");
+                .filter({ hasText: "Boundary suggestions" }),
+        ).toContainText("Cancelled");
         release?.();
         hold = false;
         await expect(page.getByRole("heading", { name: "Proposed output", level: 3 }).locator("..")).toContainText(
-            "CANCELLED",
+            "Cancelled",
         );
         const disableResponse = await page.request.put(
             "/api/v1/workspaces/" + scope.workspaceId + "/ai/providers/" + providerId,
@@ -367,6 +377,7 @@ test("fix1 existing CASE review increments only its draft and rejects a stale re
             .fill("REQ-1: revise the existing CASE title based on this reviewed requirement.");
         const generate = async () => {
             await page.getByRole("button", { name: "Review selected context and estimate" }).click();
+            await acknowledgeOperation(page, "Context preview is ready for review.");
             await expect(page.getByRole("button", { name: "Generate with reviewed context" })).toBeEnabled();
             const response = page.waitForResponse(
                 (r) => r.url().endsWith("/ai/generations") && r.request().method() === "POST",
@@ -375,7 +386,7 @@ test("fix1 existing CASE review increments only its draft and rejects a stale re
             expect((await response).status()).toBe(201);
             await acknowledgeOperation(page, "Generation completed. Review the proposed output.");
             await expect(page.getByRole("heading", { name: "Proposed output", level: 3 }).locator("..")).toContainText(
-                "SUCCEEDED",
+                "Completed",
             );
         };
         await generate();
@@ -383,6 +394,7 @@ test("fix1 existing CASE review increments only its draft and rejects a stale re
         // 不意外创建第二份资源或绕过并发修订检查。
         const acceptance = page.waitForResponse((r) => r.url().endsWith("/review") && r.request().method() === "POST");
         await page.getByRole("button", { name: "Accept as DRAFT" }).click();
+        await acknowledgeOperation(page, "Generation review saved.");
         const accepted = await acceptance;
         expect(accepted.status(), await accepted.text()).toBe(200);
         expect(accepted.request().postDataJSON()).toEqual({
@@ -390,7 +402,7 @@ test("fix1 existing CASE review increments only its draft and rejects a stale re
             revision: 1,
         });
         await expect(page.getByRole("heading", { name: "Proposed output", level: 3 }).locator("..")).toContainText(
-            "REVIEWED",
+            "Reviewed",
         );
         let draft = (await (await page.request.get(base + "/resources/" + resourceId + "/draft")).json()).data;
         expect(draft.revision).toBe(2);
@@ -525,9 +537,9 @@ test("AI call history filters across real numbered pages", async ({ page }) => {
     await search.fill("connection_test");
     await expect(pagination.getByRole("button", { name: "1", exact: true })).toHaveAttribute("aria-current", "page");
     await expect(table.getByRole("row")).toHaveCount(26);
-    await chooseListFilter(page, "Filter by call status", "FAILED");
+    await chooseAiCallStatus(page, "Failed");
     await expect(section.getByText("No matching calls.", { exact: true })).toBeVisible();
-    await chooseListFilter(page, "Filter by call status", "SUCCEEDED");
+    await chooseAiCallStatus(page, "Completed");
     await expect(table.getByRole("row")).toHaveCount(26);
 });
 
@@ -696,6 +708,7 @@ test("AI request inputs invalidate reviewed context and preserve manual scope", 
             (r) => r.url().endsWith("/ai/context") && r.request().method() === "POST",
         );
         await page.getByRole("button", { name: "Review selected context and estimate" }).click();
+        await acknowledgeOperation(page, "Context preview is ready for review.");
         const context = await response;
         expect(context.status()).toBe(200);
         const dto = (await context.json()).data as PlatformComponents["schemas"]["AiContextDTO"];
@@ -722,9 +735,9 @@ test("AI request inputs invalidate reviewed context and preserve manual scope", 
     await invalidated();
     await selectResourceOption(page.getByRole("combobox", { name: "Provider" }), providerLabel(selected));
     await preview();
-    await selectResourceOption(page.getByRole("combobox", { name: "Purpose" }), "BOUNDARY_SUGGESTION");
+    await selectResourceOption(page.getByRole("combobox", { name: "Purpose" }), "Boundary suggestions");
     await invalidated();
-    await selectResourceOption(page.getByRole("combobox", { name: "Purpose" }), "CASE_DRAFT");
+    await selectResourceOption(page.getByRole("combobox", { name: "Purpose" }), "Case draft");
     await preview();
     // 八个请求字段分别触发审核失效，版本、资源及运行标识仅编辑后立即恢复再预览，避免把虚构引用提交服务端；每次恢复仍需
     // 重新预览，证明编辑再撤销不会复活旧审核结果。
@@ -750,7 +763,7 @@ test("AI request inputs invalidate reviewed context and preserve manual scope", 
         await invalidated();
         await preview();
     }
-    await selectResourceOption(page.getByRole("combobox", { name: "Purpose" }), "BOUNDARY_SUGGESTION");
+    await selectResourceOption(page.getByRole("combobox", { name: "Purpose" }), "Boundary suggestions");
     await page
         .getByLabel("Requirement / expected-result basis")
         .fill("REQ-EFFECTS: current reviewed boundary requirement.");
@@ -777,7 +790,7 @@ test("AI request inputs invalidate reviewed context and preserve manual scope", 
     expect(calls).toBe(priorCalls + 1);
     expect(modelContexts.at(-1)).toEqual(reviewed.dto.context);
     await expect(page.getByRole("heading", { name: "Proposed output", level: 3 }).locator("..")).toContainText(
-        "SUCCEEDED",
+        "Completed",
     );
     await expect(
         page.getByRole("heading", { name: "Proposed output", level: 4 }).locator("..").locator("pre"),
@@ -787,8 +800,8 @@ test("AI request inputs invalidate reviewed context and preserve manual scope", 
             .getByRole("region", { name: "Call history" })
             .getByRole("table")
             .getByRole("row")
-            .filter({ hasText: "BOUNDARY_SUGGESTION" }),
-    ).toContainText("SUCCEEDED");
+            .filter({ hasText: "Boundary suggestions" }),
+    ).toContainText("Completed");
     await expect(page.getByRole("heading", { name: "Exact sanitized context" }).locator("..")).toBeVisible();
     await expect(page.getByRole("button", { name: "Generate with reviewed context" })).toBeDisabled();
     await page
@@ -796,15 +809,15 @@ test("AI request inputs invalidate reviewed context and preserve manual scope", 
         .fill("REQ-EFFECTS: later invalidation retains completed output.");
     await expect(page.getByRole("heading", { name: "Exact sanitized context" }).locator("..")).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Proposed output", level: 3 }).locator("..")).toContainText(
-        "SUCCEEDED",
+        "Completed",
     );
     await expect(
         page
             .getByRole("region", { name: "Call history" })
             .getByRole("table")
             .getByRole("row")
-            .filter({ hasText: "BOUNDARY_SUGGESTION" }),
-    ).toContainText("SUCCEEDED");
+            .filter({ hasText: "Boundary suggestions" }),
+    ).toContainText("Completed");
     expect(calls).toBe(priorCalls + 1);
     expect(generationPosts).toBe(1);
 });
@@ -830,9 +843,10 @@ test("AI generation completion stays in its owning workspace", async ({ page }) 
     }
     await expect(page.getByRole("combobox", { name: "Provider" })).toContainText(providerLabel(provider));
     await chooseLanguage(page, "en");
-    await selectResourceOption(page.getByRole("combobox", { name: "Purpose" }), "BOUNDARY_SUGGESTION");
+    await selectResourceOption(page.getByRole("combobox", { name: "Purpose" }), "Boundary suggestions");
     await page.getByLabel("Requirement / expected-result basis").fill("REQ-ALPHA: delayed Alpha requirement.");
     await page.getByRole("button", { name: "Review selected context and estimate" }).click();
+    await acknowledgeOperation(page, "Context preview is ready for review.");
     await expect(page.getByRole("button", { name: "Generate with reviewed context" })).toBeEnabled();
     const priorCalls = calls;
     try {
@@ -878,3 +892,13 @@ test("AI generation completion stays in its owning workspace", async ({ page }) 
         hold = false;
     }
 });
+
+/** AI call filters share the directory menu while their HTTP enum values remain unchanged. */
+async function chooseAiCallStatus(page: Page, status: string) {
+    const section = page.getByRole("region", { name: "Call history", exact: true });
+    await section.getByRole("button", { name: "Filter", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Filter by call status", exact: true }).press("ArrowRight");
+    await page.getByRole("menuitemradio", { name: status, exact: true }).click();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+}
