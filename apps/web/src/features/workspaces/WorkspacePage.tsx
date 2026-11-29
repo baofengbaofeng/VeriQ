@@ -108,7 +108,14 @@ export function WorkspacePage({ capability }: { capability?: WorkspaceCapability
         <Panel
             title={workspace ? `${tx("Workspaces")}: ${workspace.name}` : tx("Workspaces")}
             action={
-                <Button ref={sampleTrigger} size="regular" onClick={() => setSampleOpen(true)}>
+                <Button
+                    type="button"
+                    ref={sampleTrigger}
+                    size="regular"
+                    aria-expanded={sampleOpen}
+                    aria-controls={sampleOpen ? "sample-workspace-panel" : undefined}
+                    onClick={() => setSampleOpen(true)}
+                >
                     {tx("Import sample workspace")}
                 </Button>
             }

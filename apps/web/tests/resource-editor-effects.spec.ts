@@ -89,7 +89,6 @@ test("resources restore workspace focus on selection and retain unsaved values a
     await page.goto("/resources/datasets");
     const firstPage = (await (await listing).json()).data;
     const first = firstPage.items[0].id as string;
-    let lastLoadedId = firstPage.items.at(-1).id as string;
     const selector = workspacePicker(page);
     await expect(selector).toHaveAttribute("data-workspace-id", first);
     expect(queried.some((url) => new URL(url).pathname === `/api/v1/workspaces/${first}/resources`)).toBe(true);
@@ -117,8 +116,7 @@ test("resources restore workspace focus on selection and retain unsaved values a
         const items = (await response.json()).data.items;
         for (const item of items) seenIds.add(item.id);
         expect(items.length).toBeGreaterThan(0);
-        lastLoadedId = items.at(-1).id;
-        await expect(workspaceOption(page, lastLoadedId)).toHaveCount(1);
+        await expect(workspaceOption(page, items.at(-1).id)).toHaveCount(1);
     }
     await page.keyboard.press("Escape");
     if (first === alpha) {
@@ -134,19 +132,29 @@ test("resources restore workspace focus on selection and retain unsaved values a
     expect(queried.some((url) => new URL(url).pathname === `/api/v1/workspaces/${alpha}/resources`)).toBe(true);
 
     /**
-     * 先离开资源入口等待已载入末页也完成真实刷新，再在回到入口时暂缓交付同页响应；用户在响应抵达之前选择 Beta，释放后
-     * 验证表单与选中空间都未被默认值重置，避免与尚未完成的多页刷新合并请求。
+     * 离开资源入口时先等当前目录页完成真实刷新，回到入口时只暂缓同一组分页条件的响应。响应到达前选择 Beta，释放后
+     * 核对表单和选中空间仍保留。
      */
-    const staged = page.waitForResponse(async (response) => {
-        if (response.request().method() !== "GET" || new URL(response.url()).pathname !== "/api/v1/workspaces")
-            return false;
-        const items = (await response.json()).data.items as { id: string }[];
-        return items.some((item) => item.id === lastLoadedId);
+    const staged = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+            response.request().method() === "GET" &&
+            url.origin === origin &&
+            url.pathname === "/api/v1/workspaces" &&
+            Number(url.searchParams.get("page")) >= 1 &&
+            url.searchParams.get("size") === "25"
+        );
     });
     await page.getByRole("link", { name: "Workspace settings", exact: true }).click();
-    const stagedPage = await staged;
-    await stagedPage.finished();
-    const refreshingDirectoryPage = (url: URL) => url.href === stagedPage.url();
+    const stagedResponse = await staged;
+    await stagedResponse.finished();
+    expect(stagedResponse.status()).toBe(200);
+    const loaded = new URL(stagedResponse.url());
+    expect((await stagedResponse.json()).data.page).toBe(Number(loaded.searchParams.get("page")));
+    const selectedDirectoryPage = (url: URL) =>
+        url.origin === loaded.origin &&
+        url.pathname === loaded.pathname &&
+        ["page", "size", "q"].every((name) => url.searchParams.get(name) === loaded.searchParams.get(name));
     const renamed = await page.request.patch(`/api/v1/workspaces/${beta}`, {
         headers: { Origin: origin, "X-CSRF-Token": session.csrfToken },
         data: { name: "Resource Beta refreshed" },
@@ -182,7 +190,7 @@ test("resources restore workspace focus on selection and retain unsaved values a
             completed();
         }
     };
-    await page.route(refreshingDirectoryPage, barrier);
+    await page.route(selectedDirectoryPage, barrier);
     try {
         await page.getByRole("link", { name: "Datasets", exact: true }).click();
         await backendCompleted;
@@ -230,7 +238,7 @@ test("resources restore workspace focus on selection and retain unsaved values a
     } finally {
         release();
         if (held) await finished;
-        await page.unroute(refreshingDirectoryPage, barrier);
+        await page.unroute(selectedDirectoryPage, barrier);
     }
 });
 

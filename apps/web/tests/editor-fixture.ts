@@ -8,20 +8,18 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test as baseTest, expect, type Locator, type Page } from "@playwright/test";
 import { installTemporaryQueryCleanup } from "./support/temporary-query-cleanup";
+import { withCleanup } from "./support/case-profile-cleanup";
 import type { PlatformComponents, ResourceDocumentV1, ResourceKind } from "@veriq/contracts";
 /**
  * 资源用例在浏览器关闭前显式释放自己通过真实接口取得的临时查询，避免页面销毁跳过组件卸载后挤占后续用例的员工配额。
  */
 export const test = baseTest.extend<{ temporaryQueries: void }>({
     temporaryQueries: [
-        async ({ page, baseURL }, use) => {
+        async ({ page, baseURL }, use, testInfo) => {
             if (!baseURL) throw new Error("Temporary query cleanup requires the test origin");
-            const cleanup = await installTemporaryQueryCleanup(page, new URL(baseURL).origin);
-            try {
-                await use();
-            } finally {
-                await cleanup();
-            }
+            const timeout = testInfo.project.use.actionTimeout || testInfo.timeout;
+            const cleanup = await installTemporaryQueryCleanup(page, new URL(baseURL).origin, timeout);
+            await withCleanup(() => use(), cleanup);
         },
         { auto: true },
     ],

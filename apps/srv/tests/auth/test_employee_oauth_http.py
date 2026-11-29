@@ -343,9 +343,9 @@ async def test_native_host_and_installation_fixture_reach_real_resource_server(
             update(User).where(User.id == user["id"]).values(email="desktop-admin@example.com")
         )
     provider = runpy.run_path("tests/e2e/desktop_oauth.py")["DesktopOAuth"](port=0)
-    provider.start(db)
     sockets = bind_sockets(0, "127.0.0.1")
     origin = f"http://127.0.0.1:{sockets[0].getsockname()[1]}"
+    provider.start(db, origin)
     settings = Settings(
         database_url=str(db.engine.url.render_as_string(hide_password=False)),
         public_url=origin,

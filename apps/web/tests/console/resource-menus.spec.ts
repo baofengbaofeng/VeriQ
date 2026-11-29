@@ -129,15 +129,33 @@ test("resource menu links, history and refresh keep only the current kind", asyn
         .getByRole("button", { name: "Cancel", exact: true })
         .click();
     const filter = page.getByRole("button", { name: "Filter", exact: true });
-    await filter.press("Enter");
     const status = page.getByRole("menuitem", { name: "Status", exact: true });
+    await expect(filter).toHaveJSProperty("tagName", "BUTTON");
+    await filter.press("Enter");
     await status.press("ArrowRight");
-    await expect(page.getByRole("menuitemradio", { name: "All", exact: true })).toHaveAttribute("aria-checked", "true");
+    const all = page.getByRole("menuitemradio", { name: "All", exact: true });
     const draft = page.getByRole("menuitemradio", { name: "Draft", exact: true });
-    await draft.press("Enter");
-    await expect(draft).toHaveAttribute("aria-checked", "true");
+    await expect(all).toBeChecked();
+    await expect(all).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(draft).toBeFocused();
+    const filtered = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+            response.request().method() === "GET" &&
+            url.pathname === `/api/v1/workspaces/${workspaceId}/resources` &&
+            url.searchParams.get("kind") === "ELEMENT_CATALOG" &&
+            url.searchParams.get("status") === "DRAFT" &&
+            url.searchParams.get("page") === "1" &&
+            url.searchParams.get("size") === "25"
+        );
+    });
+    await page.keyboard.press("Enter");
+    await expect(draft).toBeChecked();
+    expect((await filtered).status()).toBe(200);
     await page.keyboard.press("Escape");
     await expect(status).toHaveAccessibleDescription("Draft");
+    await expect(status).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(filter).toBeFocused();
     await expect(rows.nth(1)).toContainText("menu_catalog");

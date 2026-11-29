@@ -45,7 +45,7 @@ PURPOSES: dict[str, PurposeSpec] = {
         "workflow": "Interface end-to-end verification",
         "job": "web-full",
         "stem": "veriq-r02-web",
-        "kinds": ("shell", "chrome"),
+        "kinds": ("chrome",),
         "evidence": "VERIQ_WEB_USERNS_EVIDENCE",
     },
 }
@@ -216,6 +216,7 @@ def binaries(root: Path, evidence: Path, purpose: str = "desktop") -> dict[str, 
         / "chromium_headless_shell-1254/chrome-headless-shell-linux64/chrome-headless-shell",
         "chrome": browser_root / "chromium-1254/chrome-linux64/chrome",
     }
+    selected = {kind: path for kind, path in selected.items() if kind in spec["kinds"]}
     expected = {
         "chrome": os.environ["VERIQ_TEST_HEADED_BROWSER"],
     }

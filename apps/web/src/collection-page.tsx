@@ -54,7 +54,7 @@ export function useCollectionPage<Result extends Metadata>({
         setPageSize: (size: number) => setState((s) => ({ ...s, size, page: 1 })),
         setPage: (page: number) => setState((s) => ({ ...s, page: Math.max(1, page) })),
     };
-    return { ...query, view };
+    return { ...query, params, view };
 }
 
 /**

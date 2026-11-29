@@ -1,5 +1,6 @@
 import { test, expect, _electron, chromium } from "../../apps/desktop/tests/fixtures";
 import type { PlatformComponents } from "../../packages/contracts/src/index.ts";
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, appendFile, readFile, mkdir, writeFile, realpath, readdir } from "node:fs/promises";
 import { resolve, dirname } from "node:path";
 import { createRequire } from "node:module";
@@ -61,6 +62,8 @@ const applicationEnvironment = Object.fromEntries(
         (entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== "DEBUG",
     ),
 );
+// 只有共享编辑器用例的专属回环签发夹具会收到本轮探针密钥。
+delete applicationEnvironment.VERIQ_TEST_OAUTH_PROBE_KEY;
 // 运行模式只由本套件的专属有头档案显式选择，宿主环境残留的模式不能把其它新建档案暗中改成有头。
 delete applicationEnvironment.VERIQ_DESKTOP_BROWSER_MODE;
 
@@ -186,8 +189,13 @@ test("bundled desktop opens offline with strict renderer and independent Node24"
         await page.getByRole("button", { name: "报告与历史", exact: true }).click();
         await page.getByRole("button", { name: "本机报告 / Local reports", exact: true }).click();
         expect(state.agent!.historyCount).toBe(0);
+        expect(state.agent?.workspaceId).toBeUndefined();
+        await expect(page.getByRole("button", { name: "云端报告 / Cloud reports", exact: true })).toBeDisabled();
         await expect(page.getByRole("heading", { name: "历史记录 / Historical runs", exact: true })).toBeVisible();
-        await expect(page.getByRole("table").getByRole("row")).toHaveCount(1);
+        const history = page.getByRole("table");
+        await expect(history).toBeVisible();
+        await expect(history.getByRole("row")).toHaveCount(1);
+        await expect(history.locator("tbody tr")).toHaveCount(0);
         await expect(page.getByText("显示第 0 至 0 条，共 0 条", { exact: true })).toBeVisible();
         await expect(
             page.getByRole("navigation", { name: "报告与历史", exact: true }).getByRole("button", { name: "下一页" }),
@@ -1409,6 +1417,7 @@ test("shared cloud editor publishes through the desktop host transport", async (
         evidence = resolve(root, process.env.VERIQ_DESKTOP_EVIDENCE ?? ".superpowers/sdd/veriq-1/evidence/t19");
     const { profile, fixture } = await requireWorkflow();
     const { spawn } = await import("node:child_process");
+    const oauthProbeKey = randomUUID();
     const server = trackFixture(
         spawn(
             "flock",
@@ -1421,7 +1430,11 @@ test("shared cloud editor publishes through the desktop host transport", async (
                 fixture,
                 "--resume",
             ],
-            { cwd: root, env: applicationEnvironment, stdio: ["ignore", "pipe", "pipe"] },
+            {
+                cwd: root,
+                env: { ...applicationEnvironment, VERIQ_TEST_OAUTH_PROBE_KEY: oauthProbeKey },
+                stdio: ["ignore", "pipe", "pipe"],
+            },
         ),
     );
     server.stdout.on("data", (data) => void appendFile(resolve(evidence, "cloud-editor-server.log"), data));
@@ -1471,32 +1484,28 @@ test("shared cloud editor publishes through the desktop host transport", async (
         await expect.poll(async () => (await page.evaluate(() => window.veriq.state())).agent?.pid).toBeTruthy();
         agentPid = (await page.evaluate(() => window.veriq.state())).agent!.pid;
         await signInDesktop(electron!, page);
-        // 仅在真实主进程闭包保留当前员工请求的访问凭据，复制凭据的独立探针跨 GUI 登出验证撤权，
-        // 不传给页面或证据文件。
-        const copiedEmployee = await electron.evaluateHandle(({ session }, origin) => {
+        // 主进程只记下真实员工请求所用 Bearer 的摘要，请求头原样放行，签发夹具保管令牌原值。
+        const sentEmployee = await electron.evaluateHandle(({ session }, origin) => {
             const network = session.fromPartition("persist:veriq-host");
-            let authorization: string | undefined;
+            const { createHash } = process.getBuiltinModule("node:crypto");
+            let accessDigest: string | undefined;
             network.webRequest.onBeforeSendHeaders({ urls: [`${origin}/api/v1/*`] }, (details, callback) => {
                 const value = Object.entries(details.requestHeaders).find(
                     ([name]) => name.toLowerCase() === "authorization",
                 )?.[1];
-                if (typeof value === "string" && value.startsWith("Bearer ")) authorization ??= value;
+                if (typeof value === "string" && value.startsWith("Bearer ")) {
+                    accessDigest ??= createHash("sha256").update(value.slice("Bearer ".length)).digest("hex");
+                }
                 callback({ requestHeaders: details.requestHeaders });
             });
             return {
-                status: async () => {
-                    if (!authorization) throw new Error("OAUTH_EMPLOYEE_REQUEST_NOT_OBSERVED");
-                    return (
-                        await network.fetch(`${origin}/api/v1/auth/session`, {
-                            credentials: "omit",
-                            redirect: "error",
-                            headers: { Authorization: authorization },
-                        })
-                    ).status;
+                digest: () => {
+                    if (!accessDigest) throw new Error("OAUTH_EMPLOYEE_REQUEST_NOT_OBSERVED");
+                    return accessDigest;
                 },
                 close: () => {
                     network.webRequest.onBeforeSendHeaders(null);
-                    authorization = undefined;
+                    accessDigest = undefined;
                 },
             };
         }, desktopApiOrigin);
@@ -1709,14 +1718,36 @@ test("shared cloud editor publishes through the desktop host transport", async (
             desktopApiOrigin,
         );
         expect(retainedCookies.some((cookie) => cookie.name === "veriq_session")).toBe(false);
-        expect(await copiedEmployee.evaluate((probe) => probe.status())).toBe(200);
+        // 同一真实请求的凭据摘要锁定签发夹具的探测对象，退出前后都由夹具拿原令牌请求平台。
+        const accessDigest = await sentEmployee.evaluate((observer) => observer.digest());
+        await sentEmployee.evaluate((observer) => observer.close());
+        await sentEmployee.dispose();
+        const probeSession = async () => {
+            const response = await request.post("http://127.0.0.1:18892/__probe/session", {
+                headers: {
+                    "X-VeriQ-OAuth-Probe": oauthProbeKey,
+                    "X-VeriQ-OAuth-Access-SHA256": accessDigest,
+                },
+            });
+            expect(response.ok()).toBe(true);
+            return response.json();
+        };
+        expect(await probeSession()).toEqual({
+            status: 200,
+            employee: "desktop-admin@example.com",
+            platformRevoked: false,
+            issuerRevoked: false,
+        });
         await page.getByRole("button", { name: "退出登录", exact: true }).click();
-        await expect.poll(() => copiedEmployee.evaluate((probe) => probe.status())).toBe(401);
+        await expect.poll(probeSession).toEqual({
+            status: 401,
+            employee: null,
+            platformRevoked: true,
+            issuerRevoked: true,
+        });
         await expect.poll(async () => (await page.evaluate(() => window.veriq.state())).user).toBeUndefined();
         expect((await page.evaluate(() => window.veriq.state())).agent!.device!.workspaceId).toBe(workspaceId);
-        await copiedEmployee.evaluate((probe) => probe.close());
-        await copiedEmployee.dispose();
-        console.log("Copied employee OAuth access revoked after GUI logout; device binding retained");
+        console.log("Original native Bearer revoked by platform and issuer after GUI logout; device binding retained");
     } finally {
         await teardownDesktop(electron, profile, agentPid, server);
     }

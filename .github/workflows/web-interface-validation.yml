@@ -1,6 +1,18 @@
 name: Interface end-to-end verification
 on:
     workflow_dispatch:
+    push:
+        branches: [codex/master-suite-integrated]
+        paths:
+            - .github/workflows/web-interface-validation.yml
+            - apps/web/**
+            - apps/srv/**
+            - apps/runtime/**
+            - packages/**
+            - tests/e2e/**
+            - pnpm-lock.yaml
+            - pnpm-workspace.yaml
+            - scripts/build_engine.mts
     pull_request:
         branches: [master]
         paths:
@@ -259,9 +271,10 @@ jobs:
                   if (playwright.devDependencies["@playwright/test"] !== "1.65.0") {
                       throw new Error("PLAYWRIGHT_PIN_MISMATCH");
                   }
-                  const browser = realpathSync(chromium.executablePath());
+                  const browser = chromium.executablePath();
                   const expected = join(process.env.PLAYWRIGHT_BROWSERS_PATH, "chromium-1254/chrome-linux64/chrome");
-                  if (browser !== expected || !statSync(browser).isFile()) {
+                  if (!/^\/[A-Za-z0-9_./@+-]+$/.test(browser) || browser !== expected
+                      || realpathSync(browser) !== expected || !statSync(browser).isFile()) {
                       throw new Error("WEB_BROWSER_PATH_INVALID");
                   }
                   accessSync(browser, constants.X_OK);
@@ -282,7 +295,8 @@ jobs:
                   const identityPath = join(process.env.VERIQ_WEB_EVIDENCE, "identity.json");
                   writeFileSync(identityPath, JSON.stringify(identity, null, 4) + "\n");
                   JS
-            - name: Allow user namespaces only for this hosted Web job's exact browsers
+            - name: Allow user namespaces only for this hosted Web job's exact Chrome
+              id: runtime_userns
               env:
                   VERIQ_CI_RUNNER_ENVIRONMENT: ${{ runner.environment }}
               run: |
@@ -320,6 +334,12 @@ jobs:
                       --output ../../.superpowers/cache/r02-web-full/results \
                       --reporter list,junit --trace retain-on-failure \
                       2>&1 | tee "$VERIQ_WEB_EVIDENCE/web-e2e.log"
+            - name: Record actual Runtime doctor browser readiness under the job profile
+              if: ${{ !cancelled() && steps.runtime_userns.outcome == 'success' && steps.ready.outcome == 'success' }}
+              run: |
+                  set -o pipefail
+                  pnpm --filter @veriq/runtime exec node --import tsx src/cli.ts doctor \
+                      2>&1 | tee "$VERIQ_WEB_USERNS_EVIDENCE/userns-doctor.log"
             - name: Run Web recovery and protocol unit regressions
               timeout-minutes: 2
               if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
@@ -336,8 +356,10 @@ jobs:
               run: |
                   set -o pipefail
                   pnpm --filter @veriq/web build 2>&1 | tee "$VERIQ_WEB_EVIDENCE/web-build.log"
-            - name: Always remove only this Web job's exact userns profiles
-              if: ${{ always() && steps.browser_identity.outcome == 'success' }}
+            - name: Always remove only this Web job's exact userns profile
+              if: >-
+                  ${{ always() && (steps.runtime_userns.outcome == 'success' || steps.runtime_userns.outcome == 'failure'
+                  || steps.runtime_userns.outcome == 'cancelled') }}
               env:
                   VERIQ_CI_RUNNER_ENVIRONMENT: ${{ runner.environment }}
               run: python tests/e2e/ci_userns.py cleanup --purpose web
