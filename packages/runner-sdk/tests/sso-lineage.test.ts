@@ -140,7 +140,7 @@ test("bounds retained protocol identifiers and fails closed for absent or oversi
 /**
  * 在同一守卫会话上控制文档履约的确认时刻，分别核对原始浏览器命令的继续与拒绝次数，取消不能把同一请求结算两次。
  */
-async function initialBoundaryFixture(holdScript = false, holdHandoff = false) {
+async function initialBoundaryFixture(holdScript = false, holdHandoff?: "open" | "fulfill") {
     const session = new EventEmitter();
     function deferred() {
         let resolve!: () => void;
@@ -161,11 +161,14 @@ async function initialBoundaryFixture(holdScript = false, holdHandoff = false) {
             commands.push({ name, ...(args?.requestId ? { id: args.requestId } : {}) });
             if (holdScript && name === "Fetch.continueRequest" && args?.requestId === "script") await scriptAck.promise;
             if (name === "Page.getFrameTree") return { frameTree: { frame: { id: "main" } } };
-            if (name === "Fetch.takeResponseBodyAsStream") return { stream: "body" };
+            if (name === "Fetch.takeResponseBodyAsStream") {
+                if (holdHandoff === "open" && args?.requestId === "handoff") await handoffAck.promise;
+                return { stream: "body" };
+            }
             if (name === "IO.read") return { data: "ok", eof: true };
             if (name === "Fetch.fulfillRequest") {
                 sent.resolve();
-                if (holdHandoff && args?.requestId === "handoff") await handoffAck.promise;
+                if (holdHandoff === "fulfill" && args?.requestId === "handoff") await handoffAck.promise;
                 else await fulfilled.promise;
             }
             return {};
@@ -180,20 +183,19 @@ async function initialBoundaryFixture(holdScript = false, holdHandoff = false) {
     const page = Object.assign(new EventEmitter(), { context: () => context });
     const app = "https://app.example",
         idp = "https://idp.example";
+    const denied = vi.fn();
     const guard = await guardSsoPage(
         page as unknown as Page,
         { app, idp, api: "https://api.example", submitPath: "/submit", callbackPath: "/callback" },
-        () => {},
+        denied,
         () => {},
     );
-    return { session, guard, fulfilled, sent, scriptAck, handoffAck, commands, app, idp };
+    return { session, guard, fulfilled, sent, scriptAck, handoffAck, commands, app, idp, denied };
 }
 
-async function boundaryFixture(holdScript = false, holdHandoff = false) {
-    const { session, guard, fulfilled, sent, scriptAck, handoffAck, commands, app, idp } = await initialBoundaryFixture(
-        holdScript,
-        holdHandoff,
-    );
+async function boundaryFixture(holdScript = false, holdHandoff?: "open" | "fulfill") {
+    const { session, guard, fulfilled, sent, scriptAck, handoffAck, commands, app, idp, denied } =
+        await initialBoundaryFixture(holdScript, holdHandoff);
     guard.prepareSubmission();
     guard.protectLoginMaterial("fixture-account", "fixture-only");
     function send(
@@ -280,6 +282,7 @@ async function boundaryFixture(holdScript = false, holdHandoff = false) {
         commands,
         send,
         verifyIdentity,
+        denied,
         scriptAck,
         handoffAck,
     };
@@ -445,7 +448,10 @@ test.each(["success", "failure", "duplicate"] as const)(
 test.each(["stale", "active", "confirmed"] as const)(
     "retires only a confirmed canceled handoff with %s evidence",
     async (kind) => {
-        const { session, guard, fulfilled, app, send, verifyIdentity, handoffAck } = await boundaryFixture(false, true);
+        const { session, guard, fulfilled, app, send, verifyIdentity, handoffAck } = await boundaryFixture(
+            false,
+            "fulfill",
+        );
         fulfilled.resolve();
         session.emit("Page.frameNavigated", { frame: { id: "main", loaderId: "new", url: app + "/callback" } });
         await new Promise<void>((resolve) => setImmediate(resolve));
@@ -478,6 +484,397 @@ test.each(["stale", "active", "confirmed"] as const)(
         }
     },
 );
+
+test.each(["confirmed", "missing", "stale", "unrelated", "wrong-command", "late-commit", "api", "head", "resource"])(
+    "requires matching cancellation and stream-open failure for an active handoff with %s evidence",
+    async (kind) => {
+        const { session, guard, fulfilled, app, send, verifyIdentity, handoffAck, commands } = await boundaryFixture(
+            false,
+            "open",
+        );
+        try {
+            fulfilled.resolve();
+            session.emit("Page.frameNavigated", { frame: { id: "main", loaderId: "new", url: app + "/callback" } });
+            await new Promise<void>((resolve) => setImmediate(resolve));
+            const origin = kind === "api" ? "https://api.example" : app;
+            const url = origin + "/home";
+            const method = kind === "head" ? "HEAD" : "GET";
+            send("handoff", url, method, "Document", "handoff-net", "next", url);
+            session.emit("Fetch.requestPaused", {
+                requestId: "handoff",
+                networkId: "handoff-net",
+                frameId: "main",
+                resourceType: "Document",
+                request: { method, url },
+                responseStatusCode: 200,
+                responseHeaders: [],
+            });
+            expect(commands).toContainEqual({ name: "Fetch.takeResponseBodyAsStream", id: "handoff" });
+            await verifyIdentity();
+            if (kind === "resource") send("dependent", app + "/asset", "GET", "Script", "asset-net", "next", url);
+            if (kind !== "missing")
+                session.emit("Network.loadingFailed", {
+                    requestId: kind === "unrelated" ? "other-net" : "handoff-net",
+                    type: "Document",
+                    canceled: true,
+                    errorText: "net::ERR_ABORTED",
+                    timestamp: kind === "stale" ? 19 : 21,
+                });
+            if (kind === "late-commit")
+                session.emit("Page.frameNavigated", { frame: { id: "main", loaderId: "next", url } });
+            const command = kind === "wrong-command" ? "Fetch.fulfillRequest" : "Fetch.takeResponseBodyAsStream";
+            handoffAck.reject(new Error("cdpSession.send: Protocol error (" + command + "): Invalid InterceptionId."));
+            if (kind === "confirmed") {
+                await new Promise<void>((resolve) => setImmediate(resolve));
+                expect(() => guard.authorizeBusiness()).not.toThrow();
+                expect(commands.filter(({ id }) => id === "handoff")).toEqual([
+                    { name: "Fetch.continueRequest", id: "handoff" },
+                    { name: "Fetch.takeResponseBodyAsStream", id: "handoff" },
+                ]);
+            } else {
+                await expect(guard.violation).rejects.toThrow("SSO_ORIGIN_NOT_ALLOWED");
+                if (kind === "resource")
+                    expect(commands.filter(({ id }) => id === "dependent")).toEqual([
+                        { name: "Fetch.failRequest", id: "dependent" },
+                    ]);
+            }
+        } finally {
+            handoffAck.resolve();
+            guard.stop();
+        }
+    },
+);
+
+test.each([
+    "confirmed",
+    "no-landing",
+    "no-identity",
+    "wrong-key",
+    "api",
+    "wrong-owner",
+    "redirect",
+    "head",
+    "stale",
+    "missing-start",
+    "missing-end",
+    "new-network",
+    "committed",
+    "userinfo",
+    "login-material",
+    "late-fetch",
+] as const)("retires an unpaired APP handoff only with matching cancellation and %s evidence", async (kind) => {
+    const { session, guard, fulfilled, app, verifyIdentity, commands, denied } = await boundaryFixture();
+    try {
+        fulfilled.resolve();
+        if (kind !== "no-landing")
+            session.emit("Page.frameNavigated", { frame: { id: "main", loaderId: "new", url: app + "/callback" } });
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        const address = new URL("/home", kind === "api" ? "https://api.example" : app);
+        if (kind === "userinfo") address.username = "fixture-account";
+        if (kind === "login-material") address.searchParams.set("login", "fixture-account");
+        const url = address.href;
+        if (kind === "new-network") guard.prepareIdentity(app + "/me");
+        session.emit("Network.requestWillBeSent", {
+            requestId: "handoff-net",
+            loaderId: "next",
+            frameId: "main",
+            type: "Document",
+            documentURL: kind === "wrong-owner" ? "https://api.example/home" : url,
+            request: { method: kind === "head" ? "HEAD" : "GET", url },
+            ...(kind === "missing-start" ? {} : { timestamp: 20 }),
+            ...(kind === "redirect" ? { redirectResponse: {} } : {}),
+        });
+        if (kind !== "no-identity" && kind !== "new-network") guard.prepareIdentity(app + "/me");
+        if (kind === "committed") session.emit("Page.frameNavigated", { frame: { id: "main", loaderId: "next", url } });
+        session.emit("Network.loadingFailed", {
+            requestId: kind === "wrong-key" ? "other-net" : "handoff-net",
+            type: "Document",
+            canceled: true,
+            errorText: "net::ERR_ABORTED",
+            ...(kind === "missing-end" ? {} : { timestamp: kind === "stale" ? 19 : 21 }),
+        });
+        if (kind === "confirmed") {
+            await verifyIdentity();
+            expect(() => guard.authorizeBusiness()).not.toThrow();
+        } else if (kind === "wrong-key" || kind === "stale") {
+            await verifyIdentity();
+            expect(() => guard.authorizeBusiness()).toThrow("SSO_ORIGIN_NOT_ALLOWED");
+        } else if (kind === "late-fetch") {
+            session.emit("Fetch.requestPaused", {
+                requestId: "late",
+                networkId: "handoff-net",
+                frameId: "main",
+                resourceType: "Document",
+                request: { method: "GET", url: app + "/me" },
+            });
+            session.emit("Network.requestWillBeSent", {
+                requestId: "handoff-net",
+                loaderId: "late-loader",
+                frameId: "main",
+                type: "Document",
+                documentURL: app + "/me",
+                request: { method: "GET", url: app + "/me" },
+                timestamp: 22,
+            });
+            expect(commands.filter(({ id }) => id === "late")).toEqual([{ name: "Fetch.failRequest", id: "late" }]);
+            await expect(guard.violation).rejects.toThrow("SSO_ORIGIN_NOT_ALLOWED");
+        } else {
+            expect(denied).toHaveBeenCalledOnce();
+            await expect(guard.violation).rejects.toThrow("SSO_ORIGIN_NOT_ALLOWED");
+        }
+    } finally {
+        guard.stop();
+    }
+});
+
+test.each([
+    "canceled",
+    "missing-cancel",
+    "wrong-cancel",
+    "duplicate",
+    "committed",
+    "new-network",
+    "wrong-url",
+    "redirected",
+    "empty-parent",
+] as const)("quarantines a late Fetch only for the same pre-identity handoff with %s evidence", async (kind) => {
+    const { session, guard, fulfilled, app, verifyIdentity, commands, denied } = await boundaryFixture();
+    try {
+        fulfilled.resolve();
+        session.emit("Page.frameNavigated", { frame: { id: "main", loaderId: "new", url: app + "/callback" } });
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        const url = app + "/home";
+        const announce = () =>
+            session.emit("Network.requestWillBeSent", {
+                requestId: "handoff-net",
+                loaderId: "next",
+                frameId: "main",
+                type: "Document",
+                documentURL: url,
+                request: { method: "GET", url },
+                timestamp: 20,
+            });
+        if (kind !== "new-network") announce();
+        guard.prepareIdentity(app + "/me");
+        if (kind === "new-network") announce();
+        const pause = () =>
+            session.emit("Fetch.requestPaused", {
+                requestId: "late",
+                networkId: "handoff-net",
+                frameId: "main",
+                resourceType: "Document",
+                request: { method: "GET", url: kind === "wrong-url" ? app + "/other" : url },
+                ...(kind === "redirected" || kind === "empty-parent"
+                    ? { redirectedRequestId: kind === "empty-parent" ? "" : "doc" }
+                    : {}),
+            });
+        pause();
+        const decisions = () => commands.filter(({ id }) => id === "late").map(({ name }) => name);
+        if (kind === "new-network" || kind === "wrong-url" || kind === "redirected" || kind === "empty-parent") {
+            expect(decisions()).toEqual(["Fetch.failRequest"]);
+            await expect(guard.violation).rejects.toThrow("SSO_ORIGIN_NOT_ALLOWED");
+            return;
+        }
+        expect(decisions()).toEqual([]);
+        if (kind === "duplicate") {
+            pause();
+            expect(decisions()).toEqual(["Fetch.failRequest"]);
+            await expect(guard.violation).rejects.toThrow("SSO_ORIGIN_NOT_ALLOWED");
+            return;
+        }
+        if (kind === "committed") session.emit("Page.frameNavigated", { frame: { id: "main", loaderId: "next", url } });
+        if (kind !== "missing-cancel")
+            session.emit("Network.loadingFailed", {
+                requestId: kind === "wrong-cancel" ? "other-net" : "handoff-net",
+                type: "Document",
+                canceled: true,
+                errorText: "net::ERR_ABORTED",
+                timestamp: 21,
+            });
+        if (kind === "committed") {
+            expect(denied).toHaveBeenCalledOnce();
+            expect(decisions()).toEqual(["Fetch.failRequest"]);
+            await expect(guard.violation).rejects.toThrow("SSO_ORIGIN_NOT_ALLOWED");
+            return;
+        }
+        await verifyIdentity();
+        expect(decisions()).toEqual([]);
+        if (kind === "canceled") {
+            expect(() => guard.authorizeBusiness()).not.toThrow();
+            expect(decisions()).toEqual([]);
+        } else {
+            expect(() => guard.authorizeBusiness()).toThrow("SSO_ORIGIN_NOT_ALLOWED");
+            expect(decisions()).toEqual(["Fetch.failRequest"]);
+        }
+    } finally {
+        guard.stop();
+    }
+});
+
+test.each([
+    "identity",
+    "business",
+    "duplicate",
+    "business-duplicate",
+    "cross-network",
+    "wrong-url",
+    "wrong-method",
+    "wrong-frame",
+    "defined-parent",
+    "response",
+    "business-response",
+    "business-committed",
+    "business-replayed-network",
+    "business-awaiting",
+    "business-active",
+    "committed",
+    "foreign-commit",
+    "replayed-network",
+    "previously-held",
+] as const)("settles an already-canceled handoff with %s late Fetch evidence", async (kind) => {
+    const { session, guard, fulfilled, app, idp, send, verifyIdentity, commands, denied } = await boundaryFixture();
+    try {
+        fulfilled.resolve();
+        session.emit("Page.frameNavigated", { frame: { id: "main", loaderId: "new", url: app + "/callback" } });
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        const url = app + "/home";
+        const networkId = "handoff-net";
+        const announce = () =>
+            session.emit("Network.requestWillBeSent", {
+                requestId: networkId,
+                loaderId: "next",
+                frameId: "main",
+                type: "Document",
+                documentURL: url,
+                request: { method: "GET", url },
+                timestamp: 20,
+            });
+        announce();
+        guard.prepareIdentity(app + "/me");
+        const pause = (overrides: Record<string, unknown> = {}) =>
+            session.emit("Fetch.requestPaused", {
+                requestId: "late",
+                networkId,
+                frameId: "main",
+                resourceType: "Document",
+                request: { method: "GET", url },
+                ...overrides,
+            });
+        if (kind === "previously-held") pause();
+        session.emit("Network.loadingFailed", {
+            requestId: networkId,
+            type: "Document",
+            canceled: true,
+            errorText: "net::ERR_ABORTED",
+            timestamp: 21,
+        });
+        if (kind.startsWith("business")) {
+            await verifyIdentity();
+            guard.authorizeBusiness();
+        }
+        if (kind === "committed" || kind === "foreign-commit" || kind === "business-committed")
+            session.emit("Page.frameNavigated", {
+                frame: { id: "main", loaderId: "next", url: kind === "foreign-commit" ? idp + "/page" : url },
+            });
+        if (kind === "replayed-network" || kind === "business-replayed-network") {
+            announce();
+            expect(denied).toHaveBeenCalledOnce();
+            await expect(guard.violation).rejects.toThrow("SSO_ORIGIN_NOT_ALLOWED");
+            return;
+        }
+        const decisions = () => commands.filter(({ id }) => id === "late").map(({ name }) => name);
+        if (kind === "business-awaiting" || kind === "business-active") {
+            const businessUrl = app + "/different";
+            send("late", businessUrl, "GET", "Document", "business-net", "business-loader", businessUrl);
+            if (kind === "business-active")
+                session.emit("Fetch.requestPaused", {
+                    requestId: "late",
+                    networkId: "business-net",
+                    frameId: "main",
+                    resourceType: "Document",
+                    request: { method: "GET", url: businessUrl },
+                    responseStatusCode: 200,
+                    responseHeaders: [],
+                });
+            pause();
+            expect(decisions()).toEqual([
+                "Fetch.continueRequest",
+                ...(kind === "business-active" ? ["Fetch.takeResponseBodyAsStream"] : []),
+                "Fetch.failRequest",
+            ]);
+            await expect(guard.violation).rejects.toThrow("SSO_ORIGIN_NOT_ALLOWED");
+            return;
+        }
+        const overrides = {
+            "wrong-url": { request: { method: "GET", url: app + "/me" } },
+            "wrong-method": { request: { method: "HEAD", url } },
+            "wrong-frame": { frameId: "child" },
+            "defined-parent": { redirectedRequestId: "" },
+            response: { responseStatusCode: 200, responseHeaders: [] },
+            "business-response": { responseStatusCode: 200, responseHeaders: [] },
+        };
+        pause(kind in overrides ? overrides[kind as keyof typeof overrides] : undefined);
+        if (kind === "identity" || kind === "business") {
+            expect(decisions()).toEqual([]);
+            if (kind === "identity") {
+                await verifyIdentity();
+                expect(() => guard.authorizeBusiness()).not.toThrow();
+            }
+            expect(denied).not.toHaveBeenCalled();
+            return;
+        }
+        if (kind === "duplicate" || kind === "business-duplicate" || kind === "cross-network") {
+            expect(decisions()).toEqual([]);
+            pause(
+                kind === "cross-network"
+                    ? { networkId: "fresh-net", request: { method: "GET", url: app + "/me" } }
+                    : undefined,
+            );
+        }
+        expect(decisions()).toEqual(["Fetch.failRequest"]);
+        await expect(guard.violation).rejects.toThrow("SSO_ORIGIN_NOT_ALLOWED");
+    } finally {
+        guard.stop();
+    }
+});
+
+test("charges each retired unpaired handoff identifier to the existing shared budget", async () => {
+    const { session, guard, fulfilled, app, denied } = await boundaryFixture();
+    try {
+        fulfilled.resolve();
+        session.emit("Page.frameNavigated", { frame: { id: "main", loaderId: "new", url: app + "/callback" } });
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        const announce = (requestId: string) =>
+            session.emit("Network.requestWillBeSent", {
+                requestId,
+                loaderId: requestId,
+                frameId: "main",
+                type: "Document",
+                documentURL: app + "/home",
+                request: { method: "GET", url: app + "/home" },
+                timestamp: 20,
+            });
+        const old = Array.from({ length: 40 }, (_, index) => "old-" + index);
+        old.forEach(announce);
+        guard.prepareIdentity(app + "/me");
+        for (const requestId of old)
+            session.emit("Network.loadingFailed", {
+                requestId,
+                type: "Document",
+                canceled: true,
+                errorText: "net::ERR_ABORTED",
+                timestamp: 21,
+            });
+        expect(denied).not.toHaveBeenCalled();
+        for (let index = 0; index < 16; index++) announce("pending-" + index);
+        expect(denied).not.toHaveBeenCalled();
+        announce("one-over-budget");
+        expect(denied).toHaveBeenCalledOnce();
+        await expect(guard.violation).rejects.toThrow("SSO_ORIGIN_NOT_ALLOWED");
+    } finally {
+        guard.stop();
+    }
+});
 
 test.each(["network-first", "pause-first"])(
     "keeps a redirected resource independent of old ACK and terminal in %s order",

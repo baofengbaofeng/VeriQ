@@ -110,9 +110,11 @@ export function Field({
     const { control } = useFormContext<EditorValues>();
     const id = useId();
     if (check) {
+        const labelId = `${id}-label`;
+        const descriptionId = hint ? `${id}-hint` : undefined;
         return (
             <label htmlFor={id} className="vq-check">
-                {label}
+                <span id={labelId}>{label}</span>
                 <Controller
                     control={control}
                     name={name as FieldPath<EditorValues>}
@@ -120,6 +122,8 @@ export function Field({
                         <input
                             id={id}
                             type="checkbox"
+                            aria-labelledby={labelId}
+                            aria-describedby={descriptionId}
                             disabled={disabled}
                             name={field.name}
                             ref={field.ref}
@@ -129,7 +133,11 @@ export function Field({
                         />
                     )}
                 />
-                {hint && <small className="vq-field-hint">{hint}</small>}
+                {hint && (
+                    <small id={descriptionId} className="vq-field-hint">
+                        {hint}
+                    </small>
+                )}
             </label>
         );
     }

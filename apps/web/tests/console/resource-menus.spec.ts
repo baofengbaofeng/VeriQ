@@ -347,6 +347,9 @@ test("dataset table combines the standard toolbar with its range and pagination"
     const seeAll = frame.getByRole("button", { name: "See all", exact: true });
     const download = frame.getByRole("button", { name: "Download", exact: true });
     await expect(filter).toBeVisible();
+    await expect(names).toHaveCount(11);
+    await size.click();
+    await page.getByRole("option", { name: "10", exact: true }).click();
     await expect(names).toHaveCount(10);
     const firstPage = await names.allTextContents();
     const [frameBox, tableBox, countBox, pagerBox] = await Promise.all([

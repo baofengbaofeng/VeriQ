@@ -552,7 +552,7 @@ test("table admission bounds pending creates and releases expired slots", async 
         await assert.rejects(f.host.cloud(createTable), /TABLE_QUERY_LIMIT/);
         assert.equal(f.requests.length, 32);
     } finally {
-        replies.forEach((reply) => reply.resolve(receipt(crypto.randomUUID())));
+        for (const reply of replies) reply.resolve(receipt(crypto.randomUUID()));
         await Promise.all(pending);
     }
     await assert.rejects(f.host.cloud(createTable), /TABLE_QUERY_LIMIT/);

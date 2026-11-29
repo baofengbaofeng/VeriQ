@@ -4,6 +4,7 @@
 import { expect, test } from "@playwright/test";
 import type { PlatformComponents } from "@veriq/contracts";
 import { conversationForm } from "./support/agent-conversation-form";
+import { acknowledgeOperation } from "./editor-fixture";
 
 type Turn = PlatformComponents["schemas"]["AgentTurnDTO"];
 
@@ -29,6 +30,7 @@ test("CI plan account writes carry the reviewed turn only inside the conversatio
         expect(response.status()).toBe(201);
         expect(await response.request().headerValue("X-VeriQ-Agent-Form")).toBe(turnId);
         const account = (await response.json()).data.id;
+        await acknowledgeOperation(page, "Service account created.");
         const history = await page.request.get(turns);
         expect(history.status()).toBe(200);
         const stored: Turn[] = (await history.json()).data.items;
@@ -45,6 +47,7 @@ test("CI plan account writes carry the reviewed turn only inside the conversatio
         const ordinary = await plain;
         expect(ordinary.status()).toBe(201);
         expect(await ordinary.request().headerValue("X-VeriQ-Agent-Form")).toBeNull();
+        await acknowledgeOperation(page, "Service account created.");
         const after: Turn[] = (await (await page.request.get(turns)).json()).data.items;
         expect(after.find((row) => row.id === turnId)?.workspaceFormReceipts).toHaveLength(1);
     });

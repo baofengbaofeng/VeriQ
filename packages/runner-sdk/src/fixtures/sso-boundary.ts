@@ -18,6 +18,15 @@ export interface SsoNetworkScope {
     callbackPath: string;
 }
 
+const invalidResponseStreamId =
+    "cdpSession.send: Protocol error (Fetch.takeResponseBodyAsStream): Invalid InterceptionId.";
+
+interface ActiveResponse {
+    rejected: boolean;
+    appGet: boolean;
+    canceledAt?: number;
+}
+
 interface PausedRequest extends SsoDocumentResponse {
     request: { url: string; method: string };
     redirectedRequestId?: string;
@@ -67,12 +76,12 @@ export async function guardSsoPage(
     const responseKey = randomBytes(32);
     const awaitingResponse = new Map<string, { tag: string; businessNetwork?: string }>();
     const pendingRejections = new Set<string>();
-    const activeResponses = new Map<string, { rejected: boolean }>();
+    const activeResponses = new Map<string, ActiveResponse>();
 
-    function responseTag(event: PausedRequest): string | undefined {
-        if (!event.networkId || event.networkId.length > 256) return;
+    function requestTag(networkId: string | undefined, request: PausedRequest["request"]): string | undefined {
+        if (!networkId || networkId.length > 256) return;
         return createHmac("sha256", responseKey)
-            .update(JSON.stringify([event.networkId, event.request.method, event.request.url]))
+            .update(JSON.stringify([networkId, request.method, request.url]))
             .digest("hex");
     }
 
@@ -87,9 +96,19 @@ export async function guardSsoPage(
         canceled?: boolean;
         errorText: string;
     }) {
-        onTerminal(event);
-        if (failed || denying || !event.canceled || event.type !== "Document" || event.errorText !== "net::ERR_ABORTED")
+        const abortedDocument =
+            event.canceled === true && event.type === "Document" && event.errorText === "net::ERR_ABORTED";
+        if (
+            abortedDocument &&
+            identityTarget &&
+            !failed &&
+            !denying &&
+            !business &&
+            lineage.cancelUnpairedAppHandoff(event.requestId, event.timestamp)
+        )
             return;
+        onTerminal(event);
+        if (failed || denying || !abortedDocument) return;
         if (business) {
             const matches = [...awaitingResponse].filter(([, ticket]) => ticket.businessNetwork === event.requestId);
             if (matches.length > 1) return markViolation();
@@ -99,16 +118,29 @@ export async function guardSsoPage(
         }
         if (!identityTarget) return;
         const id = lineage.canceledHandoff(event.requestId, event.timestamp);
-        if (id && awaitingResponse.delete(id)) lineage.response(id, false);
+        if (!id) return;
+        if (awaitingResponse.delete(id)) return lineage.response(id, false);
+        const ticket = activeResponses.get(id);
+        if (ticket?.appGet) ticket.canceledAt ??= event.timestamp;
     }
 
     function releaseLineage(preserveInFlight = false) {
-        session.off("Network.requestWillBeSent", onNetwork);
-        session.off("Page.frameNavigated", onFrame);
         session.off("Network.loadingFinished", onTerminal);
-        if (!preserveInFlight) session.off("Network.loadingFailed", onLoadingFailed);
+        if (!preserveInFlight) {
+            session.off("Network.requestWillBeSent", onNetwork);
+            session.off("Page.frameNavigated", onFrame);
+            session.off("Network.loadingFailed", onLoadingFailed);
+        }
         loginParent = undefined;
         return lineage.close(preserveInFlight);
+    }
+
+    function stop() {
+        failed = true;
+        awaitingResponse.clear();
+        releaseLineage();
+        loginValues.clear();
+        embeddedLoginValues.clear();
     }
 
     function markViolation() {
@@ -135,7 +167,7 @@ export async function guardSsoPage(
     /**
      * 真正的密码提交只有一次机会进入导航链，网络暂停事件里的父请求标识用来区分回跳与站点另发的请求。
      */
-    function authorized(event: PausedRequest): Admission | boolean {
+    function authorized(event: PausedRequest): Admission | "awaitingCancellation" | boolean {
         const url = new URL(event.request.url);
         if (failed || denying || !["http:", "https:"].includes(url.protocol) || url.username || url.password)
             return false;
@@ -149,10 +181,23 @@ export async function guardSsoPage(
         if (identityTarget) {
             if (!appOrigins.has(url.origin) || (method !== "GET" && method !== "HEAD")) return false;
             if (!document) return "resource";
-            if (identitySent || event.redirectedRequestId || method !== "GET" || url.href !== identityTarget)
-                return false;
-            identitySent = true;
-            return "identity";
+            if (event.redirectedRequestId !== undefined || method !== "GET") return false;
+            if (url.href === identityTarget) {
+                if (identitySent) return false;
+                identitySent = true;
+                return "identity";
+            }
+            if (
+                url.origin === scope.app &&
+                event.networkId &&
+                lineage.holdUnpairedHandoff(
+                    event.networkId,
+                    event.requestId,
+                    requestTag(event.networkId, event.request),
+                )
+            )
+                return "awaitingCancellation";
+            return false;
         }
         const redirectedLogin = event.redirectedRequestId && event.redirectedRequestId === loginParent;
         if (method === "POST") {
@@ -208,7 +253,14 @@ export async function guardSsoPage(
     ) {
         if (allowed && document) {
             const count = awaitingResponse.size + activeResponses.size;
-            if (!tag || count >= 8 || awaitingResponse.has(id) || activeResponses.has(id)) allowed = false;
+            if (
+                !tag ||
+                count >= 8 ||
+                awaitingResponse.has(id) ||
+                activeResponses.has(id) ||
+                (business && !lineage.withinBudget(count + 1))
+            )
+                allowed = false;
             else awaitingResponse.set(id, { tag, ...(businessNetwork ? { businessNetwork } : {}) });
         }
         if (allowed && !failed && !denying && !(submitting && admission === "initial")) {
@@ -258,7 +310,11 @@ export async function guardSsoPage(
         request: { url: string; method: string };
         redirectResponse?: unknown;
     }) {
-        if (business || failed || denying) return;
+        if (failed || denying) return;
+        if (business) {
+            if (lineage.hasCanceledNetwork(event.requestId)) markViolation();
+            return;
+        }
         try {
             const url = new URL(event.request.url);
             if (!["http:", "https:"].includes(url.protocol)) return;
@@ -269,14 +325,30 @@ export async function guardSsoPage(
                     markViolation();
                 return;
             }
+            const target = owner(url.origin);
+            const source = owner(new URL(event.documentURL).origin);
+            const handoffTag =
+                !identityTarget &&
+                event.type === "Document" &&
+                event.request.method === "GET" &&
+                target === "APP" &&
+                source === "APP" &&
+                event.redirectResponse === undefined &&
+                lineage.confirmed("landing") &&
+                !url.username &&
+                !url.password &&
+                !carriesLoginMaterial(url)
+                    ? requestTag(event.requestId, event.request)
+                    : undefined;
             lineage.network(event.requestId, {
                 loader: event.loaderId,
                 ...(event.timestamp === undefined ? {} : { time: event.timestamp }),
                 type: event.type,
                 method: event.request.method,
-                target: owner(url.origin),
-                owner: owner(new URL(event.documentURL).origin),
+                target,
+                owner: source,
                 redirected: event.redirectResponse !== undefined,
+                ...(handoffTag ? { handoffTag } : {}),
             });
         } catch {
             markViolation();
@@ -296,7 +368,30 @@ export async function guardSsoPage(
         try {
             const document = event.resourceType === "Document";
             const target = new URL(event.request.url);
-            if (event.responseStatusCode !== undefined || event.responseErrorReason !== undefined) {
+            const atResponse = event.responseStatusCode !== undefined || event.responseErrorReason !== undefined;
+            if (lineage.hasCanceledFetch(id)) return decide(id, false, document);
+            const networkId = event.networkId;
+            if (networkId && lineage.hasCanceledNetwork(networkId)) {
+                if (
+                    failed ||
+                    denying ||
+                    atResponse ||
+                    awaitingResponse.has(id) ||
+                    activeResponses.has(id) ||
+                    !document ||
+                    event.frameId !== mainFrameId ||
+                    event.redirectedRequestId !== undefined ||
+                    event.request.method !== "GET" ||
+                    target.origin !== scope.app ||
+                    target.username ||
+                    target.password ||
+                    carriesLoginMaterial(target) ||
+                    !lineage.consumeCanceledHandoff(networkId, id, requestTag(networkId, event.request))
+                )
+                    decide(id, false, document);
+                return;
+            }
+            if (atResponse) {
                 const expected = awaitingResponse.get(id);
                 awaitingResponse.delete(id);
                 if (
@@ -305,28 +400,48 @@ export async function guardSsoPage(
                     !document ||
                     event.frameId !== mainFrameId ||
                     !expected ||
-                    expected.tag !== responseTag(event)
+                    expected.tag !== requestTag(event.networkId, event.request)
                 )
                     return decide(id, false, document);
-                const ticket = { rejected: false };
-                activeResponses.set(id, ticket);
                 const status = event.responseStatusCode ?? 0;
                 const successfulDocument =
                     !event.responseErrorReason && status >= 200 && status < 300 && status !== 204 && status !== 205;
+                const ticket: ActiveResponse = {
+                    rejected: false,
+                    appGet: successfulDocument && target.origin === scope.app && event.request.method === "GET",
+                };
+                const responseNetwork = business ? undefined : networkId;
+                activeResponses.set(id, ticket);
                 if (!successfulDocument) lineage.response(id, false);
                 void applySsoDocumentPolicy(
                     session,
                     event,
                     appOrigins,
                     target.origin === scope.idp,
-                    () => failed || denying,
+                    () => failed || denying || ticket.canceledAt !== undefined,
                 )
                     .then(() => {
                         if (activeResponses.get(id) !== ticket) return;
+                        if (ticket.canceledAt !== undefined) throw new Error("SSO_ORIGIN_NOT_ALLOWED");
                         activeResponses.delete(id);
                         if (successfulDocument && !failed && !denying) lineage.response(id, true);
                     })
-                    .catch(() => {
+                    .catch((error: unknown) => {
+                        // 仅当浏览器确认同一主文档已取消且流开启报告拦截失效时，撤销票据和对应子资源的候选权限。
+                        if (
+                            !failed &&
+                            !denying &&
+                            activeResponses.get(id) === ticket &&
+                            ticket.canceledAt !== undefined &&
+                            responseNetwork &&
+                            lineage.canceledHandoff(responseNetwork, ticket.canceledAt) === id &&
+                            error instanceof Error &&
+                            error.message === invalidResponseStreamId
+                        ) {
+                            activeResponses.delete(id);
+                            lineage.response(id, false);
+                            return;
+                        }
                         markViolation();
                         decide(id, false, document);
                     })
@@ -338,7 +453,8 @@ export async function guardSsoPage(
             if (lineage.isContinuing(id)) return markViolation();
             if (!id || id.length > 256) return decide(id, false, document);
             const admission = authorized(event);
-            const tag = document ? responseTag(event) : undefined;
+            if (admission === "awaitingCancellation") return;
+            const tag = document ? requestTag(event.networkId, event.request) : undefined;
             if (typeof admission === "boolean")
                 return decide(
                     id,
@@ -384,6 +500,7 @@ export async function guardSsoPage(
     });
     // 即使弹窗或内嵌框架还未发出 HTTP 请求，也在观察到新目标时停止该尝试并禁止继续出站。
     context.on("page", markViolation);
+    context.once("close", stop);
     page.on("frameattached", markViolation);
     session.on("Page.frameNavigated", onFrame);
     session.on("Network.requestWillBeSent", onNetwork);
@@ -451,12 +568,6 @@ export async function guardSsoPage(
         /**
          * 认证失败或取消后立即关闭网络授权，直至调用方依现有租约与 Context 收尾流程关停浏览器。
          */
-        stop() {
-            failed = true;
-            awaitingResponse.clear();
-            releaseLineage();
-            loginValues.clear();
-            embeddedLoginValues.clear();
-        },
+        stop,
     };
 }

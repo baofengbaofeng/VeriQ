@@ -72,9 +72,13 @@ test("resources restore workspace focus on selection and retain unsaved values a
         ids.push((await response.json()).data.id);
     }
     const [alpha, beta] = ids as [string, string];
-    const path = `${origin}/api/v1/workspaces`;
+    const firstDirectoryPage = (url: URL) =>
+        url.origin === origin &&
+        url.pathname === "/api/v1/workspaces" &&
+        url.searchParams.get("page") === "1" &&
+        url.searchParams.get("size") === "25";
     const listing = page.waitForResponse(
-        (response) => response.request().method() === "GET" && response.url() === path,
+        (response) => response.request().method() === "GET" && firstDirectoryPage(new URL(response.url())),
     );
     const queried: string[] = [];
     page.on("request", (request) => {
@@ -159,12 +163,7 @@ test("resources restore workspace focus on selection and retain unsaved values a
     });
     let held = false;
     const barrier = async (route: import("@playwright/test").Route) => {
-        if (
-            held ||
-            route.request().method() !== "GET" ||
-            new URL(route.request().url()).pathname !== new URL(path).pathname
-        )
-            return route.continue();
+        if (held || route.request().method() !== "GET") return route.continue();
         held = true;
         let response: import("@playwright/test").APIResponse | undefined;
         try {
@@ -178,7 +177,7 @@ test("resources restore workspace focus on selection and retain unsaved values a
             completed();
         }
     };
-    await page.route(path, barrier);
+    await page.route(firstDirectoryPage, barrier);
     try {
         await page.getByRole("link", { name: "Datasets", exact: true }).click();
         await backendCompleted;
@@ -195,7 +194,7 @@ test("resources restore workspace focus on selection and retain unsaved values a
         await name.fill("Unsaved Beta resource");
         await expect(name).toBeFocused();
         const refreshed = page.waitForResponse(
-            (response) => response.request().method() === "GET" && response.url() === path,
+            (response) => response.request().method() === "GET" && firstDirectoryPage(new URL(response.url())),
         );
         release();
         await finished;
@@ -224,7 +223,7 @@ test("resources restore workspace focus on selection and retain unsaved values a
     } finally {
         release();
         if (held) await finished;
-        await page.unroute(path, barrier);
+        await page.unroute(firstDirectoryPage, barrier);
     }
 });
 

@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
+import { chromium } from "@playwright/test";
 import { ProcessSupervisor } from "../src/execution/processes.ts";
 
 test("guardian proves a real Chromium tree drained after its Node launcher is killed", async () => {
@@ -15,9 +16,10 @@ test("guardian proves a real Chromium tree drained after its Node launcher is ki
     assert(address && typeof address !== "string");
     try {
         const id = "browser";
+        const browser = { executablePath: chromium.executablePath(), chromiumSandbox: true };
         const code =
-            `import {chromium} from '@playwright/test';const b=await chromium.launch({executablePath:'/usr` +
-            `/bin/chromium',args:['--no-sandbox']});const p=await b.newPage();await p.goto('http://127.0.0` +
+            `import {chromium} from '@playwright/test';const b=await chromium.launch(${JSON.stringify(browser)});` +
+            `const p=await b.newPage();await p.goto('http://127.0.0` +
             `.1:${address.port}');console.log('ready');setInterval(()=>{},1000);`;
         const worker = await supervisor.start(id, {
             executable: process.execPath,

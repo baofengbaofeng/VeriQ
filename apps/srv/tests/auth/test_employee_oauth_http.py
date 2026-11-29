@@ -3,7 +3,6 @@
 import base64
 import asyncio
 import json
-import os
 import runpy
 import time
 from pathlib import Path
@@ -249,11 +248,10 @@ async def test_oauth_obeys_current_membership_and_cross_workspace_denial(oauth_d
 
 async def test_revocation_reaches_independent_application_and_database_pool(oauth_deployment, site):
     """第二应用使用独立公钥缓存与数据库连接池，先接纳授权再由第一应用撤销，不能靠本节点缓存恢复旧授权。"""
-    c, _ = site
+    c, db = site
     token, _ = await authorize(c, oauth_deployment)
-    env = json.loads(Path(os.environ["VERIQ_TEST_ENV_PATH"]).read_text())
     settings = Settings(
-        database_url=env["mysql_dsn"],
+        database_url=db.engine.url.render_as_string(hide_password=False),
         public_url=str(c.base_url).rstrip("/"),
         master_key="a" * 64,
         signing_key="b" * 64,
@@ -284,6 +282,7 @@ async def test_revocation_reaches_independent_application_and_database_pool(oaut
         server.stop()
         await server.close_all_connections()
         await peer.settings["notification_watcher"].close()
+        await peer.settings["table_query_sweeper"].close()
         await peer_db.close()
 
 

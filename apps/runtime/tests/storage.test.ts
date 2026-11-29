@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { mkdtemp, rm, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { chromium } from "@playwright/test";
 import { ProcessSupervisor } from "../src/execution/processes.ts";
 import { monitorStorage } from "../src/execution/storage.ts";
 test("over-quota unfinished Chromium download terminates the real process group", async () => {
@@ -32,6 +33,7 @@ test("over-quota unfinished Chromium download terminates the real process group"
     const address = server.address();
     assert(address && typeof address !== "string");
     const processes = new ProcessSupervisor(join(root, "journal"));
+    const browser = { executablePath: chromium.executablePath(), chromiumSandbox: true, downloadsPath: downloads };
     let monitor:
         | {
               close(): void;
@@ -44,9 +46,9 @@ test("over-quota unfinished Chromium download terminates the real process group"
             args: [
                 "--input-type=module",
                 "-e",
-                `import {chromium} from '@playwright/test';const browser=await chromium.launch({executablePath:'/us` +
-                    `r/bin/chromium',args:['--no-sandbox'],downloadsPath:${JSON.stringify(downloads)}` +
-                    `});const page=await browser.newPage({serviceWorkers:'block'});await page.goto('http://127.0.0.` +
+                `import {chromium} from '@playwright/test';const browser=await chromium.launch(` +
+                    `${JSON.stringify(browser)});const page=await browser.newPage({serviceWorkers:'block'});` +
+                    `await page.goto('http://127.0.0.` +
                     `1:${address.port}` +
                     `/');await page.click('a');console.log('download-active');await new Promise(()=>{});`,
             ],
