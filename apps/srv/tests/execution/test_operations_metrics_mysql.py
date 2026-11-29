@@ -134,8 +134,16 @@ async def test_metrics_current_employee_roles_membership_and_workspace_isolation
                 route(workspace_id), headers={"Authorization": "Bearer " + token["token"]}
             ),
             401,
-            "AUTHENTICATION_REQUIRED",
+            "EMPLOYEE_SESSION_REQUIRED",
         )
+    lifecycle.checked(
+        await client.get(
+            route(workspace_id), headers={"Authorization": "Bearer " + token["token"]}
+        ),
+        401,
+        "EMPLOYEE_SESSION_REQUIRED",
+    )
+    assert metrics(await client.get(route(workspace_id)), workspace_id)
 
 
 async def seed_costs(

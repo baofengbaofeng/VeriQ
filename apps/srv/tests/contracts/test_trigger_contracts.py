@@ -1,4 +1,4 @@
-"""执行计划与服务令牌契约测试同时覆盖有效全量范围和用途混合等负样本，并核对历史游标及 AI 的真实 Cookie 认证声明；
+"""执行计划与服务令牌契约测试同时覆盖有效全量范围和用途混合等负样本，并核对历史查询及 AI 的真实员工认证声明；
 测试只验证公开边界，不以源文本比较代替实际 JSON Schema 校验。
 """
 
@@ -83,19 +83,24 @@ def test_plan_overlap_matches_binding_scheduler_semantics(policy, valid):
 
 
 def test_history_queries_and_ai_authentication_match_implemented_routes():
-    """公开查询声明必须包含实现已消费的事件序号或审计游标，AI 仍仅由普通员工 Cookie 访问而不能宣称支持服务令牌；
+    """审计使用后端页码和搜索，事件历史保留序号断点；AI 只接受员工 Cookie 或 OAuth，不接受服务令牌。
     核对公开文档对象帮助生成客户端与实际路由保持一致。
     """
     paths = api_document()["paths"]
     for path, operations in paths.items():
         if path.endswith("/audit") or ("/attempts/" in path and path.endswith("/history")):
-            assert any(
-                p["name"] == "after" and p["in"] == "query" for p in operations["get"]["parameters"]
-            )
+            queries = {p["name"] for p in operations["get"]["parameters"] if p["in"] == "query"}
+            assert queries == ({"page", "size", "q"} if path.endswith("/audit") else {"after"})
         if "/ai/" in path:
-            for operation in operations.values():
+            for method, operation in operations.items():
                 if isinstance(operation, dict) and "security" in operation:
-                    assert all("ServiceToken" not in security for security in operation["security"])
+                    browser = {"WebSession": []}
+                    if method not in {"get", "head", "options"}:
+                        browser["CsrfToken"] = []
+                    assert operation["security"] == [
+                        browser,
+                        {"EmployeeOAuth": ["veriq:employee"]},
+                    ]
     trigger = paths["/api/v1/workspaces/{workspaceId}/execution-plans/{planId}/trigger"]["post"]
     assert set(trigger["responses"]) >= {"200", "202", "409"}
     assert trigger["responses"]["202"]["content"]["application/json"]["schema"]["$ref"].endswith(

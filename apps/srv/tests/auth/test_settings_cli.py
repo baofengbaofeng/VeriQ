@@ -68,9 +68,9 @@ async def test_real_cli_init_migrate_create_admin_and_serve(site, tmp_path):
             stderr=asyncio.subprocess.PIPE,
         )
         stdout, stderr = await p.communicate(stdin_text.encode() if stdin_text else None)
-        assert (
-            p.returncode == expected_exit
-        ), "Operator command failed (output withheld to protect secrets)"
+        assert p.returncode == expected_exit, (
+            "Operator command failed (output withheld to protect secrets)"
+        )
         assert env["VERIQ_DATABASE_URL"].encode() not in stdout + stderr
         return stdout.decode()
 
@@ -211,6 +211,16 @@ def test_resolve_settings_reads_every_declared_environment_field(tmp_path, monke
             "identity_id": "reader",
         }
     }
+    expected["employee_oauth"] = {
+        "issuer": "https://identity.example.com",
+        "audience": "veriq-api",
+        "client_id": "desktop-client",
+        "jwks_url": "https://identity.example.com/keys",
+        "introspection_url": "https://identity.example.com/introspect",
+        "introspection_client_id": "resource-client",
+        "introspection_client_secret": "synthetic-introspection-secret",
+        "subjects": {"employee": "11111111-1111-4111-8111-111111111111"},
+    }
     for key, value in expected.items():
         monkeypatch.setenv(
             "VERIQ_" + key.upper(), value if isinstance(value, str) else json.dumps(value)
@@ -226,7 +236,9 @@ def test_resolve_settings_reads_every_declared_environment_field(tmp_path, monke
     assert path.read_bytes() == original
 
 
-@pytest.mark.parametrize("field", ["dataset_connections", "server_compiler_release_dirs"])
+@pytest.mark.parametrize(
+    "field", ["dataset_connections", "server_compiler_release_dirs", "employee_oauth"]
+)
 def test_structured_environment_rejects_invalid_json(tmp_path, monkeypatch, field):
     """环境变量携带结构化配置时必须给出完整的 JSON，语法错误应在合并阶段直接失败并保留原文件。"""
     monkeypatch.setenv("VERIQ_" + field.upper(), "{")
