@@ -2,9 +2,11 @@
 
 Page.read 校验 limit∈[1,100]，并用 cookie_secret 解码 veriq_list_v1；scope 必须字节级等于当前列表过滤。
 next() 在 has_more 时签发新游标，过期窗口一天；boolean_filter 仅接受字面 true/false。
+NumberedPage 显式解析资源列表的新查询协议，并拒绝与旧游标参数混用；其它列表保留原有行为。
 """
 
 import json
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -97,3 +99,26 @@ def boolean_filter(handler: RequestHandler, name: str) -> bool | None:
     if value not in {"true", "false"}:
         raise Problem(400, "INVALID_FILTER", f"{name} must be true or false")
     return value == "true"
+
+
+@dataclass(frozen=True)
+class NumberedPage:
+    """保存从一开始的直接分页条件；资源列表显式选择此协议后不得再混入旧游标或旧数量参数。"""
+
+    page: int
+    size: int
+
+    @classmethod
+    def read(cls, handler: RequestHandler) -> "NumberedPage | None":
+        """仅在请求包含页码、大小或搜索词时启用新协议，保留未迁移调用方的旧游标默认行为与结果形状。"""
+        if not any(name in handler.request.query_arguments for name in ("page", "size", "query")):
+            return None
+        if any(name in handler.request.query_arguments for name in ("limit", "cursor")):
+            raise Problem(400, "INVALID_PAGE", "Page queries cannot include cursor or limit")
+        values = []
+        for name, default, maximum in (("page", "1", 2147483647), ("size", "25", 100)):
+            raw = handler.get_query_argument(name, default)
+            if not re.fullmatch(r"[0-9]{1,10}", raw) or not 1 <= int(raw) <= maximum:
+                raise Problem(400, "INVALID_PAGE", f"{name} must be an integer from 1 to {maximum}")
+            values.append(int(raw))
+        return cls(page=values[0], size=values[1])

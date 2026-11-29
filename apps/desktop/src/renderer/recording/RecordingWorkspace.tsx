@@ -18,6 +18,7 @@ import {
     type DraftReference,
     type RecordingDraft,
 } from "./draft-model";
+import { LocatorEditor, validLocator } from "./LocatorEditor";
 import { locatorLabel, RecordingStepList } from "./RecordingStepList";
 import { datasetColumns, listPublishedVersions, staticRowKeys, type PublishedVersion } from "./workspace-data";
 
@@ -229,7 +230,15 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
                     change((item) => applyRecordingEvent(item, { ...event, candidates, type: "annotation" }));
                     const locator = candidates.find(({ matches }) => matches === 1)?.locator;
                     setProposal(locator ?? { by: "veriqId", value: "" });
-                    setProposalKey(locator ? (locator.by === "veriqId" ? locator.value : locator.role) : "");
+                    setProposalKey(
+                        locator
+                            ? locator.by === "role"
+                                ? locator.role
+                                : locator.by === "veriqId"
+                                  ? locator.value
+                                  : "element"
+                            : "",
+                    );
                     setTab("catalog");
                     requestAnimationFrame(() => proposalInput.current?.focus());
                 } else if (event.action === "click" || event.action === "fill") {
@@ -677,7 +686,7 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
     ];
     const validProposal =
         /^[A-Za-z_][A-Za-z0-9_.-]{0,159}$/.test(proposalKey) &&
-        !(proposal.by === "veriqId" ? !/^[A-Za-z_][A-Za-z0-9_.-]{0,159}$/.test(proposal.value) : !proposal.role) &&
+        validLocator(proposal) &&
         ![...(catalog?.document.elements ?? []), ...draft.proposals].some(({ key }) => key === proposalKey);
     const versionControl = (
         kind: PublishedVersion["kind"],
@@ -705,7 +714,7 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
     );
     const propose = (locator: LocatorV1) => {
         setProposal(locator);
-        setProposalKey(locator.by === "veriqId" ? locator.value : locator.role);
+        setProposalKey(locator.by === "role" ? locator.role : locator.by === "veriqId" ? locator.value : "element");
         setTab("catalog");
     };
 
@@ -1005,8 +1014,12 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
                 <fieldset disabled={busy}>
                     <legend>定位配置 / Locator configuration</legend>
                     <label>
+                        <span className="vq-field-required" aria-hidden="true">
+                            *
+                        </span>
                         元素键 / Element key
                         <input
+                            required
                             ref={proposalInput}
                             data-testid="recording-proposal-key"
                             value={proposalKey}
@@ -1014,62 +1027,7 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
                             onChange={(event) => setProposalKey(event.target.value)}
                         />
                     </label>
-                    <label>
-                        定位方式 / Locator type
-                        <select
-                            value={proposal.by}
-                            onChange={(event) =>
-                                setProposal(
-                                    event.target.value === "role"
-                                        ? { by: "role", role: "button", exact: true }
-                                        : { by: "veriqId", value: "" },
-                                )
-                            }
-                        >
-                            <option value="veriqId">veriqId</option>
-                            <option value="role">role</option>
-                        </select>
-                    </label>
-                    {proposal.by === "veriqId" ? (
-                        <label>
-                            veriqId{" "}
-                            <input
-                                value={proposal.value}
-                                maxLength={160}
-                                onChange={(event) => setProposal({ by: "veriqId", value: event.target.value })}
-                            />
-                        </label>
-                    ) : (
-                        <>
-                            <label>
-                                Role{" "}
-                                <input
-                                    value={proposal.role}
-                                    maxLength={100}
-                                    onChange={(event) => setProposal({ ...proposal, role: event.target.value })}
-                                />
-                            </label>
-                            <label>
-                                可访问名称 / Accessible name
-                                <input
-                                    value={proposal.name ?? ""}
-                                    maxLength={160}
-                                    onChange={(event) => {
-                                        const { name: _previous, ...role } = proposal;
-                                        setProposal(event.target.value ? { ...role, name: event.target.value } : role);
-                                    }}
-                                />
-                            </label>
-                            <label>
-                                <input
-                                    type="checkbox"
-                                    checked={proposal.exact ?? false}
-                                    onChange={(event) => setProposal({ ...proposal, exact: event.target.checked })}
-                                />
-                                精确名称 / Exact name
-                            </label>
-                        </>
-                    )}
+                    <LocatorEditor locator={proposal} change={setProposal} />
                     <button
                         type="button"
                         data-testid="recording-proposal-add"

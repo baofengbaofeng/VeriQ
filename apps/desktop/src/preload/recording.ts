@@ -1,76 +1,15 @@
 import { ipcRenderer } from "electron";
+import { elementRole, recordingCandidates } from "./recording-candidates";
 import { findDataElement, readDataElement } from "./annotation-table";
 import { maxRecordingOptions, maxRecordingOptionLength } from "../shared/recording";
 import type {
     RecordingAnnotationTarget,
     RecordingArm,
-    RecordingCandidate,
     RecordingCaptureRequest,
     RecordingOption,
     RecordingOptionsReply,
     RecordingTableReply,
 } from "../shared/recording";
-
-function elementRole(element: Element): string | undefined {
-    const explicit = element.getAttribute("role")?.trim().split(/\s+/, 1)[0];
-    if (explicit) return explicit;
-    if (element.matches("button, summary, input:is([type=button],[type=submit],[type=reset],[type=image])"))
-        return "button";
-    if (element.matches("a[href], area[href]")) return "link";
-    if (element.matches("table")) return "table";
-    if (element.matches("ul, ol")) return "list";
-    if (element.matches("input[type=checkbox]")) return "checkbox";
-    if (element.matches("input[type=radio]")) return "radio";
-    if (element.matches("input[type=search]:not([list])")) return "searchbox";
-    if (element.matches("select[multiple], select[size]:not([size='1'])")) return "listbox";
-    if (element.matches("select, input[list]:not([type=hidden])")) return "combobox";
-    if (element.matches("textarea, input:not([type]), input:is([type=text],[type=email],[type=tel],[type=url])"))
-        return "textbox";
-}
-
-const roles = new Set([
-    "button",
-    "checkbox",
-    "combobox",
-    "link",
-    "list",
-    "listbox",
-    "menuitem",
-    "radio",
-    "searchbox",
-    "switch",
-    "tab",
-    "table",
-    "textbox",
-]);
-
-function candidates(event: Event, selected?: Element): RecordingCandidate[] {
-    const elements = selected
-        ? [selected]
-        : event.composedPath().filter((target): target is Element => target instanceof Element);
-    const named = elements.find((element) => element.hasAttribute("veriq-id"));
-    const value = named?.getAttribute("veriq-id");
-    const role = elements.map(elementRole).find((entry) => entry && roles.has(entry));
-    let byId = 0;
-    let byRole = 0;
-    const tree = document.createTreeWalker(document, NodeFilter.SHOW_ELEMENT);
-    let incomplete = false;
-    for (let count = 0; ; count++) {
-        const node = tree.nextNode();
-        if (!(node instanceof Element)) break;
-        if (count >= 10000 || node.shadowRoot) {
-            incomplete = true;
-            break;
-        }
-        if (value && node.getAttribute("veriq-id") === value) byId++;
-        if (role && elementRole(node) === role) byRole++;
-    }
-    const result: RecordingCandidate[] = [];
-    if (value && value.length <= 80 && /^[A-Za-z_][A-Za-z0-9_.-]*$/.test(value))
-        result.push({ locator: { by: "veriqId", value }, matches: incomplete ? 10001 : byId });
-    if (role) result.push({ locator: { by: "role", role }, matches: incomplete ? 10001 : byRole });
-    return result;
-}
 
 /**
  * 被测页面没有公开的 contextBridge。只有显式声明为普通业务数据的字段才能采集值，认证表单与凭证字段排除。
@@ -100,11 +39,20 @@ if (process.isMainFrame) {
             /(?:^|[^a-z])pin(?:$|[^a-z]|code|number)/i.test(text.replace(/([a-z])([A-Z])/g, "$1 $2"))
         );
     }
+    function authenticationHint(hint: string): boolean {
+        return /log.?in|sign.?in|sign.?up|authenticat|reset.?password|登录|注册/i.test(hint) || sensitiveHint(hint);
+    }
     function riskyLabels(element: Element, labels: Iterable<Element>, matches: (text: string) => boolean): boolean {
         const sources = new Set<Element>();
         for (const label of labels) {
             if (sources.size >= 256) return true;
             sources.add(label);
+        }
+        for (const referenced of [element.ariaLabelledByElements, element.ariaDescribedByElements]) {
+            for (const label of referenced ?? []) {
+                sources.add(label);
+                if (sources.size > 256) return true;
+            }
         }
         for (const key of ["aria-labelledby", "aria-describedby"]) {
             const references = element.getAttribute(key) ?? "";
@@ -150,11 +98,9 @@ if (process.isMainFrame) {
         const form = element.form;
         if (form) {
             const formHints = ["name", "id", "action", "aria-label"].map((key) => form.getAttribute(key)).join(" ");
-            const authHint = (hint: string) =>
-                /log.?in|sign.?in|sign.?up|authenticat|reset.?password|登录|注册/i.test(hint) || sensitiveHint(hint);
             if (
-                authHint(formHints) ||
-                riskyLabels(form, [], authHint) ||
+                authenticationHint(formHints) ||
+                riskyLabels(form, [], authenticationHint) ||
                 !(form.elements instanceof HTMLFormControlsCollection) ||
                 form.querySelector("input[type=password]") ||
                 Array.from(form.elements).some(
@@ -184,6 +130,62 @@ if (process.isMainFrame) {
             !element.readOnly &&
             ordinaryControl(element)
         );
+    }
+
+    function candidates(event: Event, selected?: Element) {
+        return recordingCandidates(event, selected, (element) => {
+            if (element.closest("[contenteditable]:not([contenteditable=false i]),output")) return false;
+            if (
+                element instanceof HTMLInputElement ||
+                element instanceof HTMLTextAreaElement ||
+                element instanceof HTMLSelectElement
+            )
+                return (
+                    ordinaryControl(element) && !(element instanceof HTMLInputElement && element.type === "password")
+                );
+            if (element instanceof HTMLLabelElement && element.control) {
+                const control = element.control;
+                if (
+                    control instanceof HTMLInputElement ||
+                    control instanceof HTMLTextAreaElement ||
+                    control instanceof HTMLSelectElement
+                )
+                    if (
+                        !ordinaryControl(control) ||
+                        (control instanceof HTMLInputElement && control.type === "password")
+                    )
+                        return false;
+            }
+            if (
+                element.querySelector(
+                    "input[type=password],textarea,output,[contenteditable]:not([contenteditable=false i])",
+                )
+            )
+                return false;
+            const form = element instanceof HTMLButtonElement ? element.form : element.closest("form");
+            if (
+                form &&
+                (!(form.elements instanceof HTMLFormControlsCollection) ||
+                    Array.from(form.elements).some(
+                        (control) =>
+                            control instanceof HTMLInputElement &&
+                            (control.type === "password" || sensitiveHint(control.autocomplete)),
+                    ) ||
+                    form.querySelector("input[type=password]") ||
+                    authenticationHint(
+                        ["id", "name", "action", "aria-label"].map((key) => form.getAttribute(key)).join(" "),
+                    ) ||
+                    riskyLabels(form, [], authenticationHint))
+            )
+                return false;
+            return (
+                !sensitiveHint(
+                    ["id", "name", "aria-label", "placeholder", "title"]
+                        .map((key) => element.getAttribute(key))
+                        .join(" "),
+                ) && !riskyLabels(element, [element], sensitiveHint)
+            );
+        });
     }
 
     function readOptions(select: HTMLSelectElement): RecordingOption[] | null {

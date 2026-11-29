@@ -266,3 +266,44 @@ test("only text-edit messages explicitly identifying an editable combobox may fi
     assert.equal(session.acceptEvent(sender, { ...edit, value: "x".repeat(4097) }), undefined);
     assert.equal(session.acceptEvent(sender, { ...edit, type: "fill-pending", value: "" }), undefined);
 });
+
+test("seven locator candidate types are accepted while malformed branches fail closed", () => {
+    const session = new RecordingSession(19);
+    const sender = { contentsId: 19, frame: {} };
+    session.finishNavigation(sender.frame);
+    session.setMode("record");
+    const locators = [
+        { by: "veriqId", value: "save" },
+        { by: "role", role: "button" },
+        { by: "css", value: "button:nth-of-type(1)" },
+        { by: "xpath", value: "/html[1]/body[1]/button[1]" },
+        { by: "text", value: "Save", exact: true },
+        { by: "label", value: "City", exact: true },
+        { by: "placeholder", value: 'A "city"', exact: true },
+    ];
+    const event = {
+        sessionId: session.id,
+        navigation: 1,
+        generation: 1,
+        candidates: locators.map((locator) => ({ locator, matches: 1 })),
+    };
+    assert.equal(session.acceptEvent(sender, event)?.type, "click");
+    for (const locator of [
+        { by: "css", value: "" },
+        { by: "xpath", value: "x".repeat(4097) },
+        { by: "text", value: "" },
+        { by: "label", value: "City", exact: "true" },
+        { by: "placeholder", value: "City", extra: true },
+        { by: "role", role: "invented" },
+        { by: "css", value: "button >> internal:text=secret" },
+        { by: "xpath", value: "//button >> css=input" },
+        { by: "css", value: { binding: "secret" } },
+        { by: "unknown", role: "button" },
+        { by: "text", value: "{{vars.secret}}", exact: true },
+    ])
+        assert.equal(session.acceptEvent(sender, { ...event, candidates: [{ locator, matches: 1 }] }), undefined);
+    assert.equal(
+        session.acceptEvent(sender, { ...event, candidates: [...event.candidates, event.candidates[0]] }),
+        undefined,
+    );
+});

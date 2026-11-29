@@ -146,6 +146,23 @@
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647,
+                "default": 1
+            },
+            "size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 25
+            },
+            "query": {
+                "type": "string",
+                "maxLength": 160,
+                "default": ""
+            },
             "cursor": {
                 "type": "string"
             },

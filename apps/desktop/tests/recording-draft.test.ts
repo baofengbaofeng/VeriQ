@@ -10,6 +10,7 @@ import {
     listRecordingDrafts,
     newRecordingDraft,
     storeRecordingDraft,
+    sameLocator,
 } from "../src/renderer/recording/draft-model";
 
 const firstVersion = "6091645d-c261-4042-bad0-2229628e9078";
@@ -271,4 +272,73 @@ test("changing back to fill cannot confirm an editor-generated empty value", () 
     const fill = { ...click, action: "fill", value: "" } as const;
     assert.deepEqual(editRecordingStep(click, fill), { id: "edit", action: "fill", target: "" });
     assert.deepEqual(editRecordingStep(fill, fill), fill);
+});
+
+test("all seven locator types retain distinct identity and text exact defaults to true", () => {
+    for (const by of ["css", "xpath", "text", "label", "placeholder"] as const) {
+        assert.equal(sameLocator({ by, value: "City" }, { by, value: "City" }), true);
+        assert.equal(sameLocator({ by, value: "City" }, { by, value: "Other" }), false);
+        assert.equal(sameLocator({ by, value: "City" }, { by: "role", role: "button" }), false);
+    }
+    for (const by of ["text", "label", "placeholder"] as const) {
+        assert.equal(sameLocator({ by, value: "City" }, { by, value: "City", exact: true }), true);
+        assert.equal(sameLocator({ by, value: "City" }, { by, value: "City", exact: false }), false);
+    }
+    assert.equal(sameLocator({ by: "role", role: "button" }, { by: "role", role: "button", exact: false }), true);
+    assert.equal(sameLocator({ by: "role", role: "button" }, { by: "role", role: "button", exact: true }), true);
+    assert.equal(
+        sameLocator(
+            { by: "role", role: "button", name: "Save" },
+            { by: "role", role: "button", name: "Save", exact: true },
+        ),
+        false,
+    );
+    assert.equal(sameLocator({ by: "text", value: "City" }, { by: "label", value: "City" }), false);
+});
+
+test("document-wide candidates cannot automatically bind scoped or record-key catalog entries", () => {
+    const draft = applyRecordingEvent(
+        { ...newRecordingDraft(), catalogVersionId: firstVersion },
+        {
+            type: "click",
+            id: "contextual",
+            sessionId: "session",
+            navigation: 1,
+            candidates: [{ locator, matches: 1 }],
+        },
+    );
+    for (const context of [{ scope: "parent" }, { recordKey: "{{vars.row}}" }]) {
+        const catalog: ElementCatalogV1 = {
+            schemaVersion: "1.0",
+            elements: [
+                { key: "parent", locator: { by: "veriqId", value: "parent" } },
+                { key: "submit", locator, ...context },
+            ],
+        };
+        const result = buildCaseDraft(draft, { versionId: firstVersion, document: catalog }, () => []);
+        assert.equal(result.content, undefined);
+        assert.ok(result.diagnostics.some(({ code }) => code === "SELECT_ELEMENT_KEY"));
+        const explicit = confirmTarget(draft, "step_contextual", firstVersion, "submit");
+        assert.equal(
+            buildCaseDraft(explicit, { versionId: firstVersion, document: catalog }, () => []).content?.document
+                .steps[0]?.action,
+            "click",
+        );
+        const ambiguous = applyRecordingEvent(
+            { ...newRecordingDraft(), catalogVersionId: firstVersion },
+            {
+                type: "click",
+                id: "ambiguous-contextual",
+                sessionId: "session",
+                navigation: 1,
+                candidates: [{ locator, matches: 2 }],
+            },
+        );
+        const confirmed = confirmTarget(ambiguous, "step_ambiguous-contextual", firstVersion, "submit");
+        assert.equal(
+            buildCaseDraft(confirmed, { versionId: firstVersion, document: catalog }, () => []).content?.document
+                .steps[0]?.action,
+            "click",
+        );
+    }
 });

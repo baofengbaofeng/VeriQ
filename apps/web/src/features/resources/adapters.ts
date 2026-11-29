@@ -47,7 +47,10 @@ export type SourceFiles = S["CompiledSourceDTO"];
  * 实现类写死。readOnly=true 时禁止
  * create/save/validate/publish。
  */
+export type ResourceListQuery = { page: number; size: number; kind?: ResourceKind; query?: string; status?: string };
+export type ResourceListPage = { items: Resource[]; total: number; page: number; size: number };
 export interface ResourceAdapter {
+    listPage?(options: ResourceListQuery, signal?: AbortSignal): Promise<ResourceListPage>;
     readonly readOnly: boolean;
     list(kind?: ResourceKind, cursor?: string, signal?: AbortSignal): Promise<Page<Resource>>;
     draft(resourceId: string, signal?: AbortSignal): Promise<Draft>;
@@ -90,6 +93,13 @@ export class CloudResourceAdapter implements ResourceAdapter {
     private base(id = "") {
         return `/workspaces/${this.workspaceId}/resources${id ? "/" + encodeURIComponent(id) : ""}`;
     }
+    listPage = ({ page, size, kind, query: search, status }: ResourceListQuery, signal?: AbortSignal) =>
+        request<ResourceListPage>(
+            this.base() + query({ page: String(page), size: String(size), kind, query: search, status }),
+            "GET",
+            undefined,
+            signal,
+        );
     list = (kind?: ResourceKind, cursor?: string, signal?: AbortSignal) =>
         request<Page<Resource>>(this.base() + query({ kind, cursor }), "GET", undefined, signal);
     /**
