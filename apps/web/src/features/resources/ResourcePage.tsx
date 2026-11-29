@@ -1618,7 +1618,7 @@ function ScopedResourceEditor({
     const dataset = resource.kind === "DATASET";
     const standaloneDatasetSource = dataset && standalone;
     const standaloneCatalog = standalone && resource.kind === "ELEMENT_CATALOG";
-    const standaloneFeedback = standaloneDatasetSource || standaloneCatalog;
+    const standaloneSourceEditor = standaloneDatasetSource || standaloneCatalog;
     const form = useForm<EditorValues>({
         defaultValues: { content: formJson(initial.content) },
         shouldUnregister: false,
@@ -1740,10 +1740,10 @@ function ScopedResourceEditor({
         queryKey: ["workspace", workspace.id, "validation-job", jobId],
         queryFn: ({ signal: querySignal }) => adapter.job(jobId, AbortSignal.any([signal, querySignal])),
         enabled: !!jobId,
-        refetchOnWindowFocus: !standaloneFeedback,
-        refetchOnReconnect: !standaloneFeedback,
+        refetchOnWindowFocus: !standaloneSourceEditor,
+        refetchOnReconnect: !standaloneSourceEditor,
         refetchInterval: (query) =>
-            query.state.data?.state === "FINISHED" || (standaloneFeedback && query.state.status === "error")
+            query.state.data?.state === "FINISHED" || (standaloneSourceEditor && query.state.status === "error")
                 ? false
                 : 1000,
     });
@@ -1785,7 +1785,7 @@ function ScopedResourceEditor({
         if (finishedJob.outcome !== "PASSED") {
             reportedValidation.current = validation.generation;
             const message = t(finishedJob.outcome === "CANCELLED" ? "validationCancelled" : "validationFailed");
-            if (standaloneFeedback) {
+            if (standaloneSourceEditor) {
                 validationDialog.current?.complete(
                     "failure",
                     <>
@@ -1816,7 +1816,7 @@ function ScopedResourceEditor({
                 setReceiptError(null);
                 const waiting = publicationWaiter.current;
                 if (waiting?.generation === generation) waiting.resolve(r);
-                else if (standaloneFeedback) {
+                else if (standaloneSourceEditor) {
                     validationDialog.current?.complete(
                         "success",
                         <>
@@ -1839,7 +1839,7 @@ function ScopedResourceEditor({
                 }
                 reportedReceiptError.current = { generation, attempt: receiptRetry };
                 const message = resourceErrorMessage(reason);
-                if (standaloneFeedback) {
+                if (standaloneSourceEditor) {
                     validationDialog.current?.complete(
                         "failure",
                         <>
@@ -1872,7 +1872,7 @@ function ScopedResourceEditor({
         showFailure,
         showSuccess,
         receiptRetry,
-        standaloneFeedback,
+        standaloneSourceEditor,
     ]);
     const run = (action: () => Promise<void>, feedback?: PendingOperation) => {
         setBusy(true);
@@ -1931,7 +1931,7 @@ function ScopedResourceEditor({
     const importDataset = standaloneDatasetSource ? staticDataset : undefined;
     // 远端草稿切换来源时回到有效的数据页签，源码按钮仅由当前页签决定，避免沿用离开源码时的模式。
     const selectedDatasetTab = datasetTab === "import" && !importDataset ? "form" : datasetTab;
-    const showJsonDraftActions = standaloneDatasetSource && selectedDatasetTab === "json";
+    const showJsonDraftActions = standaloneSourceEditor && selectedDatasetTab === "json";
     const allowDatasetExport = canExportWorkspaceTable(workspace.role);
     const activateMode = (next: "form" | "json") => {
         if (next === "json" && !jsonDirty) discardBuffer();
@@ -2032,9 +2032,9 @@ function ScopedResourceEditor({
                     onChange={setBuffer}
                     readOnly={!writable}
                     label="JSON source"
-                    automaticTabNavigation={standaloneDatasetSource}
+                    automaticTabNavigation={standaloneSourceEditor}
                     footer={
-                        standaloneDatasetSource && (
+                        standaloneSourceEditor && (
                             <div className="vq-dataset-json-tools">
                                 {sourceAction(t("discard"), "undo", discardJson)}
                                 {sourceAction(t("apply"), "log-in", applyJson)}
@@ -2043,7 +2043,7 @@ function ScopedResourceEditor({
                         )
                     }
                 />
-                {!standaloneDatasetSource && (
+                {!standaloneSourceEditor && (
                     <div className="vq-actions">
                         <Button disabled={jsonActionsDisabled} onClick={applyJson}>
                             {t("apply")}
@@ -2099,7 +2099,9 @@ function ScopedResourceEditor({
         showPending(message, { trigger, onClose() {} });
     // 图形编辑与源码入口共用同一编译流程，先校验草稿状态，再跟踪与当前文档摘要和修订匹配的回执。
     function compileDraft(event: MouseEvent<HTMLButtonElement>) {
-        const feedback = standaloneFeedback ? startFeedback(t("preparingValidation"), event.currentTarget) : undefined;
+        const feedback = standaloneSourceEditor
+            ? startFeedback(t("preparingValidation"), event.currentTarget)
+            : undefined;
         run(async () => {
             guard(true);
             await queueDraftValidation(invalidateValidation(), feedback, signal);
@@ -2270,7 +2272,7 @@ function ScopedResourceEditor({
                     {t("publish")}
                 </Button>
             </div>
-            {!standaloneDatasetSource && (
+            {!standaloneSourceEditor && (
                 <>
                     {candidateIsCurrent && !finishedJob && jobPending && <p role="status">{t("queued")}</p>}
                     {candidateIsCurrent && finishedJob && (
@@ -2289,7 +2291,7 @@ function ScopedResourceEditor({
             )}
         </>
     );
-    // 字段持续挂载以保留导入文本、预览和焦点历史，只有当前数据页签渲染草稿反馈和一组可操作按钮。
+    // 数据集与独立元素目录共用页签布局，字段持续挂载以保留未保存内容；仅当前内容页签显示草稿反馈和操作按钮。
     function renderDraft(editor: ReactNode, active = true) {
         return (
             <FormProvider {...form}>
@@ -2372,13 +2374,21 @@ function ScopedResourceEditor({
                     {t("draftRevision", { revision: saved.revision })} · {t(`roles.${workspace.role}`)}
                 </span>
             </div>
-            {dataset ? (
+            {dataset || standaloneCatalog ? (
                 <>
                     <SettingsTabList
                         tabs={
                             [
-                                { id: "form", label: tx("Data (Form)"), icon: "table" },
-                                { id: "json", label: tx("Data (JSON)"), icon: "code" },
+                                {
+                                    id: "form",
+                                    label: tx(standaloneCatalog ? "Elements (Form)" : "Data (Form)"),
+                                    icon: "table",
+                                },
+                                {
+                                    id: "json",
+                                    label: tx(standaloneCatalog ? "Elements (JSON)" : "Data (JSON)"),
+                                    icon: "code",
+                                },
                                 ...(importDataset
                                     ? [{ id: "import" as const, label: tx("Dataset import tab"), icon: "upload" }]
                                     : []),
@@ -2389,7 +2399,7 @@ function ScopedResourceEditor({
                         selected={selectedDatasetTab}
                         prefix={tabsId}
                         activate={activateDatasetTab}
-                        label={tx("Dataset editor")}
+                        label={tx(standaloneCatalog ? "Element catalog editor" : "Dataset editor")}
                         className="vq-settings-tabs vq-dataset-tabs"
                     />
                     <div className="vq-dataset-panels">
@@ -2416,39 +2426,17 @@ function ScopedResourceEditor({
             ) : (
                 <>
                     {renderDraft(
-                        standaloneCatalog ? (
-                            <>
-                                <SettingsTabList
-                                    tabs={[
-                                        { id: "form", label: t("form"), icon: "table" },
-                                        { id: "json", label: t("json"), icon: "code" },
-                                    ]}
-                                    selected={mode}
-                                    prefix={tabsId}
-                                    activate={activateMode}
-                                    label={tx("Element catalog editor")}
-                                    className="vq-settings-tabs"
-                                />
-                                <SettingsPanel tab="form" prefix={tabsId} selected={mode}>
-                                    {mode === "form" && visualFields}
-                                </SettingsPanel>
-                                <SettingsPanel tab="json" prefix={tabsId} selected={mode}>
-                                    {mode === "json" && jsonFields}
-                                </SettingsPanel>
-                            </>
-                        ) : (
-                            <>
-                                <div className="vq-actions">
-                                    <Button tone="secondary" onClick={() => activateMode("form")}>
-                                        {t("form")}
-                                    </Button>
-                                    <Button tone="secondary" onClick={() => activateMode("json")}>
-                                        {t("json")}
-                                    </Button>
-                                </div>
-                                {mode === "form" ? visualFields : jsonFields}
-                            </>
-                        ),
+                        <>
+                            <div className="vq-actions">
+                                <Button tone="secondary" onClick={() => activateMode("form")}>
+                                    {t("form")}
+                                </Button>
+                                <Button tone="secondary" onClick={() => activateMode("json")}>
+                                    {t("json")}
+                                </Button>
+                            </div>
+                            {mode === "form" ? visualFields : jsonFields}
+                        </>,
                     )}
                     {settings}
                     {versions}

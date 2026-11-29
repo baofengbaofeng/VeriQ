@@ -139,6 +139,7 @@ test("resource forms save a canonical case and publish only after server-side va
         for (const path of ["package.json", "../../secrets", "trace.zip", "source/asset-snapshot.json"])
             expect((await page.request.get(sourceBase, { params: { path } })).status()).toBe(404);
 
+        await page.getByRole("tab", { name: "Versions", exact: true }).click();
         const retainedFile = page.getByRole("combobox", { name: "Retained file", exact: true });
         await expect(retainedFile).toBeVisible();
         await selectResourceOption(retainedFile, `${file.path} · ${file.sha256}`);
@@ -1097,10 +1098,20 @@ test("all eight kinds expose usable typed controls and preserve literal business
             });
         await acknowledgeOperation(page, "Saved");
         const editorMode = standalone ? "tab" : "button";
-        await page.getByRole(editorMode, { name: datasetPage ? "Data (JSON)" : "JSON source", exact: true }).click();
+        await page
+            .getByRole(editorMode, {
+                name: datasetPage ? "Data (JSON)" : standalone ? "Elements (JSON)" : "JSON source",
+                exact: true,
+            })
+            .click();
         const editor = page.getByRole(standalone ? "article" : "dialog");
         await expect(editor.getByRole("textbox", { name: "JSON source", exact: true })).toBeVisible();
-        await page.getByRole(editorMode, { name: datasetPage ? "Data (Form)" : "Visual form", exact: true }).click();
+        await page
+            .getByRole(editorMode, {
+                name: datasetPage ? "Data (Form)" : standalone ? "Elements (Form)" : "Visual form",
+                exact: true,
+            })
+            .click();
     }
 });
 
@@ -1151,7 +1162,7 @@ test("JSON Apply is lossless, blocks unapplied writes, and revision recovery ret
             ],
         },
     };
-    await page.getByRole("tab", { name: "JSON source", exact: true }).click();
+    await page.getByRole("tab", { name: "Elements (JSON)", exact: true }).click();
     const replaceJson = async (text: string) => {
         await replaceEditorJson(page, text);
     };
@@ -1170,8 +1181,9 @@ test("JSON Apply is lossless, blocks unapplied writes, and revision recovery ret
     );
     expect(writes).toBe(0);
     await page.getByRole("button", { name: "Apply JSON" }).click();
+    await acknowledgeOperation(page, "JSON applied to the draft editor.");
     await expect(page.getByText("Unapplied JSON changes")).toHaveCount(0);
-    await page.getByRole("tab", { name: "Visual form", exact: true }).click();
+    await page.getByRole("tab", { name: "Elements (Form)", exact: true }).click();
     await expect(page.getByRole("textbox", { name: "Accessible name", exact: true })).toHaveValue("{{data.label}}");
     await expect(page.getByRole("checkbox", { name: /^Exact(?:\s|$)/ })).not.toBeChecked();
     const saving = page.waitForResponse((r) => r.request().method() === "PUT" && r.url().endsWith("/draft"));
@@ -1231,7 +1243,7 @@ test("JSON Apply is lossless, blocks unapplied writes, and revision recovery ret
     await expect(workspaceOption(page, secondWorkspace.id)).toHaveText("Editor isolation");
     await chooseWorkspace(page, ownWorkspace.id);
     await page.getByRole("link", { name: "Details for Conflict catalog (conflict_catalog)", exact: true }).click();
-    await page.getByRole("tab", { name: "JSON source", exact: true }).click();
+    await page.getByRole("tab", { name: "Elements (JSON)", exact: true }).click();
     await replaceJson("{ invalid");
     await page.getByRole("button", { name: "Apply JSON" }).click();
     await acknowledgeOperation(page, /JSON/u, "failed");
@@ -1636,21 +1648,16 @@ test("T11-R4 delayed real J1 receipt cannot validate a saved candidate or queued
             await expect(page.getByRole("dialog", { name: "Operation in progress", exact: true })).toBeVisible();
             await expect(page.getByRole("button", { name: "Publish version", includeHidden: true })).toBeDisabled();
             await compiler.compile();
-            await acknowledgeOperation(page, "Compilation validated");
-            await expect(
-                page.getByText(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} · /),
-            ).toBeVisible({
-                timeout: 20_000,
-            });
+            const success = page.getByRole("dialog", { name: "Operation succeeded", exact: true });
+            await expect(success).toBeVisible({ timeout: 20_000 });
             const receipt = (
                 await (
                     await page.request.get(`/api/v1/workspaces/${scope.workspaceId}/jobs/${j2.id}/validation-receipt`)
                 ).json()
             ).data;
             expect(receipt.revision).toBe(next.revision);
-            await expect(
-                page.getByText(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} · /),
-            ).toContainText(receipt.id);
+            await expect(success).toContainText(receipt.id);
+            await acknowledgeOperation(page, "Compilation validated");
             await expect(page.getByRole("button", { name: "Publish version" })).toBeEnabled();
             if (next.content.kind !== "ELEMENT_CATALOG") throw new Error("Expected catalog");
             await applyDocument(page, {

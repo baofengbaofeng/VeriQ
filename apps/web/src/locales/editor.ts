@@ -91,6 +91,8 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     "Dataset editor": ["数据集编辑器", "Dataset editor"],
     "Data (Form)": ["数据（表单）", "Data (Form)"],
     "Data (JSON)": ["数据（JSON）", "Data (JSON)"],
+    "Elements (Form)": ["元素（表单）", "Elements (Form)"],
+    "Elements (JSON)": ["元素（JSON）", "Elements (JSON)"],
     "Dataset import tab": ["导入", "Import"],
     "Dataset tab versions": ["版本", "Versions"],
     "Settings & references": ["设置与引用", "Settings & references"],
