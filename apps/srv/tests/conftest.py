@@ -13,10 +13,39 @@ stage、wheel hook 和发行身份生成属于 T18。测试返回根目录，调
 import hashlib
 from importlib import resources
 import json
+import os
+from pathlib import Path
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 import pytest
 
 from veriq_server import __version__
+
+
+@pytest.fixture
+def site_environment(tmp_path, monkeypatch):
+    """为站点和独立 Worker 提供同一份用例私有配置，避免测试变更批准库存时影响其他用例或共享引擎发行。"""
+    source = Path(os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json"))
+    env = json.loads(source.read_text(encoding="utf-8"))
+    with (
+        TemporaryDirectory(prefix="veriq-site-", dir=tmp_path) as directory,
+        monkeypatch.context() as patch,
+    ):
+        if approved := env.get("approved_engine_inventory_path"):
+            private = Path(directory) / "approved-engine-inventory.json"
+            try:
+                raw = Path(approved).read_bytes()
+            except FileNotFoundError:
+                pass
+            else:
+                private.write_bytes(raw)
+            env["approved_engine_inventory_path"] = str(private)
+        with NamedTemporaryFile(
+            mode="w", suffix=".json", dir=directory, encoding="utf-8", delete=False
+        ) as config:
+            json.dump(env, config)
+        patch.setenv("VERIQ_TEST_ENV_PATH", config.name)
+        yield env
 
 
 @pytest.fixture

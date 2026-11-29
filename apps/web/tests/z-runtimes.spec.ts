@@ -72,7 +72,7 @@ test("Runtime account operations retain the one-time enrollment token dialog", a
     await installed(page);
     const { workspaceId } = await editorScope(page, `runtime-dialogs-${randomUUID()}`);
     await selectRuntimeWorkspace(page, workspaceId);
-    await page.getByLabel("Name", { exact: true }).fill("Deployment dialog fixture");
+    await page.getByRole("textbox", { name: "Name", exact: true }).fill("Deployment dialog fixture");
     await page.getByRole("button", { name: "Create service account", exact: true }).click();
     await acknowledgeOperation(page, "Service account created.");
     const account = page.getByRole("article").filter({ hasText: "Deployment dialog fixture" });
@@ -215,7 +215,7 @@ test("deployment account UI registers a real service Runtime through CLI stdin a
         ).json()
     ).data.id;
     await selectRuntimeWorkspace(page, ws);
-    await page.getByLabel("Name", { exact: true }).fill("Browser deployment");
+    await page.getByRole("textbox", { name: "Name", exact: true }).fill("Browser deployment");
     await page.getByRole("button", { name: "Create service account", exact: true }).click();
     await acknowledgeOperation(page, "Service account created.");
     const account = page.getByRole("article").filter({

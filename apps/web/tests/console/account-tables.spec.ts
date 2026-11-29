@@ -317,6 +317,8 @@ test("workspace identity tables search across pages without displaying credentia
     }
     await page.goto(`/workspaces?tab=auth-credentials&workspaceId=${workspaceId}`);
     const adapterTable = page.getByRole("table", { name: "Authentication adapter versions" });
+    await expect(adapterTable.locator("tbody tr")).toHaveCount(11);
+    await choosePageSize(page, "Rows per page", "10");
     await expect(adapterTable.locator("tbody tr")).toHaveCount(10);
     const adapterPages = page.getByRole("navigation", { name: "Adapter table pagination" });
     await adapterPages.getByRole("button", { name: "Next" }).click();
@@ -325,6 +327,8 @@ test("workspace identity tables search across pages without displaying credentia
     await expect(adapterTable.getByRole("cell", { name: "/me10", exact: true })).toBeVisible();
     await page.getByRole("tab", { name: "Credential versions", exact: true }).click();
     const credentials = page.getByRole("table", { name: "Credential version list" });
+    await expect(credentials.locator("tbody tr")).toHaveCount(11);
+    await choosePageSize(page, "Rows per page", "10");
     await expect(credentials.locator("tbody tr")).toHaveCount(10);
     const credentialPages = page.getByRole("navigation", { name: "Credential table pagination" });
     await credentialPages.getByRole("button", { name: "Next" }).click();

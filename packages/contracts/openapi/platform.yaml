@@ -13271,7 +13271,10 @@
                 },
                 "required": ["document", "arguments"],
                 "additionalProperties": false,
-                "not": { "properties": { "samplePage": {}, "verifySignature": {} }, "required": ["samplePage", "verifySignature"] }
+                "not": {
+                    "properties": { "samplePage": {}, "verifySignature": {} },
+                    "required": ["samplePage", "verifySignature"]
+                }
             },
             "HttpDatasetPreviewResult": {
                 "oneOf": [

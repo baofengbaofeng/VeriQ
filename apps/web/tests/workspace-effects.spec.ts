@@ -1,4 +1,4 @@
-import { origin as testOrigin } from "./editor-fixture";
+import { acknowledgeOperation, origin as testOrigin } from "./editor-fixture";
 /**
  * VeriQ 的作用域测试直接挂载产品 Provider 与真实 QueryClient，并以已提交信号、订阅关闭及查询取消为观察依据；页面测试仅
  * 延迟真实服务器响应，不构造资源或替换权限数据。
@@ -391,9 +391,13 @@ test("three GUI routes retain manual selection across real directory refetch", a
                     .filter({
                         has: page.getByRole("button", { name: "Create Workspace", exact: true }),
                     })
-                    .getByLabel("Name", { exact: true })
+                    .getByRole("textbox", { name: "Name", exact: true })
                     .fill("W2B " + name);
-                await page.getByRole("button", { name: "Create Workspace" }).click();
+                await page
+                    .getByRole("dialog", { name: "Add workspace", exact: true })
+                    .getByRole("button", { name: "Create Workspace", exact: true })
+                    .click();
+                await acknowledgeOperation(page, "Workspace created");
                 await expect(page.getByRole("article")).toContainText("W2B " + name);
                 ids.push(await selectedWorkspaceId(page));
             }
@@ -402,17 +406,19 @@ test("three GUI routes retain manual selection across real directory refetch", a
             expect(membership.items.map((workspace: { role: string }) => workspace.role)).toEqual(["OWNER", "OWNER"]);
             expect(membership.totalPages).toBe(1);
             const [alpha, beta] = ids;
+            const rename = page.getByRole("dialog", { name: "Rename Workspace", exact: true });
+            const renameButton = page.getByRole("button", { name: "Rename Workspace", exact: true });
+            const firstDirectoryPage = (url: URL) =>
+                url.origin === testOrigin &&
+                url.pathname === "/api/v1/workspaces" &&
+                url.searchParams.get("page") === "1" &&
+                url.searchParams.get("size") === "25";
             for (const entry of [
                 {
                     link: "Workspaces",
                     pathname: "/workspaces",
-                    heading: "Workspaces",
-                    input: page
-                        .locator("form")
-                        .filter({
-                            has: page.getByRole("button", { name: "Rename Workspace", exact: true }),
-                        })
-                        .getByLabel("Name", { exact: true }),
+                    heading: /^Workspaces: W2B (Alpha|Beta)$/,
+                    input: rename.getByRole("textbox", { name: "Name", exact: true }),
                 },
                 {
                     link: "Runtimes",
@@ -427,12 +433,12 @@ test("three GUI routes retain manual selection across real directory refetch", a
                     input: page.getByLabel("Plan name"),
                 },
             ]) {
-                const path = testOrigin + "/api/v1/workspaces";
                 await expect.poll(() => pendingLists.size).toBe(0);
                 const navigationList =
                     new URL(page.url()).pathname !== entry.pathname
                         ? page.waitForResponse(
-                              (response) => response.request().method() === "GET" && response.url() === path,
+                              (response) =>
+                                  response.request().method() === "GET" && firstDirectoryPage(new URL(response.url())),
                           )
                         : undefined;
                 await markPhase(`${entry.link}:navigate before barrier`);
@@ -445,16 +451,15 @@ test("three GUI routes retain manual selection across real directory refetch", a
                 const heading = page.getByRole("heading", { level: 1, name: entry.heading, exact: true });
                 await expect(heading).toBeVisible();
                 if (navigationList) expect(await (await navigationList).finished()).toBeNull();
-                const panel = page.locator("section.panel").filter({ has: heading });
                 const selector = workspacePicker(page);
-                const input = entry.input.and(panel.locator("input, select"));
+                const input = entry.input;
                 await openWorkspaceMenu(page);
                 await expect(workspaceOption(page, alpha)).toHaveText("W2B Alpha");
                 await expect(workspaceOption(page, beta)).toHaveText("W2B Beta");
                 await markPhase(`${entry.link}:prepare Alpha`);
                 await chooseWorkspace(page, alpha);
                 await expect(selector).toHaveAttribute("data-workspace-id", alpha);
-                await expect(input).toBeVisible();
+                await expect(entry.link === "Workspaces" ? renameButton : input).toBeVisible();
                 await expect.poll(() => pendingLists.size).toBe(0);
                 /**
                  * 保存当前入口的选择器节点，持有响应期间只能操作这个仍连接的节点，不能让定位器在卸载后暗中重试新页；
@@ -464,11 +469,9 @@ test("three GUI routes retain manual selection across real directory refetch", a
                 if (!ownedPicker) throw new Error("Stable entry Workspace picker is missing");
                 const pickerIsCurrent = () =>
                     ownedPicker.evaluate(
-                        (element, title) =>
-                            element.isConnected &&
-                            !!element.closest("header") &&
-                            document.querySelector("main h1")?.textContent?.trim() === title,
-                        entry.heading,
+                        (element, pathname) =>
+                            element.isConnected && !!element.closest("header") && window.location.pathname === pathname,
+                        entry.pathname,
                     );
                 expect(await pickerIsCurrent()).toBe(true);
                 let captured!: () => void;
@@ -487,12 +490,11 @@ test("three GUI routes retain manual selection across real directory refetch", a
                 let heldRequest: Request | undefined;
                 const aborted: string[] = [];
                 const failed = (request: import("@playwright/test").Request) => {
-                    if (request.method() === "GET" && request.url() === path)
+                    if (request.method() === "GET" && firstDirectoryPage(new URL(request.url())))
                         aborted.push(request.failure()?.errorText ?? "Unknown request failure");
                 };
                 const barrier = async (route: import("@playwright/test").Route) => {
-                    if (held || route.request().method() !== "GET" || route.request().url() !== path)
-                        return route.continue();
+                    if (held || route.request().method() !== "GET") return route.continue();
                     held = true;
                     heldRequest = route.request();
                     observeRequest("held original request", route.request());
@@ -516,7 +518,7 @@ test("three GUI routes retain manual selection across real directory refetch", a
                 await withCleanup(
                     async () => {
                         page.on("requestfailed", failed);
-                        await page.route(path, barrier);
+                        await page.route(firstDirectoryPage, barrier);
                         await markPhase(`${entry.link}:synthetic visible refetch`);
                         await page.evaluate(() => {
                             if (document.visibilityState !== "visible")
@@ -547,6 +549,7 @@ test("three GUI routes retain manual selection across real directory refetch", a
                         await ownedPicker.click();
                         await workspaceOption(page, beta).click();
                         expect(await pickerIsCurrent()).toBe(true);
+                        if (entry.link === "Workspaces") await renameButton.click();
                         await markPhase(`${entry.link}:write unsaved value`);
                         const unsaved = entry.link === "Runtimes" ? "ABCDEFGH2345" : "Beta unsaved " + entry.link;
                         await input.fill(unsaved);
@@ -563,8 +566,10 @@ test("three GUI routes retain manual selection across real directory refetch", a
                         expect(await pickerIsCurrent()).toBe(true);
                         await expect(selector).toHaveAttribute("data-workspace-id", beta);
                         await expect(input).toHaveValue(unsaved);
-                        if (entry.link === "Workspaces")
+                        if (entry.link === "Workspaces") {
+                            await rename.getByRole("button", { name: "Cancel", exact: true }).click();
                             await expect(page.getByRole("article")).toContainText("W2B Beta");
+                        }
                         await markPhase(`${entry.link}:select Alpha`);
                         await ownedPicker.click();
                         await workspaceOption(page, alpha).click();
@@ -575,7 +580,7 @@ test("three GUI routes retain manual selection across real directory refetch", a
                             async () => {
                                 release();
                                 if (held) await finished;
-                                await page.unroute(path, barrier);
+                                await page.unroute(firstDirectoryPage, barrier);
                             },
                             async () => {
                                 page.off("requestfailed", failed);

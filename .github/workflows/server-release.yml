@@ -156,6 +156,15 @@ jobs:
                     -c apps/srv/pyproject.toml \
                     apps/srv/tests/auth/test_auth.py::test_production_cookie_and_database_shape \
                     apps/srv/tests/auth/test_settings_cli.py::test_real_cli_init_migrate_create_admin_and_serve
+            - name: Run the complete acceptance regression
+              run: |
+                  set -o pipefail
+                  umask 077
+                  evidence="work/acceptance-regression-$GITHUB_SHA"
+                  mkdir -p "$evidence"
+                  uv run --project apps/srv --frozen --no-sync python -m pytest \
+                    -c apps/srv/pyproject.toml tests/acceptance --tb=short -q \
+                    --junitxml="$evidence/pytest.xml" 2>&1 | tee "$evidence/pytest.log"
             - name: Run the complete server regression
               run: |
                   set -o pipefail
@@ -172,6 +181,12 @@ jobs:
                   if not suites or any(int(item.get('skipped', '0')) for item in suites):
                       raise SystemExit('Complete server regression must run without skipped tests')
                   PY
+            - name: Run the complete Linux Runtime regression
+              run: |
+                  set -o pipefail
+                  evidence="work/runtime-regression-$GITHUB_SHA"
+                  mkdir -p "$evidence"
+                  pnpm --filter @veriq/runtime test:linux 2>&1 | tee "$evidence/runtime.log"
             - name: Full normal release
               run: ./build.sh
             - name: Reject emergency artifacts in normal release CI
@@ -219,6 +234,9 @@ jobs:
                       work/release-*/comment-audit.json
                       work/server-regression-*/*.log
                       work/server-regression-*/*.xml
+                      work/acceptance-regression-*/*.log
+                      work/acceptance-regression-*/*.xml
+                      work/runtime-regression-*/*.log
                       .superpowers/sdd/veriq-1/evidence/t20/server-${{ github.sha }}/userns-*.json
                       .superpowers/sdd/veriq-1/evidence/t20/server-${{ github.sha }}/userns-*.jsonl
                       .superpowers/sdd/veriq-1/evidence/t20/server-${{ github.sha }}/userns-*.profile

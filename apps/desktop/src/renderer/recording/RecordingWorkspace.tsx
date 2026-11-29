@@ -100,7 +100,7 @@ interface Props {
 }
 
 export function RecordingWorkspace(props: Props) {
-    const transport = useMemo(() => localTables(props.workspaceId), [props.workspaceId, props.owner]);
+    const transport = useMemo(() => localTables(props.workspaceId), [props.workspaceId]);
     return (
         <TemporaryTableScope workspaceId={props.workspaceId} transport={transport}>
             <RecordingEditor {...props} />
@@ -264,7 +264,7 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                 })
                 .catch(() => setError("无法写入本机草稿 / Local draft could not be saved"));
         },
-        [owner, workspaceId, queries, bridge],
+        [owner, workspaceId, queries],
     );
 
     const refreshVersions = useCallback(
@@ -345,7 +345,7 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
             sessionRef.current = "";
             if (id) void bridge.recordingClose(id).catch(() => undefined);
         };
-    }, [change, clearSelection, refreshVersions, services, setTab]);
+    }, [change, clearSelection, setTab]);
 
     useEffect(() => {
         const element = nativeView.current;

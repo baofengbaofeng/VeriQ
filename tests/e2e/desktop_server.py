@@ -83,11 +83,14 @@ async def main():
     ]
     if any(compiler_tools) and not all(compiler_tools):
         raise ValueError("INCOMPLETE_TEST_COMPILER")
+    api_port = int(os.environ.get("VERIQ_TEST_API_PORT", "8888"))
+    if not 1 <= api_port <= 65535:
+        raise ValueError("INVALID_TEST_API_PORT")
     oauth = DesktopOAuth()
     settings = Settings(
         employee_oauth=oauth.settings,
         database_url=env["mysql_dsn"],
-        public_url="http://127.0.0.1:8888",
+        public_url=f"http://127.0.0.1:{api_port}",
         master_key="a" * 64,
         signing_key="b" * 64,
         environment="development",
@@ -182,7 +185,7 @@ async def main():
     oauth.start(db)
     app = make_app(settings, db)
     server = HTTPServer(app, max_body_size=3 * 1024 * 1024)
-    server.listen(8888, "127.0.0.1")
+    server.listen(api_port, "127.0.0.1")
     business_release = asyncio.Event()
     business_release.set()
     business_waiting = 0
@@ -257,7 +260,7 @@ async def main():
         """恢复阶段重新监听相同控制 Origin 并复用原应用与数据库连接，保留设备身份、导入回执和安装加密材料；
         这个操作不重新初始化数据库，因此回传幂等验证仍针对同一次原始执行。
         """
-        server.listen(8888, "127.0.0.1")
+        server.listen(api_port, "127.0.0.1")
         print("Control platform restored", flush=True)
 
     loop.add_signal_handler(signal.SIGUSR1, lambda: asyncio.create_task(offline()))

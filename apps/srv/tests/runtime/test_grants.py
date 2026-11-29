@@ -332,9 +332,13 @@ async def test_service_bootstrap_expiry_revoke_and_cannot_cross_scope(site):
 async def test_inspection_csrf_token_scope_and_unsupported_methods(site):
     c, _, ws = await ready(site)
     d = await begin(c)
-    r = await c.post("/api/v1/runtime-enrollments/inspect", json={"userCode": d["userCode"]})
+    inspect_path = "/api/v1/runtime-enrollments/inspect"
+    body = {"userCode": d["userCode"]}
+    r = await c.post(inspect_path, json=body)
     assert r.status_code == 200 and r.json()["data"]["name"] == "Private laptop"
     assert d["deviceCode"] not in r.text
+    denied = await c.post(inspect_path, json=body, headers={"X-CSRF-Token": ""})
+    assert (denied.status_code, denied.json()["code"]) == (403, "CSRF_FORBIDDEN")
     credential = await enroll(c, ws)
     headers = {"Authorization": "Bearer " + credential["deviceToken"]}
     # 用同一设备令牌访问 Web 管理接口和内部 Runtime 接口，验证设备身份只能认证后者，登出后该令牌随即失效。
@@ -342,11 +346,8 @@ async def test_inspection_csrf_token_scope_and_unsupported_methods(site):
 
     async with httpx.AsyncClient(base_url=c.base_url, headers=headers) as native:
         assert (await native.get(f"/api/v1/workspaces/{ws}/runtimes")).status_code == 401
-        assert (
-            await native.post(
-                "/api/v1/runtime-enrollments/inspect", json={"userCode": d["userCode"]}
-            )
-        ).status_code == 403
+        denied = await native.post(inspect_path, json=body)
+        assert (denied.status_code, denied.json()["code"]) == (401, "EMPLOYEE_SESSION_REQUIRED")
         assert (await native.get("/internal/v1/runtime")).status_code == 200
         assert (await native.post("/internal/v1/runtime", json={})).status_code == 405
         assert (await native.get("/internal/v1/runtime/token/rotate")).status_code == 405

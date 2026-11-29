@@ -138,13 +138,19 @@ export function unmountStrictVersions() {
     versionRoot?.unmount();
 }
 
+function LocalTablePreview() {
+    useTemporaryTable([{ cells: [{ text: "local" }] }], { kind: "MESSAGE_TABLE" });
+    return null;
+}
+
+function LocalChoices({ source }: { source: RecordingChoiceSource }) {
+    useChoiceSource("fixture", source);
+    return null;
+}
+
 export async function cancelledTables() {
     const open = new Set<string>();
     let count = 0;
-    function Preview() {
-        useTemporaryTable([{ cells: [{ text: "local" }] }], { kind: "MESSAGE_TABLE" });
-        return null;
-    }
     for (let i = 0; i < 36; i++) {
         let release!: () => void, created!: () => void, closed!: () => void;
         const pending = new Promise<void>((done) => {
@@ -174,7 +180,7 @@ export async function cancelledTables() {
         flushSync(() =>
             root.render(
                 <TemporaryTableScope workspaceId="fixture" transport={transport}>
-                    <Preview />
+                    <LocalTablePreview />
                 </TemporaryTableScope>,
             ),
         );
@@ -216,10 +222,6 @@ export async function cancelledTables() {
     });
     const node = document.body.appendChild(document.createElement("aside")),
         root = createRoot(node);
-    function Choices({ source }: { source: RecordingChoiceSource }) {
-        useChoiceSource("fixture", source);
-        return null;
-    }
     try {
         for (let i = 0; i < 24; i++) {
             const source: RecordingChoiceSource = {
@@ -228,7 +230,7 @@ export async function cancelledTables() {
                 candidates: [],
                 phases: { steps: [], prepare: [], SUCCESS: [], FAILURE: [], CANCELLED: [] },
             };
-            flushSync(() => root.render(<Choices source={source} />));
+            flushSync(() => root.render(<LocalChoices source={source} />));
         }
         releaseSource();
         await started;

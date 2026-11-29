@@ -6,19 +6,13 @@ VeriQ 主密钥轮换生成保留完整历史环的私有新配置，再依据�
 import json
 from pathlib import Path
 import secrets
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import sqlalchemy
-from sqlalchemy.dialects import mysql
-from sqlalchemy.sql import expression
-
-from veriq_server import db as orm_db
-
-from .credentials.crypto import EncryptedValue
-from .credentials.service import configured_keyring
-from .service import lock_installation
 from .settings import Settings, operator_config_values
 from .snapshot_io import private_file
+
+if TYPE_CHECKING:
+    from . import db as orm_db
 
 
 def rotate_configuration(settings: Settings, output: Path, key_id: str) -> None:
@@ -39,15 +33,29 @@ def rotate_configuration(settings: Settings, output: Path, key_id: str) -> None:
     private_file(output, (json.dumps(values, indent=2) + "\n").encode())
 
 
+def validate_rekey_request(*, services_stopped: bool, limit: int) -> None:
+    """命令与服务入口在访问数据库前应用同一停机声明及批次约束，直接调用同样受原有边界限制。"""
+    if not services_stopped or not 1 <= limit <= 1000:
+        raise ValueError("REKEY_QUIESCENCE_AND_BOUNDED_LIMIT_REQUIRED")
+
+
 async def rekey(
-    db: orm_db.Database, settings: Settings, *, services_stopped: bool, limit: int
+    db: "orm_db.Database", settings: Settings, *, services_stopped: bool, limit: int
 ) -> dict[str, Any]:
     """
     在安装锁下按有限批次解密旧密钥版本并用当前密钥重新封装，凭据与供应商的版本标识原样保留。
     完成后统计仍引用历史密钥的行数，只有两个表都为零才能考虑移除历史密钥。
     """
-    if not services_stopped or not 1 <= limit <= 1000:
-        raise ValueError("REKEY_QUIESCENCE_AND_BOUNDED_LIMIT_REQUIRED")
+    validate_rekey_request(services_stopped=services_stopped, limit=limit)
+    import sqlalchemy
+    from sqlalchemy.dialects import mysql
+    from sqlalchemy.sql import expression
+
+    from . import db as orm_db
+    from .credentials.crypto import EncryptedValue
+    from .credentials.service import configured_keyring
+    from .service import lock_installation
+
     processed = 0
     async with db.sessions.begin() as session:
         await lock_installation(session)

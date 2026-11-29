@@ -16,28 +16,30 @@ export const RecordingChoiceContext = createContext<Reader | undefined>(undefine
  * 宿主收到冻结的选项源后签发上下文，编辑或卸载会关闭旧版本；迟到的创建回执仍携带标识并立即清理。
  */
 export function useChoiceSource(workspaceId: string, source: RecordingChoiceSource | undefined) {
-    const [ready, setReady] = useState<{ source: RecordingChoiceSource; reader: Reader }>();
-    const [failure, setFailure] = useState<{ source: RecordingChoiceSource; message: string }>();
-    const [retry, setRetry] = useState(0);
-    const sourceKey = useMemo(() => crypto.randomUUID(), [workspaceId, source]);
+    const scope = useMemo(() => ({ workspaceId, source, key: crypto.randomUUID() }), [workspaceId, source]);
+    const [ready, setReady] = useState<{ scope: typeof scope; reader: Reader }>();
+    const [failure, setFailure] = useState<{ scope: typeof scope; attempt: number; message: string }>();
+    const [attempt, setAttempt] = useState(0);
     type Task = { run: () => Promise<void>; failed: (error: unknown) => void };
-    const worker = useRef<ReturnType<typeof latestTask<Task>>>();
+    const worker = useRef<{ workspaceId: string; queue: ReturnType<typeof latestTask<Task>> }>();
     useEffect(() => {
         const current = latestTask<Task>({
             run: (task) => task.run(),
             failed: (task, error) => task.failed(error),
             busy: () => {},
         });
-        worker.current = current;
+        worker.current = { workspaceId, queue: current };
         return () => current.close();
     }, [workspaceId]);
     useEffect(() => {
-        if (!source) return;
+        const { workspaceId, source, key: sourceKey } = scope;
+        const current = worker.current;
+        if (!source || current?.workspaceId !== workspaceId) return;
         let closed = false,
             id: string | undefined;
         const close = (value: string) =>
             void window.veriq.localTable({ workspaceId, action: "close", id: value }).catch(() => {});
-        worker.current?.submit({
+        current.queue.submit({
             run: async () => {
                 if (closed) return;
                 const value = await window.veriq.localTable({ workspaceId, action: "source", source });
@@ -52,7 +54,7 @@ export function useChoiceSource(workspaceId: string, source: RecordingChoiceSour
                     key: ctx.id,
                     sourceKey,
                     renew: () => {
-                        if (!closed) setRetry((value) => value + 1);
+                        if (!closed) setAttempt((value) => value + 1);
                     },
                     page: async (selector, query) =>
                         (await window.veriq.localTable({
@@ -77,21 +79,21 @@ export function useChoiceSource(workspaceId: string, source: RecordingChoiceSour
                     },
                 };
                 setFailure(undefined);
-                setReady({ source, reader });
+                setReady({ scope, reader });
             },
             failed: (error) => {
-                if (!closed) setFailure({ source, message: String(error) });
+                if (!closed) setFailure({ scope, attempt, message: String(error) });
             },
         });
         return () => {
             closed = true;
             if (id) close(id);
         };
-    }, [workspaceId, source, sourceKey, retry]);
+    }, [scope, attempt]);
     return {
-        reader: source && ready?.source === source ? ready.reader : undefined,
-        error: source && failure?.source === source ? failure.message : undefined,
-        retry: () => setRetry((i) => i + 1),
+        reader: ready?.scope === scope ? ready.reader : undefined,
+        error: failure?.scope === scope && failure.attempt === attempt ? failure.message : undefined,
+        retry: () => setAttempt((value) => value + 1),
     };
 }
 export function expiredChoiceSource(error: unknown) {

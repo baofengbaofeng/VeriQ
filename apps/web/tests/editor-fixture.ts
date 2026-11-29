@@ -11,7 +11,7 @@ import type { PlatformComponents, ResourceDocumentV1, ResourceKind } from "@veri
 type S = PlatformComponents["schemas"];
 export const origin = "http://127.0.0.1:" + (process.env.VERIQ_TEST_WEB_PORT ?? "5173");
 const resourceEntry = {
-    ELEMENT_CATALOG: { path: "element-catalogs", link: "Element catalogs", create: "New resource" },
+    ELEMENT_CATALOG: { path: "element-catalogs", link: "Element catalogs", create: "New element catalog" },
     DATASET: { path: "datasets", link: "Datasets", create: "New dataset" },
     FIXTURE: { path: "fixtures", link: "Fixtures", create: "New fixture" },
     ASSERTION_TEMPLATE: { path: "assertion", link: "Assertion", create: "New assertion" },
@@ -25,7 +25,11 @@ export type EditorScope = {
     key: string;
     headers: Record<string, string>;
 };
-export async function editorScope(page: Page, key: string, entry = "/resources/datasets"): Promise<EditorScope> {
+export async function editorScope(
+    page: Page,
+    key: string,
+    entry: string | null = "/resources/datasets",
+): Promise<EditorScope> {
     await page.goto("/login");
     await page.getByRole("textbox", { name: "Email" }).fill("browser-admin@example.com");
     await page.getByLabel("Password").fill("Browser password 123!");
@@ -39,8 +43,10 @@ export async function editorScope(page: Page, key: string, entry = "/resources/d
     });
     expect(response.status(), await response.text()).toBe(201);
     const workspaceId = (await response.json()).data.id;
-    await page.goto(entry);
-    await chooseWorkspace(page, workspaceId);
+    if (entry) {
+        await page.goto(entry);
+        await chooseWorkspace(page, workspaceId);
+    }
     return { workspaceId, key, headers };
 }
 /**
@@ -78,10 +84,10 @@ export async function createResource(page: Page, kind: ResourceKind, key: string
     expect(created.status(), await created.text()).toBe(201);
     await acknowledgeOperation(page, "Resource created");
     const label = kind === "FIXTURE" ? "Fixture" : kind === "ASSERTION_TEMPLATE" ? "Assertion" : kind;
-    const heading =
-        kind === "DATASET"
-            ? page.getByRole("main").getByRole("heading", { name: key, exact: true, level: 1 })
-            : page.getByRole("article").getByRole("heading", { name: `${key} · ${label}`, exact: true });
+    const standalone = kind === "DATASET" || kind === "ELEMENT_CATALOG";
+    const heading = standalone
+        ? page.getByRole("main").getByRole("heading", { name: key, exact: true, level: 1 })
+        : page.getByRole("article").getByRole("heading", { name: `${key} · ${label}`, exact: true });
     await expect(heading).toBeVisible();
     return (await created.json()).data;
 }
@@ -92,13 +98,17 @@ export function resourceCreateForm(page: Page) {
     return page.locator("form").filter({ has: page.getByRole("button", { name: "Create resource", exact: true }) });
 }
 /**
- * 独立数据集页通过面包屑返回，仍在抽屉中的编辑器则通过自己的关闭按钮退出；嵌套确认由对应操作处理。
+ * 独立数据集和元素目录详情通过面包屑返回，抽屉使用关闭按钮；嵌套确认由对应操作处理。
  */
 export async function closeResourceEditor(page: Page) {
-    if (new URL(page.url()).pathname.startsWith("/resources/datasets/")) {
+    const pathname = new URL(page.url()).pathname;
+    const standalone = [resourceEntry.DATASET, resourceEntry.ELEMENT_CATALOG].find(({ path }) =>
+        pathname.startsWith(`/resources/${path}/`),
+    );
+    if (standalone) {
         const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb", exact: true });
-        await breadcrumb.getByRole("link", { name: "Datasets", exact: true }).click();
-        await expect(page).toHaveURL(/\/resources\/datasets$/);
+        await breadcrumb.getByRole("link", { name: standalone.link, exact: true }).click();
+        await expect(page).toHaveURL((url) => url.pathname === `/resources/${standalone.path}`);
         return;
     }
     const drawer = page.getByRole("dialog").filter({ has: page.getByRole("article") });
@@ -159,7 +169,7 @@ export async function replaceEditorJson(page: Page, text: string) {
 }
 export async function applyDocument(page: Page, content: ResourceDocumentV1) {
     const dataset = content.kind === "DATASET";
-    const mode = dataset ? "tab" : "button";
+    const mode = dataset || content.kind === "ELEMENT_CATALOG" ? "tab" : "button";
     await page.getByRole(mode, { name: dataset ? "Data (JSON)" : "JSON source", exact: true }).click();
     await replaceEditorJson(page, JSON.stringify(content, null, 2));
     await page.getByRole("button", { name: "Apply JSON" }).click();
@@ -184,8 +194,8 @@ export async function managedCompiler(page: Page, scope: Pick<EditorScope, "work
         root,
         process.env.VERIQ_TEST_ENGINE_INVENTORY ?? ".superpowers/cache/t11/release/inventory.json",
     );
-    const database = JSON.parse(await readFile(join(root, ".superpowers/sdd/veriq-1/test-env.json"), "utf8"))
-        .mysql_dsn as string;
+    const testEnvironment = resolve(root, process.env.VERIQ_TEST_ENV_PATH ?? ".superpowers/sdd/veriq-1/test-env.json");
+    const database = JSON.parse(await readFile(testEnvironment, "utf8")).mysql_dsn as string;
     if (typeof database !== "string" || new URL(database).pathname !== "/veriq_test")
         throw new Error("Compiler fixture requires the isolated veriq_test database");
     const npm = await realpath(join(dirname(process.execPath), "npm"));
@@ -217,6 +227,9 @@ export async function managedCompiler(page: Page, scope: Pick<EditorScope, "work
     const compile = async (expectedCode = 0) => {
         // 仅使用刚写入的私有配置连接测试库，避免外部 VERIQ 环境变量覆盖其数据库地址或编译发行身份。
         const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("VERIQ_")));
+        // macOS 的软件包启动器可能清除 DYLD_LIBRARY_PATH，与浏览器服务入口使用同一个显式测试库路径。
+        const libraryPath = process.env.VERIQ_TEST_DYLD_LIBRARY_PATH;
+        if (libraryPath) env.DYLD_LIBRARY_PATH = libraryPath;
         const code = await new Promise<number | null>((resolve, reject) => {
             const child = spawn(
                 "uv",

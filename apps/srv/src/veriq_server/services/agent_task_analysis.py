@@ -9,9 +9,7 @@ from hashlib import sha256
 from typing import Any, Never
 from uuid import uuid4
 
-import anthropic
 import httpx
-import openai
 from jsonschema import Draft202012Validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -352,6 +350,9 @@ async def analyze_task(
     except Problem as problem:
         reply: ModelReply | None = ModelReply(None, 0, 0, problem.code)
     else:
+        from anthropic import APIError as AnthropicError
+        from openai import APIError as OpenAIError
+
         try:
             reply = await asyncio.wait_for(
                 ProviderGateway(reserved.config, reserved.key).generate(reserved.draft), timeout=35
@@ -362,8 +363,8 @@ async def analyze_task(
             ValueError,
             TypeError,
             AttributeError,
-            openai.APIError,
-            anthropic.APIError,
+            OpenAIError,
+            AnthropicError,
             httpx.HTTPError,
         ):
             reply = None

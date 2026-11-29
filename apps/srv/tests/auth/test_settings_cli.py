@@ -199,6 +199,16 @@ def test_resolve_settings_reads_every_declared_environment_field(tmp_path, monke
     expected["previous_master_keys"] = {"older": "a" * 64}
     expected["ai_allowed_base_urls"] = ["https://allowed.example.com"]
     expected["server_compiler_release_dirs"] = {"0.1.0": "/opt/veriq/engines/0.1.0"}
+    expected["employee_oauth"] = {
+        "issuer": "https://oauth.example.com",
+        "audience": "veriq-api",
+        "client_id": "veriq-desktop",
+        "jwks_url": "https://oauth.example.com/jwks",
+        "introspection_url": "https://oauth.example.com/introspect",
+        "introspection_client_id": "veriq-resource",
+        "introspection_client_secret": "synthetic-only",
+        "subjects": {"employee": "11111111-1111-4111-8111-111111111111"},
+    }
     expected["dataset_connections"] = {
         "orders": {
             "workspace_id": "workspace",
@@ -226,7 +236,9 @@ def test_resolve_settings_reads_every_declared_environment_field(tmp_path, monke
     assert path.read_bytes() == original
 
 
-@pytest.mark.parametrize("field", ["dataset_connections", "server_compiler_release_dirs"])
+@pytest.mark.parametrize(
+    "field", ["dataset_connections", "server_compiler_release_dirs", "employee_oauth"]
+)
 def test_structured_environment_rejects_invalid_json(tmp_path, monkeypatch, field):
     """环境变量携带结构化配置时必须给出完整的 JSON，语法错误应在合并阶段直接失败并保留原文件。"""
     monkeypatch.setenv("VERIQ_" + field.upper(), "{")

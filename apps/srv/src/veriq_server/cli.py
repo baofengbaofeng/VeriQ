@@ -16,15 +16,9 @@ import signal
 import sys
 
 from pydantic import ValidationError
-from tornado.httpserver import HTTPServer
-
-from .app import make_app
-from .handlers.base import MAX_HTTP_BODY_BYTES
 from .db import Database
-from .file_volume import check_volume
 from .log import configure_logging, log
 from .logging_context import new_trace, use_trace
-from .services.artifact import bind_volume
 from .migrate import migrate
 from .service import Problem, digest, initialize, lock_installation
 from .settings import Settings, load_settings, resolve_settings_values, operator_config_values
@@ -140,11 +134,18 @@ async def run(args: argparse.Namespace) -> None:
             "VeriQ key rotation configuration created. Keep previous keys and switch configuration before rekeying."
         )
         return
+    if args.command == "rekey":
+        from .rekey import validate_rekey_request
+
+        validate_rekey_request(services_stopped=args.services_stopped, limit=args.limit)
     db = Database(settings)
     try:
         if args.command == "bind-file-volume" or (
             args.command == "serve" and settings.artifact_backend == "FILE"
         ):
+            from .file_volume import check_volume
+            from .services.artifact import bind_volume
+
             root = Path(settings.artifact_directory)
             async with db.sessions.begin() as session:
                 installation = await lock_installation(session)
@@ -236,6 +237,10 @@ async def run(args: argparse.Namespace) -> None:
             else:
                 await serve_agent_tasks(db, settings)
         else:
+            from tornado.httpserver import HTTPServer
+
+            from .app import make_app
+            from .handlers.base import MAX_HTTP_BODY_BYTES
             from .services.agent_tasks import serve_agent_tasks
 
             application = make_app(settings, db)
