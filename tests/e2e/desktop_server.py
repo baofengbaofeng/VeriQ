@@ -86,7 +86,7 @@ async def main():
     api_port = int(os.environ.get("VERIQ_TEST_API_PORT", "8888"))
     if not 1 <= api_port <= 65535:
         raise ValueError("INVALID_TEST_API_PORT")
-    oauth = DesktopOAuth()
+    oauth = DesktopOAuth(probe_key=os.environ.get("VERIQ_TEST_OAUTH_PROBE_KEY"))
     settings = Settings(
         employee_oauth=oauth.settings,
         database_url=env["mysql_dsn"],
@@ -182,7 +182,7 @@ async def main():
             await conn.execute(text("SET FOREIGN_KEY_CHECKS=1"))
         await migrate(settings)
         await provision_setup_secret(db, "browser-operator-secret")
-    oauth.start(db)
+    oauth.start(db, settings.public_url)
     app = make_app(settings, db)
     server = HTTPServer(app, max_body_size=3 * 1024 * 1024)
     server.listen(api_port, "127.0.0.1")

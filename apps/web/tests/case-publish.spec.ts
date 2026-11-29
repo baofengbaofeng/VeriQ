@@ -7,7 +7,7 @@ import {
     workspacePicker,
 } from "./support/console-controls";
 import { createHash, randomUUID } from "node:crypto";
-import { test, expect, type Locator, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page, type Response } from "@playwright/test";
 import type { ResourceDocumentV1 } from "@veriq/contracts";
 import { withCleanup } from "./support/case-profile-cleanup";
 import { holdValidationReceipt } from "./support/hold-validation-receipt";
@@ -138,8 +138,9 @@ test("resource forms save a canonical case and publish only after server-side va
         for (const path of ["package.json", "../../secrets", "trace.zip", "source/asset-snapshot.json"])
             expect((await page.request.get(sourceBase, { params: { path } })).status()).toBe(404);
 
-        await expect(page.getByLabel("Retained file")).toBeVisible();
-        await selectResourceOption(page.getByLabel("Retained file"), `${file.path} · ${file.sha256}`);
+        const retainedFile = page.getByRole("combobox", { name: "Retained file", exact: true });
+        await expect(retainedFile).toBeVisible();
+        await selectResourceOption(retainedFile, `${file.path} · ${file.sha256}`);
         await expect(
             page
                 .getByRole("heading", { name: "Actual generated TypeScript (read only)" })
@@ -152,12 +153,17 @@ test("resource forms save a canonical case and publish only after server-side va
         await resourceCreateForm(page).getByLabel("Name", { exact: true }).fill("Smoke case");
         await page.getByRole("button", { name: "Create resource" }).click();
         await acknowledgeOperation(page, "Resource created");
-        await expect(page.getByLabel("Catalog version")).toBeVisible();
-        await selectResourceOption(page.getByLabel("Catalog version"), new RegExp(` · ${catalog.id}$`));
+        const catalogVersion = page.getByRole("combobox", { name: "Catalog version", exact: true });
+        await expect(catalogVersion).toBeVisible();
+        await selectResourceOption(catalogVersion, new RegExp(` · ${catalog.id}$`));
         await page.getByRole("button", { name: "Add After assertions" }).click();
         await expect(
-            page.getByRole("heading", { name: "After assertions" }).locator("..").getByLabel("Assertion type"),
-        ).toHaveValue("ui");
+            page
+                .getByRole("heading", { name: "After assertions", exact: true })
+                .locator("..")
+                .getByRole("combobox", { name: "Assertion type", exact: true })
+                .getByText("ui", { exact: true }),
+        ).toBeVisible();
         await page.getByRole("button", { name: "Save draft" }).click();
         await acknowledgeOperation(page, "Saved");
         expect(await page.locator('ul[role="alert"]').count()).toBe(0);
@@ -171,8 +177,8 @@ test("resource forms save a canonical case and publish only after server-side va
             ).json()
         ).data;
         const generated = files.files.find((f: { path: string }) => f.path.startsWith("cases/"));
-        await expect(page.getByLabel("Retained file")).toBeVisible();
-        await selectResourceOption(page.getByLabel("Retained file"), `${generated.path} · ${generated.sha256}`);
+        await expect(retainedFile).toBeVisible();
+        await selectResourceOption(retainedFile, `${generated.path} · ${generated.sha256}`);
         await expect(
             page
                 .getByRole("heading", { name: "Actual generated TypeScript (read only)" })
@@ -1354,9 +1360,12 @@ test("T11-R2 BEFORE and AFTER observer choices match actual compiler phases", as
         await saveDraft(page);
         const catalog = await compiler.publish();
         await createResource(page, "CASE", "phase-case");
-        await selectResourceOption(page.getByLabel("Catalog version"), new RegExp(` · ${catalog.id}$`));
+        await selectResourceOption(
+            page.getByRole("combobox", { name: "Catalog version", exact: true }),
+            new RegExp(` · ${catalog.id}$`),
+        );
         await selectResourceOption(page.getByRole("combobox", { name: "Action", exact: true }), "apiRequest");
-        await page.getByLabel("Origin-relative path", { exact: true }).fill("/status");
+        await page.getByRole("textbox", { name: "Origin-relative path", exact: true }).fill("/status");
         await page.getByRole("button", { name: "Add Observers" }).click();
         await page.getByLabel("Observer ID").fill("save");
         await page.getByLabel("Exact path").fill("/status");
@@ -1430,7 +1439,9 @@ test("T11-R3 reusable flow/template page keys round-trip and resolve only in cal
             page
                 .locator(".vq-item")
                 .filter({
-                    has: page.getByLabel("Step ID", { exact: true }).and(page.locator('input[value="caller"]')),
+                    has: page
+                        .getByRole("textbox", { name: "Step ID", exact: true })
+                        .and(page.locator('input[value="caller"]')),
                 })
                 .getByLabel("Action page"),
         ).toHaveValue("detail");
@@ -1505,10 +1516,12 @@ test("T11-R3 reusable flow/template page keys round-trip and resolve only in cal
         const callerPages = page
             .locator(".vq-item")
             .filter({
-                has: page.getByLabel("Step ID", { exact: true }).and(page.locator('input[value="after-flow"]')),
+                has: page
+                    .getByRole("textbox", { name: "Step ID", exact: true })
+                    .and(page.locator('input[value="after-flow"]')),
             })
-            .getByLabel("Action page");
-        await expect(callerPages).toHaveText("detail");
+            .getByRole("combobox", { name: "Action page", exact: true });
+        await expect(callerPages.getByText("detail", { exact: true })).toBeVisible();
         await callerPages.press("Enter");
         const availablePages = page.getByRole("listbox");
         await expect(availablePages.getByRole("option")).toHaveText(["—", "detail"]);
@@ -1601,7 +1614,8 @@ test("T11-R4 delayed real J1 receipt cannot validate a saved candidate or queued
             await expect(
                 page.getByText(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} · /),
             ).toHaveCount(0);
-            await expect(page.getByRole("button", { name: "Publish version" })).toBeDisabled();
+            await expect(page.getByRole("dialog", { name: "Operation in progress", exact: true })).toBeVisible();
+            await expect(page.getByRole("button", { name: "Publish version", includeHidden: true })).toBeDisabled();
             await compiler.compile();
             await acknowledgeOperation(page, "Compilation validated");
             await expect(
@@ -1969,7 +1983,14 @@ test("dataset JSON publishes after real compilation and stops on unsafe drafts",
     const succeeded = page.getByRole("dialog", { name: "Operation succeeded", exact: true });
     const compiler = await managedCompiler(page, scope, "dataset-json-autopublish");
     const queued = page.waitForResponse((response) => response.url().endsWith(`${source}/validate`));
-    const published = page.waitForResponse((response) => response.url().endsWith(`${source}/publish`));
+    // 从点击开始记录发布，等待编译完成后再检查成功与实际 HTTP 响应。
+    const publications: Response[] = [];
+    const recordPublication = (response: Response) => {
+        if (response.request().method() === "POST" && response.url().endsWith(`${source}/publish`)) {
+            publications.push(response);
+        }
+    };
+    page.on("response", recordPublication);
     try {
         await publish.click();
         const jobResponse = await queued;
@@ -1979,13 +2000,14 @@ test("dataset JSON publishes after real compilation and stops on unsafe drafts",
         await waiting.evaluate((dialog) => dialog.setAttribute("data-original-dialog", "true"));
         expect(writes).toEqual([`${source}/validate`]);
         await compiler.compile();
-        const version = await published;
+        await expect(succeeded).toHaveAttribute("data-original-dialog", "true");
+        expect(publications).toHaveLength(1);
+        const version = publications[0]!;
         expect(version.status(), await version.text()).toBe(201);
         const receipt = await page.request.get(`${base}/jobs/${jobId}/validation-receipt`);
         expect(receipt.status(), await receipt.text()).toBe(200);
         const { id, revision } = (await receipt.json()).data;
         expect(version.request().postDataJSON()).toEqual({ revision, validationReceiptId: id });
-        await expect(succeeded).toHaveAttribute("data-original-dialog", "true");
         const publishedVersion = (await version.json()).data;
         for (const value of [`v${publishedVersion.versionNo}`, publishedVersion.id, publishedVersion.sha256]) {
             await expect(succeeded).not.toContainText(value);
@@ -2025,6 +2047,7 @@ test("dataset JSON publishes after real compilation and stops on unsafe drafts",
         await acknowledgeOperation(page, "Compilation validation failed", "failed");
         expect(writes).toEqual([`${source}/validate`, `${source}/publish`, `${source}/draft`, `${source}/validate`]);
     } finally {
+        page.off("response", recordPublication);
         await compiler.close();
     }
 });

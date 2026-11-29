@@ -5,9 +5,12 @@ import base64
 import hashlib
 import json
 import time
+from datetime import UTC, datetime
+from hmac import compare_digest
 from uuid import uuid4
 from urllib.parse import urlencode, urlsplit
 
+import httpx
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
 from sqlalchemy import select
@@ -15,14 +18,16 @@ from tornado.httpserver import HTTPServer
 from tornado.netutil import bind_sockets
 from tornado.web import Application, RequestHandler
 
+from veriq_server.auth.oauth import OAuthIdentity
 from veriq_server.auth.oauth_settings import EmployeeOAuthSettings
-from veriq_server.db import Database, User
+from veriq_server.db import Database, OAuthGrant, User
 
 
 class DesktopOAuth:
     """验收授权服务独立监听固定测试端口，授权家族、原始交互时间与上游撤销状态均由服务端夹具持有。"""
 
-    def __init__(self, port=18892):
+    def __init__(self, port=18892, *, probe_key: str | None = None):
+        self.probe_key = probe_key
         self.sockets = bind_sockets(port, "127.0.0.1")
         self.origin = f"http://127.0.0.1:{self.sockets[0].getsockname()[1]}"
         self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -43,9 +48,37 @@ class DesktopOAuth:
             subjects={"desktop-admin": "11111111-1111-4111-8111-111111111111"},
         )
 
-    def start(self, db: Database):
+    async def probe_session(self, db: Database, platform_origin: str, access: str):
+        """用夹具内存中的原 Bearer 请求真实平台，并单独核对同一授权的两个撤销位置。"""
+        claims = self.tokens[access]
+        identity = OAuthIdentity(
+            self.settings.subjects[claims["sub"]],
+            claims["sub"],
+            claims["grant_id"],
+            claims["auth_time"],
+            datetime.fromtimestamp(claims["exp"], UTC).replace(tzinfo=None),
+            self.origin,
+        )
+        async with httpx.AsyncClient(trust_env=False) as client:
+            response = await client.get(
+                platform_origin + "/api/v1/auth/session",
+                headers={"Authorization": "Bearer " + access},
+            )
+        async with db.sessions() as session:
+            grant = await session.get(OAuthGrant, identity.key)
+        return {
+            "status": response.status_code,
+            "employee": response.json()["data"]["user"]["email"]
+            if response.status_code == 200
+            else None,
+            "platformRevoked": grant.revoked if grant else None,
+            "issuerRevoked": identity.grant_id in self.revoked,
+        }
+
+    def start(self, db: Database, platform_origin: str):
         """仅夹具授权端点查询既有验收账号并映射 UUID，平台仍通过正式签名、实时 introspection 与共享会话校验请求。"""
         provider = self
+        probe_access: str | None = None
 
         class Endpoint(RequestHandler):
             """所有授权端点只服务桌面安装验收，令牌不出现在重定向地址、日志或前端状态中，未知路径明确拒绝。"""
@@ -113,6 +146,22 @@ class DesktopOAuth:
                 )
 
             async def post(self):
+                nonlocal probe_access
+                if self.request.path == "/__probe/session":
+                    supplied = self.request.headers.get("X-VeriQ-OAuth-Probe", "")
+                    if not provider.probe_key or not compare_digest(
+                        supplied.encode(), provider.probe_key.encode()
+                    ):
+                        self.set_status(404)
+                        return
+                    # 首次探测要求当前夹具只签发过一枚成功的访问令牌，后续始终使用原值，即使上游已撤销它。
+                    if probe_access is None:
+                        if len(provider.tokens) != 1:
+                            self.set_status(409)
+                            return
+                        probe_access = next(iter(provider.tokens))
+                    self.write(await provider.probe_session(db, platform_origin, probe_access))
+                    return
                 if self.request.path == "/introspect":
                     expected = (
                         "Basic " + base64.b64encode(b"fixture-resource:fixture-only").decode()

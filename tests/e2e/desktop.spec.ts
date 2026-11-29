@@ -3,6 +3,7 @@ import type { PlatformComponents } from "../../packages/contracts/src/index.ts";
 import { mkdtemp, rm, appendFile, readFile, mkdir, writeFile, realpath, readdir } from "node:fs/promises";
 import { resolve, dirname } from "node:path";
 import { createRequire } from "node:module";
+import { randomUUID } from "node:crypto";
 import { trackFixture, stopFixture } from "./lifecycle";
 import { stopTestAgent } from "./agent-owner";
 import { recoveryTest } from "./owned-recovery";
@@ -62,6 +63,8 @@ const applicationEnvironment = Object.fromEntries(
 );
 // 运行模式只由本套件的专属有头档案显式选择，宿主环境残留的模式不能把其它新建档案暗中改成有头。
 delete applicationEnvironment.VERIQ_DESKTOP_BROWSER_MODE;
+// 只有共享编辑器用例的专属回环签发夹具会收到本轮探针密钥。
+delete applicationEnvironment.VERIQ_TEST_OAUTH_PROBE_KEY;
 
 /**
  * 测试清理按后台、窗口、数据库夹具顺序收敛，并在任一步失败后仍尝试关闭其余自有资源；收集到的失败最终统一抛出，
@@ -184,7 +187,14 @@ test("bundled desktop opens offline with strict renderer and independent Node24"
         }
         await page.getByRole("button", { name: "报告与历史", exact: true }).click();
         await page.getByRole("button", { name: "本机报告 / Local reports", exact: true }).click();
-        await expect(page.getByText("此空间没有运行记录。", { exact: true })).toBeVisible();
+        // 新档案尚未绑定工作区，报告页显示无作用域的空表，此时不会发起已绑定空间的本机历史查询。
+        expect(state.agent?.workspaceId).toBeUndefined();
+        await expect(page.getByRole("button", { name: "云端报告 / Cloud reports", exact: true })).toBeDisabled();
+        await expect(page.getByRole("heading", { name: "历史记录 / Historical runs", exact: true })).toBeVisible();
+        const history = page.getByRole("table");
+        await expect(history).toBeVisible();
+        await expect(history.locator("tbody tr")).toHaveCount(0);
+        await expect(page.getByText("显示第 0 至 0 条，共 0 条", { exact: true })).toBeVisible();
         await page.getByLabel("语言 / Language").selectOption("en");
         await expect(page.getByRole("heading", { name: "Reports & history", exact: true })).toBeVisible();
         await page.screenshot({
@@ -1128,64 +1138,65 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
         expect((await report(policyRun.id)).run.state).toBe("QUEUED");
         await startWorker(headedPage, headedAgentPid);
         await checkpoint("headed:worker-started");
-        await waitForBusiness();
-        const running = await report(policyRun.id);
-        expect(running.run.state).toBe("RUNNING");
-        await checkpoint("headed:business-held");
-        const attemptId = running.cases[0].attempts[0].id;
-        expect(running.cases[0].attempts[0].runtimeId).toBe(headedRuntimeId);
-        const config = await readFile(resolve(headedProfile, "agent/work", attemptId, "playwright.config.mjs"), "utf8");
-        const actual = JSON.parse(config.slice("export default ".length, config.lastIndexOf(";")));
-        await writeFile(
-            resolve(evidence, "online-process-policy.json"),
-            JSON.stringify(
-                {
-                    runId: policyRun.id,
-                    attemptId,
-                    runtimeId: headedRuntimeId,
-                    agentPid: headedAgentPid,
-                    use: actual.use,
-                },
-                null,
-                4,
-            ) + "\n",
-        );
+        let headed: Awaited<ReturnType<typeof observeHeadedRun>>;
         try {
-            expect(actual.use).toMatchObject({ headless: false, launchOptions: { chromiumSandbox: true } });
-            expect(actual.use.launchOptions.args ?? []).not.toContain("--no-sandbox");
-        } catch (error) {
-            console.error("Connected Attempt sandbox acceptance failed:", error);
-            policyFailures.push(error);
-        }
-        let headed: Awaited<ReturnType<typeof observeHeadedRun>> | undefined;
-        try {
+            // 先在原窗口观测预算内核对监管记录和真实窗口，已领取尚在准备的 Attempt 不能消耗业务门闩的预算。
             headed = await observeHeadedRun(headedProfile, headedAgentPid, headedBrowser, evidence, "agent");
-            expect(headed.attemptId).toBe(attemptId);
-        } catch (error) {
-            console.error("Same-Attempt headed acceptance failed:", error);
-            policyFailures.push(error);
+            await waitForBusiness();
+            const running = await report(policyRun.id);
+            expect(running.run.id).toBe(policyRun.id);
+            expect(running.run.state).toBe("RUNNING");
+            const attempt = running.cases[0].attempts[0];
+            expect(attempt.id).toBe(headed.attemptId);
+            expect(attempt.runtimeId).toBe(headedRuntimeId);
+            await checkpoint("headed:business-held");
+            const attemptId = attempt.id;
+            const config = await readFile(
+                resolve(headedProfile, "agent/work", attemptId, "playwright.config.mjs"),
+                "utf8",
+            );
+            const actual = JSON.parse(config.slice("export default ".length, config.lastIndexOf(";")));
+            await writeFile(
+                resolve(evidence, "online-process-policy.json"),
+                JSON.stringify(
+                    {
+                        runId: policyRun.id,
+                        attemptId,
+                        runtimeId: headedRuntimeId,
+                        agentPid: headedAgentPid,
+                        use: actual.use,
+                    },
+                    null,
+                    4,
+                ) + "\n",
+            );
+            try {
+                expect(actual.use).toMatchObject({ headless: false, launchOptions: { chromiumSandbox: true } });
+                expect(actual.use.launchOptions.args ?? []).not.toContain("--no-sandbox");
+            } catch (error) {
+                console.error("Connected Attempt sandbox acceptance failed:", error);
+                policyFailures.push(error);
+            }
         } finally {
             await release();
         }
-        if (headed) {
-            await expect.poll(async () => (await report(policyRun.id)).run.outcome, { timeout: 30000 }).toBe("PASSED");
-            const policyReport = await report(policyRun.id);
-            expect(policyReport.cases[0].attempts[0].id).toBe(headed.attemptId);
-            expect(policyReport.cases[0].attempts[0].runtimeId).toBe(headedRuntimeId);
-            await writeFile(
-                resolve(evidence, "connected-headed-report.json"),
-                JSON.stringify(policyReport, null, 4) + "\n",
-            );
-            await assertHeadedStopped(
-                headedProfile,
-                headed,
-                policyReport.cases[0].attempts[0].facts.processStopped,
-                evidence,
-                "agent",
-            );
-            await checkpoint("headed:stopped");
-            await stopIdleWorker(headedPage, headedAgentPid);
-        }
+        await expect.poll(async () => (await report(policyRun.id)).run.outcome, { timeout: 30000 }).toBe("PASSED");
+        const policyReport = await report(policyRun.id);
+        expect(policyReport.cases[0].attempts[0].id).toBe(headed.attemptId);
+        expect(policyReport.cases[0].attempts[0].runtimeId).toBe(headedRuntimeId);
+        await writeFile(
+            resolve(evidence, "connected-headed-report.json"),
+            JSON.stringify(policyReport, null, 4) + "\n",
+        );
+        await assertHeadedStopped(
+            headedProfile,
+            headed,
+            policyReport.cases[0].attempts[0].facts.processStopped,
+            evidence,
+            "agent",
+        );
+        await checkpoint("headed:stopped");
+        await stopIdleWorker(headedPage, headedAgentPid);
         await writeFile(
             resolve(evidence, "connected-recovery-summary.json"),
             JSON.stringify(
@@ -1363,6 +1374,7 @@ test("shared cloud editor publishes through the desktop host transport", async (
         evidence = resolve(root, process.env.VERIQ_DESKTOP_EVIDENCE ?? ".superpowers/sdd/veriq-1/evidence/t19");
     const { profile, fixture } = await requireWorkflow();
     const { spawn } = await import("node:child_process");
+    const oauthProbeKey = randomUUID();
     const server = trackFixture(
         spawn(
             "flock",
@@ -1375,7 +1387,11 @@ test("shared cloud editor publishes through the desktop host transport", async (
                 fixture,
                 "--resume",
             ],
-            { cwd: root, env: applicationEnvironment, stdio: ["ignore", "pipe", "pipe"] },
+            {
+                cwd: root,
+                env: { ...applicationEnvironment, VERIQ_TEST_OAUTH_PROBE_KEY: oauthProbeKey },
+                stdio: ["ignore", "pipe", "pipe"],
+            },
         ),
     );
     server.stdout.on("data", (data) => void appendFile(resolve(evidence, "cloud-editor-server.log"), data));
@@ -1629,33 +1645,30 @@ test("shared cloud editor publishes through the desktop host transport", async (
         await page.getByRole("button", { name: "工作台", exact: true }).click();
         await page.getByRole("button", { name: "停止在线领取 / Stop online worker", exact: true }).click();
         await expect.poll(async () => (await page.evaluate(() => window.veriq.state())).agent?.online).toBe(false);
-        const retainedCookies = await electron.evaluate(
-            ({ session }, url) => session.fromPartition("persist:veriq-host").cookies.get({ url }),
-            desktopApiOrigin,
-        );
-        const oldSession = retainedCookies.find((cookie) => cookie.name === "veriq_session");
-        expect(oldSession).toBeDefined();
-        const retainedCookie = `${oldSession!.name}=${oldSession!.value}`;
-        expect(
-            (
-                await request.get(`${desktopApiOrigin}/api/v1/auth/session`, {
-                    headers: { Cookie: retainedCookie },
-                })
-            ).status(),
-        ).toBe(200);
+        // 同一个原生 Bearer 只由签发夹具保留并探测，Electron renderer 和测试驱动只得到非凭据结果。
+        const probeSession = async () => {
+            const response = await request.post("http://127.0.0.1:18892/__probe/session", {
+                headers: { "X-VeriQ-OAuth-Probe": oauthProbeKey },
+            });
+            expect(response.ok()).toBe(true);
+            return response.json();
+        };
+        expect(await probeSession()).toEqual({
+            status: 200,
+            employee: "desktop-admin@example.com",
+            platformRevoked: false,
+            issuerRevoked: false,
+        });
         await page.getByRole("button", { name: "退出登录", exact: true }).click();
-        await expect
-            .poll(async () =>
-                (
-                    await request.get(`${desktopApiOrigin}/api/v1/auth/session`, {
-                        headers: { Cookie: retainedCookie },
-                    })
-                ).status(),
-            )
-            .toBe(401);
+        await expect.poll(probeSession).toEqual({
+            status: 401,
+            employee: null,
+            platformRevoked: true,
+            issuerRevoked: true,
+        });
         await expect.poll(async () => (await page.evaluate(() => window.veriq.state())).user).toBeUndefined();
         expect((await page.evaluate(() => window.veriq.state())).agent!.device!.workspaceId).toBe(workspaceId);
-        console.log("Copied ordinary Cookie revoked by server after GUI logout; device binding retained");
+        console.log("Original native Bearer revoked by platform and issuer after GUI logout; device binding retained");
     } finally {
         await teardownDesktop(electron, profile, agentPid, server);
     }

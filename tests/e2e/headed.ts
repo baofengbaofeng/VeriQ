@@ -57,27 +57,32 @@ export async function observeHeadedRun(
     const binary = await realpath(executable);
     expect((await command(binary, ["--version"])).stdout).toContain("158.0.8127.18");
     const directory = join(profile, executionDirectory, "processes");
-    const journals = await Promise.all(
-        (await readdir(directory))
-            .filter((name) => name.endsWith(".process.json"))
-            .map(
-                async (name) =>
-                    JSON.parse(await readFile(join(directory, name), "utf8")) as {
-                        state: string;
-                        attemptId: string;
-                        pid: number;
-                        guardianPid: number;
-                    },
-            ),
-    );
-    const active = journals.filter((item) => item.state === "RUNNING");
-    expect(active).toHaveLength(1);
-    const owned = active[0];
-    if (!owned) throw new Error("TEST_ACTIVE_WORKER_REQUIRED");
     let observation: Observation | undefined;
     await expect
         .poll(
             async () => {
+                // 领取完成时工作进程可能尚未建立。在原窗口预算内等待监管记录，避免把准备阶段当成有头启动。
+                const names = await readdir(directory).catch((error: NodeJS.ErrnoException) => {
+                    if (error.code === "ENOENT") return [];
+                    throw error;
+                });
+                const journals = await Promise.all(
+                    names
+                        .filter((name) => name.endsWith(".process.json"))
+                        .map(
+                            async (name) =>
+                                JSON.parse(await readFile(join(directory, name), "utf8")) as {
+                                    state: string;
+                                    attemptId: string;
+                                    pid: number;
+                                    guardianPid: number;
+                                },
+                        ),
+                );
+                const active = journals.filter((item) => item.state === "RUNNING");
+                const [owned] = active;
+                if (!owned) return false;
+                expect(active).toHaveLength(1);
                 const tree = (await command("xwininfo", ["-root", "-tree"])).stdout;
                 for (const windowId of x11WindowIds(tree)) {
                     let pid: number;
