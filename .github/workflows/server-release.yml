@@ -12,7 +12,14 @@ on:
                 type: string
                 required: false
     push:
-        branches: [main, master, codex/veriq-mvp-completion, codex/master-suite-repair-ci]
+        branches:
+            [
+                main,
+                master,
+                codex/veriq-mvp-completion,
+                codex/master-suite-repair-ci,
+                codex/master-suite-server-recheck-ci,
+            ]
     pull_request:
 permissions:
     contents: read
