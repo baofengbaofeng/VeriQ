@@ -999,10 +999,13 @@ test("all eight kinds expose usable typed controls and preserve literal business
             await lastStep.getByRole("button", { name: "Remove", exact: true }).click();
         }
         if (kind === "ELEMENT_CATALOG") {
-            await selectResourceOption(page.getByLabel("Locator"), "role");
-            await page.getByLabel("ARIA role").fill("button");
-            await page.getByLabel("Accessible name").fill("保存");
-            await page.getByLabel("Exact").check();
+            await selectResourceOption(page.getByRole("combobox", { name: "Locator", exact: true }), "Role");
+            await selectResourceOption(
+                page.getByRole("combobox", { name: "ARIA role", exact: true }),
+                "button — Button",
+            );
+            await page.getByRole("textbox", { name: "Accessible name", exact: true }).fill("保存");
+            await page.getByRole("checkbox", { name: /^Exact(?:\s|$)/ }).check();
         }
         if (kind === "ASSERTION_TEMPLATE") {
             await page
@@ -1028,11 +1031,12 @@ test("all eight kinds expose usable typed controls and preserve literal business
         if (kind === "DATASET") {
             await page.getByLabel("name", { exact: true }).fill("{{literal.notEvaluated()}}");
             await page.getByRole("button", { name: "Add row", exact: true }).click();
-            const rowKey = page
+            const rowKeys = page
                 .getByRole("heading", { name: "Dataset rows", exact: true })
                 .locator("..")
-                .getByRole("textbox", { name: "Row key", exact: true })
-                .last();
+                .getByRole("textbox", { name: "Row key", exact: true });
+            await expect(rowKeys).toHaveCount(2);
+            const rowKey = rowKeys.last();
             await rowKey.fill("second");
             await rowKey.press("Tab");
         }
@@ -1173,8 +1177,8 @@ test("JSON Apply is lossless, blocks unapplied writes, and revision recovery ret
     await page.getByRole("button", { name: "Apply JSON" }).click();
     await expect(page.getByText("Unapplied JSON changes")).toHaveCount(0);
     await page.getByRole("tab", { name: "Visual form", exact: true }).click();
-    await expect(page.getByLabel("Accessible name")).toHaveValue("{{data.label}}");
-    await expect(page.getByLabel("Exact")).not.toBeChecked();
+    await expect(page.getByRole("textbox", { name: "Accessible name", exact: true })).toHaveValue("{{data.label}}");
+    await expect(page.getByRole("checkbox", { name: /^Exact(?:\s|$)/ })).not.toBeChecked();
     const saving = page.waitForResponse((r) => r.request().method() === "PUT" && r.url().endsWith("/draft"));
     await page.getByRole("button", { name: "Save draft" }).click();
     const draft = (await (await saving).json()).data;
@@ -1631,7 +1635,7 @@ test("T11-R4 delayed real J1 receipt cannot validate a saved candidate or queued
             await expect(
                 page.getByText(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} · /),
             ).toHaveCount(0);
-            await expect(page.getByRole("button", { name: "Publish version" })).toBeDisabled();
+            await expect(page.getByRole("button", { name: "Publish version", includeHidden: true })).toBeDisabled();
             await compiler.compile();
             await acknowledgeOperation(page, "Compilation validated");
             await expect(

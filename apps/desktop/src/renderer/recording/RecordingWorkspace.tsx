@@ -100,9 +100,13 @@ interface Props {
 }
 
 export function RecordingWorkspace(props: Props) {
-    const transport = useMemo(() => localTables(props.workspaceId), [props.workspaceId, props.owner]);
+    // 身份与工作区共同界定本机临时表的生命周期，员工切换时必须新建传输对象并关闭旧作用域中的上下文。
+    const scope = useMemo(
+        () => ({ owner: props.owner, tables: localTables(props.workspaceId) }),
+        [props.workspaceId, props.owner],
+    );
     return (
-        <TemporaryTableScope workspaceId={props.workspaceId} transport={transport}>
+        <TemporaryTableScope workspaceId={props.workspaceId} transport={scope.tables}>
             <RecordingEditor {...props} />
         </TemporaryTableScope>
     );
@@ -264,7 +268,7 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                 })
                 .catch(() => setError("无法写入本机草稿 / Local draft could not be saved"));
         },
-        [owner, workspaceId, queries, bridge],
+        [owner, workspaceId, queries],
     );
 
     const refreshVersions = useCallback(
@@ -345,7 +349,7 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
             sessionRef.current = "";
             if (id) void bridge.recordingClose(id).catch(() => undefined);
         };
-    }, [change, clearSelection, refreshVersions, services, setTab]);
+    }, [change, clearSelection, setTab]);
 
     useEffect(() => {
         const element = nativeView.current;

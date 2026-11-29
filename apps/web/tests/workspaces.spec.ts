@@ -7,6 +7,7 @@ import {
     workspacePicker,
 } from "./support/console-controls";
 import { expect } from "@playwright/test";
+import { withCleanup } from "./support/case-profile-cleanup";
 
 test("real Workspace selection, invitation acceptance and member permissions", async ({ page, browser }) => {
     const state = await page.request.get("/api/v1/setup");
@@ -145,7 +146,7 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     await viewer.getByLabel("Password").fill("Viewer password 123!");
     await viewer.getByRole("button", { name: "Accept invitation" }).click();
     await acknowledgeOperation(viewer, "Invitation accepted.");
-    await expect(viewer.getByRole("status")).toContainText("Invitation accepted");
+    await expect(viewer.getByRole("main").locator('p[role="status"]')).toContainText("Invitation accepted");
     await viewer.goto("/login");
     await expect(viewer.getByRole("heading", { name: "Sign in to VeriQ" })).toBeVisible();
     await viewer.getByRole("textbox", { name: "Email" }).fill("workspace-viewer@example.com");
@@ -163,8 +164,9 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     await expect(ownMembership).toHaveCount(1);
     await expect(ownMembership).toContainText("Workspace Viewer");
     await expect(ownMembership.getByRole("cell", { name: "Viewer", exact: true })).toBeVisible();
-    await expect(viewer.getByRole("button", { name: "Edit membership", exact: true })).toHaveCount(0);
     await expect(viewer.getByRole("button", { name: "Create invitation" })).toHaveCount(0);
+    await expect(viewer.getByRole("button", { name: "Invite a member", exact: true })).toHaveCount(0);
+    await expect(viewer.getByRole("button", { name: "Edit membership", exact: true })).toHaveCount(0);
     await viewer.getByRole("tab", { name: "AI providers" }).click();
     await expect(viewer.getByRole("tabpanel", { name: "AI providers" })).toContainText(
         "Provider configuration is read-only.",
@@ -202,26 +204,74 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     const oldRelease = new Promise<void>((resolve) => {
         releaseOld = resolve;
     });
-    const oldPath = `**/api/v1/workspaces/${alpha}/users?*`;
-    await page.route(oldPath, async (route) => {
-        const response = await route.fetch();
-        receivedOld();
-        await oldRelease;
-        // 产品已经取消这次旧空间请求，继续转发会尝试完成浏览器已经关闭的路由；这里只回收获取到的真实响应，成员隔离仍由
-        // 上方的实际取消事件和后续页面断言证明。
-        await response.dispose();
+    const oldPath = (url: URL) =>
+        url.origin === testOrigin &&
+        url.pathname === "/api/v1/admin/users" &&
+        url.searchParams.get("workspaceId") === alpha &&
+        url.searchParams.get("q") === "Workspace Viewer";
+    let oldHandled = Promise.resolve();
+    await page.route(oldPath, (route) => {
+        oldHandled = (async () => {
+            const response = await route.fetch();
+            try {
+                expect(response.status()).toBe(200);
+                const users: { email: string; isMember: boolean; role?: string | null }[] = (await response.json()).data
+                    .items;
+                expect(users.find((user) => user.email === "workspace-viewer@example.com")).toMatchObject({
+                    isMember: true,
+                    role: "EDITOR",
+                });
+                receivedOld();
+                await oldRelease;
+            } finally {
+                // 产品取消旧请求后，转发会完成已关闭的路由；这里只回收真实响应，隔离由取消事件和后续页面断言证明。
+                await response.dispose();
+            }
+        })();
+        return oldHandled;
     });
     const abortedOld = page.waitForEvent("requestfailed", {
-        predicate: (request) => new URL(request.url()).pathname === `/api/v1/workspaces/${alpha}/users`,
+        predicate: (request) => request.method() === "GET" && oldPath(new URL(request.url())),
     });
-    await page.getByRole("searchbox", { name: "Search users", exact: true }).fill("Workspace Viewer");
-    await oldReceived;
-    await chooseWorkspace(page, beta);
-    expect((await abortedOld).failure()?.errorText).toContain("ERR_ABORTED");
-    releaseOld();
-    await page.unroute(oldPath);
+    void abortedOld.catch(() => undefined);
+    await withCleanup(
+        async () => {
+            await page.getByRole("searchbox", { name: "Search users", exact: true }).fill("Workspace Viewer");
+            await oldReceived;
+            await chooseWorkspace(page, beta);
+            expect((await abortedOld).failure()?.errorText).toContain("ERR_ABORTED");
+        },
+        async () => {
+            releaseOld();
+            await page.unroute(oldPath);
+            await oldHandled;
+        },
+    );
     await expect(page.getByRole("article")).toContainText("Browser Beta");
-    await expect(member).toHaveCount(0);
+    // 系统管理员仍可查看非成员账号，必须等待新空间的真实筛选回执，再核对其成员状态和管理入口。
+    // 旧空间响应已由产品取消，不能用加载期间的暂时空行替代当前空间的权限事实。
+    const betaDirectory = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+            response.request().method() === "GET" &&
+            url.origin === testOrigin &&
+            url.pathname === "/api/v1/admin/users" &&
+            url.searchParams.get("workspaceId") === beta &&
+            url.searchParams.get("q") === "workspace-viewer@example.com"
+        );
+    });
+    await page.getByRole("searchbox", { name: "Search users", exact: true }).fill("workspace-viewer@example.com");
+    const betaResponse = await betaDirectory;
+    expect(betaResponse.status()).toBe(200);
+    const betaUsers: { email: string; isMember: boolean; role?: string | null }[] = (await betaResponse.json()).data
+        .items;
+    const betaViewer = betaUsers.find((user) => user.email === "workspace-viewer@example.com");
+    expect(betaViewer?.isMember).toBe(false);
+    expect(betaViewer?.role ?? null).toBeNull();
+    await expect(member).toHaveCount(1);
+    await expect(member.getByRole("cell", { name: "Non-member", exact: true })).toBeVisible();
+    await expect(member.getByRole("button", { name: "Edit membership", exact: true })).toHaveCount(0);
+    await expect(member.getByRole("button", { name: "Remove member", exact: true })).toHaveCount(0);
     // 已有账号通过邀请页的正常内联登录完成加入，令牌只保留在组件内存中；管理接口仅建立真实前置账号，后续接受邀请仍走
     // 独立浏览器上下文中的用户操作并核对地址栏。
     const csrf = (await (await page.request.get("/api/v1/auth/session")).json()).data.csrfToken;
@@ -253,8 +303,11 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     await existingPage.getByLabel("Password").fill("Existing password 123!");
     await existingPage.getByRole("button", { name: "Accept invitation" }).click();
     await acknowledgeOperation(existingPage, "Invitation accepted.");
-    await expect(existingPage.getByRole("status")).toContainText("Invitation accepted");
-    const settingsLink = existingPage.getByRole("link", { name: "Open workspace settings to view your membership." });
+    const invitationResult = existingPage.getByRole("main").locator('p[role="status"]');
+    await expect(invitationResult).toContainText("Invitation accepted");
+    const settingsLink = invitationResult.getByRole("link", {
+        name: "Open workspace settings to view your membership.",
+    });
     await expect(settingsLink).toHaveAttribute("href", "/workspaces?tab=members");
     await settingsLink.click();
     await expect(existingPage.getByRole("tab", { name: "Members" })).toHaveAttribute("aria-selected", "true");

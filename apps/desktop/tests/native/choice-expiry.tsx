@@ -22,6 +22,7 @@ function Preview({ workspaceId }: { workspaceId: string }) {
     return (
         <>
             <button
+                type="button"
                 onClick={() => {
                     page.view.setSearch("needle");
                     page.view.setPage(2);
@@ -29,7 +30,9 @@ function Preview({ workspaceId }: { workspaceId: string }) {
             >
                 Page two
             </button>
-            <button onClick={() => void page.refetch()}>Read again</button>
+            <button type="button" onClick={() => void page.refetch()}>
+                Read again
+            </button>
             <SourceControls page={page} label="Bindings" />
             <output data-reader={context.reader?.key} data-page={page.data?.page}>
                 {page.data?.items[0]?.id}
@@ -37,6 +40,41 @@ function Preview({ workspaceId }: { workspaceId: string }) {
         </>
     );
 }
+function Binding({
+    adapter,
+    workspaceId,
+    version,
+}: {
+    adapter: CloudResourceAdapter;
+    workspaceId: string;
+    version: ResourceVersionDetail;
+}) {
+    const [bound, setBound] = useState("");
+    return (
+        <>
+            <AnnotationDataPanel
+                adapter={adapter}
+                workspaceId={workspaceId}
+                matrixId={version.id}
+                busy={false}
+                event={{
+                    id: "event",
+                    navigation: 1,
+                    sessionId: "session",
+                    type: "annotation-action",
+                    targetId: "target",
+                    action: "bindColumn",
+                    candidates: [],
+                }}
+                saveOptions={() => {}}
+                cancel={() => {}}
+                bindColumn={(selected, column) => setBound(selected.id + "/" + column)}
+            />
+            <output data-testid="bound-choice">{bound}</output>
+        </>
+    );
+}
+
 export function openBinding(workspaceId: string) {
     const version: ResourceVersionDetail = {
         id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
@@ -57,35 +95,9 @@ export function openBinding(workspaceId: string) {
     const adapter = new CloudResourceAdapter(workspaceId);
     adapter.versionOptions = async () => ({ items: [version], page: 1, size: 25, total: 1, totalPages: 1 });
     adapter.versionOption = async () => version;
-    function Binding() {
-        const [bound, setBound] = useState("");
-        return (
-            <>
-                <AnnotationDataPanel
-                    adapter={adapter}
-                    workspaceId={workspaceId}
-                    matrixId={version.id}
-                    busy={false}
-                    event={{
-                        id: "event",
-                        navigation: 1,
-                        sessionId: "session",
-                        type: "annotation-action",
-                        targetId: "target",
-                        action: "bindColumn",
-                        candidates: [],
-                    }}
-                    saveOptions={() => {}}
-                    cancel={() => {}}
-                    bindColumn={(selected, column) => setBound(selected.id + "/" + column)}
-                />
-                <output data-testid="bound-choice">{bound}</output>
-            </>
-        );
-    }
     createRoot(document.body.appendChild(document.createElement("main"))).render(
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-            <Binding />
+            <Binding adapter={adapter} workspaceId={workspaceId} version={version} />
         </QueryClientProvider>,
     );
 }
@@ -100,20 +112,21 @@ export function open(workspaceId: string) {
 /**
  * 在真实窗口安装云端适配器后卸载共享表格，主进程延迟返回已提交标识以验证原组件能补偿关闭。
  */
+function CloudReceiptPreview({ close }: { close: () => void }) {
+    useTemporaryTable(["example"], { kind: "MESSAGE_TABLE" });
+    return (
+        <button type="button" onClick={close}>
+            Close cloud table
+        </button>
+    );
+}
+
 export function openCloudReceipt(workspaceId: string) {
     installDesktopTransport();
     const root = createRoot(document.body.appendChild(document.createElement("div")));
-    function Preview() {
-        useTemporaryTable(["example"], { kind: "MESSAGE_TABLE" });
-        return (
-            <button type="button" onClick={() => root.unmount()}>
-                Close cloud table
-            </button>
-        );
-    }
     root.render(
         <TemporaryTableScope workspaceId={workspaceId}>
-            <Preview />
+            <CloudReceiptPreview close={() => root.unmount()} />
         </TemporaryTableScope>,
     );
 }

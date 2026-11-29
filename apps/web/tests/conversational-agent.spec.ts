@@ -927,7 +927,7 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         const stillReadable = await afterWriteHistory;
         expect(stillReadable.status()).toBe(200);
         expect((await stillReadable.json()).data.items.map((turn: S["AgentTurnDTO"]) => turn.id)).toEqual(priorTurns);
-        await expect(view.getByRole("alert")).toHaveText("WORKSPACE_FORBIDDEN");
+        await acknowledgeOperation(view, "WORKSPACE_FORBIDDEN", "failed");
         await expect(view.getByText(reply, { exact: true })).toBeVisible();
         await membership("EDITOR", "ACTIVE");
 
@@ -1204,28 +1204,35 @@ test("R15 fix1 keeps a private session retry within its original filter", async 
         await expect(view.getByText(retainedReply, { exact: true })).toBeVisible();
         await expect(listEntry(removed)).toHaveCount(0);
 
-        // 活动列表重取与第一次归档读取各持有真实响应，必须先完成旧筛选的恢复，再放行归档首读。
+        // 恢复探针只确认两类会话仍可读，不得把未筛选结果写入当前列表；旧探针完成后仍须按当前筛选重新取页。
         const activeList = Promise.withResolvers<void>();
         const archiveList = Promise.withResolvers<void>();
+        const activeReleased = Promise.withResolvers<void>();
         const releaseActive = Promise.withResolvers<void>();
         const releaseArchive = Promise.withResolvers<void>();
+        let filteredArchiveReads = 0;
         await view.route(
             (url) => url.pathname === `${workspace}/agent/sessions`,
             async (route) => {
-                const isArchive = new URL(route.request().url()).searchParams.get("archived") === "true";
+                const query = new URL(route.request().url()).searchParams;
+                const isArchive = query.get("archived") === "true";
                 const response = await route.fetch();
                 expect(response.status(), await response.text()).toBe(200);
                 if (isArchive) {
                     expect(
                         (await response.json()).data.items.map((item: S["AgentSessionDTO"]) => item.title),
                     ).toContain(archived);
-                    if (new URL(route.request().url()).searchParams.get("q") === archived) archiveList.resolve();
-                    await releaseArchive.promise;
+                    if (query.get("q") === archived) {
+                        filteredArchiveReads++;
+                        archiveList.resolve();
+                        await releaseArchive.promise;
+                    }
                 } else {
                     activeList.resolve();
                     await releaseActive.promise;
                 }
                 await route.fulfill({ response });
+                if (!isArchive && !query.get("q")) activeReleased.resolve();
             },
         );
         try {
@@ -1233,11 +1240,19 @@ test("R15 fix1 keeps a private session retry within its original filter", async 
             await activeList.promise;
             await view.getByRole("searchbox", { name: "Search conversations" }).fill(archived);
             await archiveList.promise;
+            const beforeRecovery = filteredArchiveReads;
             releaseActive.resolve();
-            await expect(view.getByRole("alert")).toHaveCount(0);
+            await activeReleased.promise;
+            await expect.poll(() => filteredArchiveReads).toBeGreaterThan(beforeRecovery);
+            await expect(listEntry(retained)).toHaveCount(0);
+            await expect(listEntry(removed)).toHaveCount(0);
             await expect(listEntry(archived)).toHaveCount(0);
             releaseArchive.resolve();
             await expect(listEntry(archived)).toBeVisible();
+            await expect(view.getByRole("alert")).toHaveCount(0);
+            await expect(view.getByRole("searchbox", { name: "Search conversations" })).toHaveValue(archived);
+            await expect(listEntry(retained)).toHaveCount(0);
+            await expect(listEntry(removed)).toHaveCount(0);
         } finally {
             releaseActive.resolve();
             releaseArchive.resolve();

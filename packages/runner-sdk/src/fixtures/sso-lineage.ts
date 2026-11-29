@@ -282,7 +282,10 @@ export class SsoLineage {
     holdIdentityHandoff(key: string, id: string, tag: string): void {
         const pair = this.pairs.get(key),
             network = pair?.network;
-        if (!pair?.superseded || !network || network.tag !== tag || !validId(id)) return this.violation();
+        if (!pair?.superseded || !network || network.tag !== tag || !validId(id)) {
+            this.violation();
+            return;
+        }
         if (pair.paused) {
             if (pair.paused.id !== id) this.violation();
             return;

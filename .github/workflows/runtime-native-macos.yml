@@ -446,7 +446,7 @@ jobs:
                           }
                       } finally { closeSync(fd); }
                   }
-                  writeFileSync(join(destination,"inventory.json"),JSON.stringify({source:process.env.GITHUB_SHA,arch:process.env.EXPECTED_ARCH,build:process.env.BUILD_OUTCOME,tests:process.env.TEST_OUTCOME,business:process.env.BUSINESS_OUTCOME,vaultBuild:process.env.VAULT_BUILD_OUTCOME,vaultNonpersistentTests:process.env.VAULT_TEST_OUTCOME,vaultPersistentAcceptance:"PENDING_DEDICATED_SESSION",businessExpected:26,mandatoryScanLabels:["ONLINE_ASSERT_FAIL_PASS","ONLINE_CONNECT_FAIL","OFFLINE_PASS","OFFLINE_ASSERT_FAIL","OFFLINE_CONNECT_FAIL"],intentionalGateLabels:["ONLINE_JSON_INVALID","OFFLINE_JSON_INVALID"],nativeStdio:"IGNORED",inventory},null,4));
+                  writeFileSync(join(destination,"inventory.json"),JSON.stringify({source:process.env.GITHUB_SHA,arch:process.env.EXPECTED_ARCH,build:process.env.BUILD_OUTCOME,tests:process.env.TEST_OUTCOME,business:process.env.BUSINESS_OUTCOME,vaultBuild:process.env.VAULT_BUILD_OUTCOME,vaultNonpersistentTests:process.env.VAULT_TEST_OUTCOME,vaultPersistentAcceptance:"PENDING_DEDICATED_SESSION",businessExpected:29,mandatoryScanLabels:["ONLINE_ASSERT_FAIL_PASS","ONLINE_CONNECT_FAIL","OFFLINE_PASS","OFFLINE_ASSERT_FAIL","OFFLINE_CONNECT_FAIL"],intentionalGateLabels:["ONLINE_JSON_INVALID","OFFLINE_JSON_INVALID"],nativeStdio:"IGNORED",inventory},null,4));
                   JS
             - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
               if: always()

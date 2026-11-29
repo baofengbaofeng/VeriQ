@@ -6,53 +6,21 @@ import { spawn } from "node:child_process";
 import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { test as baseTest, expect, type Locator, type Page, type Request, type Response } from "@playwright/test";
+import { test as baseTest, expect, type Locator, type Page } from "@playwright/test";
+import { installTemporaryQueryCleanup } from "./support/temporary-query-cleanup";
 import type { PlatformComponents, ResourceDocumentV1, ResourceKind } from "@veriq/contracts";
 /**
  * 资源用例在浏览器关闭前显式释放自己通过真实接口取得的临时查询，避免页面销毁跳过组件卸载后挤占后续用例的员工配额。
  */
 export const test = baseTest.extend<{ temporaryQueries: void }>({
     temporaryQueries: [
-        async ({ page }, use) => {
-            const contexts = new Map<string, Record<string, string>>();
-            const pending = new Set<Promise<void>>();
-            const failures: unknown[] = [];
-            const observed = (response: Response) => {
-                if (response.request().method() === "DELETE" && response.ok()) contexts.delete(response.url());
-            };
-            const created = (request: Request) => {
-                const url = new URL(request.url());
-                if (request.method() !== "POST" || !/\/api\/v1\/workspaces\/[^/]+\/table-queries$/.test(url.pathname))
-                    return;
-                const receipt = request.response().then(async (response) => {
-                    if (!response?.ok()) return;
-                    const body = await response.json();
-                    expect(body.data.id).toEqual(expect.any(String));
-                    contexts.set(url.href + "/" + encodeURIComponent(body.data.id), {
-                        Origin: url.origin,
-                        "X-CSRF-Token": request.headers()["x-csrf-token"] ?? "",
-                    });
-                });
-                const task = receipt
-                    .catch((failure) => {
-                        failures.push(failure);
-                    })
-                    .finally(() => pending.delete(task));
-                pending.add(task);
-            };
-            page.on("request", created);
-            page.on("response", observed);
+        async ({ page, baseURL }, use) => {
+            if (!baseURL) throw new Error("Temporary query cleanup requires the test origin");
+            const cleanup = await installTemporaryQueryCleanup(page, new URL(baseURL).origin);
             try {
                 await use();
             } finally {
-                page.off("request", created);
-                while (pending.size) await Promise.all(pending);
-                page.off("response", observed);
-                for (const [url, headers] of contexts) {
-                    const closed = await page.request.delete(url, { headers });
-                    expect([204, 404, 410], await closed.text()).toContain(closed.status());
-                }
-                expect(failures).toEqual([]);
+                await cleanup();
             }
         },
         { auto: true },
