@@ -130,7 +130,7 @@ test("user creation and changes are acknowledged from the directory", async ({ p
     const conflictResponse = await conflict;
     expect(conflictResponse.status()).toBe(409);
     expect((await conflictResponse.json()).code).toBe("CONFLICT");
-    await acknowledgeOperation(page, "Account already exists", "failed");
+    await acknowledgeOperation(page, "Request conflicts with existing data", "failed");
     await expect(emailField).toHaveValue(duplicate);
     await emailField.fill(email);
     await submit.click();

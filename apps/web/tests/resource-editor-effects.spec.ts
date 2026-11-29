@@ -134,7 +134,7 @@ test("resources restore workspace focus on selection and retain unsaved values a
     expect(queried.some((url) => new URL(url).pathname === `/api/v1/workspaces/${alpha}/resources`)).toBe(true);
 
     /**
-     * 先离开资源入口等待已载入末页也完成真实刷新，再在回到入口时暂缓交付首屏响应；用户在响应抵达之前选择 Beta，释放后
+     * 先离开资源入口等待已载入末页也完成真实刷新，再在回到入口时暂缓交付同页响应；用户在响应抵达之前选择 Beta，释放后
      * 验证表单与选中空间都未被默认值重置，避免与尚未完成的多页刷新合并请求。
      */
     const staged = page.waitForResponse(async (response) => {
@@ -144,7 +144,9 @@ test("resources restore workspace focus on selection and retain unsaved values a
         return items.some((item) => item.id === lastLoadedId);
     });
     await page.getByRole("link", { name: "Workspace settings", exact: true }).click();
-    await (await staged).finished();
+    const stagedPage = await staged;
+    await stagedPage.finished();
+    const refreshingDirectoryPage = (url: URL) => url.href === stagedPage.url();
     const renamed = await page.request.patch(`/api/v1/workspaces/${beta}`, {
         headers: { Origin: origin, "X-CSRF-Token": session.csrfToken },
         data: { name: "Resource Beta refreshed" },
@@ -163,9 +165,11 @@ test("resources restore workspace focus on selection and retain unsaved values a
         completed = resolve;
     });
     let held = false;
+    let heldRequest: import("@playwright/test").Request | undefined;
     const barrier = async (route: import("@playwright/test").Route) => {
         if (held || route.request().method() !== "GET") return route.continue();
         held = true;
+        heldRequest = route.request();
         let response: import("@playwright/test").APIResponse | undefined;
         try {
             response = await route.fetch();
@@ -178,7 +182,7 @@ test("resources restore workspace focus on selection and retain unsaved values a
             completed();
         }
     };
-    await page.route(firstDirectoryPage, barrier);
+    await page.route(refreshingDirectoryPage, barrier);
     try {
         await page.getByRole("link", { name: "Datasets", exact: true }).click();
         await backendCompleted;
@@ -194,12 +198,14 @@ test("resources restore workspace focus on selection and retain unsaved values a
         await key.fill("unsaved_beta");
         await name.fill("Unsaved Beta resource");
         await expect(name).toBeFocused();
-        const refreshed = page.waitForResponse(
-            (response) => response.request().method() === "GET" && firstDirectoryPage(new URL(response.url())),
-        );
+        const refreshed = page.waitForResponse((response) => response.request() === heldRequest);
         release();
         await finished;
-        await (await refreshed).finished();
+        const refreshedPage = await refreshed;
+        await refreshedPage.finished();
+        expect((await refreshedPage.json()).data.items).toContainEqual(
+            expect.objectContaining({ id: beta, name: "Resource Beta refreshed" }),
+        );
         await expect(selector).toHaveText("Resource Beta refreshed");
         await expect(selector).toHaveAttribute("data-workspace-id", beta);
         await expect(format).toContainText("Static tree");
@@ -224,7 +230,7 @@ test("resources restore workspace focus on selection and retain unsaved values a
     } finally {
         release();
         if (held) await finished;
-        await page.unroute(firstDirectoryPage, barrier);
+        await page.unroute(refreshingDirectoryPage, barrier);
     }
 });
 

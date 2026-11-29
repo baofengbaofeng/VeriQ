@@ -275,7 +275,9 @@ async def test_revocation_reaches_independent_application_and_database_pool(
                 assert (await native.get("/api/v1/account")).status_code == 200
                 assert (await c.post("/api/v1/account/sessions/revoke", json={})).status_code == 200
                 old = oauth_deployment.tokens[token]
-                refreshed = oauth_deployment.issue(grant_id=old["grant_id"], auth_time=old["auth_time"])
+                refreshed = oauth_deployment.issue(
+                    grant_id=old["grant_id"], auth_time=old["auth_time"]
+                )
                 for value in [token, refreshed]:
                     assert (
                         await native.get(
@@ -357,8 +359,7 @@ async def test_native_host_and_installation_fixture_reach_real_resource_server(
     server.add_sockets(sockets)
     module = Path("apps/desktop/src/main/oauth.ts").resolve().as_uri()
     script = tmp_path / "native-oauth.mjs"
-    script.write_text(
-        """
+    script.write_text("""
 import assert from 'node:assert/strict';
 import { NativeOAuth } from MODULE;
 let saved;
@@ -378,8 +379,7 @@ assert.equal((await response.json()).data.user.email, 'desktop-admin@example.com
 await oauth.logout();
 assert.equal((await read()).status, 401);
 assert.equal(saved, undefined);
-""".replace("MODULE", json.dumps(module))
-    )
+""".replace("MODULE", json.dumps(module)))
     process = None
     try:
         process = await asyncio.create_subprocess_exec(
