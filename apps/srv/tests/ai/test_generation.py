@@ -13,6 +13,7 @@ from test_auth import login, setup
 from test_publish import create, publish
 from test_workspace import client, new_member, workspace
 from tornado.httpserver import HTTPServer
+from tornado.netutil import bind_sockets
 
 from veriq_server.app import make_app
 from veriq_server.db import AiGeneration, AiProvider
@@ -397,10 +398,12 @@ async def test_operator_endpoint_revocation_withholds_output_and_allows_config_r
             environment="development",
         )
         server = HTTPServer(make_app(settings, db))
-        server.listen(18891, "127.0.0.1")
+        test_sockets = bind_sockets(0, "127.0.0.1")
+        test_origin = f"http://127.0.0.1:{test_sockets[0].getsockname()[1]}"
+        server.add_sockets(test_sockets)
         try:
             async with httpx.AsyncClient(
-                base_url="http://127.0.0.1:18891", cookies=c.cookies, headers=dict(c.headers)
+                base_url=test_origin, cookies=c.cookies, headers=dict(c.headers)
             ) as restarted:
                 history = (await restarted.get(base + "/generations")).json()["data"]["items"]
                 assert "output" not in history[0]

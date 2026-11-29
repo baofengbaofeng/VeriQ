@@ -56,7 +56,11 @@ async def test_real_service_plan_agent_ci_is_independent_of_creator_login(site, 
     _, stderr = await process.communicate()
     assert process.returncode == 0, stderr.decode()
     release = Path(".superpowers/cache/t11/release").resolve()
-    env = json.loads(Path(".superpowers/sdd/veriq-1/test-env.json").read_text())
+    env = json.loads(
+        Path(
+            os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
+        ).read_text()
+    )
     inventory = Path(env["approved_engine_inventory_path"])
     previous = inventory.read_bytes() if inventory.exists() else None
     profile = tmp_path / "profile"

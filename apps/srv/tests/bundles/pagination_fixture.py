@@ -6,6 +6,7 @@
 
 import asyncio
 import json
+import os
 import sys
 from pathlib import Path
 from uuid import uuid4
@@ -15,7 +16,11 @@ from veriq_server.db import ResourceVersion
 
 
 async def main() -> None:
-    dsn = json.loads(Path(".superpowers/sdd/veriq-1/test-env.json").read_text())["mysql_dsn"]
+    dsn = json.loads(
+        Path(
+            os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
+        ).read_text()
+    )["mysql_dsn"]
     assert make_url(dsn).database == "veriq_test"
     engine = create_async_engine(dsn)
     try:

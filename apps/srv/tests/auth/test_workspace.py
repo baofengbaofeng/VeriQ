@@ -16,6 +16,7 @@ from alembic.config import Config
 from sqlalchemy import select, text
 from test_auth import login, setup
 from tornado.httpserver import HTTPServer
+from tornado.netutil import bind_sockets
 
 from veriq_server import migrate
 from veriq_server.app import make_app
@@ -692,9 +693,11 @@ async def test_real_smtp_invitation_delivery_and_copyable_failure(site, caplog):
         await writer.wait_closed()
 
     listener = await asyncio.start_server(smtp, "127.0.0.1", 0)
+    test_sockets = bind_sockets(0, "127.0.0.1")
+    test_origin = f"http://127.0.0.1:{test_sockets[0].getsockname()[1]}"
     settings = Settings(
         database_url=db.engine.url.render_as_string(hide_password=False),
-        public_url="http://127.0.0.1:18893",
+        public_url=test_origin,
         master_key="a" * 64,
         signing_key="b" * 64,
         environment="development",
@@ -705,7 +708,7 @@ async def test_real_smtp_invitation_delivery_and_copyable_failure(site, caplog):
     )
     app = make_app(settings, db)
     server = HTTPServer(app)
-    server.listen(18893, "127.0.0.1")
+    server.add_sockets(test_sockets)
     try:
         async with httpx.AsyncClient(
             base_url=settings.public_url, headers={"Origin": settings.public_url}

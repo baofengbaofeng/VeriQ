@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 import sys
 from pathlib import Path
 from uuid import UUID
@@ -17,14 +18,18 @@ from test_publish import completed
 
 async def main(job_id: str) -> None:
     """浏览器已通过正式接口提交来源校验，测试仅补齐历史回执，发布和后续复制均经真实服务端授权。"""
-    config = json.loads(Path(".superpowers/sdd/veriq-1/test-env.json").read_text())
+    config = json.loads(
+        Path(
+            os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
+        ).read_text()
+    )
     dsn = config["mysql_dsn"]
     if make_url(dsn).database != "veriq_test":
         raise RuntimeError("A dedicated test database is required")
     db = Database(
         Settings(
             database_url=dsn,
-            public_url="http://127.0.0.1:5173",
+            public_url=f"http://127.0.0.1:{os.environ.get('VERIQ_TEST_WEB_PORT', '5173')}",
             master_key="a" * 64,
             signing_key="b" * 64,
             environment="development",

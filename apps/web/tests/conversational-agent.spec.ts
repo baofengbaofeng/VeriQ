@@ -13,6 +13,7 @@ import type { PlatformComponents } from "@veriq/contracts";
 import { acknowledgeOperation, editorScope, type EditorScope } from "./editor-fixture";
 
 type S = PlatformComponents["schemas"];
+const modelPort = Number(process.env.VERIQ_TEST_MODEL_PORT ?? "18890");
 let model: Server;
 let output: unknown;
 let modelCalls = 0;
@@ -59,9 +60,10 @@ test.beforeAll(async ({ request }) => {
             }),
         );
     });
-    await new Promise<void>((resolve) => model.listen(18890, "127.0.0.1", resolve));
+    await new Promise<void>((resolve) => model.listen(modelPort, "127.0.0.1", resolve));
 });
 test.afterAll(async () => {
+    if (!model?.listening) return;
     await new Promise<void>((resolve, reject) => model.close((error) => (error ? reject(error) : resolve())));
 });
 
@@ -74,7 +76,7 @@ async function provider(page: Page, workspaceId: string, headers: Record<string,
         data: {
             name: "Conversation emulator",
             adapter: "OPENAI_COMPATIBLE",
-            baseURL: "http://127.0.0.1:18890/v1",
+            baseURL: `http://127.0.0.1:${modelPort}/v1`,
             model: "emulator",
             apiKey: "synthetic-conversation-provider-key",
             enabled: true,
@@ -123,8 +125,12 @@ async function agentAssets(workspaceId: string) {
 test("inherits a model and persists plan and Run receipts through authorized UI", async ({ page }) => {
     test.setTimeout(180_000);
     const scope = await editorScope(page, "conversation-run");
-    await page.getByRole("link", { name: "Test Agent", exact: true }).click();
     await chooseWorkspace(page, scope.workspaceId);
+    await page.getByRole("banner").getByRole("button", { name: "Test Agent", exact: true }).click();
+    await page
+        .getByRole("dialog", { name: "Test Agent", exact: true })
+        .getByRole("button", { name: "Full width", exact: true })
+        .click();
     const base = `/api/v1/workspaces/${scope.workspaceId}`;
     const providerId = await provider(page, scope.workspaceId, scope.headers);
     await page.getByRole("button", { name: "Model settings", exact: true }).click();
@@ -142,8 +148,6 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
     await acknowledgeOperation(page, "Model settings saved");
     await expect(page.getByText("Inherits workspace default")).toBeVisible();
     await expect(page.getByText("Ready", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Model settings", exact: true }).click();
-
     const { environmentVersionId, suiteVersionId, runtimeId } = await agentAssets(scope.workspaceId);
     const plan = {
         name: "Conversation smoke",
@@ -155,8 +159,7 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
         overlapPolicy: "QUEUE",
         maxCaseRetries: 0,
     };
-    await page.getByLabel("Conversation title").fill("Smoke history");
-    await page.getByRole("button", { name: "New conversation", exact: true }).click();
+    await newAgentSession(page, "Smoke history");
     output = { reply: "Payment is outside this smoke plan.", proposal: { type: "SAVE_PLAN", plan } };
     await page.getByLabel("Message").fill("Plan the reader smoke coverage");
     await page.getByRole("button", { name: "Send", exact: true }).click();
@@ -225,8 +228,13 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
     expect(settings.status()).toBe(200);
     await page.reload();
     await chooseWorkspace(page, scope.workspaceId);
+    await page.getByRole("banner").getByRole("button", { name: "Test Agent", exact: true }).click();
+    await page
+        .getByRole("dialog", { name: "Test Agent", exact: true })
+        .getByRole("button", { name: "Full width", exact: true })
+        .click();
     const stream = page.waitForRequest((request) => request.url().endsWith("/events/stream"));
-    await page.getByRole("button", { name: "Smoke history", exact: true }).click();
+    await selectAgentSession(page, "Smoke history");
     await expect(page.getByText("A second client proposes another run.")).toBeVisible();
     const replay = page.waitForResponse(
         (response) => response.url().endsWith("/turns") && response.request().method() === "POST",
@@ -263,12 +271,18 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
 
     await page.reload();
     await chooseWorkspace(page, scope.workspaceId);
-    await page.getByRole("button", { name: "Smoke history", exact: true }).click();
+    await page.getByRole("banner").getByRole("button", { name: "Test Agent", exact: true }).click();
+    await page
+        .getByRole("dialog", { name: "Test Agent", exact: true })
+        .getByRole("button", { name: "Full width", exact: true })
+        .click();
+    await selectAgentSession(page, "Smoke history");
     await expect(page.getByText("Payment is outside this smoke plan.")).toBeVisible();
     await expect(page.getByRole("region", { name: "Run status" })).toContainText("CANCELLED");
-    await page.getByRole("button", { name: "Archive conversation" }).click();
-    await page.getByRole("button", { name: "Archived", exact: true }).click();
-    await page.getByRole("button", { name: "Smoke history", exact: true }).click();
+    const historyRow = page.getByRole("listitem").filter({ has: sessionEntry(page, "Smoke history") });
+    await historyRow.getByRole("button", { name: "More options", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Archive conversation", exact: true }).click();
+    await selectAgentSession(page, "Smoke history");
     await expect(page.getByRole("link", { name: "Open full report" })).toBeVisible();
     await expect(page.getByLabel("Message")).toHaveCount(0);
     await page.getByRole("link", { name: "Open full report" }).click();
@@ -306,8 +320,7 @@ test("a delayed model reply cannot repopulate another Workspace", async ({ page 
     ).toBe(200);
     await page.goto(`/agent?workspaceId=${first.workspaceId}`);
     await expect(workspacePicker(page)).toHaveAttribute("data-workspace-id", first.workspaceId);
-    await page.getByLabel("Conversation title").fill("Private conversation");
-    await page.getByRole("button", { name: "New conversation", exact: true }).click();
+    await newAgentSession(page, "Private conversation");
     const entered = Promise.withResolvers<void>();
     const released = Promise.withResolvers<void>();
     output = { reply: "Private delayed reply." };
@@ -323,10 +336,11 @@ test("a delayed model reply cannot repopulate another Workspace", async ({ page 
         await expect
             .poll(async () => (await (await page.request.get(history)).json()).data.items[0]?.reply)
             .toBe("Private delayed reply.");
-        await expect(page.getByRole("button", { name: "Private conversation" })).toHaveCount(0);
+        await expect(sessionEntry(page, "Private conversation")).toHaveCount(0);
         await expect(page.getByText("Private delayed reply.")).toHaveCount(0);
         await chooseWorkspace(page, first.workspaceId);
-        await page.getByRole("button", { name: "Private conversation" }).click();
+        await page.locator(".vq-agent-session-trigger").click();
+        await page.getByRole("menuitemradio", { name: "Private conversation", exact: true }).click();
         await expect(page.getByText("Private delayed reply.")).toBeVisible();
     } finally {
         released.resolve();
@@ -347,10 +361,7 @@ test("StrictMode preserves conversation requests and reload retries reuse the sa
     });
     expect(settings.status()).toBe(200);
     await page.goto(`/tests/agent-strict-fixture.html?workspaceId=${scope.workspaceId}`);
-    await expect(page.getByText("Ready", { exact: true })).toBeVisible();
-    await page.getByLabel("Conversation title").fill("Replay safe");
-    await page.getByRole("button", { name: "New conversation", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Replay safe" })).toBeVisible();
+    await newAgentSession(page, "Replay safe");
 
     output = { reply: "The strict workspace replied once." };
     const callsBefore = modelCalls;
@@ -376,7 +387,7 @@ test("StrictMode preserves conversation requests and reload retries reuse the sa
     ]);
     expect(JSON.stringify(stored)).not.toContain(text);
     await page.reload();
-    await page.getByRole("button", { name: "Replay safe", exact: true }).click();
+    await selectAgentSession(page, "Replay safe");
     await expect(page.getByText("The strict workspace replied once.")).toBeVisible();
     const replay = page.waitForResponse(
         (response) => response.url().endsWith("/turns") && response.request().method() === "POST",
@@ -452,17 +463,58 @@ async function agentMember(owner: Page, member: BrowserContext, key: string, rol
 }
 
 /**
+ * 会话标题和相对时间在当前侧栏中共同组成按钮名称，按标题子元素定位仍精确区分线程，并独立核对选中权限状态。
+ */
+function sessionEntry(page: Page, title: string, pressed?: boolean) {
+    return page.getByRole("button", { pressed }).filter({ has: page.getByText(title, { exact: true }) });
+}
+
+/**
+ * 紧凑入口通过真实单选菜单选中历史线程，完整侧栏通过会话按钮选择；两种布局都核对实际选中标题而非重命名弹窗。
+ */
+async function selectAgentSession(page: Page, title: string) {
+    const trigger = page.locator(".vq-agent-session-trigger");
+    await expect(trigger.or(sessionEntry(page, title))).toBeVisible();
+    if (await trigger.count()) {
+        await trigger.click();
+        await page.getByRole("menuitemradio", { name: title, exact: true }).click();
+    } else {
+        await sessionEntry(page, title).click();
+    }
+    await expectSelectedSession(page, title);
+}
+
+/**
+ * 当前会话在紧凑布局由触发器显示标题，在完整侧栏由受压按钮标记，核验各自可见状态保证操作落在正确线程。
+ */
+async function expectSelectedSession(page: Page, title: string) {
+    const trigger = page.locator(".vq-agent-session-trigger");
+    if (await trigger.count()) await expect(trigger).toHaveText(title);
+    else await expect(sessionEntry(page, title, true)).toBeVisible();
+}
+
+/**
  * 等待所选真实会话写入请求返回，再用用户可见标题验证已进入相应线程，返回服务器分配的私有会话标识。
  */
 async function newAgentSession(page: Page, title: string) {
-    await page.getByLabel("Conversation title").fill(title);
     const creating = page.waitForResponse(
         (response) => response.url().endsWith("/agent/sessions") && response.request().method() === "POST",
     );
     await page.getByRole("button", { name: "New conversation", exact: true }).click();
     const created = await creating;
     expect(created.status(), await created.text()).toBe(201);
-    await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+    const selected = page.locator(".vq-agent-session-row[data-selected=true]");
+    if (await page.locator(".vq-agent-session-trigger").count()) {
+        await page.getByRole("button", { name: "Rename conversation", exact: true }).click();
+    } else {
+        await selected.getByRole("button", { name: "More options", exact: true }).click();
+        await page.getByRole("menuitem", { name: "Rename conversation", exact: true }).click();
+    }
+    const dialog = page.getByRole("dialog", { name: "Rename conversation", exact: true });
+    await dialog.getByLabel("Conversation title").fill(title);
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(dialog).not.toBeVisible();
+    await expectSelectedSession(page, title);
     return ((await created.json()).data as S["AgentSessionDTO"]).id;
 }
 
@@ -566,7 +618,7 @@ test("R12 settles a superseded confirmation before the same phrase can confirm t
     try {
         const second = await other.newPage();
         await second.goto(`/agent?workspaceId=${scope.workspaceId}`);
-        await second.getByRole("button", { name: title, exact: true }).click();
+        await selectAgentSession(second, title);
         await expect(second.getByText("Review the original run proposal.")).toBeVisible();
         output = {
             reply: "Review the replacement run proposal.",
@@ -618,10 +670,10 @@ test("R12 settles a superseded confirmation before the same phrase can confirm t
         await acknowledgeOperation(page, rejection.code, "failed");
         await expect(page.getByLabel("Message")).toHaveValue(phrase);
         await firstRefresh.promise;
-        await page.getByRole("button", { name: away, exact: true }).click();
-        await expect(page.getByRole("heading", { name: away, exact: true })).toBeVisible();
+        await selectAgentSession(page, away);
+        await expectSelectedSession(page, away);
         reopened = true;
-        await page.getByRole("button", { name: title, exact: true }).click();
+        await selectAgentSession(page, title);
         await reopenedRefresh.promise;
         await expect(page.getByText("Review the original run proposal.")).toBeVisible();
         await expect(page.getByText("Review the replacement run proposal.")).toHaveCount(0);
@@ -752,7 +804,7 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
             };
         });
         await view.goto(`/tests/agent-strict-fixture.html?workspaceId=${scope.workspaceId}`);
-        await expect(view.getByText("Ready", { exact: true })).toBeVisible();
+        await expect(view.getByRole("button", { name: "New conversation", exact: true })).toBeEnabled();
         const title = "Private revocation conversation";
         const sessionId = await newAgentSession(view, title);
         const detailPath = `${workspace}/agent/sessions/${sessionId}`;
@@ -881,8 +933,8 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         expect((await refusal.json()).code).toBe("WORKSPACE_FORBIDDEN");
         test.info().annotations.push({ type: "agent-revocation", description: "GET 403 WORKSPACE_FORBIDDEN" });
         await expect(view.getByRole("alert")).toHaveText("WORKSPACE_FORBIDDEN");
-        await expect(view.getByRole("button", { name: title, exact: true })).toHaveCount(0);
-        await expect(view.getByRole("heading", { name: title, exact: true })).toHaveCount(0);
+        await expect(sessionEntry(view, title)).toHaveCount(0);
+        await expect(sessionEntry(view, title, true)).toHaveCount(0);
         await expect(view.getByText(reply, { exact: true })).toHaveCount(0);
         await expect(proposal).toHaveCount(0);
         await expect(message).toHaveCount(0);
@@ -895,7 +947,7 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         releaseDetail.resolve();
         releaseWrite.resolve();
         await Promise.all([detailReleased.promise, writeReleased.promise]);
-        await expect(view.getByRole("button", { name: title, exact: true })).toHaveCount(0);
+        await expect(sessionEntry(view, title)).toHaveCount(0);
         await expect(view.getByText(reply, { exact: true })).toHaveCount(0);
         expect(await record()).toEqual(stored);
 
@@ -914,7 +966,7 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         await view.getByRole("button", { name: "Retry", exact: true }).click();
         try {
             await listReady.promise;
-            await expect(view.getByRole("button", { name: title, exact: true })).toHaveCount(0);
+            await expect(sessionEntry(view, title)).toHaveCount(0);
             await expect(view.getByText(reply, { exact: true })).toHaveCount(0);
         } finally {
             releaseList.resolve();
@@ -922,7 +974,7 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         expect((await newList).status()).toBe(200);
         await view.unroute(collection);
         await view.unroute(detailRoute);
-        await expect(view.getByRole("button", { name: title, exact: true })).toBeVisible();
+        await expect(sessionEntry(view, title)).toBeVisible();
         await expect(view.getByText(reply, { exact: true })).toHaveCount(0);
         expect(submissions).toBe(1);
         const newDetailReady = Promise.withResolvers<void>();
@@ -937,11 +989,13 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         const newHistory = view.waitForResponse(
             (response) => response.url().endsWith(historyPath) && response.request().method() === "GET",
         );
-        await view.getByRole("button", { name: title, exact: true }).click();
+        await selectAgentSession(view, title);
         try {
             await newDetailReady.promise;
             expect((await newHistory).status()).toBe(200);
-            await expect(view.getByRole("heading", { name: title, exact: true })).toHaveCount(0);
+            await expect(message).toHaveCount(0);
+            await expect(proposal).toHaveCount(0);
+            await expect(card).toHaveCount(0);
             await expect(view.getByText(reply, { exact: true })).toHaveCount(0);
         } finally {
             releaseNewDetail.resolve();
@@ -1015,7 +1069,7 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         await expect(view.getByRole("alert")).toHaveText("WORKSPACE_FORBIDDEN");
         await expect(card).toHaveCount(0);
         await expect(view.getByText(reply, { exact: true })).toHaveCount(0);
-        await expect(view.getByRole("button", { name: title, exact: true })).toHaveCount(0);
+        await expect(sessionEntry(view, title)).toHaveCount(0);
     } finally {
         releaseDetail.resolve();
         releaseWrite.resolve();
@@ -1044,7 +1098,11 @@ test("R15 fix1 keeps a private session retry within its original filter", async 
         const archived = "Archived member session";
         await newAgentSession(view, archived);
         await view.getByRole("button", { name: "Archive conversation", exact: true }).click();
-        await expect(view.getByRole("heading", { name: archived, exact: true })).toHaveCount(0);
+        await view
+            .getByRole("dialog", { name: "Archive conversation", exact: true })
+            .getByRole("button", { name: "Archive conversation", exact: true })
+            .click();
+        await expect(sessionEntry(view, archived, true)).toHaveCount(0);
         await newAgentSession(view, retained);
         const retainedReply = "The authorized member session remains readable.";
         output = { reply: retainedReply };
@@ -1053,7 +1111,7 @@ test("R15 fix1 keeps a private session retry within its original filter", async 
         await expect(view.getByText(retainedReply, { exact: true })).toBeVisible();
         const removedId = await newAgentSession(view, removed);
         const target = `${workspace}/agent/sessions/${removedId}`;
-        const listEntry = (title: string) => view.getByRole("button", { name: title, exact: true });
+        const listEntry = (title: string) => sessionEntry(view, title);
         await expect(listEntry(retained)).toBeVisible();
         await expect(listEntry(removed)).toBeVisible();
         await expect(view.getByText("No messages yet.")).toBeVisible();
@@ -1073,10 +1131,10 @@ test("R15 fix1 keeps a private session retry within its original filter", async 
         await view.getByRole("button", { name: "Refresh conversation" }).click();
         await expect(view.getByRole("alert")).toHaveText("AGENT_SESSION_NOT_FOUND");
         await expect(listEntry(removed)).toHaveCount(0);
-        await expect(view.getByRole("heading", { name: removed })).toHaveCount(0);
+        await expect(sessionEntry(view, removed, true)).toHaveCount(0);
         await expect(listEntry(retained)).toBeVisible();
         await listEntry(retained).click();
-        await expect(view.getByRole("heading", { name: retained })).toBeVisible();
+        await expect(sessionEntry(view, retained, true)).toBeVisible();
         await expect(view.getByText(retainedReply, { exact: true })).toBeVisible();
         await expect(listEntry(removed)).toHaveCount(0);
 
@@ -1095,7 +1153,7 @@ test("R15 fix1 keeps a private session retry within its original filter", async 
                     expect(
                         (await response.json()).data.items.map((item: S["AgentSessionDTO"]) => item.title),
                     ).toContain(archived);
-                    archiveList.resolve();
+                    if (new URL(route.request().url()).searchParams.get("search") === archived) archiveList.resolve();
                     await releaseArchive.promise;
                 } else {
                     activeList.resolve();
@@ -1107,7 +1165,7 @@ test("R15 fix1 keeps a private session retry within its original filter", async 
         try {
             await view.getByRole("button", { name: "Retry", exact: true }).click();
             await activeList.promise;
-            await view.getByRole("button", { name: "Archived", exact: true }).click();
+            await view.getByRole("searchbox", { name: "Search conversations" }).fill(archived);
             await archiveList.promise;
             releaseActive.resolve();
             await expect(view.getByRole("alert")).toHaveCount(0);
@@ -1203,14 +1261,14 @@ for (const status of ["ACTIVE", "DISABLED"] as const) {
                 await expect.poll(() => checks.map((response) => response.status())).toEqual([200]);
                 await expect(card.getByText("QUEUED", { exact: true })).toHaveCount(0);
                 await expect(view.getByText(reply, { exact: true })).toBeVisible();
-                await expect(view.getByRole("button", { name: title, exact: true })).toBeVisible();
+                await expect(sessionEntry(view, title)).toBeVisible();
             } else {
                 await expect.poll(() => checks.map((response) => response.status())).toEqual([403]);
                 expect((await checks[0].json()).code).toBe("WORKSPACE_FORBIDDEN");
                 await expect(view.getByRole("alert")).toHaveText("WORKSPACE_FORBIDDEN");
                 await expect(card).toHaveCount(0);
                 await expect(view.getByText(reply, { exact: true })).toHaveCount(0);
-                await expect(view.getByRole("button", { name: title, exact: true })).toHaveCount(0);
+                await expect(sessionEntry(view, title)).toHaveCount(0);
             }
         } finally {
             releaseStream.resolve();
@@ -1263,12 +1321,12 @@ for (const status of ["ACTIVE", "DISABLED"] as const) {
                 .toEqual([status === "ACTIVE" ? 200 : 403]);
             if (status === "ACTIVE") {
                 await expect(view.getByText(reply)).toBeVisible();
-                await expect(view.getByRole("button", { name: title, exact: true })).toBeVisible();
+                await expect(sessionEntry(view, title)).toBeVisible();
             } else {
                 expect((await checks[0].json()).code).toBe("WORKSPACE_FORBIDDEN");
                 await expect(view.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
                 await expect(view.getByText(reply)).toHaveCount(0);
-                await expect(view.getByRole("button", { name: title, exact: true })).toHaveCount(0);
+                await expect(sessionEntry(view, title)).toHaveCount(0);
                 await expect(save).toHaveCount(0);
             }
             expect(writes).toHaveLength(1);

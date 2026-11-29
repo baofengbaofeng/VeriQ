@@ -28,9 +28,12 @@ const stamp = join(root, "fingerprint");
 const build = join(root, "build");
 const release = join(root, "release");
 mkdirSync(root, { recursive: true });
-execFileSync("pnpm", ["--filter", "@veriq/runtime", "build:launcher"], {
-    stdio: "inherit",
-});
+// Linux 领取依赖原生 guardian；其他宿主由各自原生入口准备，编辑器候选不能调用明确拒绝当前平台的构建脚本。
+if (process.platform === "linux") {
+    execFileSync("pnpm", ["--filter", "@veriq/runtime", "build:launcher"], {
+        stdio: "inherit",
+    });
+}
 if (existsSync(stamp) && readFileSync(stamp, "utf8") === fingerprint && existsSync(join(release, "inventory.json")))
     process.exit(0);
 // 用空输入触发预期编译失败，仅收集引擎归档与清单。编辑器用例走正式草稿验证流程，验证通过才发布。

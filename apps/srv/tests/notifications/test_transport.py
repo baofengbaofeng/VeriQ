@@ -48,7 +48,9 @@ async def _notification_nodes(tmp_path):
     """测试专用数据库在重建前必须符合库名和表名双重约束，随后迁移到当前版本并初始化一次控制面安装记录。"""
     dsn = os.environ.get("VERIQ_NOTIFICATION_TEST_MYSQL")
     if not dsn:
-        environment = Path(".superpowers/sdd/veriq-1/test-env.json")
+        environment = Path(
+            os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
+        )
         dsn = json.loads(environment.read_text(encoding="utf-8"))["mysql_dsn"]
     assert make_url(dsn).database == "veriq_test"
     settings = Settings(

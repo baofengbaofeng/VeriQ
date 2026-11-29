@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { api } from "../src/api";
 import { AgentWorkspaceView } from "../src/features/agent/AgentWorkspaceView";
+import { AgentModelControls } from "../src/features/agent/ModelSettings";
 import { CloudAgentAdapter } from "../src/features/agent/adapters";
 import { CloudAiAdapter } from "../src/features/ai/adapters";
 import { CloudReportAdapter } from "../src/features/reports/adapters";
@@ -25,9 +26,16 @@ async function mount() {
         <StrictMode>
             <QueryClientProvider client={cache}>
                 <AppLocaleProvider>
+                    <AgentModelControls
+                        workspace={workspace}
+                        owner={session.user.id}
+                        adapter={new CloudAgentAdapter(workspaceId)}
+                        providers={new CloudAiAdapter(workspaceId)}
+                    />
                     <AgentWorkspaceView
                         workspace={workspace}
                         owner={session.user.id}
+                        wide
                         adapter={new CloudAgentAdapter(workspaceId)}
                         providers={new CloudAiAdapter(workspaceId)}
                         reports={new CloudReportAdapter(workspaceId)}
