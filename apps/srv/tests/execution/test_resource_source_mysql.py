@@ -66,7 +66,11 @@ async def test_published_source_exact_bytes_integrity_scope_and_current_membersh
     _, stderr = await process.communicate()
     assert process.returncode == 0, stderr.decode()
     release = Path(".superpowers/cache/t11/release").resolve()
-    env = json.loads(Path(".superpowers/sdd/veriq-1/test-env.json").read_text())
+    env = json.loads(
+        Path(
+            os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
+        ).read_text()
+    )
     approved = Path(env["approved_engine_inventory_path"])
     previous = approved.read_bytes() if approved.exists() else None
     try:
@@ -685,7 +689,11 @@ async def test_legacy_published_dataset_revalidation_uses_frozen_original(
     _, stderr = await process.communicate()
     assert process.returncode == 0, stderr.decode()
     release = Path(".superpowers/cache/t11/release").resolve()
-    config = json.loads(Path(".superpowers/sdd/veriq-1/test-env.json").read_text())
+    config = json.loads(
+        Path(
+            os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
+        ).read_text()
+    )
     approved = Path(config["approved_engine_inventory_path"])
     previous = approved.read_bytes() if approved.exists() else None
     profile = Path(tempfile.mkdtemp(prefix="vq5-", dir="/tmp"))

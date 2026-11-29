@@ -141,7 +141,11 @@ async def test_disabled_and_exhausted_provider_do_not_affect_actual_run(site, tm
             preview, job = await queue(c, path)
             release = Path(".superpowers/cache/t11/release").resolve()
             assert (release / "inventory.json").is_file(), "Run prepare-editor-agent.mjs first"
-            conf = json.loads(Path(".superpowers/sdd/veriq-1/test-env.json").read_text())
+            conf = json.loads(
+                Path(
+                    os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
+                ).read_text()
+            )
             Path(conf["approved_engine_inventory_path"]).write_bytes(
                 (release / "inventory.json").read_bytes()
             )

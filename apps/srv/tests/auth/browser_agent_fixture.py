@@ -6,6 +6,7 @@
 
 import asyncio
 import json
+import os
 import sys
 from pathlib import Path
 from uuid import UUID
@@ -25,8 +26,12 @@ async def seed(workspace_id: str):
         sys.path.insert(0, str(tests / name))
     from test_trigger import plan_assets
 
-    origin = "http://127.0.0.1:5173"
-    env = json.loads(Path(".superpowers/sdd/veriq-1/test-env.json").read_text())
+    origin = f"http://127.0.0.1:{os.environ.get('VERIQ_TEST_WEB_PORT', '5173')}"
+    env = json.loads(
+        Path(
+            os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
+        ).read_text()
+    )
     assert make_url(env["mysql_dsn"]).database == "veriq_test"
     db = Database(
         Settings(

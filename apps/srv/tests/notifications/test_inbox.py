@@ -38,7 +38,7 @@ async def _inbox_store():
     """保留一份只属于专用集成测试的数据库连接，使用真实迁移兼顾已有安装与新表查询，每次测试通过新账号隔离历史数据。"""
     configured = os.environ.get("VERIQ_NOTIFICATION_TEST_DSN")
     if not configured:
-        path = Path(".superpowers/sdd/veriq-1/test-env.json")
+        path = Path(os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json"))
         configured = json.loads(path.read_text(encoding="utf-8"))["mysql_dsn"]
     assert make_url(configured).database in {"veriq_test", "veriq_notification_test"}
     settings = Settings(

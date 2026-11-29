@@ -321,10 +321,12 @@ async def test_production_cookie_and_database_shape(site, static_package, tmp_pa
         artifact_directory=str(artifacts),
     )
     server = HTTPServer(make_app(config, db))
-    server.listen(18891, "127.0.0.1")
+    test_sockets = bind_sockets(0, "127.0.0.1")
+    test_origin = f"http://127.0.0.1:{test_sockets[0].getsockname()[1]}"
+    server.add_sockets(test_sockets)
     try:
         async with httpx.AsyncClient(
-            base_url="http://127.0.0.1:18891", headers={"Origin": config.public_url}
+            base_url=test_origin, headers={"Origin": config.public_url}
         ) as other:
             state = await other.get("/api/v1/setup")
             assert "Secure" in state.headers["set-cookie"]

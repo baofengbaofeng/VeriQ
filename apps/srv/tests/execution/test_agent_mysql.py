@@ -154,7 +154,11 @@ async def server_compile_once(db, release: Path) -> None:
     from veriq_server.services.server_compilation import compile_next
     from veriq_server.settings import Settings
 
-    test_env = json.loads(Path(".superpowers/sdd/veriq-1/test-env.json").read_text())
+    test_env = json.loads(
+        Path(
+            os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
+        ).read_text()
+    )
     node = shutil.which("node")
     npm = shutil.which("npm")
     assert node and npm, "Node 24 and npm are required by the compiler test fixture"
@@ -344,7 +348,11 @@ async def test_server_compiler_completion_and_sanitized_failure_then_agent_execu
     _, stderr = await process.communicate()
     assert process.returncode == 0, stderr.decode()
     records = json.loads((output / "index.json").read_text())
-    config = json.loads(Path(".superpowers/sdd/veriq-1/test-env.json").read_text())
+    config = json.loads(
+        Path(
+            os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
+        ).read_text()
+    )
     Path(config["approved_engine_inventory_path"]).write_bytes(
         canonical_bytes(records["inventory"])
     )

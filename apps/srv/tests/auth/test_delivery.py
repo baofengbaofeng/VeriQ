@@ -10,6 +10,7 @@ import httpx
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 from tornado.httpserver import HTTPServer
+from tornado.netutil import bind_sockets
 
 from veriq_server.app import make_app
 from veriq_server.db import AuditLog, UserToken
@@ -63,9 +64,11 @@ async def test_local_smtp_delivery_and_private_failure(site, caplog):
 
     smtp_listener = await asyncio.start_server(smtp, "127.0.0.1", 0)
     smtp_port = smtp_listener.sockets[0].getsockname()[1]
+    test_sockets = bind_sockets(0, "127.0.0.1")
+    test_origin = f"http://127.0.0.1:{test_sockets[0].getsockname()[1]}"
     config = Settings(
         database_url=db.engine.url.render_as_string(hide_password=False),
-        public_url="http://127.0.0.1:18892",
+        public_url=test_origin,
         master_key="a" * 64,
         signing_key="b" * 64,
         environment="development",
@@ -77,7 +80,7 @@ async def test_local_smtp_delivery_and_private_failure(site, caplog):
     application = make_app(config, db)
     dispatcher = application.settings["reset_dispatcher"]
     server = HTTPServer(application)
-    server.listen(18892, "127.0.0.1")
+    server.add_sockets(test_sockets)
     try:
         async with httpx.AsyncClient(
             base_url=config.public_url, headers={"Origin": config.public_url}

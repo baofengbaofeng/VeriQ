@@ -45,7 +45,11 @@ async def test_real_agent_report_compiler_diagnostics_credentials_and_trust(site
     _, errors = await process.communicate()
     assert process.returncode == 0, errors.decode()
     release = Path(".superpowers/cache/t11/release").resolve()
-    config = json.loads(Path(".superpowers/sdd/veriq-1/test-env.json").read_text())
+    config = json.loads(
+        Path(
+            os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
+        ).read_text()
+    )
     approved = Path(config["approved_engine_inventory_path"])
     previous = approved.read_bytes() if approved.exists() else None
     profile = Path(tempfile.mkdtemp(prefix="vq12-", dir="/tmp"))
