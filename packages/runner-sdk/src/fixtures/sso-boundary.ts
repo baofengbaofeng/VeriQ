@@ -4,7 +4,7 @@
  */
 import { createHmac, randomBytes } from "node:crypto";
 import type { Page } from "@playwright/test";
-import { SsoLineage, type Admission, type Owner } from "./sso-lineage.js";
+import { identityTimeoutMs, SsoLineage, type Admission, type Owner } from "./sso-lineage.js";
 import { applySsoDocumentPolicy, hasExactPolicyOrigin, type SsoDocumentResponse } from "./sso-response-policy.js";
 
 /**
@@ -61,6 +61,7 @@ export async function guardSsoPage(
     let denying = false;
     let documentRedirects = 0;
     let identityTarget: string | undefined;
+    let identityDeadline = 0;
     let identitySent = false;
     const loginValues = new Set<string>();
     const embeddedLoginValues = new Set<string>();
@@ -512,6 +513,21 @@ export async function guardSsoPage(
     session.on("Network.requestWillBeSent", onNetwork);
     session.on("Network.loadingFinished", onTerminal);
     session.on("Network.loadingFailed", onLoadingFailed);
+
+    function canAuthorizeBusiness(): boolean {
+        return !failed && !denying && !awaitingResponse.size && !activeResponses.size && lineage.confirmed("identity");
+    }
+
+    function completeBusinessAuthorization() {
+        if (!canAuthorizeBusiness() || !releaseLineage(true)) {
+            markViolation();
+            throw new Error("SSO_ORIGIN_NOT_ALLOWED");
+        }
+        business = true;
+        loginValues.clear();
+        embeddedLoginValues.clear();
+    }
+
     await session.send("Network.enable");
     await session.send("Page.enable");
     await session.send("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request" }] });
@@ -559,25 +575,18 @@ export async function guardSsoPage(
             }
             lineage.prepareIdentityHandoffs();
             identityTarget = target;
+            identityDeadline = performance.now() + identityTimeoutMs;
         },
         /**
          * 身份成功后停用身份站点的出站权限，业务请求继续由同一边界检查但不再受登录方法限制。
          */
         authorizeBusiness() {
-            if (
-                failed ||
-                denying ||
-                awaitingResponse.size ||
-                activeResponses.size ||
-                !lineage.confirmed("identity") ||
-                !releaseLineage(true)
-            ) {
-                markViolation();
-                throw new Error("SSO_ORIGIN_NOT_ALLOWED");
-            }
-            business = true;
-            loginValues.clear();
-            embeddedLoginValues.clear();
+            const waiting = canAuthorizeBusiness() && lineage.waitForResources(identityDeadline - performance.now());
+            if (!waiting) return completeBusinessAuthorization();
+            return waiting.then(() => {
+                if (performance.now() >= identityDeadline) markViolation();
+                completeBusinessAuthorization();
+            });
         },
         /**
          * 认证失败或取消后立即关闭网络授权，直至调用方依现有租约与 Context 收尾流程关停浏览器。

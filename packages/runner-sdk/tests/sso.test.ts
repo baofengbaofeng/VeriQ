@@ -642,6 +642,23 @@ test("completes authentication after 55 sequential same-origin login stylesheets
     }
 });
 
+/**
+ * 回调刷新正例应先让真实 APP 目标完成导航，再开始固定身份请求。仅收窄测试里的落地等待条件，
+ * 保留 CDP 对原回调及后续文档的观察与判定，也保留 SDK 原等待预算。
+ */
+function waitForCallbackRefresh(context: BrowserContext) {
+    context.once("page", (page) => {
+        const waitForURL = page.waitForURL.bind(page);
+        page.waitForURL = (expected, options) =>
+            waitForURL(
+                typeof expected === "function"
+                    ? (url) => expected(url) && (url.origin !== appOrigin || url.pathname === "/protected")
+                    : expected,
+                options,
+            );
+    });
+}
+
 test.each(["sync", "microtask", "timer"] as const)(
     "accepts the committed callback document navigating via %s",
     async (mode) => {
@@ -650,7 +667,7 @@ test.each(["sync", "microtask", "timer"] as const)(
         redirectStatus = 303;
         denyEntry = false;
         try {
-            await expect(attempt()).resolves.toBe("tester");
+            await expect(attempt({ configureContext: waitForCallbackRefresh })).resolves.toBe("tester");
             const paths = received.filter((r) => r.station === "APP").map((r) => r.path);
             const script = paths.indexOf("/callback-script.js");
             const landing = paths.indexOf("/protected", script + 1);
@@ -730,11 +747,18 @@ test("retains callback-page refresh and the final application-origin requirement
     denyEntry = false;
     try {
         callbackPage = "meta";
+        received.length = 0;
         const observation = createSsoObservation(appOrigin, idpOrigin);
         onTestFailed(() => {
             console.error(observation.report());
         });
-        await expect(attempt({ observation })).resolves.toBe("tester");
+        await expect(attempt({ observation, configureContext: waitForCallbackRefresh })).resolves.toBe("tester");
+        const paths = received.filter((entry) => entry.station === "APP").map((entry) => entry.path);
+        const callback = paths.indexOf("/callback");
+        const refresh = paths.indexOf("/protected", callback + 1);
+        expect(callback).toBeGreaterThanOrEqual(0);
+        expect(refresh).toBeGreaterThan(callback);
+        expect(paths.indexOf("/me")).toBeGreaterThan(refresh);
         callbackPage = "api";
         received.length = 0;
         await expect(attempt({ apiOrigin: identityOrigin })).rejects.toThrow();

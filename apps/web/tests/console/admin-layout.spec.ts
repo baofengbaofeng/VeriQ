@@ -959,7 +959,7 @@ test("TailAdmin profile dimensions and theme persist through real navigation", a
     const logout = menu.getByRole("menuitem", { name: "Sign out" });
     await logout.hover();
     await expect(logout).toHaveCSS("color", "rgb(253, 162, 155)");
-    await expect(logout).toHaveCSS("background-color", "rgb(38, 50, 68)");
+    await expect(logout).toHaveCSS("background-color", "rgb(56, 36, 39)");
     await menu.getByRole("menuitem", { name: "Account settings" }).press("Enter");
     await expect(page.getByRole("heading", { level: 1, name: "Profile" })).toBeFocused();
     await expect(

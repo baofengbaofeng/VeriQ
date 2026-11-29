@@ -499,7 +499,7 @@ test("Workspace viewers can open the credential tab without loading identity sum
         await search.fill("absent provider");
         await expect(
             providers.getByRole("cell", {
-                name: "No providers configured. Add your own provider to generate drafts.",
+                name: "No matching providers.",
                 exact: true,
             }),
         ).toBeVisible();

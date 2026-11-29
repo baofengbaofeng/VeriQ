@@ -7,6 +7,7 @@ import { resolvePointer, type BrowserSsoAuthConfigV1, type FixtureIdentityV1, ty
 import { authorizedURL } from "../http.js";
 import type { LifecycleContext } from "../register-case.js";
 import { guardSsoPage } from "./sso-boundary.js";
+import { identityTimeoutMs } from "./sso-lineage.js";
 
 const authErrors = new Set([
     "CANCELLED",
@@ -186,14 +187,14 @@ export async function authenticateBrowserSso(
         boundary.prepareIdentity(identityUrl.href);
         const [verifiedDocument, response] = await Promise.all([
             boundary.observedDocument("identity"),
-            page.goto(identityUrl.href, { waitUntil: "domcontentloaded", timeout: 10000 }),
+            page.goto(identityUrl.href, { waitUntil: "domcontentloaded", timeout: identityTimeoutMs }),
         ]);
         if (!verifiedDocument || !response?.ok()) throw new Error("SSO_AUTHENTICATION_FAILED");
         const actual = resolvePointer((await response.json()) as JsonValue, config.identityPointer);
         if (!actual.present || typeof actual.value !== "string" || !identity.allowedIdentityIds?.includes(actual.value))
             throw new Error("IDENTITY_NOT_ALLOWED");
         // 回调携带的一次性参数不可重放；若回调本身就是页面，恢复到无需重传该参数的已授权业务入口。
-        boundary.authorizeBusiness();
+        await boundary.authorizeBusiness();
         const restore = handoff.pathname === config.callbackPath ? entry.href : handoff.href;
         const landing = await page.goto(restore, { waitUntil: "domcontentloaded", timeout: 10000 });
         if (!landing?.ok() || new URL(page.url()).origin !== app) throw new Error("SSO_AUTHENTICATION_FAILED");

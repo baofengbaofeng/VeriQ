@@ -1497,3 +1497,144 @@ test.each(["APP", "IDP"] as const)("never revives a frozen handoff after a %s fr
     ]);
     lineage.close();
 });
+
+/**
+ * 将两个独立协议事件留给用例排序。网络先到必须能找到当时已履约的来源，暂停后到仍需通过原匹配校验。
+ */
+async function identityResourceFixture(holdAcknowledgement = false) {
+    const f = await boundaryFixture(holdAcknowledgement);
+    const loading = { method: "GET", url: f.app + "/favicon.ico" };
+    function network(requestId = "resource", overrides: Record<string, unknown> = {}) {
+        f.session.emit("Network.requestWillBeSent", {
+            requestId,
+            timestamp: 21,
+            frameId: "main",
+            type: "Other",
+            documentURL: f.app + "/me",
+            loaderId: "identity-loader",
+            request: loading,
+            ...overrides,
+        });
+    }
+    function pause(overrides: Record<string, unknown> = {}) {
+        f.session.emit("Fetch.requestPaused", {
+            networkId: "resource",
+            requestId: "script",
+            resourceType: "Other",
+            frameId: "main",
+            request: loading,
+            ...overrides,
+        });
+    }
+    return { ...f, network, pause };
+}
+
+async function completeLanding(f: Awaited<ReturnType<typeof identityResourceFixture>>) {
+    f.fulfilled.resolve();
+    f.session.emit("Page.frameNavigated", { frame: { id: "main", loaderId: "new", url: f.app + "/callback" } });
+    await expect(f.guard.observedDocument("landing")).resolves.toBe(true);
+}
+
+test("waits for the proven identity resource Fetch without waiting for its continue acknowledgement", async () => {
+    const f = await identityResourceFixture(true);
+    try {
+        await completeLanding(f);
+        await f.verifyIdentity();
+        f.network();
+        const authorization = Promise.resolve().then(() => f.guard.authorizeBusiness());
+        await Promise.resolve();
+        expect(f.decisions()).toEqual([]);
+        f.pause();
+        await expect(authorization).resolves.toBeUndefined();
+        expect(f.decisions()).toEqual(["Fetch.continueRequest"]);
+        expect(f.denied).not.toHaveBeenCalled();
+    } finally {
+        f.scriptAck.resolve();
+        f.guard.stop();
+    }
+});
+
+test.each(["loader", "owner", "paused", "target", "method", "redirect", "document", "before-fulfillment"] as const)(
+    "does not wait for an identity or landing resource without proven scope (%s)",
+    async (missing) => {
+        const f = await identityResourceFixture();
+        try {
+            if (missing === "before-fulfillment") f.network("resource", { loaderId: "new", documentURL: f.app });
+            await completeLanding(f);
+            await f.verifyIdentity();
+            const variants: Record<string, Record<string, unknown>> = {
+                loader: { loaderId: "unrelated-loader" },
+                owner: { documentURL: f.idp + "/me" },
+                target: { request: { method: "GET", url: "https://unapproved.example/favicon.ico" } },
+                method: { request: { method: "POST", url: f.app + "/favicon.ico" } },
+                redirect: { redirectResponse: {} },
+                document: { type: "Document" },
+            };
+            if (missing === "paused") f.pause();
+            else if (missing !== "before-fulfillment") f.network("resource", variants[missing]);
+            expect(() => f.guard.authorizeBusiness()).toThrow("SSO_ORIGIN_NOT_ALLOWED");
+            expect(f.decisions()).not.toContain("Fetch.continueRequest");
+        } finally {
+            f.guard.stop();
+        }
+    },
+);
+
+test.each(["mismatched-fetch", "new-proven-resource", "new-document", "stop", "deadline"] as const)(
+    "fails closed without extending the authorized snapshot when %s",
+    async (mode) => {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+        const f = await identityResourceFixture();
+        try {
+            await completeLanding(f);
+            await f.verifyIdentity();
+            // 推进已开始的身份阶段，只为待配对资源保留原绝对截止时间的最后一百毫秒。
+            await vi.advanceTimersByTimeAsync(9900);
+            f.network();
+            const authorization = Promise.resolve().then(() => f.guard.authorizeBusiness());
+            const denied = expect(authorization).rejects.toThrow("SSO_ORIGIN_NOT_ALLOWED");
+            await Promise.resolve();
+            if (mode === "mismatched-fetch") f.pause({ request: { method: "HEAD", url: f.app + "/favicon.ico" } });
+            if (mode === "new-proven-resource") {
+                f.network("not-in-snapshot");
+                f.pause();
+            }
+            if (mode === "new-document") f.network("not-in-snapshot", { type: "Document" });
+            if (mode === "stop") f.guard.stop();
+            if (mode === "deadline") {
+                await vi.advanceTimersByTimeAsync(99);
+                expect(f.denied).not.toHaveBeenCalled();
+                await vi.advanceTimersByTimeAsync(1);
+            }
+            await denied;
+            expect(f.decisions()).toEqual(
+                mode === "new-proven-resource"
+                    ? ["Fetch.continueRequest"]
+                    : mode === "mismatched-fetch"
+                      ? ["Fetch.failRequest"]
+                      : [],
+            );
+            expect(vi.getTimerCount()).toBe(0);
+        } finally {
+            f.guard.stop();
+            vi.useRealTimers();
+        }
+    },
+);
+
+test("rejects a post-snapshot document aborted before its Fetch event", async () => {
+    const { session, guard, commands } = await pendingIdentityHandoff(false);
+    try {
+        session.emit("Network.loadingFailed", {
+            requestId: "closing-net",
+            timestamp: 21,
+            type: "Document",
+            canceled: true,
+            errorText: "net::ERR_ABORTED",
+        });
+        await expect(guard.violation).rejects.toThrow("SSO_ORIGIN_NOT_ALLOWED");
+        expect(commands.filter(({ id }) => id === "closing-fetch")).toEqual([]);
+    } finally {
+        guard.stop();
+    }
+});

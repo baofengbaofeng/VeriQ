@@ -1487,94 +1487,159 @@ for (const status of ["ACTIVE", "DISABLED"] as const) {
 /**
  * 已提交成功的旧模型设置回执迟到时，以独立的实际读取拒绝为准，不能重新发布已撤下的私密界面。
  */
-test("R15 ignores a successful settings save delivered after a real read denial", async ({ page, browser }) => {
-    const member = await browser.newContext({ baseURL: memberOrigin });
-    const stored = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
-    const writeEnded = Promise.withResolvers<void>();
-    let cancelled = false;
-    try {
-        const { scope, workspace, membership } = await agentMember(page, member, "r15-settings-late-save", "ADMIN");
-        const view = await member.newPage();
-        const settingsPath = `${workspace}/agent/settings`;
-        await view.exposeFunction("recordSettingsWriteAbort", () => {
-            cancelled = true;
-        });
-        await view.addInitScript((path) => {
-            const observeAbort = (window as Window & { recordSettingsWriteAbort: () => void }).recordSettingsWriteAbort;
-            const fetch = window.fetch.bind(window);
-            window.fetch = (input, options) => {
-                if (typeof input !== "string" || !input.endsWith(path) || options?.method !== "PUT") {
-                    return fetch(input, options);
-                }
-                options.signal?.addEventListener("abort", observeAbort, { once: true });
-                // 网络仍能交付已提交的应答，应用须丢弃已失效代次的结果。
-                return fetch(input, { ...options, signal: undefined });
-            };
-        }, settingsPath);
-        await view.goto(`/tests/agent-strict-fixture.html?workspaceId=${scope.workspaceId}`);
-        const title = "Conversation before revoking settings";
-        await newAgentSession(view, title);
-        const reply = "Private reply before the delayed settings write.";
-        output = { reply };
-        await view.getByRole("textbox", { name: "Message", exact: true }).fill("Read before changing the model");
-        await view.getByRole("button", { name: "Send", exact: true }).click();
-        await expect(view.getByText(reply, { exact: true })).toBeVisible();
-        await view.getByRole("button", { name: "Model settings", exact: true }).click();
-        const settings = view.getByRole("dialog", { name: "Model settings", exact: true });
-        const provider = settings.getByRole("combobox", { name: "Workspace default provider", exact: true });
-        await provider.click();
-        await view.getByRole("option", { name: "No default provider", exact: true }).click();
-        const save = settings.getByRole("button", { name: "Save model settings", exact: true });
-        await view.route(
-            (url) => url.pathname === settingsPath,
-            async (route) => {
-                if (route.request().method() !== "PUT") return route.continue();
-                try {
-                    const response = await route.fetch();
-                    expect(response.status()).toBe(200);
-                    expect((await response.json()).data.providerStatus).toBe("UNCONFIGURED");
-                    stored.resolve();
-                    await release.promise;
-                    await route.fulfill({ response });
-                } finally {
-                    writeEnded.resolve();
-                }
-            },
-        );
-        await save.click();
-        await stored.promise;
-        await membership("ADMIN", "DISABLED");
-        const denied = view.waitForResponse(
-            (response) => new URL(response.url()).pathname === settingsPath && response.request().method() === "GET",
-        );
-        // React Query 使用当前页面可见性事件重新读取；保留同一挂载和原在途保存。
-        await view.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
-        const denial = await denied;
-        expect(denial.status()).toBe(403);
-        expect((await denial.json()).code).toBe("WORKSPACE_FORBIDDEN");
-        await expect(settings).toBeHidden();
-        await expect(view.getByRole("button", { name: "Model settings", exact: true })).toBeDisabled();
-        await expect(view.getByRole("alert")).toHaveText("WORKSPACE_FORBIDDEN");
-        await expect(view.getByText(reply, { exact: true })).toHaveCount(0);
-        await expect(sessionEntry(view, title)).toHaveCount(0);
-        await expect(save).toHaveCount(0);
+for (const read of ["settings", "sessions"] as const) {
+    const name =
+        read === "settings"
+            ? "R15 ignores a successful settings save delivered after a real read denial"
+            : "R15 session read denial also revokes an in-flight model settings form";
+    test(name, async ({ page, browser }) => {
+        const member = await browser.newContext({ baseURL: memberOrigin });
+        const settingsReadStarted = Promise.withResolvers<void>();
+        const releaseSettingsRead = Promise.withResolvers<void>();
+        const stored = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const writeEnded = Promise.withResolvers<void>();
+        let cancelled = false;
+        try {
+            const key = read === "settings" ? "r15-settings-late-save" : "r15-settings-late-save-sessions";
+            const { scope, workspace, membership } = await agentMember(page, member, key, "ADMIN");
+            const view = await member.newPage();
+            const settingsPath = `${workspace}/agent/settings`;
+            const sessionsPath = `${workspace}/agent/sessions`;
+            await view.exposeFunction("recordSettingsWriteAbort", () => {
+                cancelled = true;
+            });
+            await view.addInitScript((path) => {
+                const observeAbort = (window as Window & { recordSettingsWriteAbort: () => void })
+                    .recordSettingsWriteAbort;
+                const fetch = window.fetch.bind(window);
+                window.fetch = (input, options) => {
+                    if (typeof input !== "string" || !input.endsWith(path) || options?.method !== "PUT") {
+                        return fetch(input, options);
+                    }
+                    options.signal?.addEventListener("abort", observeAbort, { once: true });
+                    // 网络仍能交付已提交的应答，应用须丢弃已失效代次的结果。
+                    return fetch(input, { ...options, signal: undefined });
+                };
+            }, settingsPath);
+            await view.goto(`/tests/agent-strict-fixture.html?workspaceId=${scope.workspaceId}`);
+            await view.bringToFront();
+            const title = "Conversation before revoking settings";
+            await newAgentSession(view, title);
+            const reply = "Private reply before the delayed settings write.";
+            output = { reply };
+            await view.getByRole("textbox", { name: "Message", exact: true }).fill("Read before changing the model");
+            await view.getByRole("button", { name: "Send", exact: true }).click();
+            await expect(view.getByText(reply, { exact: true })).toBeVisible();
+            const modelState = view.getByText("Inherits workspace default", { exact: true });
+            await expect(modelState).toBeVisible();
+            await view.getByRole("button", { name: "Model settings", exact: true }).click();
+            const settings = view.getByRole("dialog", { name: "Model settings", exact: true });
+            const provider = settings.getByRole("combobox", { name: "Workspace default provider", exact: true });
+            await provider.click();
+            await view.getByRole("option", { name: "No default provider", exact: true }).click();
+            const save = settings.getByRole("button", { name: "Save model settings", exact: true });
+            if (read === "sessions") {
+                await view.route(
+                    (url) => url.pathname.startsWith(`${workspace}/agent/`) && url.pathname !== settingsPath,
+                    async (route) => {
+                        if (route.request().method() === "GET") {
+                            const isSessions = new URL(route.request().url()).pathname === sessionsPath;
+                            await (isSessions ? settingsReadStarted.promise : releaseSettingsRead.promise);
+                        }
+                        await route.continue();
+                    },
+                );
+            }
+            await view.route(
+                (url) => url.pathname === settingsPath,
+                async (route) => {
+                    if (route.request().method() !== "PUT") {
+                        if (read === "sessions") {
+                            settingsReadStarted.resolve();
+                            await releaseSettingsRead.promise;
+                        }
+                        return route.continue();
+                    }
+                    try {
+                        const response = await route.fetch();
+                        expect(response.status()).toBe(200);
+                        expect((await response.json()).data.providerStatus).toBe("UNCONFIGURED");
+                        stored.resolve();
+                        await release.promise;
+                        await route.fulfill({ response });
+                    } finally {
+                        writeEnded.resolve();
+                    }
+                },
+            );
+            await save.click();
+            await stored.promise;
+            await membership("ADMIN", "DISABLED");
+            const denialPath = read === "settings" ? settingsPath : sessionsPath;
+            const denied = view.waitForResponse(
+                (response) => new URL(response.url()).pathname === denialPath && response.request().method() === "GET",
+            );
+            const triggerRead =
+                read === "settings"
+                    ? view.evaluate(() =>
+                          (window as Window & { refetchAgentSettings: () => Promise<void> }).refetchAgentSettings(),
+                      )
+                    : view.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+            const [denial] = await Promise.all([denied, triggerRead]);
+            expect(denial.status()).toBe(403);
+            expect((await denial.json()).code).toBe("WORKSPACE_FORBIDDEN");
+            await expect(settings).toBeHidden();
+            await expect(modelState).toHaveCount(0);
+            await expect(view.getByRole("button", { name: "Model settings", exact: true })).toBeDisabled();
+            await expect(view.getByRole("alert")).toHaveText("WORKSPACE_FORBIDDEN");
+            await expect(view.getByText(reply, { exact: true })).toHaveCount(0);
+            await expect(sessionEntry(view, title)).toHaveCount(0);
+            await expect(save).toHaveCount(0);
+            await expect.poll(() => cancelled).toBe(true);
+            if (read === "sessions") {
+                // 目录拒绝返回时，设置读取还在门闩后面。设置与表单不能等自身拒绝才撤下。
+                releaseSettingsRead.resolve();
+            }
 
-        const delivered = view.waitForResponse(
-            (response) => new URL(response.url()).pathname === settingsPath && response.request().method() === "PUT",
-        );
-        release.resolve();
-        await writeEnded.promise;
-        expect((await delivered).status()).toBe(200);
-        await expect.poll(() => cancelled).toBe(true);
-        await expect(settings).toBeHidden();
-        await expect(view.getByRole("button", { name: "Model settings", exact: true })).toBeDisabled();
-        await expect(view.getByRole("alert")).toHaveText("WORKSPACE_FORBIDDEN");
-        await expect(view.getByRole("dialog", { name: "Operation succeeded", exact: true })).toHaveCount(0);
-        await expect(view.getByText(reply, { exact: true })).toHaveCount(0);
-        await expect(save).toHaveCount(0);
-    } finally {
-        release.resolve();
-        await member.close();
-    }
-});
+            const delivered = view.waitForResponse(
+                (response) =>
+                    new URL(response.url()).pathname === settingsPath && response.request().method() === "PUT",
+            );
+            release.resolve();
+            await writeEnded.promise;
+            expect((await delivered).status()).toBe(200);
+            await expect.poll(() => cancelled).toBe(true);
+            await expect(settings).toBeHidden();
+            await expect(modelState).toHaveCount(0);
+            await expect(view.getByRole("button", { name: "Model settings", exact: true })).toBeDisabled();
+            await expect(view.getByRole("alert")).toHaveText("WORKSPACE_FORBIDDEN");
+            await expect(view.getByRole("dialog", { name: "Operation succeeded", exact: true })).toHaveCount(0);
+            await expect(view.getByText(reply, { exact: true })).toHaveCount(0);
+            await expect(save).toHaveCount(0);
+
+            await membership("ADMIN", "ACTIVE");
+            const restored = view.waitForResponse(
+                (response) =>
+                    new URL(response.url()).pathname === settingsPath && response.request().method() === "GET",
+            );
+            await view.getByRole("button", { name: "Retry", exact: true }).click();
+            const freshSettings = await restored;
+            expect(freshSettings.status()).toBe(200);
+            expect((await freshSettings.json()).data.providerStatus).toBe("UNCONFIGURED");
+            const modelControl = view.getByRole("button", { name: "Model settings", exact: true });
+            await expect(modelControl).toBeEnabled();
+            await expect(modelState).toBeVisible();
+            await selectAgentSession(view, title);
+            await expect(view.getByText(reply, { exact: true })).toBeVisible();
+            await modelControl.click();
+            await expect(provider.getByText("No default provider", { exact: true })).toBeVisible();
+            await expect(save).toBeDisabled();
+        } finally {
+            settingsReadStarted.resolve();
+            releaseSettingsRead.resolve();
+            release.resolve();
+            await member.close();
+        }
+    });
+}

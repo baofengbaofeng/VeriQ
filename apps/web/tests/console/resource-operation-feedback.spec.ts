@@ -703,7 +703,7 @@ test("provider save and Agent model settings show completed write results", asyn
     await expect(filter).toBeFocused();
     await expect(
         panel.getByRole("cell", {
-            name: "No providers configured. Add your own provider to generate drafts.",
+            name: "No matching providers.",
             exact: true,
         }),
     ).toBeVisible();

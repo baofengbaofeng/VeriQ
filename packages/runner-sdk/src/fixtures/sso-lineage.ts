@@ -29,6 +29,7 @@ interface Pair {
     superseded?: boolean;
     network?: NetworkHop;
     source?: { valid: boolean; fulfilled: boolean };
+    fulfilledSourceAtNetwork?: true;
     terminalAt?: number;
     paused?: PausedHop;
     timer: ReturnType<typeof setTimeout>;
@@ -43,6 +44,7 @@ interface Document {
 }
 
 const waitMs = 15000;
+export const identityTimeoutMs = 10000;
 const validId = (id: unknown): id is string => typeof id === "string" && id.length > 0 && id.length <= 256;
 
 /**
@@ -62,6 +64,7 @@ export class SsoLineage {
     private identityPreparing = false;
     private active = true;
     private commitListener?: { kind: "landing" | "identity"; finish: (ok: boolean) => void };
+    private resourceWait?: { pairs: Set<Pair>; timer: ReturnType<typeof setTimeout>; finish: () => void };
 
     constructor(
         private readonly decide: (
@@ -127,9 +130,13 @@ export class SsoLineage {
             const source = [...this.documents.values()].find(
                 (doc) => doc.loader === hop.loader && doc.owner === hop.owner,
             );
-            if (source) pair.source = source.grant;
+            if (source) {
+                pair.source = source.grant;
+                if (source.grant.valid && source.grant.fulfilled) pair.fulfilledSourceAtNetwork = true;
+            }
             pair.network = { ...hop, loader: "" };
         }
+        if (this.resourceWait && !this.approvedResourceSource(pair)) return this.violation();
         this.match(key, pair);
     }
 
@@ -202,7 +209,10 @@ export class SsoLineage {
         this.pairs.delete(key);
         if (paused.type !== "Document") {
             if (!allowed) return this.decide(paused.id, false, false);
-            return this.continueResource(paused.id, paused.admission);
+            this.continueResource(paused.id, paused.admission);
+            const waiting = this.resourceWait;
+            if (waiting?.pairs.delete(pair) && !waiting.pairs.size) this.finishResourceWait();
+            return;
         }
         const documentKind =
             paused.admission === "handoff"
@@ -236,6 +246,42 @@ export class SsoLineage {
                 });
         }
         this.decide(paused.id, allowed, paused.type === "Document", paused.admission, paused.responseTag);
+    }
+
+    private approvedResourceSource(pair: Pair): boolean {
+        const hop = pair.network;
+        return (
+            !!hop &&
+            hop.type !== "Document" &&
+            !hop.redirected &&
+            (hop.method === "GET" || hop.method === "HEAD") &&
+            (hop.target === "APP" || hop.target === "API") &&
+            (hop.owner === "APP" || hop.owner === "API") &&
+            !!pair.fulfilledSourceAtNetwork &&
+            !!pair.source?.valid &&
+            pair.source.fulfilled
+        );
+    }
+
+    /**
+     * 只等待已经由履约文档证明来源而尚未收到 Fetch 的资源。冻结现有记录，不重建配对计时器，
+     * 收到真实配对后重新执行原业务授权检查，等待期间新增请求不扩展本次集合。
+     */
+    waitForResources(remaining: number): Promise<void> | undefined {
+        if (!this.active || !this.pairs.size || this.resourceWait || remaining <= 0) return;
+        const pairs = [...this.pairs.values()];
+        if (pairs.some((pair) => pair.paused || !this.approvedResourceSource(pair))) return;
+        return new Promise((finish) => {
+            this.resourceWait = { pairs: new Set(pairs), timer: setTimeout(this.violation, remaining), finish };
+        });
+    }
+
+    private finishResourceWait() {
+        const waiting = this.resourceWait;
+        if (!waiting) return;
+        delete this.resourceWait;
+        clearTimeout(waiting.timer);
+        waiting.finish();
     }
 
     terminal(key: string, time?: number) {
@@ -439,7 +485,10 @@ export class SsoLineage {
         if (!this.active || this.commitListener) return false;
         if (this.confirmed(kind)) return true;
         return new Promise((resolve) => {
-            const timer = setTimeout(() => this.commitListener?.finish(false), kind === "landing" ? waitMs : 10000);
+            const timer = setTimeout(
+                () => this.commitListener?.finish(false),
+                kind === "landing" ? waitMs : identityTimeoutMs,
+            );
             this.commitListener = {
                 kind,
                 finish: (ok) => {
@@ -458,6 +507,7 @@ export class SsoLineage {
     close(preserveInFlight = false): boolean {
         this.active = false;
         this.commitListener?.finish(false);
+        this.finishResourceWait();
         const empty = this.pairs.size === 0;
         const abandoned = [...this.pairs.values()];
         this.pairs.clear();

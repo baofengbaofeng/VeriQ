@@ -21,6 +21,11 @@ import { useOperationFeedback } from "../../operation-feedback";
 import { Conversation } from "./Conversation";
 import { useRequestLifetime } from "../../request-lifetime";
 import { useAgentSettings } from "./ModelSettings";
+import {
+    useAgentWorkspaceReadAccess,
+    type AgentWorkspaceRead,
+    type AgentWorkspaceReadAccess,
+} from "./workspace-read-access";
 import type { ReportNavigation } from "./RunCard";
 import "./agent.css";
 import type { AgentNotificationTarget } from "../notifications/model";
@@ -44,7 +49,12 @@ export function AgentWorkspaceView(props: WorkspaceProps) {
 
 function WorkspaceMount({ parentSignal, ...props }: WorkspaceProps) {
     const signal = useRequestLifetime(parentSignal)?.signal;
-    return signal ? <WorkspaceReadBoundary {...props} signal={signal} /> : <p role="status">{tx("Loading VeriQ…")}</p>;
+    const { access, read } = useAgentWorkspaceReadAccess(props.workspace.id, props.owner, parentSignal);
+    return signal ? (
+        <WorkspaceReadBoundary {...props} signal={signal} access={access} read={read} />
+    ) : (
+        <p role="status">{tx("Loading VeriQ…")}</p>
+    );
 }
 
 /**
@@ -85,50 +95,48 @@ interface SelectedSession {
 }
 
 // 工作区级拒绝收拢当前对话视图及其全部子请求，除非显式重试取得新列表，否则不创建新的有效代次。
-function WorkspaceReadBoundary({ signal: parent, ...props }: WorkspaceScope) {
-    const cache = useQueryClient();
-    const { adapter, owner, workspace } = props;
-    const key = useMemo(() => ["workspace", workspace.id, "agent", owner], [workspace.id, owner]);
-    const [controller, setController] = useState(() => new AbortController());
-    const signal = useMemo(() => AbortSignal.any([parent, controller.signal]), [parent, controller]);
-    const [denied, setDenied] = useState<unknown>();
-    const [retryError, setRetryError] = useState<unknown>();
+function WorkspaceReadBoundary({
+    signal: parent,
+    access,
+    read,
+    ...props
+}: WorkspaceScope & { access: AgentWorkspaceReadAccess; read: AgentWorkspaceRead }) {
+    const { adapter } = props;
+    const signal = useMemo(
+        () => (read.status === "allowed" ? AbortSignal.any([parent, read.controller.signal]) : parent),
+        [parent, read],
+    );
+    const [retryError, setRetryError] = useState<{ read: AgentWorkspaceRead; error: unknown }>();
     const [retrying, setRetrying] = useState(false);
     const recovery = useRef(false);
 
     const onWorkspaceReadDenied = useCallback(
         (failure: unknown) => {
-            if (signal.aborted || !agentWorkspaceReadDenied(failure)) {
-                return;
-            }
-            // 先同步终止拥有旧内容的所有操作，再丢弃该身份在此空间的缓存，阻止迟到的结果再次填充。
-            controller.abort();
-            cache.removeQueries({ queryKey: key });
-            setDenied(failure);
+            if (!signal.aborted) access.deny(read, failure);
         },
-        [cache, controller, key, signal],
+        [access, read, signal],
     );
 
     async function retry() {
-        if (recovery.current || parent.aborted) {
-            return;
-        }
+        if (read.status !== "denied" || access.getState() !== read || recovery.current || parent.aborted) return;
         recovery.current = true;
         setRetrying(true);
         setRetryError(undefined);
-        const next = new AbortController();
-        const attempt = AbortSignal.any([parent, next.signal]);
+        const controller = new AbortController();
+        const attempt = AbortSignal.any([parent, controller.signal]);
+        const unsubscribe = access.subscribe(() => {
+            if (access.getState() !== read) controller.abort();
+        });
         try {
             await adapter.sessions(false, undefined, attempt);
             attempt.throwIfAborted();
-
-            setController(next);
-            setDenied(undefined);
+            access.restore(read);
         } catch (failure) {
-            if (!attempt.aborted) {
-                setRetryError(failure);
+            if (!attempt.aborted && access.getState() === read) {
+                setRetryError({ read, error: failure });
             }
         } finally {
+            unsubscribe();
             recovery.current = false;
             if (!parent.aborted) {
                 setRetrying(false);
@@ -136,10 +144,13 @@ function WorkspaceReadBoundary({ signal: parent, ...props }: WorkspaceScope) {
         }
     }
 
-    if (denied) {
+    if (read.status === "denied") {
         return (
             <div className="vq-agent">
-                <AgentError error={retryError ?? denied} retry={retrying ? undefined : () => void retry()} />
+                <AgentError
+                    error={retryError?.read === read ? retryError.error : read.error}
+                    retry={retrying ? undefined : () => void retry()}
+                />
                 {retrying && <p role="status">{tx("Loading VeriQ…")}</p>}
             </div>
         );

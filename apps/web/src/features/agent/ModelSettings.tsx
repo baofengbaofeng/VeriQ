@@ -3,7 +3,7 @@ import { useCollectionPage, useSelectedOptions, CollectionControls } from "../..
  * 工作区对话的模型设置由服务端解析。顶栏按钮与生效状态由 AgentModelControls 持有，只读详情与编辑表单以弹窗呈现，
  * 避免占用对话首屏；保存与读取仍共用同一份设置缓存。
  */
-import { useId, useLayoutEffect, useState, type FormEvent } from "react";
+import { useCallback, useId, useLayoutEffect, useMemo, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import * as Dialog from "@radix-ui/react-dialog";
 import { tx } from "../../locale";
@@ -15,6 +15,11 @@ import { agentErrorCode, agentWorkspaceReadDenied, type AgentSchemas, type Cloud
 import { AgentError, agentOperationError, agentProblem } from "./feedback";
 import { useOperationFeedback } from "../../operation-feedback";
 import { useRequestLifetime } from "../../request-lifetime";
+import {
+    useAgentWorkspaceReadAccess,
+    type AgentWorkspaceRead,
+    type AgentWorkspaceReadAccess,
+} from "./workspace-read-access";
 
 type Settings = AgentSchemas["AgentSettingsWrite"];
 type SettingsDTO = AgentSchemas["AgentSettingsDTO"];
@@ -30,7 +35,7 @@ export function useAgentSettings(
     owner: string,
     adapter: CloudAgentAdapter,
     signal: AbortSignal,
-    onWorkspaceReadDenied?: (error: unknown) => void,
+    onWorkspaceReadDenied: (error: unknown) => void,
 ) {
     const key = ["workspace", workspace.id, "agent", owner, "settings"];
     const settings = useQuery({
@@ -48,7 +53,7 @@ export function useAgentSettings(
      */
     useLayoutEffect(() => {
         if (!signal.aborted && settings.isFetchedAfterMount && agentWorkspaceReadDenied(settings.error))
-            onWorkspaceReadDenied?.(settings.error);
+            onWorkspaceReadDenied(settings.error);
     }, [settings.error, settings.isFetchedAfterMount, signal, onWorkspaceReadDenied]);
     return { key, settings };
 }
@@ -253,16 +258,21 @@ export function AgentModelControls({
     signal?: AbortSignal;
 }) {
     const signal = useRequestLifetime(parentSignal)?.signal;
-    return signal ? (
+    const { access, read } = useAgentWorkspaceReadAccess(workspace.id, owner, parentSignal);
+    if (!signal) return null;
+    if (read.status === "denied") return <ModelSettingsTrigger disabled />;
+    return (
         <AgentModelControlsView
             key={JSON.stringify([owner, workspace.id])}
             workspace={workspace}
             owner={owner}
             adapter={adapter}
             providers={providers}
-            signal={signal}
+            parentSignal={signal}
+            access={access}
+            read={read}
         />
-    ) : null;
+    );
 }
 
 function AgentModelControlsView({
@@ -270,15 +280,26 @@ function AgentModelControlsView({
     owner,
     adapter,
     providers,
-    signal,
+    parentSignal,
+    access,
+    read,
 }: {
     workspace: Workspace;
     owner: string;
     adapter: CloudAgentAdapter;
     providers: Pick<AiAdapter, "providers" | "provider">;
-    signal: AbortSignal;
+    parentSignal: AbortSignal;
+    access: AgentWorkspaceReadAccess;
+    read: Extract<AgentWorkspaceRead, { status: "allowed" }>;
 }) {
-    const { key: settingsKey, settings } = useAgentSettings(workspace, owner, adapter, signal);
+    const signal = useMemo(() => AbortSignal.any([parentSignal, read.controller.signal]), [parentSignal, read]);
+    const onWorkspaceReadDenied = useCallback(
+        (failure: unknown) => {
+            if (!signal.aborted) access.deny(read, failure);
+        },
+        [access, read, signal],
+    );
+    const { key: settingsKey, settings } = useAgentSettings(workspace, owner, adapter, signal, onWorkspaceReadDenied);
     const [open, setOpen] = useState(false);
     const readDenied = agentWorkspaceReadDenied(settings.error);
     const current = readDenied ? undefined : settings.data;
@@ -288,18 +309,7 @@ function AgentModelControlsView({
     }, [readDenied]);
     return (
         <>
-            <button
-                type="button"
-                className="vq-sheet-size-toggle"
-                aria-label={tx("Model settings")}
-                title={tx("Model settings")}
-                disabled={readDenied}
-                onClick={() => setOpen(true)}
-            >
-                <svg aria-hidden="true" width="16" height="16">
-                    <use href={`${icons}#settings`} />
-                </svg>
-            </button>
+            <ModelSettingsTrigger disabled={readDenied} onClick={() => setOpen(true)} />
             {current && (
                 <span className="vq-agent-model-state">
                     <strong className="vq-agent-status" data-status={current.providerStatus}>
@@ -341,5 +351,25 @@ function AgentModelControlsView({
                 </Dialog.Portal>
             </Dialog.Root>
         </>
+    );
+}
+
+/**
+ * 顶栏维持同一个设置入口；读取拒绝后不再挂载状态和设置表单。
+ */
+function ModelSettingsTrigger({ disabled, onClick }: { disabled: boolean; onClick?: () => void }) {
+    return (
+        <button
+            type="button"
+            className="vq-sheet-size-toggle"
+            aria-label={tx("Model settings")}
+            title={tx("Model settings")}
+            disabled={disabled}
+            onClick={onClick}
+        >
+            <svg aria-hidden="true" width="16" height="16">
+                <use href={`${icons}#settings`} />
+            </svg>
+        </button>
     );
 }

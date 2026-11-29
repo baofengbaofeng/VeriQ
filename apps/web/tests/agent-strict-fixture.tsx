@@ -22,6 +22,14 @@ async function mount() {
     const session = await api.session();
     const workspace = await api.workspace(workspaceId);
     const cache = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    Object.assign(window, {
+        refetchAgentSettings: () =>
+            cache.refetchQueries({
+                queryKey: ["workspace", workspaceId, "agent", session.user.id, "settings"],
+                exact: true,
+                type: "active",
+            }),
+    });
     createRoot(root).render(
         <StrictMode>
             <QueryClientProvider client={cache}>
