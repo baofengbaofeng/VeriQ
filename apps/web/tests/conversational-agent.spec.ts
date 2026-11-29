@@ -1531,8 +1531,9 @@ for (const read of ["settings", "sessions"] as const) {
             await view.getByRole("textbox", { name: "Message", exact: true }).fill("Read before changing the model");
             await view.getByRole("button", { name: "Send", exact: true }).click();
             await expect(view.getByText(reply, { exact: true })).toBeVisible();
-            const modelState = view.getByText("Inherits workspace default", { exact: true });
-            await expect(modelState).toBeVisible();
+            const modelState = view.locator(".vq-agent-model-state");
+            await expect(modelState.getByText("Ready", { exact: true })).toBeVisible();
+            await expect(modelState).toHaveText(/^Ready\s*Inherits workspace default$/);
             await view.getByRole("button", { name: "Model settings", exact: true }).click();
             const settings = view.getByRole("dialog", { name: "Model settings", exact: true });
             const provider = settings.getByRole("combobox", { name: "Workspace default provider", exact: true });
@@ -1629,7 +1630,7 @@ for (const read of ["settings", "sessions"] as const) {
             expect((await freshSettings.json()).data.providerStatus).toBe("UNCONFIGURED");
             const modelControl = view.getByRole("button", { name: "Model settings", exact: true });
             await expect(modelControl).toBeEnabled();
-            await expect(modelState).toBeVisible();
+            await expect(modelState.getByText("Unconfigured", { exact: true })).toBeVisible();
             await selectAgentSession(view, title);
             await expect(view.getByText(reply, { exact: true })).toBeVisible();
             await modelControl.click();
