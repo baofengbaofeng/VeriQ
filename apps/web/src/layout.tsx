@@ -352,7 +352,15 @@ function UserMenu({ onLogout }: { onLogout: () => void }) {
     const leaving = useRef(false);
     if (!user) return null;
     return (
-        <DropdownMenu.Root open={open} onOpenChange={setOpen} modal={false}>
+        <DropdownMenu.Root
+            open={open}
+            onOpenChange={(next) => {
+                // 后来的导航意图必须覆盖所有旧菜单回焦，只有再次打开菜单才能重置，不能由旧回调消费标识。
+                if (next) leaving.current = false;
+                setOpen(next);
+            }}
+            modal={false}
+        >
             <DropdownMenu.Trigger ref={trigger} className="vq-user-trigger">
                 <Avatar name={user.displayName} size={32} fontSize={13} />
                 <span className="vq-user-name">{user.displayName}</span>
@@ -377,8 +385,13 @@ function UserMenu({ onLogout }: { onLogout: () => void }) {
                     }}
                     align="end"
                     onCloseAutoFocus={(event) => {
-                        if (leaving.current || !trigger.current?.isConnected) event.preventDefault();
-                        leaving.current = false;
+                        // 旧菜单卸载回焦可能晚于同一入口的新菜单提交，此时不能把新选项焦点拉回触发器并关闭新菜单。
+                        if (
+                            leaving.current ||
+                            !trigger.current?.isConnected ||
+                            trigger.current.getAttribute("aria-expanded") === "true"
+                        )
+                            event.preventDefault();
                     }}
                 >
                     <DropdownMenu.Label className="vq-menu-identity">

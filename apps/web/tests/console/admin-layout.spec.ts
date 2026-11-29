@@ -26,6 +26,73 @@ import { withCleanup } from "../support/case-profile-cleanup";
 import { installTemporaryQueryCleanup } from "../support/temporary-query-cleanup";
 
 test.beforeEach(async ({ page }) => installed(page));
+/**
+ * 冻结浏览器计时器使上一次真实菜单卸载回焦晚于新菜单提交，旧回调不得抢走新选项焦点；不改菜单状态、事件或产品等待预算。
+ */
+test("reopened account menu retains focus when its previous menu returns focus", async ({ page }) => {
+    await signIn(page);
+    await page.goto("/agent");
+    await expect(page.getByRole("heading", { name: "Test Agent", exact: true })).toBeVisible();
+    const profile = page.getByRole("banner").locator(".vq-user-trigger");
+    await profile.press("Enter");
+    await page.getByRole("menuitem", { name: /^Language/ }).press("ArrowRight");
+    await expect(page.getByRole("menuitemradio", { name: "English", exact: true })).toBeChecked();
+    await page.clock.install({ time: new Date("2026-11-29T00:00:00Z") });
+    await page.clock.pauseAt(new Date("2026-11-29T00:00:01Z"));
+    await page.getByRole("menuitemradio", { name: "中文", exact: true }).press("Enter");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await profile.press("Enter");
+    const account = page.getByRole("menuitem", { name: "账号设置", exact: true });
+    await expect(profile).toHaveAttribute("aria-expanded", "true");
+    await expect(account).toBeFocused();
+    await page.clock.runFor(1);
+    await expect(profile).toHaveAttribute("aria-expanded", "true");
+    await expect(account).toBeFocused();
+    await page.keyboard.press("Escape");
+    await page.clock.runFor(1);
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(profile).toBeFocused();
+    await profile.press("Enter");
+    await page.getByRole("menuitem", { name: /^语言/ }).press("ArrowRight");
+    await page.getByRole("menuitemradio", { name: "English", exact: true }).press("Enter");
+    await profile.press("Enter");
+    await page.getByRole("menuitem", { name: "Account settings", exact: true }).press("Enter");
+    await expect(page).toHaveURL(/\/account$/);
+    const heading = page.getByRole("heading", { name: "Profile", level: 1, exact: true });
+    await expect(heading).toBeFocused();
+    await page.clock.runFor(1);
+    await expect(heading).toBeFocused();
+    await profile.press("Enter");
+    await page.keyboard.press("Escape");
+    await page.clock.runFor(1);
+    await expect(profile).toBeFocused();
+});
+
+test("reopened workspace menu retains focus when its previous menu returns focus", async ({ page }) => {
+    const scope = await editorScope(page, `reopened-menu-${randomUUID()}`, "/workspaces");
+    const trigger = workspacePicker(page);
+    await trigger.press("Enter");
+    const menu = page.getByRole("menu").and(page.locator(".vq-workspace-menu"));
+    await menu.getByRole("searchbox").fill(scope.key);
+    await expect(menu.getByRole("menuitemradio")).toHaveCount(1);
+    const selected = menu.getByRole("menuitemradio").and(page.locator(`[data-workspace-id="${scope.workspaceId}"]`));
+    await expect(selected).toBeChecked();
+    await page.clock.install({ time: new Date("2026-11-29T00:00:00Z") });
+    await page.clock.pauseAt(new Date("2026-11-29T00:00:01Z"));
+    await selected.press("Enter");
+    await expect(menu).toHaveCount(0);
+    await trigger.press("Enter");
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await expect(menu).toBeVisible();
+    await expect(selected).toBeFocused();
+    await page.clock.runFor(1);
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await expect(selected).toBeFocused();
+    await page.keyboard.press("Escape");
+    await page.clock.runFor(1);
+    await expect(menu).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+});
 
 /**
  * 浏览器沿用正常表单建立会话并等待账户加载，后续可直接打开深层链接验证路由驱动的导航状态。
