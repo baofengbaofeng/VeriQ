@@ -1,5 +1,6 @@
+import { test } from "../editor-fixture";
 import { randomUUID } from "node:crypto";
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { strToU8, zipSync } from "fflate";
 import { acknowledgeOperation, editorScope, saveDraft, selectResourceOption } from "../editor-fixture";
 import { installed } from "../support/install-console";

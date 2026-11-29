@@ -31,5 +31,5 @@ test("MVP exposes connected runtime only", async ({ page }) => {
     await expect(page.getByRole("link", { name: "Runtimes", exact: true })).toBeVisible();
     await expect(page.locator('a[href="/bundles"]')).toHaveCount(0);
     await page.goto("/bundles");
-    await expect(page.getByText("Page not found", { exact: false })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Page not found", exact: true })).toBeVisible();
 });

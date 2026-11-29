@@ -581,8 +581,10 @@ function InteractionFixture() {
             </button>
             <Button size="compact">Compact synthetic action</Button>
             <Button size="regular">Regular synthetic action</Button>
-            <DatasetFixture />
-            <DatasetFixture shape="TREE" />
+            <TemporaryTableScope workspaceId="bindings">
+                <DatasetFixture />
+                <DatasetFixture shape="TREE" />
+            </TemporaryTableScope>
             <Sheet
                 open={open}
                 onOpenChange={setOpen}

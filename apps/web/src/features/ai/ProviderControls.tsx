@@ -559,7 +559,11 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                                     {view.filteredCount === 0 && (
                                         <tr>
                                             <td className="vq-table-empty" colSpan={manage ? 7 : 6}>
-                                                {t(rows.length ? "noMatchingProviders" : "empty")}
+                                                {t(
+                                                    providers.view.search || adapterFilter || statusFilter
+                                                        ? "noMatchingProviders"
+                                                        : "empty",
+                                                )}
                                             </td>
                                         </tr>
                                     )}

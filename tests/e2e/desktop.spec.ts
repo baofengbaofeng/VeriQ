@@ -183,7 +183,13 @@ test("bundled desktop opens offline with strict renderer and independent Node24"
         }
         await page.getByRole("button", { name: "报告与历史", exact: true }).click();
         await page.getByRole("button", { name: "本机报告 / Local reports", exact: true }).click();
-        await expect(page.getByText("此空间没有运行记录。", { exact: true })).toBeVisible();
+        expect(state.agent!.historyCount).toBe(0);
+        await expect(page.getByRole("heading", { name: "历史记录 / Historical runs", exact: true })).toBeVisible();
+        await expect(page.getByRole("table").getByRole("row")).toHaveCount(1);
+        await expect(page.getByText("显示第 0 至 0 条，共 0 条", { exact: true })).toBeVisible();
+        await expect(
+            page.getByRole("navigation", { name: "报告与历史", exact: true }).getByRole("button", { name: "下一页" }),
+        ).toBeDisabled();
         await page.getByLabel("语言 / Language").selectOption("en");
         await expect(page.getByRole("heading", { name: "Reports & history", exact: true })).toBeVisible();
         await page.screenshot({
@@ -1424,6 +1430,38 @@ test("shared cloud editor publishes through the desktop host transport", async (
         await expect.poll(async () => (await page.evaluate(() => window.veriq.state())).agent?.pid).toBeTruthy();
         agentPid = (await page.evaluate(() => window.veriq.state())).agent!.pid;
         await signInDesktop(electron!, page);
+        // 仅在真实主进程闭包保留当前员工请求的访问凭据，复制凭据的独立探针跨 GUI 登出验证撤权，
+        // 不传给页面或证据文件。
+        const copiedEmployee = await electron.evaluateHandle(({ session }) => {
+            const network = session.fromPartition("persist:veriq-host");
+            let authorization: string | undefined;
+            network.webRequest.onBeforeSendHeaders(
+                { urls: ["http://127.0.0.1:8888/api/v1/*"] },
+                (details, callback) => {
+                    const value = Object.entries(details.requestHeaders).find(
+                        ([name]) => name.toLowerCase() === "authorization",
+                    )?.[1];
+                    if (typeof value === "string" && value.startsWith("Bearer ")) authorization ??= value;
+                    callback({ requestHeaders: details.requestHeaders });
+                },
+            );
+            return {
+                status: async () => {
+                    if (!authorization) throw new Error("OAUTH_EMPLOYEE_REQUEST_NOT_OBSERVED");
+                    return (
+                        await network.fetch("http://127.0.0.1:8888/api/v1/auth/session", {
+                            credentials: "omit",
+                            redirect: "error",
+                            headers: { Authorization: authorization },
+                        })
+                    ).status;
+                },
+                close: () => {
+                    network.webRequest.onBeforeSendHeaders(null);
+                    authorization = undefined;
+                },
+            };
+        });
         const workspaceId = (await page.evaluate(() => window.veriq.state())).agent!.device!.workspaceId;
         await expect(
             page.getByLabel("平台工作区 / Platform workspace").locator(`option[value="${workspaceId}"]`),
@@ -1631,29 +1669,15 @@ test("shared cloud editor publishes through the desktop host transport", async (
         const retainedCookies = await electron.evaluate(({ session }) =>
             session.fromPartition("persist:veriq-host").cookies.get({ url: "http://127.0.0.1:8888" }),
         );
-        const oldSession = retainedCookies.find((cookie) => cookie.name === "veriq_session");
-        expect(oldSession).toBeDefined();
-        const retainedCookie = `${oldSession!.name}=${oldSession!.value}`;
-        expect(
-            (
-                await request.get("http://127.0.0.1:8888/api/v1/auth/session", {
-                    headers: { Cookie: retainedCookie },
-                })
-            ).status(),
-        ).toBe(200);
+        expect(retainedCookies.some((cookie) => cookie.name === "veriq_session")).toBe(false);
+        expect(await copiedEmployee.evaluate((probe) => probe.status())).toBe(200);
         await page.getByRole("button", { name: "退出登录", exact: true }).click();
-        await expect
-            .poll(async () =>
-                (
-                    await request.get("http://127.0.0.1:8888/api/v1/auth/session", {
-                        headers: { Cookie: retainedCookie },
-                    })
-                ).status(),
-            )
-            .toBe(401);
+        await expect.poll(() => copiedEmployee.evaluate((probe) => probe.status())).toBe(401);
         await expect.poll(async () => (await page.evaluate(() => window.veriq.state())).user).toBeUndefined();
         expect((await page.evaluate(() => window.veriq.state())).agent!.device!.workspaceId).toBe(workspaceId);
-        console.log("Copied ordinary Cookie revoked by server after GUI logout; device binding retained");
+        await copiedEmployee.evaluate((probe) => probe.close());
+        await copiedEmployee.dispose();
+        console.log("Copied employee OAuth access revoked after GUI logout; device binding retained");
     } finally {
         await teardownDesktop(electron, profile, agentPid, server);
     }

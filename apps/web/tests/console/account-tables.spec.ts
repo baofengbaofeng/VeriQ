@@ -3,8 +3,8 @@
  */
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { expect, test, type Page } from "@playwright/test";
-import { acknowledgeOperation, editorScope } from "../editor-fixture";
+import { expect, type Page } from "@playwright/test";
+import { test, acknowledgeOperation, editorScope } from "../editor-fixture";
 import { chooseLanguage } from "../support/console-controls";
 import { installed } from "../support/install-console";
 
@@ -127,8 +127,10 @@ test("user creation and changes are acknowledged from the directory", async ({ p
         (response) => response.request().method() === "POST" && response.url().endsWith("/api/v1/admin/users"),
     );
     await submit.click();
-    expect((await conflict).status()).toBe(409);
-    await acknowledgeOperation(page, "Account already exists", "failed");
+    const conflictResponse = await conflict;
+    expect(conflictResponse.status()).toBe(409);
+    expect((await conflictResponse.json()).code).toBe("CONFLICT");
+    await acknowledgeOperation(page, "Request conflicts with existing data", "failed");
     await expect(emailField).toHaveValue(duplicate);
     await emailField.fill(email);
     await submit.click();
@@ -317,6 +319,7 @@ test("workspace identity tables search across pages without displaying credentia
     }
     await page.goto(`/workspaces?tab=auth-credentials&workspaceId=${workspaceId}`);
     const adapterTable = page.getByRole("table", { name: "Authentication adapter versions" });
+    await choosePageSize(page, "Rows per page", "10");
     await expect(adapterTable.locator("tbody tr")).toHaveCount(10);
     const adapterPages = page.getByRole("navigation", { name: "Adapter table pagination" });
     await adapterPages.getByRole("button", { name: "Next" }).click();
@@ -325,6 +328,7 @@ test("workspace identity tables search across pages without displaying credentia
     await expect(adapterTable.getByRole("cell", { name: "/me10", exact: true })).toBeVisible();
     await page.getByRole("tab", { name: "Credential versions", exact: true }).click();
     const credentials = page.getByRole("table", { name: "Credential version list" });
+    await choosePageSize(page, "Rows per page", "10");
     await expect(credentials.locator("tbody tr")).toHaveCount(10);
     const credentialPages = page.getByRole("navigation", { name: "Credential table pagination" });
     await credentialPages.getByRole("button", { name: "Next" }).click();

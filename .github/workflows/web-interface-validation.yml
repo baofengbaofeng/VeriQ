@@ -1,4 +1,4 @@
-name: Web interface end-to-end verification
+name: Interface end-to-end verification
 on:
     workflow_dispatch:
     pull_request:
@@ -7,13 +7,58 @@ on:
             - .github/workflows/web-interface-validation.yml
             - apps/web/**
             - apps/srv/**
+            - apps/runtime/**
             - packages/**
+            - tests/e2e/**
             - pnpm-lock.yaml
             - pnpm-workspace.yaml
             - scripts/build_engine.mts
 permissions:
     contents: read
 jobs:
+    runtime-portability:
+        runs-on: ubuntu-24.04
+        timeout-minutes: 30
+        env:
+            ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+            PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        steps:
+            - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+              with:
+                  node-version: 24.x
+            - name: Install fixed tools and frozen dependencies
+              id: dependencies
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  mkdir -p .superpowers/cache/interface-runtime
+                  npm install --prefix "$RUNNER_TEMP/veriq-node-tools" pnpm@11.25.0 --ignore-scripts
+                  export PATH="$RUNNER_TEMP/veriq-node-tools/node_modules/.bin:$PATH"
+                  echo "$RUNNER_TEMP/veriq-node-tools/node_modules/.bin" >> "$GITHUB_PATH"
+                  pnpm install --frozen-lockfile
+                  node --version > .superpowers/cache/interface-runtime/node-version.log
+                  git rev-parse HEAD > .superpowers/cache/interface-runtime/source.log
+            - name: Run all portable Runtime tests
+              run: |
+                  set -o pipefail
+                  pnpm --filter @veriq/runtime test:portable 2>&1 | tee .superpowers/cache/interface-runtime/portable.log
+            - name: Run all POSIX Runtime tests
+              if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+              run: |
+                  set -o pipefail
+                  pnpm --filter @veriq/runtime test:posix 2>&1 | tee .superpowers/cache/interface-runtime/posix.log
+            - name: Preserve Runtime results
+              if: always()
+              uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+              with:
+                  name: interface-runtime-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+                  retention-days: 7
+                  include-hidden-files: true
+                  path: .superpowers/cache/interface-runtime/*.log
+                  if-no-files-found: error
     web-components:
         runs-on: ubuntu-24.04
         timeout-minutes: 20

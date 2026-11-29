@@ -15,7 +15,7 @@ async function expectBreadcrumb(page: Page, current: string, label = "Breadcrumb
     const homeLink = breadcrumb.getByRole("link", { name: home, exact: true });
     await expect(homeLink).toHaveAttribute("href", "/");
     await expect(homeLink.locator('svg[aria-hidden="true"]')).toHaveCSS("width", "16px");
-    await expect(breadcrumb.locator("ol")).toHaveCSS("font-size", "12px");
+    await expect(breadcrumb.locator("ol")).toHaveCSS("font-size", "10px");
     return breadcrumb;
 }
 

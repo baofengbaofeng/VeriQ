@@ -1,3 +1,4 @@
+import { test } from "./editor-fixture";
 import { origin as testOrigin } from "./editor-fixture";
 import {
     chooseLanguage,
@@ -7,7 +8,7 @@ import {
     workspacePicker,
 } from "./support/console-controls";
 import { createHash, randomUUID } from "node:crypto";
-import { test, expect, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import type { ResourceDocumentV1 } from "@veriq/contracts";
 import { withCleanup } from "./support/case-profile-cleanup";
 import { holdValidationReceipt } from "./support/hold-validation-receipt";
@@ -103,7 +104,7 @@ test("resource forms save a canonical case and publish only after server-side va
     const compiler = await managedCompiler(page, { workspaceId: workspace.id });
     await withCleanup(async () => {
         await page.goto("/resources/element-catalogs");
-        await expect(page.getByRole("heading", { name: "Element catalogs", exact: true })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "Element catalog", exact: true })).toBeVisible();
         await chooseWorkspace(page, workspace.id);
         await expect(page.getByText("No resources in this Workspace.")).toBeVisible();
         await openResourceCreateForm(page, "ELEMENT_CATALOG");
@@ -138,8 +139,11 @@ test("resource forms save a canonical case and publish only after server-side va
         for (const path of ["package.json", "../../secrets", "trace.zip", "source/asset-snapshot.json"])
             expect((await page.request.get(sourceBase, { params: { path } })).status()).toBe(404);
 
-        await expect(page.getByLabel("Retained file")).toBeVisible();
-        await selectResourceOption(page.getByLabel("Retained file"), `${file.path} · ${file.sha256}`);
+        await expect(page.getByRole("combobox", { name: "Retained file", exact: true })).toBeVisible();
+        await selectResourceOption(
+            page.getByRole("combobox", { name: "Retained file", exact: true }),
+            `${file.path} · ${file.sha256}`,
+        );
         await expect(
             page
                 .getByRole("heading", { name: "Actual generated TypeScript (read only)" })
@@ -152,8 +156,11 @@ test("resource forms save a canonical case and publish only after server-side va
         await resourceCreateForm(page).getByLabel("Name", { exact: true }).fill("Smoke case");
         await page.getByRole("button", { name: "Create resource" }).click();
         await acknowledgeOperation(page, "Resource created");
-        await expect(page.getByLabel("Catalog version")).toBeVisible();
-        await selectResourceOption(page.getByLabel("Catalog version"), new RegExp(` · ${catalog.id}$`));
+        await expect(page.getByRole("combobox", { name: "Catalog version", exact: true })).toBeVisible();
+        await selectResourceOption(
+            page.getByRole("combobox", { name: "Catalog version", exact: true }),
+            new RegExp(` · ${catalog.id}$`),
+        );
         await page.getByRole("button", { name: "Add After assertions" }).click();
         await expect(
             page.getByRole("heading", { name: "After assertions" }).locator("..").getByLabel("Assertion type"),
@@ -171,8 +178,11 @@ test("resource forms save a canonical case and publish only after server-side va
             ).json()
         ).data;
         const generated = files.files.find((f: { path: string }) => f.path.startsWith("cases/"));
-        await expect(page.getByLabel("Retained file")).toBeVisible();
-        await selectResourceOption(page.getByLabel("Retained file"), `${generated.path} · ${generated.sha256}`);
+        await expect(page.getByRole("combobox", { name: "Retained file", exact: true })).toBeVisible();
+        await selectResourceOption(
+            page.getByRole("combobox", { name: "Retained file", exact: true }),
+            `${generated.path} · ${generated.sha256}`,
+        );
         await expect(
             page
                 .getByRole("heading", { name: "Actual generated TypeScript (read only)" })
@@ -814,6 +824,9 @@ test("identity manager retains scope across rerenders and late credential respon
         });
         await page.getByRole("button", { name: "Save credential version" }).click();
         versionId = await backendCommitted;
+        const progress = page.getByRole("dialog", { name: "Operation in progress", exact: true });
+        await progress.getByRole("button", { name: "Close", exact: true }).click();
+        await expect(progress).toBeHidden();
         await chooseWorkspace(page, betaId);
         expect((await aborted).failure()?.errorText).toContain("ERR_ABORTED");
     } finally {
@@ -894,13 +907,15 @@ test("all eight kinds expose usable typed controls and preserve literal business
         expect(created.status(), await created.text()).toBe(201);
         await acknowledgeOperation(page, "Resource created");
         const datasetPage = kind === "DATASET";
-        const heading = datasetPage
-            ? page.getByRole("main").getByRole("heading", { name: "Typed DATASET", exact: true, level: 1 })
-            : page.getByRole("article").getByRole("heading", { name: `Typed ${kind} · ${kind}` });
+        const standalone = datasetPage || kind === "ELEMENT_CATALOG";
+        const kindLabel = kind === "FIXTURE" ? "Fixture" : kind === "ASSERTION_TEMPLATE" ? "Assertion" : kind;
+        const heading = standalone
+            ? page.getByRole("main").getByRole("heading", { name: `Typed ${kind}`, exact: true, level: 1 })
+            : page.getByRole("article").getByRole("heading", { name: `Typed ${kind} · ${kindLabel}`, exact: true });
         await expect(heading).toBeVisible();
         if (kind === "CASE" || kind === "FLOW") {
             await selectResourceOption(page.getByRole("combobox", { name: "Action", exact: true }), "fill");
-            await page.getByLabel("Value (bindings allowed)", { exact: true }).fill("{{data.name}}");
+            await page.getByRole("textbox", { name: "Value (bindings allowed)", exact: true }).fill("{{data.name}}");
             await page.getByRole("button", { name: "Add Observers" }).click();
             await selectResourceOption(page.getByLabel("Observer kind"), "dialog");
             await selectResourceOption(page.getByLabel("Dialog type"), "prompt");
@@ -912,13 +927,16 @@ test("all eight kinds expose usable typed controls and preserve literal business
             const assertionPage = page
                 .getByRole("heading", { name: "After assertions" })
                 .locator("..")
-                .getByLabel("Page (omit for original page)");
+                .getByRole(kind === "FLOW" ? "textbox" : "combobox", {
+                    name: "Page (omit for original page)",
+                    exact: true,
+                });
             if (kind === "FLOW") {
                 await assertionPage.fill("detail");
                 await expect(assertionPage).toHaveValue("detail");
             } else {
                 await selectResourceOption(assertionPage, "detail");
-                await expect(assertionPage).toHaveText("detail");
+                await expect(assertionPage).toHaveText("detail▾");
             }
             await selectResourceOption(
                 page.getByRole("heading", { name: "After assertions" }).locator("..").getByLabel("Assertion type"),
@@ -939,7 +957,10 @@ test("all eight kinds expose usable typed controls and preserve literal business
             // 源选项，防止不可执行的引用被保存进用例。
             await page.getByRole("button", { name: "Add Extractions" }).click();
             await expect(
-                page.getByRole("heading", { name: "Extractions" }).locator("..").getByLabel("Network source"),
+                page
+                    .getByRole("heading", { name: "Extractions" })
+                    .locator("..")
+                    .getByRole("combobox", { name: "Network source", exact: true }),
             ).toBeDisabled();
             await page
                 .getByRole("heading", { name: "Extractions" })
@@ -953,7 +974,7 @@ test("all eight kinds expose usable typed controls and preserve literal business
             const lastStep = steps.locator(".vq-item").filter({
                 has: page.getByRole("button", { name: "Move row 2 up", exact: true }),
             });
-            await lastStep.getByLabel("Step ID", { exact: true }).fill("last");
+            await lastStep.getByRole("textbox", { name: "Step ID", exact: true }).fill("last");
             await lastStep.getByRole("button", { name: "Remove", exact: true }).click();
         }
         if (kind === "ELEMENT_CATALOG") {
@@ -970,7 +991,7 @@ test("all eight kinds expose usable typed controls and preserve literal business
                 .fill("expectedName");
             await page.getByRole("button", { name: "Add Template parameter types" }).click();
             await selectResourceOption(page.getByRole("combobox", { name: "Operator", exact: true }), "textEquals");
-            await page.getByLabel("Expected", { exact: true }).fill("{{data.expectedName}}");
+            await page.getByRole("textbox", { name: "Expected", exact: true }).fill("{{data.expectedName}}");
             await selectResourceOption(
                 page.getByRole("combobox", { name: "Assertion type", exact: true }),
                 "responseField",
@@ -981,7 +1002,7 @@ test("all eight kinds expose usable typed controls and preserve literal business
                 exact: true,
             });
             await selectResourceOption(expectedType, "null");
-            await expect(expectedType).toHaveText("null");
+            await expect(expectedType).toHaveText("null▾");
         }
         if (kind === "DATASET") {
             await page.getByLabel("name", { exact: true }).fill("{{literal.notEvaluated()}}");
@@ -989,7 +1010,7 @@ test("all eight kinds expose usable typed controls and preserve literal business
             const rowKey = page
                 .getByRole("heading", { name: "Dataset rows", exact: true })
                 .locator("..")
-                .getByLabel("Row key", { exact: true })
+                .getByRole("textbox", { name: "Row key", exact: true })
                 .last();
             await rowKey.fill("second");
             await rowKey.press("Tab");
@@ -1055,9 +1076,9 @@ test("all eight kinds expose usable typed controls and preserve literal business
                 kind: "download",
             });
         await acknowledgeOperation(page, "Saved");
-        const editorMode = datasetPage ? "tab" : "button";
+        const editorMode = standalone ? "tab" : "button";
         await page.getByRole(editorMode, { name: datasetPage ? "Data (JSON)" : "JSON source", exact: true }).click();
-        const editor = page.getByRole(datasetPage ? "article" : "dialog");
+        const editor = page.getByRole(standalone ? "article" : "dialog");
         await expect(editor.getByRole("textbox", { name: "JSON source", exact: true })).toBeVisible();
         await page.getByRole(editorMode, { name: datasetPage ? "Data (Form)" : "Visual form", exact: true }).click();
     }
@@ -1163,11 +1184,11 @@ test("JSON Apply is lossless, blocks unapplied writes, and revision recovery ret
             .and(page.locator('input[value="literal"]')),
     });
     await expect(saveElement).toHaveCount(1);
-    await saveElement.getByLabel("Record key", { exact: true }).fill("local");
+    await saveElement.getByRole("textbox", { name: "Record key", exact: true }).fill("local");
     await page.getByRole("button", { name: "Save draft" }).click();
     await acknowledgeOperation(page, "STALE_REVISION", "failed");
     await expect(page.getByRole("heading", { name: "The remote draft changed" }).locator("..")).toBeVisible();
-    await expect(saveElement.getByLabel("Record key", { exact: true })).toHaveValue("local");
+    await expect(saveElement.getByRole("textbox", { name: "Record key", exact: true })).toHaveValue("local");
     await page.getByRole("button", { name: "Keep local content with remote revision" }).click();
     await page.getByRole("button", { name: "Save draft" }).click();
     await acknowledgeOperation(page, "Saved");
@@ -1249,7 +1270,7 @@ test("fixture binding picker exposes declared initial variables without future o
     await expect(picker).toBeVisible();
     await picker.press("Enter");
     const bindings = page.getByRole("listbox");
-    await expect(bindings.getByRole("option")).toHaveText(["Select binding", "{{vars.initialAnswer}}"]);
+    await expect(bindings.getByRole("option")).toHaveText(["—", "{{vars.initialAnswer}}"]);
     await bindings.getByRole("option", { name: "{{vars.initialAnswer}}", exact: true }).click();
     await expect(
         page.getByRole("textbox", {
@@ -1334,9 +1355,12 @@ test("T11-R2 BEFORE and AFTER observer choices match actual compiler phases", as
         await saveDraft(page);
         const catalog = await compiler.publish();
         await createResource(page, "CASE", "phase-case");
-        await selectResourceOption(page.getByLabel("Catalog version"), new RegExp(` · ${catalog.id}$`));
+        await selectResourceOption(
+            page.getByRole("combobox", { name: "Catalog version", exact: true }),
+            new RegExp(` · ${catalog.id}$`),
+        );
         await selectResourceOption(page.getByRole("combobox", { name: "Action", exact: true }), "apiRequest");
-        await page.getByLabel("Origin-relative path", { exact: true }).fill("/status");
+        await page.getByRole("textbox", { name: "Origin-relative path", exact: true }).fill("/status");
         await page.getByRole("button", { name: "Add Observers" }).click();
         await page.getByLabel("Observer ID").fill("save");
         await page.getByLabel("Exact path").fill("/status");
@@ -1410,7 +1434,9 @@ test("T11-R3 reusable flow/template page keys round-trip and resolve only in cal
             page
                 .locator(".vq-item")
                 .filter({
-                    has: page.getByLabel("Step ID", { exact: true }).and(page.locator('input[value="caller"]')),
+                    has: page
+                        .getByRole("textbox", { name: "Step ID", exact: true })
+                        .and(page.locator('input[value="caller"]')),
                 })
                 .getByLabel("Action page"),
         ).toHaveValue("detail");
@@ -1485,7 +1511,9 @@ test("T11-R3 reusable flow/template page keys round-trip and resolve only in cal
         const callerPages = page
             .locator(".vq-item")
             .filter({
-                has: page.getByLabel("Step ID", { exact: true }).and(page.locator('input[value="after-flow"]')),
+                has: page
+                    .getByRole("textbox", { name: "Step ID", exact: true })
+                    .and(page.locator('input[value="after-flow"]')),
             })
             .getByLabel("Action page");
         await expect(callerPages).toHaveText("detail");
@@ -1712,7 +1740,9 @@ test("primitive rows preserve focused survivors and persist only business values
     expect(await remaining.evaluate((node, retained) => node === retained, stringSurvivor)).toBe(true);
     expect(await stringSurvivor.evaluate((node) => node === document.activeElement)).toBe(true);
     await group.getByRole("button", { name: "Add Allowed origins" }).click();
+    await expect(group.getByRole("textbox", { name: "Allowed origins 3", exact: true })).toHaveValue("");
     await group.getByRole("button", { name: "Remove", exact: true }).last().click();
+    await expect(group.getByRole("textbox")).toHaveCount(2);
     await group.getByRole("button", { name: "Add Allowed origins" }).click();
     await group.getByRole("textbox", { name: "Allowed origins 3", exact: true }).fill("http://three.example");
     expect((await saveDraft(page)).content).toEqual({
@@ -2254,7 +2284,7 @@ test("imports table and tree drafts with validation preview", async ({ page }) =
         const original = (await (await page.request.get(url)).json()).data;
         const formTab = page.getByRole("tab", { name: "Data (Form)", exact: true });
         const importTab = page.getByRole("tab", { name: "Import", exact: true });
-        await expect(page.getByLabel("Row key", { exact: true }).first()).toHaveValue("row_1");
+        await expect(page.getByRole("textbox", { name: "Row key", exact: true }).first()).toHaveValue("row_1");
         await importTab.click();
         const textFormat = page.getByRole("radio", { name: "Text", exact: true });
         const csvFormat = page.getByRole("radio", { name: "CSV", exact: true });
@@ -2297,7 +2327,7 @@ test("imports table and tree drafts with validation preview", async ({ page }) =
         await apply.click();
         await acknowledgeOperation(page, "Import applied to the draft. Save the draft to keep the changes.");
         await formTab.click();
-        await expect(page.getByLabel("Row key", { exact: true }).first()).toHaveValue("leaf");
+        await expect(page.getByRole("textbox", { name: "Row key", exact: true }).first()).toHaveValue("leaf");
         expect((await (await page.request.get(url)).json()).data).toEqual(original);
         const draft = await saveDraft(page);
         expect(draft.content.document).toMatchObject({
@@ -2322,7 +2352,7 @@ test("imports table and tree drafts with validation preview", async ({ page }) =
         ).toBe(name + " edited");
         if (tree) {
             // 父键的重命名必须同步子行引用；随后编辑排序再保存，检查编辑器没有靠重排数组模拟同级顺序。
-            const rootKey = page.getByLabel("Row key", { exact: true }).last();
+            const rootKey = page.getByRole("textbox", { name: "Row key", exact: true }).last();
             await rootKey.fill("renamed");
             await rootKey.press("Tab");
             await expect(page.getByLabel("Parent node").first()).toHaveValue("renamed");
@@ -2335,9 +2365,12 @@ test("imports table and tree drafts with validation preview", async ({ page }) =
             const field = page.getByRole("textbox", { name: "Field name" });
             await field.fill("__proto__");
             await field.press("Tab");
+            await expect(field).toHaveValue("__proto__");
             await page.getByRole("button", { name: "Add field", exact: true }).click();
+            await expect(field).toHaveCount(2);
             await field.last().fill("price.usd");
             await field.last().press("Tab");
+            await expect(field.last()).toHaveValue("price.usd");
             await page.getByRole("combobox", { name: "Field type" }).last().click();
             await page.getByRole("listbox").getByRole("option", { name: "number", exact: true }).click();
             await page.getByLabel("Required", { exact: true }).last().uncheck();
@@ -2407,17 +2440,26 @@ test("pages sparse static dataset rows and fields", async ({ page }) => {
     await page.getByRole("link", { name: "Details for sparse (sparse)", exact: true }).click();
     await expect(page.getByRole("main").getByRole("heading", { name: "sparse", level: 1 })).toBeVisible();
     const article = page.getByRole("article");
-    expect(await article.getByLabel("Row key", { exact: true }).count()).toBeLessThanOrEqual(20);
+    await selectResourceOption(article.getByRole("combobox", { name: "Dataset rows per page", exact: true }), "10");
+    await selectResourceOption(article.getByRole("combobox", { name: "Dataset fields per page", exact: true }), "10");
+    await expect(article.getByRole("textbox", { name: "Row key", exact: true })).toHaveCount(10);
+    await expect(article.getByRole("textbox", { name: "Field name", exact: true })).toHaveCount(10);
+    expect(await article.getByRole("textbox", { name: "Row key", exact: true }).count()).toBeLessThanOrEqual(20);
     expect(await article.getByLabel("Field name", { exact: true }).count()).toBeLessThanOrEqual(20);
     const rowPages = article.getByRole("navigation", { name: "Dataset row pagination" });
     const fieldPages = article.getByRole("navigation", { name: "Dataset field pagination" });
     for (const page of ["5", "7", "9", "11", "12"]) {
         await rowPages.getByRole("button", { name: page, exact: true }).click();
+        await expect(rowPages.getByRole("button", { name: page, exact: true })).toHaveAttribute("aria-current", "page");
     }
     for (const page of ["5", "7", "9", "10"]) {
         await fieldPages.getByRole("button", { name: page, exact: true }).click();
+        await expect(fieldPages.getByRole("button", { name: page, exact: true })).toHaveAttribute(
+            "aria-current",
+            "page",
+        );
     }
-    await expect(article.getByLabel("Row key", { exact: true }).last()).toHaveValue("r_112");
+    await expect(article.getByRole("textbox", { name: "Row key", exact: true }).last()).toHaveValue("r_112");
     const tail = article.getByRole("textbox", { name: "f_96", exact: true });
     await tail.fill("edited tail");
     const saved = await saveDraft(page);
@@ -2523,7 +2565,10 @@ test("writes named dataset queries without changing the expected provenance", as
         },
     });
     await page.getByLabel("New dataset alias").fill("names");
-    await selectResourceOption(page.getByLabel("Named dataset version"), new RegExp(` · ${version.id}$`));
+    await selectResourceOption(
+        page.getByRole("combobox", { name: "Named dataset version", exact: true }),
+        new RegExp(` · ${version.id}$`),
+    );
     await page.getByRole("button", { name: "Add alias", exact: true }).click();
     await selectResourceOption(page.getByLabel("Expected value mode"), "Dataset query");
     await page.getByLabel("Query alias").fill("names");

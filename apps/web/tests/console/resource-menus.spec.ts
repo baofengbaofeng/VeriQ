@@ -1,10 +1,17 @@
+import { test } from "../editor-fixture";
 /**
  * 使用真实工作区、侧栏导航和资源请求验证专属页的列表与创建类型，避免把标题变化误认为已经切换了资源查询。
  */
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { expect, test } from "@playwright/test";
-import { acknowledgeOperation, closeResourceEditor, editorScope, resourceCreateForm } from "../editor-fixture";
+import { expect } from "@playwright/test";
+import {
+    acknowledgeOperation,
+    closeResourceEditor,
+    editorScope,
+    resourceCreateForm,
+    selectResourceOption,
+} from "../editor-fixture";
 import { chooseLanguage, chooseWorkspace } from "../support/console-controls";
 import { installed } from "../support/install-console";
 
@@ -114,19 +121,32 @@ test("resource menu links, history and refresh keep only the current kind", asyn
     await expect(rows.nth(1)).toContainText("menu_catalog");
     await expect(rows).toHaveCount(2);
     await expect(page.getByRole("columnheader", { name: "Kind", exact: true })).toBeVisible();
+    const create = page.getByRole("button", { name: "New element catalog", exact: true });
+    await create.click();
     await expect(resourceCreateForm(page)).toBeVisible();
-    const status = page.getByRole("combobox", { name: "Filter status", exact: true });
-    await expect(status).toHaveJSProperty("tagName", "BUTTON");
-    await expect(status.getByText("All", { exact: true })).toBeVisible();
-    await status.press("Enter");
-    const options = page.getByRole("listbox");
-    await expect(options.getByRole("option", { name: "All", exact: true })).toBeFocused();
-    await page.keyboard.press("ArrowDown");
-    await expect(options.getByRole("option", { name: "Draft", exact: true })).toBeFocused();
-    await page.keyboard.press("Enter");
-    await expect(status.getByText("Draft", { exact: true })).toBeVisible();
+    await page
+        .getByRole("dialog", { name: "New element catalog", exact: true })
+        .getByRole("button", { name: "Cancel", exact: true })
+        .click();
+    const filter = page.getByRole("button", { name: "Filter", exact: true });
+    await filter.press("Enter");
+    const status = page.getByRole("menuitem", { name: "Status", exact: true });
+    await status.press("ArrowRight");
+    await expect(page.getByRole("menuitemradio", { name: "All", exact: true })).toHaveAttribute("aria-checked", "true");
+    const draft = page.getByRole("menuitemradio", { name: "Draft", exact: true });
+    await draft.press("Enter");
+    await expect(draft).toHaveAttribute("aria-checked", "true");
+    await page.keyboard.press("Escape");
+    await expect(status).toHaveAccessibleDescription("Draft");
+    await page.keyboard.press("Escape");
+    await expect(filter).toBeFocused();
     await expect(rows.nth(1)).toContainText("menu_catalog");
+    await create.click();
     await expect(resourceCreateForm(page)).toBeVisible();
+    await page
+        .getByRole("dialog", { name: "New element catalog", exact: true })
+        .getByRole("button", { name: "Cancel", exact: true })
+        .click();
 });
 
 /**
@@ -347,6 +367,7 @@ test("dataset table combines the standard toolbar with its range and pagination"
     const seeAll = frame.getByRole("button", { name: "See all", exact: true });
     const download = frame.getByRole("button", { name: "Download", exact: true });
     await expect(filter).toBeVisible();
+    await selectResourceOption(size, "10");
     await expect(names).toHaveCount(10);
     const firstPage = await names.allTextContents();
     const [frameBox, tableBox, countBox, pagerBox] = await Promise.all([

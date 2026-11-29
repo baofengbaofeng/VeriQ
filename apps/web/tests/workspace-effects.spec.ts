@@ -1,4 +1,4 @@
-import { origin as testOrigin } from "./editor-fixture";
+import { test, origin as testOrigin } from "./editor-fixture";
 /**
  * VeriQ 的作用域测试直接挂载产品 Provider 与真实 QueryClient，并以已提交信号、订阅关闭及查询取消为观察依据；页面测试仅
  * 延迟真实服务器响应，不构造资源或替换权限数据。
@@ -14,7 +14,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { test, expect, request, type Request } from "@playwright/test";
+import { expect, request, type Request } from "@playwright/test";
 import { withCleanup } from "./support/case-profile-cleanup";
 
 /**
@@ -53,7 +53,7 @@ declare global {
 
 test("actual Provider preserves scopes and releases the latest committed scope", async ({ page }) => {
     await page.goto("/");
-    await expect(page.locator("header")).toBeVisible();
+    await expect(page.getByRole("main")).toBeVisible();
     await page.goto("/@fs" + fileURLToPath(new URL("../package.json", import.meta.url)));
     const result = await page.evaluate(async () => {
         const refreshPath = "/@react-refresh";
@@ -387,13 +387,13 @@ test("three GUI routes retain manual selection across real directory refetch", a
                 await page.getByRole("button", { name: "Add workspace", exact: true }).click();
                 await page.getByLabel("Key").fill("w2b-" + name.toLowerCase());
                 await page
-                    .locator("form")
-                    .filter({
-                        has: page.getByRole("button", { name: "Create Workspace", exact: true }),
-                    })
-                    .getByLabel("Name", { exact: true })
+                    .getByRole("dialog", { name: "Add workspace", exact: true })
+                    .getByRole("textbox", { name: "Name", exact: true })
                     .fill("W2B " + name);
-                await page.getByRole("button", { name: "Create Workspace" }).click();
+                await page.getByRole("button", { name: "Create Workspace", exact: true }).click();
+                const result = page.getByRole("dialog", { name: "Operation succeeded", exact: true });
+                await expect(result).toContainText("Workspace created");
+                await result.getByRole("button", { name: "OK", exact: true }).click();
                 await expect(page.getByRole("article")).toContainText("W2B " + name);
                 ids.push(await selectedWorkspaceId(page));
             }
@@ -408,31 +408,40 @@ test("three GUI routes retain manual selection across real directory refetch", a
                     pathname: "/workspaces",
                     heading: "Workspaces",
                     input: page
-                        .locator("form")
-                        .filter({
-                            has: page.getByRole("button", { name: "Rename Workspace", exact: true }),
-                        })
-                        .getByLabel("Name", { exact: true }),
+                        .getByRole("dialog", { name: "Rename Workspace", exact: true })
+                        .getByRole("textbox", { name: "Name", exact: true }),
+                    prepare: () => page.getByRole("button", { name: "Rename Workspace", exact: true }).click(),
+                    close: () =>
+                        page
+                            .getByRole("dialog", { name: "Rename Workspace", exact: true })
+                            .getByRole("button", { name: "Cancel", exact: true })
+                            .click(),
                 },
                 {
                     link: "Runtimes",
                     pathname: "/runtimes",
                     heading: "Runtimes",
-                    input: page.getByLabel("Approval code"),
+                    input: page.getByRole("textbox", { name: "Approval code", exact: true }),
+                    prepare: () => Promise.resolve(),
+                    close: () => Promise.resolve(),
                 },
                 {
                     link: "Plans",
                     pathname: "/execution-plans",
                     heading: "Execution plans",
-                    input: page.getByLabel("Plan name"),
+                    input: page.getByRole("textbox", { name: "Plan name", exact: true }),
+                    prepare: () => Promise.resolve(),
+                    close: () => Promise.resolve(),
                 },
             ]) {
-                const path = testOrigin + "/api/v1/workspaces";
+                const directoryRequest = (url: URL) =>
+                    url.origin === testOrigin && url.pathname === "/api/v1/workspaces";
                 await expect.poll(() => pendingLists.size).toBe(0);
                 const navigationList =
                     new URL(page.url()).pathname !== entry.pathname
                         ? page.waitForResponse(
-                              (response) => response.request().method() === "GET" && response.url() === path,
+                              (response) =>
+                                  response.request().method() === "GET" && directoryRequest(new URL(response.url())),
                           )
                         : undefined;
                 await markPhase(`${entry.link}:navigate before barrier`);
@@ -442,19 +451,24 @@ test("three GUI routes retain manual selection across real directory refetch", a
                         exact: true,
                     })
                     .click();
-                const heading = page.getByRole("heading", { level: 1, name: entry.heading, exact: true });
+                const heading = page.getByRole("heading", {
+                    level: 1,
+                    name: entry.link === "Workspaces" ? /^Workspaces(?::|$)/ : entry.heading,
+                    exact: entry.link !== "Workspaces",
+                });
                 await expect(heading).toBeVisible();
                 if (navigationList) expect(await (await navigationList).finished()).toBeNull();
-                const panel = page.locator("section.panel").filter({ has: heading });
                 const selector = workspacePicker(page);
-                const input = entry.input.and(panel.locator("input, select"));
+                const input = entry.input;
                 await openWorkspaceMenu(page);
                 await expect(workspaceOption(page, alpha)).toHaveText("W2B Alpha");
                 await expect(workspaceOption(page, beta)).toHaveText("W2B Beta");
                 await markPhase(`${entry.link}:prepare Alpha`);
                 await chooseWorkspace(page, alpha);
                 await expect(selector).toHaveAttribute("data-workspace-id", alpha);
+                await entry.prepare();
                 await expect(input).toBeVisible();
+                await entry.close();
                 await expect.poll(() => pendingLists.size).toBe(0);
                 /**
                  * 保存当前入口的选择器节点，持有响应期间只能操作这个仍连接的节点，不能让定位器在卸载后暗中重试新页；
@@ -467,7 +481,9 @@ test("three GUI routes retain manual selection across real directory refetch", a
                         (element, title) =>
                             element.isConnected &&
                             !!element.closest("header") &&
-                            document.querySelector("main h1")?.textContent?.trim() === title,
+                            [title, `${title}: W2B Alpha`, `${title}: W2B Beta`].includes(
+                                document.querySelector("main h1")?.textContent?.trim() ?? "",
+                            ),
                         entry.heading,
                     );
                 expect(await pickerIsCurrent()).toBe(true);
@@ -487,11 +503,11 @@ test("three GUI routes retain manual selection across real directory refetch", a
                 let heldRequest: Request | undefined;
                 const aborted: string[] = [];
                 const failed = (request: import("@playwright/test").Request) => {
-                    if (request.method() === "GET" && request.url() === path)
+                    if (request.method() === "GET" && directoryRequest(new URL(request.url())))
                         aborted.push(request.failure()?.errorText ?? "Unknown request failure");
                 };
                 const barrier = async (route: import("@playwright/test").Route) => {
-                    if (held || route.request().method() !== "GET" || route.request().url() !== path)
+                    if (held || route.request().method() !== "GET" || !directoryRequest(new URL(route.request().url())))
                         return route.continue();
                     held = true;
                     heldRequest = route.request();
@@ -516,7 +532,7 @@ test("three GUI routes retain manual selection across real directory refetch", a
                 await withCleanup(
                     async () => {
                         page.on("requestfailed", failed);
-                        await page.route(path, barrier);
+                        await page.route(directoryRequest, barrier);
                         await markPhase(`${entry.link}:synthetic visible refetch`);
                         await page.evaluate(() => {
                             if (document.visibilityState !== "visible")
@@ -549,6 +565,7 @@ test("three GUI routes retain manual selection across real directory refetch", a
                         expect(await pickerIsCurrent()).toBe(true);
                         await markPhase(`${entry.link}:write unsaved value`);
                         const unsaved = entry.link === "Runtimes" ? "ABCDEFGH2345" : "Beta unsaved " + entry.link;
+                        await entry.prepare();
                         await input.fill(unsaved);
                         await markPhase(`${entry.link}:release held list`);
                         release();
@@ -565,17 +582,20 @@ test("three GUI routes retain manual selection across real directory refetch", a
                         await expect(input).toHaveValue(unsaved);
                         if (entry.link === "Workspaces")
                             await expect(page.getByRole("article")).toContainText("W2B Beta");
+                        await entry.close();
                         await markPhase(`${entry.link}:select Alpha`);
                         await ownedPicker.click();
                         await workspaceOption(page, alpha).click();
-                        if (entry.link === "Runtimes" || entry.link === "Plans") await expect(input).toHaveValue("");
+                        await entry.prepare();
+                        await expect(input).toHaveValue(entry.link === "Workspaces" ? "W2B Alpha" : "");
+                        await entry.close();
                     },
                     async () => {
                         await withCleanup(
                             async () => {
                                 release();
                                 if (held) await finished;
-                                await page.unroute(path, barrier);
+                                await page.unroute(directoryRequest, barrier);
                             },
                             async () => {
                                 page.off("requestfailed", failed);

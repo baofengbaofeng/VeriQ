@@ -72,7 +72,7 @@ test("Runtime account operations retain the one-time enrollment token dialog", a
     await installed(page);
     const { workspaceId } = await editorScope(page, `runtime-dialogs-${randomUUID()}`);
     await selectRuntimeWorkspace(page, workspaceId);
-    await page.getByLabel("Name", { exact: true }).fill("Deployment dialog fixture");
+    await page.getByRole("textbox", { name: "Name", exact: true }).fill("Deployment dialog fixture");
     await page.getByRole("button", { name: "Create service account", exact: true }).click();
     await acknowledgeOperation(page, "Service account created.");
     const account = page.getByRole("article").filter({ hasText: "Deployment dialog fixture" });
@@ -147,7 +147,15 @@ test("real CLI enrollment, owner consent, trust and revocation in Runtime UI", a
     child.stderr.on("data", (d) => (output += String(d)));
     const exit = new Promise<number | null>((resolve) => child.on("close", resolve));
     try {
-        await expect.poll(() => /Approval code: ([A-Z2-7]{12})/.exec(output)?.[1]).toBeTruthy();
+        await expect
+            .poll(() => {
+                if (child.exitCode !== null || child.signalCode !== null)
+                    throw new Error(
+                        `Runtime CLI exited before approval: ${child.exitCode ?? child.signalCode} ${output}`,
+                    );
+                return /Approval code: ([A-Z2-7]{12})/.exec(output)?.[1];
+            })
+            .toBeTruthy();
         const code = /Approval code: ([A-Z2-7]{12})/.exec(output)![1]!;
         await page.getByLabel("Approval code").fill(code);
         await page.getByRole("button", { name: "Inspect device" }).click();
@@ -187,7 +195,8 @@ test("real CLI enrollment, owner consent, trust and revocation in Runtime UI", a
         });
         expect(rejected.status()).toBe(401);
     } finally {
-        child.kill("SIGTERM");
+        if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
+        await exit;
         await rm(directory, { recursive: true, force: true });
     }
 });
@@ -215,7 +224,7 @@ test("deployment account UI registers a real service Runtime through CLI stdin a
         ).json()
     ).data.id;
     await selectRuntimeWorkspace(page, ws);
-    await page.getByLabel("Name", { exact: true }).fill("Browser deployment");
+    await page.getByRole("textbox", { name: "Name", exact: true }).fill("Browser deployment");
     await page.getByRole("button", { name: "Create service account", exact: true }).click();
     await acknowledgeOperation(page, "Service account created.");
     const account = page.getByRole("article").filter({
@@ -254,7 +263,7 @@ test("deployment account UI registers a real service Runtime through CLI stdin a
             ],
             token,
         );
-        expect(enrolled.status).toBe(0);
+        expect(enrolled.status, enrolled.output).toBe(0);
         expect(enrolled.output).not.toContain(token);
         const config = JSON.parse(await readFile(join(directory, "device.json"), "utf8"));
         const status = await run(["status"]);

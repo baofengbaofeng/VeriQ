@@ -6,12 +6,63 @@ import { spawn } from "node:child_process";
 import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, type Locator, type Page } from "@playwright/test";
+import { test as baseTest, expect, type Locator, type Page, type Request, type Response } from "@playwright/test";
 import type { PlatformComponents, ResourceDocumentV1, ResourceKind } from "@veriq/contracts";
+/**
+ * 资源用例在浏览器关闭前显式释放自己通过真实接口取得的临时查询，避免页面销毁跳过组件卸载后挤占后续用例的员工配额。
+ */
+export const test = baseTest.extend<{ temporaryQueries: void }>({
+    temporaryQueries: [
+        async ({ page }, use) => {
+            const contexts = new Map<string, Record<string, string>>();
+            const pending = new Set<Promise<void>>();
+            const failures: unknown[] = [];
+            const observed = (response: Response) => {
+                if (response.request().method() === "DELETE" && response.ok()) contexts.delete(response.url());
+            };
+            const created = (request: Request) => {
+                const url = new URL(request.url());
+                if (request.method() !== "POST" || !/\/api\/v1\/workspaces\/[^/]+\/table-queries$/.test(url.pathname))
+                    return;
+                const receipt = request.response().then(async (response) => {
+                    if (!response?.ok()) return;
+                    const body = await response.json();
+                    expect(body.data.id).toEqual(expect.any(String));
+                    contexts.set(url.href + "/" + encodeURIComponent(body.data.id), {
+                        Origin: url.origin,
+                        "X-CSRF-Token": request.headers()["x-csrf-token"] ?? "",
+                    });
+                });
+                const task = receipt
+                    .catch((failure) => {
+                        failures.push(failure);
+                    })
+                    .finally(() => pending.delete(task));
+                pending.add(task);
+            };
+            page.on("request", created);
+            page.on("response", observed);
+            try {
+                await use();
+            } finally {
+                page.off("request", created);
+                while (pending.size) await Promise.all(pending);
+                page.off("response", observed);
+                for (const [url, headers] of contexts) {
+                    const closed = await page.request.delete(url, { headers });
+                    expect([204, 404, 410], await closed.text()).toContain(closed.status());
+                }
+                expect(failures).toEqual([]);
+            }
+        },
+        { auto: true },
+    ],
+});
+
 type S = PlatformComponents["schemas"];
 export const origin = "http://127.0.0.1:" + (process.env.VERIQ_TEST_WEB_PORT ?? "5173");
 const resourceEntry = {
-    ELEMENT_CATALOG: { path: "element-catalogs", link: "Element catalogs", create: "New resource" },
+    ELEMENT_CATALOG: { path: "element-catalogs", link: "Element catalogs", create: "New element catalog" },
     DATASET: { path: "datasets", link: "Datasets", create: "New dataset" },
     FIXTURE: { path: "fixtures", link: "Fixtures", create: "New fixture" },
     ASSERTION_TEMPLATE: { path: "assertion", link: "Assertion", create: "New assertion" },
@@ -47,8 +98,9 @@ export async function editorScope(page: Page, key: string, entry = "/resources/d
  * 资源选择器打开真实的可访问列表框后按展示名称点选，使用正则时可定位带版本编号或摘要的完整可见选项。
  */
 export async function selectResourceOption(control: Locator, name: string | RegExp) {
-    await control.click();
-    await control
+    const selector = control.and(control.page().getByRole("combobox"));
+    await selector.click();
+    await selector
         .page()
         .getByRole("listbox")
         .getByRole("option", { name, exact: typeof name === "string" })
@@ -79,7 +131,7 @@ export async function createResource(page: Page, kind: ResourceKind, key: string
     await acknowledgeOperation(page, "Resource created");
     const label = kind === "FIXTURE" ? "Fixture" : kind === "ASSERTION_TEMPLATE" ? "Assertion" : kind;
     const heading =
-        kind === "DATASET"
+        kind === "DATASET" || kind === "ELEMENT_CATALOG"
             ? page.getByRole("main").getByRole("heading", { name: key, exact: true, level: 1 })
             : page.getByRole("article").getByRole("heading", { name: `${key} · ${label}`, exact: true });
     await expect(heading).toBeVisible();
@@ -95,10 +147,13 @@ export function resourceCreateForm(page: Page) {
  * 独立数据集页通过面包屑返回，仍在抽屉中的编辑器则通过自己的关闭按钮退出；嵌套确认由对应操作处理。
  */
 export async function closeResourceEditor(page: Page) {
-    if (new URL(page.url()).pathname.startsWith("/resources/datasets/")) {
+    const detail = new URL(page.url()).pathname.match(/^\/resources\/(datasets|element-catalogs)\//);
+    if (detail) {
         const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb", exact: true });
-        await breadcrumb.getByRole("link", { name: "Datasets", exact: true }).click();
-        await expect(page).toHaveURL(/\/resources\/datasets$/);
+        await breadcrumb
+            .getByRole("link", { name: detail[1] === "datasets" ? "Datasets" : "Element catalogs", exact: true })
+            .click();
+        await expect(page).toHaveURL(new RegExp("/resources/" + detail[1] + "$"));
         return;
     }
     const drawer = page.getByRole("dialog").filter({ has: page.getByRole("article") });
@@ -159,7 +214,7 @@ export async function replaceEditorJson(page: Page, text: string) {
 }
 export async function applyDocument(page: Page, content: ResourceDocumentV1) {
     const dataset = content.kind === "DATASET";
-    const mode = dataset ? "tab" : "button";
+    const mode = dataset || content.kind === "ELEMENT_CATALOG" ? "tab" : "button";
     await page.getByRole(mode, { name: dataset ? "Data (JSON)" : "JSON source", exact: true }).click();
     await replaceEditorJson(page, JSON.stringify(content, null, 2));
     await page.getByRole("button", { name: "Apply JSON" }).click();
@@ -184,8 +239,12 @@ export async function managedCompiler(page: Page, scope: Pick<EditorScope, "work
         root,
         process.env.VERIQ_TEST_ENGINE_INVENTORY ?? ".superpowers/cache/t11/release/inventory.json",
     );
-    const database = JSON.parse(await readFile(join(root, ".superpowers/sdd/veriq-1/test-env.json"), "utf8"))
-        .mysql_dsn as string;
+    const database = JSON.parse(
+        await readFile(
+            resolve(root, process.env.VERIQ_TEST_ENV_PATH ?? ".superpowers/sdd/veriq-1/test-env.json"),
+            "utf8",
+        ),
+    ).mysql_dsn as string;
     if (typeof database !== "string" || new URL(database).pathname !== "/veriq_test")
         throw new Error("Compiler fixture requires the isolated veriq_test database");
     const npm = await realpath(join(dirname(process.execPath), "npm"));

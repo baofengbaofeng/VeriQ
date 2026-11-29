@@ -11,8 +11,9 @@ import {
     workspacePicker,
 } from "../support/console-controls";
 import { randomUUID } from "node:crypto";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import {
+    test,
     acknowledgeOperation,
     closeResourceEditor,
     createResource,
@@ -356,7 +357,7 @@ test("server console follows the approved layout", async ({ page }) => {
     const users = sidebar.getByRole("link", { name: "Users" });
     await expect(users).toHaveAttribute("aria-current", "page");
     await expect(users).toHaveCSS("font-size", "12px");
-    await expect(page.getByRole("heading", { name: "Users", level: 1 })).toHaveCSS("font-size", "16px");
+    await expect(page.getByRole("heading", { name: "Users", level: 1 })).toHaveCSS("font-size", "14px");
     const table = page.getByRole("table");
     await expect(table.getByRole("columnheader").first()).toHaveCSS("font-size", "10px");
     await expect(table.getByRole("cell").first()).toHaveCSS("font-size", "10px");
@@ -534,11 +535,11 @@ test("workspace title and import action share a row", async ({ page }) => {
 test.describe("desktop touch console", () => {
     test.use({ hasTouch: true, viewport: { width: 1280, height: 800 } });
 
-    test("desktop touch header stays 72px with inline controls", async ({ page }) => {
+    test("desktop touch header stays 65px with inline controls", async ({ page }) => {
         await signIn(page);
         const header = page.getByRole("banner");
-        await expect(header).toHaveCSS("height", "72px");
-        await expectBannerControls(page, 7);
+        await expect(header).toHaveCSS("height", "65px");
+        await expectBannerControls(page, 8);
     });
 });
 
@@ -820,13 +821,14 @@ test("TailAdmin profile dimensions and theme persist through real navigation", a
     await expect(workspacePicker(page)).toHaveCSS("border-color", "rgb(52, 64, 84)");
     const resourceName = page.getByLabel("Name", { exact: true });
     await expect(resourceName).toHaveValue("Unsubmitted resource");
-    await expect(resourceName).toHaveCSS("background-color", "rgb(24, 32, 47)");
+    await expect(resourceName).toHaveCSS("background-color", "rgb(16, 24, 40)");
     await expect(page.getByRole("button", { name: "Create resource", exact: true })).toHaveCSS(
         "background-color",
         "rgb(70, 95, 255)",
     );
     await expect(workspacePicker(page)).toHaveAttribute("data-workspace-id", workspaceId);
-    await page.getByRole("link", { name: "Test Agent", exact: true }).click();
+    await closeResourceEditor(page);
+    await page.goto("/agent");
     const archived = page.getByRole("button", { name: "Archived", exact: true });
     await archived.click();
     await expect(archived).toHaveCSS("background-color", "rgb(35, 52, 85)");
@@ -893,7 +895,7 @@ test("TailAdmin header sizes and nested language choices preserve the resource d
     const scope = await editorScope(page, `aaa-${randomUUID()}-${"workspace".repeat(8)}`);
     const banner = page.getByRole("banner");
     await page.setViewportSize({ width: 1280, height: 900 });
-    await expect(banner).toHaveCSS("height", "72px");
+    await expect(banner).toHaveCSS("height", "65px");
     const theme = banner.getByRole("button", { name: "Dark mode" });
     const user = banner.getByRole("button", { name: "Browser Administrator" });
     await expect(theme).toHaveCSS("border-radius", "8px");

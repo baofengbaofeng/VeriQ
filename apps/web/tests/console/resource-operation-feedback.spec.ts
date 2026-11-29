@@ -1,13 +1,15 @@
+import { test } from "../editor-fixture";
 /**
  * 从已保存的真实资源和模型提供方触发写入，观察统一结果弹窗，并核对写入失败仍保留后续恢复所需的草稿状态。
  */
 import { randomUUID } from "node:crypto";
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import {
     acknowledgeOperation,
     closeResourceEditor,
     editorScope,
     replaceEditorJson,
+    selectResourceOption,
     resourceCreateForm,
 } from "../editor-fixture";
 import { chooseWorkspace } from "../support/console-controls";
@@ -320,6 +322,7 @@ test("filtered dataset row edits retain their original draft positions", async (
     await page.getByRole("link", { name: "Details for Filterable dataset (filterable_dataset)" }).click();
     const editor = page.getByRole("main");
     const search = editor.getByRole("searchbox", { name: "Search row keys", exact: true });
+    await selectResourceOption(editor.getByRole("combobox", { name: "Dataset rows per page", exact: true }), "10");
     await editor
         .getByRole("navigation", { name: "Dataset row pagination", exact: true })
         .getByRole("button", { name: "Next", exact: true })

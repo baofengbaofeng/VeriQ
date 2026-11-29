@@ -1,4 +1,4 @@
-import { origin as testOrigin } from "./editor-fixture";
+import { acknowledgeOperation, test, origin as testOrigin } from "./editor-fixture";
 import {
     chooseWorkspace,
     openWorkspaceMenu,
@@ -6,7 +6,7 @@ import {
     signOut,
     workspacePicker,
 } from "./support/console-controls";
-import { test, expect } from "@playwright/test";
+import { expect } from "@playwright/test";
 
 test("real Workspace selection, invitation acceptance and member permissions", async ({ page, browser }) => {
     const state = await page.request.get("/api/v1/setup");
@@ -72,28 +72,34 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     await page.getByRole("button", { name: "Add workspace", exact: true }).click();
     await page.getByLabel("Key").fill("browser-alpha");
     await page
-        .locator("form")
-        .filter({ has: page.getByRole("button", { name: "Create Workspace", exact: true }) })
-        .getByLabel("Name", { exact: true })
+        .getByRole("dialog", { name: "Add workspace", exact: true })
+        .getByRole("textbox", { name: "Name", exact: true })
         .fill("Browser Alpha");
-    await page.getByRole("button", { name: "Create Workspace" }).click();
+    await page.getByRole("button", { name: "Create Workspace", exact: true }).click();
+    const createdWorkspace = page.getByRole("dialog", { name: "Operation succeeded", exact: true });
+    await expect(createdWorkspace).toContainText("Workspace created");
+    await createdWorkspace.getByRole("button", { name: "OK", exact: true }).click();
     await expect(page.getByRole("article")).toContainText("Browser Alpha");
     const alpha = await selectedWorkspaceId(page);
     await page.getByRole("button", { name: "Add workspace", exact: true }).click();
     await page.getByLabel("Key").fill("browser-beta");
     await page
-        .locator("form")
-        .filter({ has: page.getByRole("button", { name: "Create Workspace", exact: true }) })
-        .getByLabel("Name", { exact: true })
+        .getByRole("dialog", { name: "Add workspace", exact: true })
+        .getByRole("textbox", { name: "Name", exact: true })
         .fill("Browser Beta");
-    await page.getByRole("button", { name: "Create Workspace" }).click();
+    await page.getByRole("button", { name: "Create Workspace", exact: true }).click();
+    await expect(createdWorkspace).toContainText("Workspace created");
+    await createdWorkspace.getByRole("button", { name: "OK", exact: true }).click();
     await expect(page.getByRole("article")).toContainText("Browser Beta");
     const beta = await selectedWorkspaceId(page);
     await chooseWorkspace(page, alpha);
     await expect(page.getByRole("article")).toContainText("Browser Alpha");
     await page.getByRole("tab", { name: "Members" }).click();
-    await page.getByLabel("Email").fill("workspace-viewer@example.com");
-    await page.locator('select[name="role"]').selectOption("VIEWER");
+    await page.getByRole("button", { name: "Invite a member", exact: true }).click();
+    const inviteDialog = page.getByRole("dialog", { name: "Invite a member", exact: true });
+    await inviteDialog.getByRole("textbox", { name: "Email", exact: true }).fill("workspace-viewer@example.com");
+    await inviteDialog.getByRole("combobox", { name: "Role", exact: true }).click();
+    await page.getByRole("option", { name: "Viewer", exact: true }).click();
     await page.route(
         (url) => url.pathname === `/api/v1/workspaces/${alpha}`,
         (route) =>
@@ -113,14 +119,22 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     const createdInvite = await created;
     expect(createdInvite.status()).toBe(201);
     const invitation: string = (await createdInvite.json()).data.invitationUrl;
+    await acknowledgeOperation(page, "Invitation created");
+    const invitationDialog = page.getByRole("dialog", { name: "Invitation link", exact: true });
+    const invitationField = invitationDialog.getByRole("textbox", { name: "Invitation link", exact: true });
+    await expect(invitationField).toHaveValue(invitation);
+    await invitationDialog.press("Escape");
     await page.getByRole("button", { name: "Retry Workspace", exact: true }).click();
-    await expect(page.getByLabel("Copy invitation link")).toBeVisible();
-    expect((await page.getByLabel("Copy invitation link").inputValue()) === invitation).toBe(true);
+    const invitationRow = page
+        .getByRole("table", { name: "Invitations", exact: true })
+        .getByRole("row")
+        .filter({ hasText: "workspace-viewer@example.com" });
+    await expect(invitationRow).toContainText("Pending");
     await page.getByRole("tab", { name: "Basic information" }).click();
     await page.getByRole("tab", { name: "AI providers" }).click();
     await page.getByRole("tab", { name: "Members" }).click();
-    await expect(page.getByLabel("Copy invitation link")).toBeVisible();
-    expect((await page.getByLabel("Copy invitation link").inputValue()) === invitation).toBe(true);
+    await expect(invitationRow).toContainText("workspace-viewer@example.com");
+    await expect(invitationDialog).toHaveCount(0);
     const viewerContext = await browser.newContext();
     const viewer = await viewerContext.newPage();
     await viewer.goto(invitation);
@@ -130,6 +144,7 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     await viewer.getByLabel("Display name").fill("Workspace Viewer");
     await viewer.getByLabel("Password").fill("Viewer password 123!");
     await viewer.getByRole("button", { name: "Accept invitation" }).click();
+    await acknowledgeOperation(viewer, "Invitation accepted.");
     await expect(viewer.getByRole("status")).toContainText("Invitation accepted");
     await viewer.goto("/login");
     await expect(viewer.getByRole("heading", { name: "Sign in to VeriQ" })).toBeVisible();
@@ -139,7 +154,7 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     await expect(viewer.locator("dl")).toBeVisible();
     await viewer.getByRole("link", { name: "Workspace settings", exact: true }).click();
     await expect(viewer.getByRole("article")).toContainText("Browser Alpha");
-    await expect(viewer.getByRole("article")).toContainText("VIEWER");
+    await expect(viewer.getByRole("article")).toContainText("Viewer");
     await viewer.getByRole("tab", { name: "Members" }).click();
     await expect(viewer.getByRole("tabpanel", { name: "Members" })).toContainText("Workspace Viewer");
     await expect(viewer.getByRole("button", { name: "Create invitation" })).toHaveCount(0);
@@ -150,21 +165,25 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     await expect(viewer.getByRole("button", { name: "Save provider" })).toHaveCount(0);
     await viewer.getByRole("tab", { name: "Basic information" }).click();
     await expect(viewer.getByRole("button", { name: "Rename Workspace" })).toHaveCount(0);
-    await page.getByRole("button", { name: "Refresh Workspace" }).click();
+    await page.getByRole("searchbox", { name: "Search users", exact: true }).fill("workspace-viewer@example.com");
     const member = page
-        .getByRole("listitem")
-        .filter({ has: page.getByRole("button", { name: "Save member", exact: true }) })
+        .getByRole("table", { name: "Members", exact: true })
+        .getByRole("row")
         .filter({ hasText: "workspace-viewer@example.com" });
     await expect(member).toHaveCount(1);
     await expect(member).toContainText("Workspace Viewer");
-    await expect(member.getByRole("combobox", { name: "Role" })).toHaveValue("VIEWER");
-    await member.getByRole("combobox", { name: "Role" }).selectOption("EDITOR");
-    await member.getByRole("button", { name: "Save member" }).click();
-    await expect(member.getByRole("status")).toContainText("Member updated");
+    await expect(member).toContainText("Viewer");
+    await member.getByRole("button", { name: "Edit membership", exact: true }).click();
+    const membership = page.getByRole("dialog", { name: "Edit membership", exact: true });
+    await membership.getByRole("combobox", { name: "Role", exact: true }).click();
+    await page.getByRole("option", { name: "Editor", exact: true }).click();
+    await membership.getByRole("button", { name: "Save member", exact: true }).click();
+    await acknowledgeOperation(page, "Membership updated");
+    await expect(member).toContainText("Editor");
     await page.screenshot({
         path: "../../.superpowers/sdd/veriq-1/evidence/t03/workspace-active.png",
         fullPage: true,
-        mask: [page.getByLabel("Copy invitation link")],
+        mask: [page.getByRole("textbox", { name: "Invitation link", exact: true })],
     });
     // 在切换空间前持有真实成员列表响应，使旧作用域请求仍在进行；浏览器必须因产品取消该请求而报告失败，旧空间的成员数据
     // 不能进入后来选择的 Beta，不能靠人工中断制造通过证据。
@@ -176,7 +195,7 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     const oldRelease = new Promise<void>((resolve) => {
         releaseOld = resolve;
     });
-    const oldPath = `**/api/v1/workspaces/${alpha}/members`;
+    const oldPath = `**/api/v1/workspaces/${alpha}/users?*`;
     await page.route(oldPath, async (route) => {
         const response = await route.fetch();
         receivedOld();
@@ -186,9 +205,9 @@ test("real Workspace selection, invitation acceptance and member permissions", a
         await response.dispose();
     });
     const abortedOld = page.waitForEvent("requestfailed", {
-        predicate: (request) => request.url().endsWith(`/workspaces/${alpha}/members`),
+        predicate: (request) => new URL(request.url()).pathname === `/api/v1/workspaces/${alpha}/users`,
     });
-    await page.getByRole("button", { name: "Refresh Workspace" }).click();
+    await page.getByRole("searchbox", { name: "Search users", exact: true }).fill("Workspace Viewer");
     await oldReceived;
     await chooseWorkspace(page, beta);
     expect((await abortedOld).failure()?.errorText).toContain("ERR_ABORTED");
@@ -212,9 +231,12 @@ test("real Workspace selection, invitation acceptance and member permissions", a
             })
         ).status(),
     ).toBe(201);
-    await page.getByLabel("Email").fill("existing-workspace@example.com");
-    await page.getByRole("button", { name: "Create invitation" }).click();
-    const existingInvitation = await page.getByLabel("Copy invitation link").inputValue();
+    await page.getByRole("button", { name: "Invite a member", exact: true }).click();
+    await inviteDialog.getByRole("textbox", { name: "Email", exact: true }).fill("existing-workspace@example.com");
+    await inviteDialog.getByRole("button", { name: "Create invitation", exact: true }).click();
+    await acknowledgeOperation(page, "Invitation created");
+    const existingInvitation = await invitationField.inputValue();
+    await invitationDialog.press("Escape");
     const existingContext = await browser.newContext();
     const existingPage = await existingContext.newPage();
     await existingPage.goto(existingInvitation);
@@ -223,6 +245,7 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     await existingPage.getByRole("textbox", { name: "Email" }).fill("existing-workspace@example.com");
     await existingPage.getByLabel("Password").fill("Existing password 123!");
     await existingPage.getByRole("button", { name: "Accept invitation" }).click();
+    await acknowledgeOperation(existingPage, "Invitation accepted.");
     await expect(existingPage.getByRole("status")).toContainText("Invitation accepted");
     const settingsLink = existingPage.getByRole("link", { name: "Open workspace settings to view your membership." });
     await expect(settingsLink).toHaveAttribute("href", "/workspaces?tab=members");
@@ -231,7 +254,12 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     await expect(workspacePicker(existingPage)).toHaveAttribute("data-workspace-id", beta);
     await existingContext.close();
     await page.getByRole("tab", { name: "Basic information" }).click();
-    await page.getByRole("button", { name: "Archive Workspace" }).click();
+    await page.getByRole("button", { name: "Archive Workspace", exact: true }).click();
+    await page
+        .getByRole("dialog", { name: "Archive Workspace", exact: true })
+        .getByRole("button", { name: "Archive Workspace", exact: true })
+        .click();
+    await acknowledgeOperation(page, "Workspace archived");
     await expect(page.getByRole("article")).toContainText("Archived");
     await page.getByRole("tab", { name: "AI providers" }).click();
     await expect(page.getByRole("tabpanel", { name: "AI providers" })).toContainText(

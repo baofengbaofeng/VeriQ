@@ -1,3 +1,4 @@
+import { test } from "./editor-fixture";
 import {
     chooseLanguage,
     chooseListFilter,
@@ -7,7 +8,7 @@ import {
     workspaceOption,
     workspacePicker,
 } from "./support/console-controls";
-import { test, expect, type Page, type Response } from "@playwright/test";
+import { expect, type Page, type Response } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import type { PlatformComponents } from "@veriq/contracts";
 import { acknowledgeOperation, editorScope, selectResourceOption } from "./editor-fixture";
@@ -518,6 +519,7 @@ test("AI call history filters across real numbered pages", async ({ page }) => {
     await expect(search).toBeVisible();
     const table = section.getByRole("table");
     const pagination = section.getByRole("navigation", { name: "Call history pagination", exact: true });
+    await selectResourceOption(section.getByRole("combobox", { name: "Rows per page", exact: true }), "10");
     await expect(table.getByRole("row")).toHaveCount(11);
     await pagination.getByRole("button", { name: "3", exact: true }).click();
     await expect(table.getByRole("row")).toHaveCount(7);
@@ -665,7 +667,9 @@ test("AI request inputs invalidate reviewed context and preserve manual scope", 
     await selectResourceOption(page.getByRole("combobox", { name: "Provider" }), providerLabel(selected));
     await chooseLanguage(page, "en");
     const refreshed = page.waitForResponse(
-        (r) => r.url().endsWith(`/workspaces/${manualWorkspace}/ai/generations`) && r.request().method() === "GET",
+        (r) =>
+            new URL(r.url()).pathname.endsWith(`/workspaces/${manualWorkspace}/ai/generations`) &&
+            r.request().method() === "GET",
     );
     await page.getByRole("button", { name: "Refresh" }).click();
     expect((await refreshed).status()).toBe(200);
