@@ -369,7 +369,7 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     await expect(page.getByRole("table").getByRole("row")).toHaveCount(2);
     await expect(page.getByRole("button", { name: "Apply filters" })).toBeEnabled();
     expect(userQueries).toHaveLength(1);
-    expect(userQueries[0].searchParams.get("cursor")).toBeNull();
+    expect(userQueries[0].searchParams.get("page")).toBe("1");
     await page.getByLabel("Search email or display name").fill("unsubmitted-draft");
     expect(userQueries).toHaveLength(1);
     const more = page.waitForResponse(
@@ -384,8 +384,8 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     expect(userQueries).toHaveLength(2);
     expect(userQueries[1].searchParams.get("q")).toBe("browser-");
     expect(userQueries[1].searchParams.get("disabled")).toBe("false");
-    expect(userQueries[1].searchParams.get("limit")).toBe("1");
-    expect(userQueries[1].searchParams.get("cursor")).toBeTruthy();
+    expect(userQueries[1].searchParams.get("size")).toBe("1");
+    expect(userQueries[1].searchParams.get("page")).toBe("2");
     page.off("request", recordUsers);
     await page.getByLabel("Search email or display name").fill("");
     await chooseListFilter(page, "Users per page", "25");

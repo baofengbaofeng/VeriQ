@@ -117,6 +117,15 @@ async def test_cookie_oauth_share_business_reads_writes_and_device_boundary(oaut
         workspace_id = created.json()["data"]["id"]
         path = f"/api/v1/workspaces/{workspace_id}"
         assert (await native.get(path)).json()["data"] == (await c.get(path)).json()["data"]
+        # 原生员工使用同一受权工作区和私有临时表，读、写与回收均由 Bearer 身份完成。
+        collection = path + "/table-queries"
+        created_table = await native.post(collection, json={"kind": "MESSAGE_TABLE", "rows": []})
+        assert created_table.status_code == 201, created_table.text
+        table = collection + "/" + created_table.json()["data"]["id"]
+        page = await native.get(table, params={"revision": 1, "page": 2, "size": 1})
+        assert page.status_code == 200 and page.json()["data"]["totalPages"] == 0
+        closed = await native.delete(table)
+        assert closed.status_code == 204 and "set-cookie" not in closed.headers
         for suffix in ["/agent/settings", "/execution-plans", "/service-accounts"]:
             response = await native.get(path + suffix)
             assert response.status_code == 200, response.text

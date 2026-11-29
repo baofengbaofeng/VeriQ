@@ -1,3 +1,4 @@
+import { useCollectionPage, useSelectedOptions, CollectionControls } from "../../collection-page";
 /**
  * Runtime 管理页：在选定 Workspace 下列出设备、审批登记、配置授权/信任与服务账号令牌。离线 Agent 心跳状态只读展示。
  * 数据经 runtimeApi 与 api.workspaces；切换空间清空本地表单状态。
@@ -8,7 +9,7 @@ import { tx, useAppLocale } from "../../locale";
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Navigate } from "react-router-dom";
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { api, runtimeApi, type Runtime, type Workspace } from "../../api";
 import { Auth } from "../../auth-context";
 import { Button, Field, Select, SelectItem } from "../../components";
@@ -52,11 +53,9 @@ function RuntimeWorkspace({ workspace, capability }: { workspace: Workspace; cap
         [users, setUsers] = useState<string[]>([]);
     const inspectGeneration = useRef(0);
     const sharingId = useId();
-    const runtimes = useInfiniteQuery({
+    const runtimes = useCollectionPage({
         queryKey: ["workspace", workspace.id, "runtimes"],
         queryFn: ({ pageParam, signal }) => runtimeApi.list(workspace.id, pageParam, signal),
-        initialPageParam: undefined as string | undefined,
-        getNextPageParam: (p) => p.nextCursor ?? undefined,
     });
     const refresh = () => client.invalidateQueries({ queryKey: ["workspace", workspace.id] });
     const writable = !workspace.archived && workspace.role !== "VIEWER";
@@ -186,36 +185,25 @@ function RuntimeWorkspace({ workspace, capability }: { workspace: Workspace; cap
             </header>
             {runtimes.isPending && <p role="status">{tx("Loading Runtimes…")}</p>}
             {runtimes.error && <Notice error={runtimes.error.message} />}
-            {runtimes.isSuccess && !runtimes.data.pages.some((p) => p.items.length) && (
+            {runtimes.isSuccess && !runtimes.data.items.length && (
                 <p>{tx("No registered Runtimes in this Workspace.")}</p>
             )}
-            {runtimes.data?.pages
-                .flatMap((p) => p.items)
-                .map((runtime) => (
-                    <RuntimeCard
-                        key={runtime.id}
-                        runtime={runtime}
-                        refresh={refresh}
-                        accessControls={capability !== "DEVICE_CREDENTIAL_DELIVERY"}
-                        writable={writable}
-                        archived={workspace.archived}
-                        canDeliver={
-                            capability !== "DEVICE_ACCESS" &&
-                            !workspace.archived &&
-                            ["OWNER", "ADMIN"].includes(workspace.role)
-                        }
-                    />
-                ))}
-            {runtimes.hasNextPage && (
-                <Button
-                    tone="secondary"
-                    size="compact"
-                    disabled={runtimes.isFetchingNextPage}
-                    onClick={() => void runtimes.fetchNextPage()}
-                >
-                    {tx("Load more devices")}
-                </Button>
-            )}
+            {runtimes.data?.items.map((runtime) => (
+                <RuntimeCard
+                    key={runtime.id}
+                    runtime={runtime}
+                    refresh={refresh}
+                    accessControls={capability !== "DEVICE_CREDENTIAL_DELIVERY"}
+                    writable={writable}
+                    archived={workspace.archived}
+                    canDeliver={
+                        capability !== "DEVICE_ACCESS" &&
+                        !workspace.archived &&
+                        ["OWNER", "ADMIN"].includes(workspace.role)
+                    }
+                />
+            ))}
+            <CollectionControls label={tx("Load more devices")} view={runtimes.view} busy={runtimes.isFetching} />
             {!capability && ["OWNER", "ADMIN"].includes(workspace.role) && <ServiceAccounts workspace={workspace} />}
         </div>
     );
@@ -231,41 +219,39 @@ function MemberShares({
     onChange: (users: string[]) => void;
 }) {
     useAppLocale();
-    const members = useInfiniteQuery({
+    const members = useCollectionPage({
         queryKey: ["workspace", ws, "runtime-share-members"],
-        queryFn: ({ pageParam, signal }) => api.members(ws, pageParam, signal),
-        initialPageParam: undefined as string | undefined,
-        getNextPageParam: (p) => p.nextCursor ?? undefined,
+        queryFn: ({ pageParam, signal }) =>
+            api.members(ws, { ...pageParam, active: true, userDisabled: false }, signal),
     });
+    const choices = useSelectedOptions(
+        ["workspace", ws, "share-member"],
+        selected,
+        members.data?.items ?? [],
+        (row) => row.userId,
+        async (userId, signal) =>
+            (await api.members(ws, { userId, active: true, userDisabled: false, size: 1 }, signal)).items[0],
+    );
     return (
         <fieldset>
             <legend>{tx("Members allowed to use this device")}</legend>
             {members.isPending && <p role="status">{tx("Loading members…")}</p>}
             {members.error && <Notice error={members.error.message} />}
-            {members.data?.pages
-                .flatMap((p) => p.items)
-                .filter((m) => m.status === "ACTIVE" && !m.userDisabled)
-                .map((m) => (
-                    <label className="check" key={m.userId}>
-                        <input
-                            type="checkbox"
-                            checked={selected.includes(m.userId)}
-                            onChange={(e) =>
-                                onChange(
-                                    e.target.checked
-                                        ? [...selected, m.userId]
-                                        : selected.filter((id) => id !== m.userId),
-                                )
-                            }
-                        />
-                        {m.displayName} ({m.email})
-                    </label>
-                ))}
-            {members.hasNextPage && (
-                <Button size="compact" tone="secondary" onClick={() => void members.fetchNextPage()}>
-                    {tx("Load more members")}
-                </Button>
-            )}
+            {choices.map((m) => (
+                <label className="check" key={m.userId}>
+                    <input
+                        type="checkbox"
+                        checked={selected.includes(m.userId)}
+                        onChange={(e) =>
+                            onChange(
+                                e.target.checked ? [...selected, m.userId] : selected.filter((id) => id !== m.userId),
+                            )
+                        }
+                    />
+                    {m.displayName} ({m.email})
+                </label>
+            ))}
+            <CollectionControls label={tx("Load more members")} view={members.view} busy={members.isFetching} />
         </fieldset>
     );
 }
@@ -490,11 +476,9 @@ function ServiceAccounts({ workspace }: { workspace: Workspace }) {
     const { signal } = useWorkspace(),
         a = useAction();
     const [token, setToken] = useState("");
-    const accounts = useInfiniteQuery({
+    const accounts = useCollectionPage({
         queryKey: ["workspace", workspace.id, "service-accounts"],
         queryFn: ({ pageParam, signal }) => runtimeApi.accounts(workspace.id, pageParam, signal),
-        initialPageParam: undefined as string | undefined,
-        getNextPageParam: (p) => p.nextCursor ?? undefined,
     });
     return (
         <section>
@@ -529,63 +513,55 @@ function ServiceAccounts({ workspace }: { workspace: Workspace }) {
             )}
             {accounts.isPending && <p role="status">{tx("Loading service accounts…")}</p>}
             {accounts.error && <Notice error={accounts.error.message} />}
-            {accounts.isSuccess && !accounts.data.pages.some((p) => p.items.length) && (
-                <p>{tx("No deployment service accounts.")}</p>
-            )}
-            {accounts.data?.pages
-                .flatMap((p) => p.items)
-                .map((account) => (
-                    <article key={account.id}>
-                        <h3>{account.name}</h3>
-                        <p>{account.disabled ? tx("Disabled") : tx("Enabled")}</p>
-                        {!account.disabled && !workspace.archived && (
-                            <>
-                                <Button
-                                    size="compact"
-                                    tone="primary"
-                                    disabled={a.busy}
-                                    onClick={() =>
-                                        void a.submit(async () => {
-                                            const result = await runtimeApi.issueToken(
-                                                workspace.id,
-                                                account.id,
-                                                signal,
+            {accounts.isSuccess && !accounts.data.items.length && <p>{tx("No deployment service accounts.")}</p>}
+            {accounts.data?.items.map((account) => (
+                <article key={account.id}>
+                    <h3>{account.name}</h3>
+                    <p>{account.disabled ? tx("Disabled") : tx("Enabled")}</p>
+                    {!account.disabled && !workspace.archived && (
+                        <>
+                            <Button
+                                size="compact"
+                                tone="primary"
+                                disabled={a.busy}
+                                onClick={() =>
+                                    void a.submit(async () => {
+                                        const result = await runtimeApi.issueToken(workspace.id, account.id, signal);
+                                        if (!signal?.aborted) setToken(result.token);
+                                    })
+                                }
+                            >
+                                {tx("Issue enrollment token")}
+                            </Button>
+                            <Button
+                                size="compact"
+                                tone="danger"
+                                disabled={a.busy}
+                                onClick={(event) =>
+                                    void a.submit(
+                                        async (complete) => {
+                                            await runtimeApi.disableAccount(workspace.id, account.id, signal);
+                                            setToken("");
+                                            complete(
+                                                "Service account disabled; its devices can no longer authenticate.",
                                             );
-                                            if (!signal?.aborted) setToken(result.token);
-                                        })
-                                    }
-                                >
-                                    {tx("Issue enrollment token")}
-                                </Button>
-                                <Button
-                                    size="compact"
-                                    tone="danger"
-                                    disabled={a.busy}
-                                    onClick={(event) =>
-                                        void a.submit(
-                                            async (complete) => {
-                                                await runtimeApi.disableAccount(workspace.id, account.id, signal);
-                                                setToken("");
-                                                complete(
-                                                    "Service account disabled; its devices can no longer authenticate.",
-                                                );
-                                                await accounts.refetch();
-                                            },
-                                            { waitingFrom: event.currentTarget, signal },
-                                        )
-                                    }
-                                >
-                                    {tx("Disable service account")}
-                                </Button>
-                            </>
-                        )}
-                    </article>
-                ))}
-            {accounts.hasNextPage && (
-                <Button size="compact" tone="secondary" onClick={() => void accounts.fetchNextPage()}>
-                    {tx("Load more service accounts")}
-                </Button>
-            )}
+                                            await accounts.refetch();
+                                        },
+                                        { waitingFrom: event.currentTarget, signal },
+                                    )
+                                }
+                            >
+                                {tx("Disable service account")}
+                            </Button>
+                        </>
+                    )}
+                </article>
+            ))}
+            <CollectionControls
+                label={tx("Load more service accounts")}
+                view={accounts.view}
+                busy={accounts.isFetching}
+            />
             <Dialog.Root open={!!token} onOpenChange={(open) => !open && setToken("")}>
                 <Dialog.Portal>
                     <Dialog.Overlay className="vq-overlay vq-workspace-overlay" />

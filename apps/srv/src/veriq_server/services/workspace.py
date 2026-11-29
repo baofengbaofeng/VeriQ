@@ -4,13 +4,14 @@
 拒绝禁用仍为唯一 Owner 的用户。DTO 只导出稳定对外字段，永不包含邀请或会话令牌明文。
 """
 
+from datetime import datetime
 from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth.authorization import Actor, Authorization, Permission, WorkspaceScope
 from ..db import User, Workspace, WorkspaceMember, WorkspaceInvite
-from ..service import Problem, audit, stamp, now
+from ..service import Problem, audit, stamp
 from .notification_events import invalidate_inbox, notification_time
 
 
@@ -208,7 +209,7 @@ def member_dto(member: WorkspaceMember, user: User) -> dict[str, Any]:
     }
 
 
-def invitation_dto(invite: WorkspaceInvite) -> dict[str, Any]:
+def invitation_dto(invite: WorkspaceInvite, observed_at: datetime) -> dict[str, Any]:
     """导出邀请元数据且不含 token 明文，包含角色与过期相关字段，invitation_dto 遵守本文件 Workspace/事务边界。
     invitation_dto 必须坚持 Workspace 归属与成员授权，
 
@@ -219,7 +220,7 @@ def invitation_dto(invite: WorkspaceInvite) -> dict[str, Any]:
     elif invite.consumed:
         status = "ACCEPTED"
     else:
-        status = "EXPIRED" if invite.expires_at <= now() else "PENDING"
+        status = "EXPIRED" if invite.expires_at <= observed_at else "PENDING"
     return {
         "id": invite.id,
         "email": invite.email,

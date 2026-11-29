@@ -1,3 +1,4 @@
+import { useCollectionPage } from "../../collection-page";
 /**
  * Workspace 管理页：创建/重命名/归档空间，以及成员角色、邀请与接受邀请流程。归档后成员列表仍可只读查看；归档完成后成员
  * 与邀请列表仍可只读浏览。
@@ -6,8 +7,8 @@
 
 import { tx, useAppLocale } from "../../locale";
 import { ConfirmDialog } from "../../locale-ui";
-import { canExportWorkspaceTable, collectTablePages, DataTable, useTableView } from "../../table-view";
-import { useCallback, useContext, useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from "react";
+import { canExportWorkspaceTable, DataTable } from "../../table-view";
+import { useCallback, useContext, useEffect, useLayoutEffect, useId, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, type Workspace } from "../../api";
@@ -507,11 +508,9 @@ function WorkspaceMembers({
     const [disabled, setDisabled] = useState("");
     const [systemAdmin, setSystemAdmin] = useState("");
     const [memberPageSize, setMemberPageSize] = useState(25);
-    const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
-    const cursor = cursors[cursors.length - 1];
-    const pageIndex = cursors.length - 1;
+    const [page, setPage] = useState(1);
     const users = useQuery({
-        queryKey: ["workspace-users", ws.id, q, roleFilter, membership, disabled, systemAdmin, memberPageSize, cursor],
+        queryKey: ["workspace-users", ws.id, q, roleFilter, membership, disabled, systemAdmin, memberPageSize, page],
         queryFn: ({ signal: querySignal }) =>
             api.users(
                 {
@@ -521,20 +520,26 @@ function WorkspaceMembers({
                     membership: (membership || undefined) as "member" | "non-member" | undefined,
                     disabled: disabled === "" ? undefined : disabled === "true",
                     systemAdmin: systemAdmin === "" ? undefined : systemAdmin === "true",
-                    limit: memberPageSize,
-                    cursor,
+                    size: memberPageSize,
+                    page,
                 },
                 signal ? AbortSignal.any([signal, querySignal]) : querySignal,
             ),
         enabled: active && globalDirectory,
     });
-    const nextCursor = users.data?.nextCursor;
-    const invites = useQuery({
-        queryKey: ["workspace-invites", ws.id],
-        queryFn: ({ signal: querySignal }) =>
-            collectTablePages(
-                (cursor, activeSignal) => api.invitations(ws.id, cursor, activeSignal),
-                signal ? AbortSignal.any([signal, querySignal]) : querySignal,
+    const [inviteRoles, setInviteRoles] = useState<string[]>([]);
+    const [inviteStatus, setInviteStatus] = useState("");
+    const invites = useCollectionPage({
+        queryKey: ["workspace-invites", ws.id, inviteRoles, inviteStatus],
+        queryFn: ({ pageParam, signal: qs }) =>
+            api.invitations(
+                ws.id,
+                {
+                    ...pageParam,
+                    role: inviteRoles.join(",") || undefined,
+                    status: (inviteStatus || undefined) as "PENDING" | undefined,
+                },
+                signal ? AbortSignal.any([signal, qs]) : qs,
             ),
         enabled: !!canManage && active,
     });
@@ -567,20 +572,8 @@ function WorkspaceMembers({
             activeMembers.current = false;
         };
     }, [active]);
-    const [inviteRoles, setInviteRoles] = useState<string[]>([]);
-    const [inviteStatus, setInviteStatus] = useState("");
-    const inviteItems = useMemo(
-        () =>
-            (invites.data ?? []).filter(
-                (invite) =>
-                    (!inviteRoles.length || inviteRoles.includes(invite.role)) &&
-                    (!inviteStatus || invite.status === inviteStatus),
-            ),
-        [invites.data, inviteRoles, inviteStatus],
-    );
-    const inviteView = useTableView(inviteItems, {
-        matches: (invite, term) => invite.email.toLowerCase().includes(term),
-    });
+    const inviteItems = invites.data?.items ?? [];
+    const inviteView = { ...invites.view, rows: inviteItems };
     const memberRows = deniesWorkspaceAccess(users.error) ? undefined : users.data?.items;
     const hasMemberFilters = !!(q.trim() || roleFilter.length || membership || disabled || systemAdmin);
     const revokeWarning = tx("Revoking this invitation prevents it from being accepted.");
@@ -594,27 +587,22 @@ function WorkspaceMembers({
                     searchMaxLength={254}
                     exportAllowed={canExportWorkspaceTable(ws.role)}
                     busy={users.isFetching || users.isError || !memberRows}
-                    hasMore={!!nextCursor}
                     view={{
                         rows: memberRows ?? [],
                         search: q,
                         setSearch: (value) => {
                             setQ(value);
-                            setCursors([undefined]);
+                            setPage(1);
                         },
                         pageSize: memberPageSize,
                         setPageSize: (size) => {
                             setMemberPageSize(size);
-                            setCursors([undefined]);
+                            setPage(1);
                         },
-                        page: pageIndex + 1,
-                        pageCount: cursors.length,
-                        filteredCount:
-                            memberRows && !nextCursor ? pageIndex * memberPageSize + memberRows.length : undefined,
-                        setPage: (page) => {
-                            if (page <= cursors.length) setCursors((current) => current.slice(0, page));
-                            else if (nextCursor) setCursors((current) => [...current, nextCursor]);
-                        },
+                        page,
+                        pageCount: users.data?.totalPages || 1,
+                        filteredCount: users.data?.total,
+                        setPage,
                     }}
                     exportColumns={[
                         { label: tx("ID"), value: (user) => user.id },
@@ -638,7 +626,7 @@ function WorkspaceMembers({
                                     choices: memberRoles.map((role) => [role, tx(role)] as const),
                                     onChange: (roles) => {
                                         setRoleFilter(roles);
-                                        setCursors([undefined]);
+                                        setPage(1);
                                     },
                                 },
                                 {
@@ -651,7 +639,7 @@ function WorkspaceMembers({
                                     ],
                                     onChange: (value) => {
                                         setMembership(value);
-                                        setCursors([undefined]);
+                                        setPage(1);
                                     },
                                 },
                                 {
@@ -664,7 +652,7 @@ function WorkspaceMembers({
                                     ],
                                     onChange: (value) => {
                                         setDisabled(value);
-                                        setCursors([undefined]);
+                                        setPage(1);
                                     },
                                 },
                                 {
@@ -677,7 +665,7 @@ function WorkspaceMembers({
                                     ],
                                     onChange: (value) => {
                                         setSystemAdmin(value);
-                                        setCursors([undefined]);
+                                        setPage(1);
                                     },
                                 },
                             ]}
@@ -687,7 +675,7 @@ function WorkspaceMembers({
                                 setMembership("");
                                 setDisabled("");
                                 setSystemAdmin("");
-                                setCursors([undefined]);
+                                setPage(1);
                             }}
                         />
                     }
@@ -1030,7 +1018,7 @@ function WorkspaceMembers({
                             retryLabel="Retry invitations"
                             retry={() => void invites.refetch()}
                         />
-                        {!invitationAccessDenied && (invites.isSuccess || inviteView.filteredCount > 0) && (
+                        {!invitationAccessDenied && !invites.isError && (
                             <div className="table-scroll">
                                 <table className="vq-user-table vq-workspace-table">
                                     <caption className="vq-visually-hidden">{tx("Invitations")}</caption>
@@ -1050,7 +1038,7 @@ function WorkspaceMembers({
                                             <tr>
                                                 <td className="vq-table-empty" colSpan={7}>
                                                     {tx(
-                                                        invites.data?.length
+                                                        inviteView.search || inviteRoles.length || inviteStatus
                                                             ? "No matching invitations."
                                                             : "No invitations yet.",
                                                     )}

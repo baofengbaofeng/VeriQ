@@ -22,7 +22,7 @@ test("Workspace invitation search covers records beyond the first server page", 
     const response = await page.request.get(invitations);
     expect(response.status()).toBe(200);
     const first = (await response.json()).data;
-    const second = await page.request.get(invitations, { params: { cursor: first.nextCursor } });
+    const second = await page.request.get(invitations, { params: { page: 2, size: 25 } });
     expect(second.status()).toBe(200);
     const [older] = (await second.json()).data.items;
     expect(older.email).toMatch(key);
@@ -32,7 +32,7 @@ test("Workspace invitation search covers records beyond the first server page", 
     await chooseWorkspace(page, workspaceId);
     const table = page.getByRole("table", { name: "Invitations" });
     const pagination = page.getByRole("navigation", { name: "Invitations" });
-    await expect(table.getByRole("row")).toHaveCount(11);
+    await expect(table.getByRole("row")).toHaveCount(26);
     await pagination.getByRole("button", { name: "Next" }).click();
     await expect(pagination.getByRole("button", { name: "2", exact: true })).toHaveAttribute("aria-current", "page");
     const search = page.getByRole("searchbox", { name: "Search email" });
@@ -52,9 +52,21 @@ test("Workspace invitation search covers records beyond the first server page", 
     const size = wrapper.getByRole("combobox", { name: "Rows per page", exact: true });
     await size.click();
     await page.getByRole("option", { name: "5", exact: true }).click();
+    const visited: number[] = [];
+    page.on("request", (request) => {
+        const url = new URL(request.url());
+        if (url.pathname === invitations && url.searchParams.get("q") === key) {
+            expect(url.searchParams.get("size")).toBe("5");
+            visited.push(Number(url.searchParams.get("page")));
+        }
+    });
     await search.fill(key);
-    await pagination.getByRole("button", { name: "Next" }).click();
-    await expect(pagination.getByRole("button", { name: "2", exact: true })).toHaveAttribute("aria-current", "page");
+    const jump = pagination.getByRole("spinbutton", { name: "Go to page" });
+    await jump.fill("6");
+    await jump.press("Enter");
+    await expect(pagination.getByRole("button", { name: "6", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(wrapper.getByText("Showing 26 to 26 of 26 entries", { exact: true })).toBeVisible();
+    expect(visited).toEqual([1, 6]);
     await wrapper.getByRole("button", { name: "See all", exact: true }).click();
     await expect(pagination.getByRole("button", { name: "1", exact: true })).toHaveAttribute("aria-current", "page");
     await expect(size).toContainText("5");
@@ -71,7 +83,7 @@ test("Workspace invitation search covers records beyond the first server page", 
 });
 
 /**
- * 成员筛选通过真实目录请求解析权限范围、角色与游标。还原当前表时保留每页数量和另一张表的独立搜索。
+ * 成员筛选通过真实目录请求解析权限范围、角色与页码。还原当前表时保留每页数量和另一张表的独立搜索。
  */
 test("Members filters use server roles and reset only the current table", async ({ page }) => {
     await installed(page);
@@ -102,7 +114,7 @@ test("Members filters use server roles and reset only the current table", async 
             pathname === "/api/v1/admin/users" &&
             searchParams.get("workspaceId") === workspaceId &&
             searchParams.get("role") === "OWNER,VIEWER" &&
-            searchParams.get("limit") === "5"
+            searchParams.get("size") === "5"
         );
     });
     await viewer.press("Enter");
@@ -117,7 +129,7 @@ test("Members filters use server roles and reset only the current table", async 
         return (
             pathname === "/api/v1/admin/users" &&
             searchParams.get("workspaceId") === workspaceId &&
-            searchParams.get("limit") === "5" &&
+            searchParams.get("size") === "5" &&
             ["q", "role", "membership", "disabled", "systemAdmin", "cursor"].every((key) => !searchParams.has(key))
         );
     });

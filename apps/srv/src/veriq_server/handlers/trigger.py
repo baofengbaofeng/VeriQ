@@ -4,11 +4,12 @@
 
 from typing import Any
 from xml.etree.ElementTree import Element, SubElement, tostring
+from sqlalchemy import case as sql_case
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth.authorization import WorkspaceScope
 from ..db import ExecutionPlan, User
-from ..pagination import Page
+from ..pagination import boolean_filter, Page, text_filter
 from ..service import Problem, lock_installation
 from ..services.execution_plan import ExecutionPlanService, TriggerService, plan_dto
 from ..services.execution_principal import ServicePrincipal, authenticate_execution
@@ -29,40 +30,33 @@ class ExecutionPlanAPI(API):
         await super().prepare()
 
     async def get(self, workspace_id: str, plan_id: str | None = None) -> None:
-        """列表绑定当前用户和空间生成有界游标，单条查询复用计划服务的嵌套归属检查；返回归档标记供界面明确展示，
+        """列表限定当前用户和空间后按页码查询，单条查询复用计划服务的嵌套归属检查；返回归档标记供界面明确展示，
         不把归档计划从历史关联中删除或重新开放触发权限。
         """
-        async with self.db.sessions() as session:
+        async with self.db.page_sessions() as session:
             user, _ = await self.identity(session)
             service = ExecutionPlanService(session, user)
             if plan_id:
                 result = plan_dto(await service.get(workspace_id, plan_id))
             else:
                 await WorkspaceRepository(session, WorkspaceScope(workspace_id)).authorize(user)
-                page = Page.read(
-                    self,
-                    {"list": "execution-plans", "workspaceId": workspace_id, "actor": user.id},
-                    self.config.signing_key.get_secret_value(),
-                )
+                page = Page.read(self)
                 query = select(ExecutionPlan).where(ExecutionPlan.workspace_id == workspace_id)
-                if page.last:
-                    query = query.where(ExecutionPlan.id > page.last[1])
-                rows = list(
-                    (
-                        await session.scalars(
-                            query.order_by(ExecutionPlan.id).limit(page.limit + 1)
-                        )
-                    ).all()
+                if (archived := boolean_filter(self, "archived")) is not None:
+                    query = query.where(ExecutionPlan.archived.is_(archived))
+                if (name := text_filter(self, "name")) is not None:
+                    query = query.where(ExecutionPlan.name == name)
+                policy = ExecutionPlan.selection["overlapPolicy"].as_string()
+                rows, total = await page.rows(
+                    session,
+                    query.order_by(ExecutionPlan.id),
+                    ExecutionPlan.name,
+                    ExecutionPlan.revision,
+                    policy,
+                    sql_case({"QUEUE": "排队", "SKIP": "跳过", "REJECT": "拒绝"}, value=policy),
+                    sql_case((ExecutionPlan.archived, "归档 Archived"), else_="启用 Active"),
                 )
-                shown = rows[: page.limit]
-                result = {
-                    "items": [plan_dto(p) for p in shown],
-                    "nextCursor": (
-                        page.next((shown[-1].id, shown[-1].id), len(rows) > page.limit)
-                        if shown
-                        else None
-                    ),
-                }
+                result = page.result([plan_dto(p) for (p,) in rows], total)
         self.respond(result)
 
     async def post(self, workspace_id: str) -> None:
@@ -73,8 +67,11 @@ class ExecutionPlanAPI(API):
         async with self.db.sessions.begin() as session:
             await lock_installation(session)
             user, _ = await self.identity(session)
-            result = plan_dto(await ExecutionPlanService(session, user).write(workspace_id, data))
-        self.respond(result, 201)
+            resolve = self.action == "resolve-plan"
+            result = plan_dto(
+                await ExecutionPlanService(session, user).write(workspace_id, data, resolve=resolve)
+            )
+        self.respond(result, 200 if resolve else 201)
 
     async def put(self, workspace_id: str, plan_id: str) -> None:
         """计划更新必须携带当前修订，服务重新验证每个嵌套引用和设备权限再替换配置；已接受运行保存自己的选择和序号，
@@ -169,7 +166,8 @@ class CIReportAPI(ScopedExecutionAPI):
         """当前主体先按计划读取报告，输出仅含内部标识和服务端状态枚举，避免通过业务标题、失败文本或日志泄露凭证；
         非通过结果始终保留为失败门禁，零用例也不产生虚假通过测试。
         """
-        async with self.db.sessions.begin() as session:
+        # 单次摘要与 JUnit 需要权限、运行、尝试和门禁来自同一快照，使汇总计数与逐条用例归属相符。
+        async with self.db.page_sessions.begin() as session:
             await lock_installation(session)
             actor = await self.principal(session)
             report = await ReportService(session, actor, self.config).get(

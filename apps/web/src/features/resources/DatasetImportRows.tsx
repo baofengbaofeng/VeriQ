@@ -1,9 +1,10 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useMemo, useId, useRef, useState } from "react";
 import { Button, Section } from "@veriq/ui";
 import type { DataRowV2, DatasetV2 } from "@veriq/contracts";
 import { Select, SelectItem } from "../../components/Select";
 import { tx, useAppLocale } from "../../locale";
-import { DataTable, useTableView } from "../../table-view";
+import { DataTable } from "../../table-view";
+import { useTemporaryTable, TemporaryTableStatus, useTemporaryTableTransport } from "../../temporary-table";
 import {
     datasetImportLimit,
     parseDatasetImport,
@@ -16,6 +17,54 @@ type FileFormat = keyof typeof acceptedFile;
 type ImportFormat = FileFormat | "TEXT";
 const formatOptions = ["CSV", "JSON", "EXCEL", "TEXT"] as const;
 const importSizeMiB = datasetImportLimit / (1024 * 1024);
+
+/**
+ * 导入记录预览与数据集工作副本使用相同的后端查询协议，翻页和搜索只改变当前查询页，不应用导入或保存永久草稿。
+ */
+function ImportRowPreview({ rows, allowTableExport }: { rows: DataRowV2[]; allowTableExport: boolean }) {
+    const indexed = useMemo(() => rows.map((row, index) => ({ row, index })), [rows]);
+    const state = useTemporaryTable(indexed, { kind: "DATASET_ROWS" });
+    return (
+        <DataTable
+            label={tx("Import preview")}
+            view={state.view}
+            busy={state.busy}
+            searchLabel={tx("Search row keys")}
+            exportAllowed={allowTableExport}
+            exportColumns={[
+                { label: tx("数据行 key / Row key"), value: ({ row }) => row.key },
+                { label: tx("Value"), value: ({ row }) => JSON.stringify(row.values) },
+            ]}
+        >
+            <TemporaryTableStatus state={state} />
+            <div className="table-scroll vq-dataset-import-preview">
+                <table aria-label={tx("Import preview")}>
+                    <thead>
+                        <tr>
+                            <th scope="col">{tx("数据行 key / Row key")}</th>
+                            <th scope="col">{tx("Value")}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {state.view.filteredCount === 0 && (
+                            <tr>
+                                <td colSpan={2}>{tx("No dataset rows.")}</td>
+                            </tr>
+                        )}
+                        {state.view.rows.map(({ row, index }) => (
+                            <tr key={index}>
+                                <td>{row.key}</td>
+                                <td>
+                                    <pre>{JSON.stringify(row, null, 2)}</pre>
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+        </DataTable>
+    );
+}
 
 /**
  * 列映射按新增或改名优先显示，分页限制同屏渲染数量，搜索与下载仍可处理预检得到的每一个字段映射。
@@ -31,14 +80,16 @@ function ImportModelPreview({
     allowTableExport: boolean;
     hideEmptyMapping: boolean;
 }) {
-    const known = (column: (typeof plan.columns)[number]) =>
-        column.header === column.field && Object.hasOwn(currentFields, column.field);
-    const columns = plan.columns.filter((column) => !known(column)).concat(plan.columns.filter(known));
-    const view = useTableView(columns, {
-        scope: plan,
-        matches: ({ header, field, type }, term) =>
-            [header, field, type].some((value) => value.toLowerCase().includes(term)),
-    });
+    const columns = useMemo(
+        () =>
+            plan.columns.map((column) => ({
+                ...column,
+                _known: column.header === column.field && Object.hasOwn(currentFields, column.field),
+            })),
+        [plan.columns, currentFields],
+    );
+    const state = useTemporaryTable(columns, { kind: "IMPORT_MAPPING" });
+    const view = state.view;
     return (
         <>
             <p>
@@ -59,6 +110,7 @@ function ImportModelPreview({
                 <DataTable
                     label={tx("Imported column mapping")}
                     view={view}
+                    busy={state.busy}
                     searchLabel={tx("Search column mappings")}
                     exportAllowed={allowTableExport}
                     exportColumns={[
@@ -67,6 +119,7 @@ function ImportModelPreview({
                         { label: tx("Field type"), value: ({ type }) => type },
                     ]}
                 >
+                    <TemporaryTableStatus state={state} />
                     <div className="table-scroll vq-dataset-table-scroll">
                         <table className="vq-dataset-import-columns" aria-label={tx("Imported column mapping")}>
                             <thead>
@@ -125,6 +178,8 @@ export function ImportRows({
     const guidanceId = useId();
     const uploadHintId = useId();
     const formatLabel = tx("Import format");
+    const transport = useTemporaryTableTransport();
+    const previewRequest = useRef<AbortController>();
     const [format, setFormat] = useState<ImportFormat>("CSV"),
         [text, setText] = useState("");
     const [selectedFile, setSelectedFile] = useState<File>();
@@ -138,6 +193,7 @@ export function ImportRows({
     useEffect(
         () => () => {
             loading.current++;
+            previewRequest.current?.abort();
         },
         [],
     );
@@ -146,6 +202,7 @@ export function ImportRows({
     const fileExtension = format === "TEXT" ? undefined : acceptedFile[format];
     const clear = () => {
         loading.current++;
+        previewRequest.current?.abort();
         setPreview(undefined);
         setError("");
         setPending(false);
@@ -192,24 +249,41 @@ export function ImportRows({
     async function readPreview() {
         if (isLocked()) return;
         clear();
-        if (format !== "EXCEL") {
-            // 文本入口用首个非空白字符识别结构化输入，保留原文本交给解析器计量大小并诊断格式错误。
-            const parser = format === "TEXT" ? (/^[[{]/u.test(text.trimStart()) ? "JSON" : "CSV") : format;
-            setPreview({ baseline, result: parseDatasetImport(parser, text, dataset) });
-            return;
-        }
-        if (!selectedFile) return;
+        if (!transport || (format === "EXCEL" && !selectedFile)) return;
         const current = loading.current;
+        const controller = new AbortController();
+        previewRequest.current = controller;
         setPending(true);
         try {
-            const { readDatasetExcel } = await import("./dataset-excel");
-            if (current !== loading.current) return;
-            const result = await readDatasetExcel(selectedFile, dataset);
-            if (current === loading.current) setPreview({ baseline, result });
-        } catch {
-            if (current === loading.current) setError("FILE_READ_FAILED");
+            let candidate: DatasetImportResult;
+            if (format === "EXCEL") {
+                if (!selectedFile) return;
+                const { readDatasetExcel } = await import("./dataset-excel");
+                candidate = await readDatasetExcel(selectedFile, dataset);
+            } else {
+                const parser = format === "TEXT" ? (/^[[{]/u.test(text.trimStart()) ? "JSON" : "CSV") : format;
+                candidate = parseDatasetImport(parser, text, dataset);
+            }
+            // 输入文件解码保留原始数字精度和换行，字段类型、全部行键及树父链由可信后端独立预检，
+            // 浏览器结果不能替代业务校验。
+            if (!candidate.issues.length) {
+                const decision = await transport.preflight(
+                    {
+                        ...dataset,
+                        fields: candidate.plan?.fields ?? dataset.fields,
+                        source: { kind: "STATIC", rows: candidate.rows },
+                    },
+                    candidate.plan?.columns ?? [],
+                    controller.signal,
+                );
+                if (decision.issues.length) candidate = { rows: [], issues: decision.issues };
+            }
+            if (current === loading.current && !controller.signal.aborted) setPreview({ baseline, result: candidate });
+        } catch (failure) {
+            if (current === loading.current && !controller.signal.aborted)
+                setError(failure instanceof Error ? failure.message : "FILE_READ_FAILED");
         } finally {
-            if (current === loading.current) setPending(false);
+            if (current === loading.current && !controller.signal.aborted) setPending(false);
         }
     }
     const guidance =
@@ -400,10 +474,7 @@ export function ImportRows({
                                     hideEmptyMapping={standalone}
                                 />
                             )}
-                            <figure className="vq-dataset-import-preview">
-                                <figcaption>{tx("Import preview")}</figcaption>
-                                <pre>{JSON.stringify(result.rows.slice(0, 5), null, 2)}</pre>
-                            </figure>
+                            <ImportRowPreview rows={result.rows} allowTableExport={allowTableExport && !readOnly} />
                         </>
                     ))}
                 <Button

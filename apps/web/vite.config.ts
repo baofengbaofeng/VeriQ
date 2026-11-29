@@ -27,8 +27,8 @@ export default defineConfig({
         // 限入口的鉴权差异完全由现有处理器决定。默认 HTTP 流式转发保留 SSE，
         // 当前订阅不需要另建 WebSocket 服务。/internal 代理仅提供可达性，不代表授予其设备或服务令牌权限。
         proxy: {
-            "/api": "http://127.0.0.1:8888",
-            "/internal": "http://127.0.0.1:8888",
+            "/api": "http://127.0.0.1:" + (process.env.VERIQ_TEST_API_PORT ?? "8888"),
+            "/internal": "http://127.0.0.1:" + (process.env.VERIQ_TEST_API_PORT ?? "8888"),
         },
     },
 });

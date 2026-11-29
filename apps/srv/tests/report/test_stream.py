@@ -88,10 +88,19 @@ async def test_sse_replays_once_and_closes_after_membership_revocation(site):
     async with httpx.AsyncClient(
         base_url=str(c.base_url), cookies=c.cookies, headers=c.headers, timeout=10
     ) as raw:
+        async with raw.stream("POST", path, json={"projection": "header"}) as response:
+            assert response.status_code == 200, await response.aread()
+            header = await event(response.aiter_lines())
+            assert header["event"] == "header" and "cases" not in header["data"]
+            assert header["data"]["statistics"]["caseCount"] == 1
         async with raw.stream("POST", path, json={}) as response:
             assert response.status_code == 200
             first = await event(response.aiter_lines())
             assert len(first["data"]["events"]) == 1
+            assert all(
+                first["data"]["report"][k] == header["data"][k]
+                for k in ("gateNow", "gateAtExecution", "statistics")
+            )
             cursor = first["id"]
         async with raw.stream("POST", path, json={"cursor": cursor}) as response:
             lines = response.aiter_lines()

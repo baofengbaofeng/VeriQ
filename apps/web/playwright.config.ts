@@ -16,6 +16,8 @@ const editorSuite =
             arg.includes("bundles.spec") ||
             arg.includes("execution-plans.spec"),
     );
+const webPort = Number(process.env.VERIQ_TEST_WEB_PORT ?? "5173");
+const origin = "http://127.0.0.1:" + webPort;
 export default defineConfig({
     testDir: "./tests",
     testIgnore: "interactions.spec.ts",
@@ -25,7 +27,7 @@ export default defineConfig({
     use: {
         actionTimeout: 20_000,
         screenshot: "only-on-failure",
-        baseURL: "http://127.0.0.1:5173",
+        baseURL: origin,
         ...(process.env.VERIQ_TEST_CHROMIUM
             ? { launchOptions: { executablePath: process.env.VERIQ_TEST_CHROMIUM } }
             : {}),
@@ -34,6 +36,7 @@ export default defineConfig({
         {
             command:
                 (editorSuite ? "node apps/web/tests/prepare-editor-agent.mjs && " : "") +
+                (process.env.VERIQ_TEST_DYLD_LIBRARY_PATH ? 'DYLD_LIBRARY_PATH="$VERIQ_TEST_DYLD_LIBRARY_PATH" ' : "") +
                 "UV_CACHE_DIR=/tmp/veriq-t02-uv uv run --project apps/srv python apps/srv/tests/auth/browser_server.py",
             env: editorSuite
                 ? {
@@ -41,12 +44,12 @@ export default defineConfig({
                   }
                 : {},
             cwd: "../..",
-            url: "http://127.0.0.1:8888/api/v1/setup",
+            url: "http://127.0.0.1:" + (process.env.VERIQ_TEST_API_PORT ?? "8888") + "/api/v1/setup",
             reuseExistingServer: false,
         },
         {
-            command: "pnpm dev --port 5173",
-            url: "http://127.0.0.1:5173",
+            command: "pnpm dev --port " + webPort,
+            url: origin,
             reuseExistingServer: false,
         },
     ],

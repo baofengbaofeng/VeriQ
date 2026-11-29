@@ -27,6 +27,8 @@ import { DeviceSession } from "../../../runtime/src/agent/credentials.ts";
 import { AgentClient } from "../../../runtime/src/agent/transport.ts";
 import { claimLoop, type ClaimLoopState } from "../../../runtime/src/agent/claim-loop.ts";
 import { ExecutionSupervisor } from "../../../runtime/src/execution/supervisor.ts";
+import { queryResources, projectPage } from "./resource-query";
+import type { ResourceRead, HistoryQuery } from "../shared/local-query";
 import { object } from "../main/policy";
 import { probeBrowser } from "./browser-capability";
 import { routingOverride } from "../shared/routing";
@@ -283,12 +285,13 @@ export class DesktopAgent {
                     : {}),
                 device,
                 ...(credentialError ? { credentialError } : {}),
-                bundles: await this.catalog(),
                 error: this.lastError,
                 workspaceId: this.selectedWorkspace,
                 headedAvailable: (await this.headedCapability).available,
                 browser: await this.browserCapability,
-                history: this.selectedWorkspace ? store.history(this.selectedWorkspace, 100) : [],
+                bundleCount: (await this.catalog()).filter((item) => item.workspaceId === this.selectedWorkspace)
+                    .length,
+                historyCount: this.selectedWorkspace ? store.historyPage(this.selectedWorkspace, { size: 1 }).total : 0,
             };
         } finally {
             store.close();
@@ -311,8 +314,18 @@ export class DesktopAgent {
             device: [],
             unbind: [],
             trust: ["issuer", "fingerprint"],
+            readResource: ["workspaceId", "bundleId", "collection", "query", "resourceId", "versionId"],
+            bundlePage: ["workspaceId", "query"],
+            historyPage: ["workspaceId", "query"],
+            runPage: ["workspaceId", "query"],
+            auditPage: ["workspaceId", "query"],
+            reportHeader: ["workspaceId", "runId"],
+            casesPage: ["workspaceId", "runId", "query"],
+            artifactPage: ["workspaceId", "runId", "attemptId", "query"],
+            reportDisplay: ["workspaceId", "runId", "attemptId"],
+            reportEvents: ["workspaceId", "runId", "attemptId", "afterSequence"],
             snapshot: ["bundleId"],
-            source: ["bundleId", "versionId", "file"],
+            source: ["workspaceId", "bundleId", "resourceId", "versionId", "file"],
             credentials: ["bundleId"],
             setCredential: ["bundleId", "reference", "value"],
             removeCredential: ["bundleId", "reference"],
@@ -442,6 +455,104 @@ export class DesktopAgent {
             await this.device.migrateCredentials();
             return { migrated: true, credentialMode: "os-vault" };
         }
+        if (
+            [
+                "readResource",
+                "bundlePage",
+                "historyPage",
+                "runPage",
+                "auditPage",
+                "reportHeader",
+                "casesPage",
+                "artifactPage",
+                "reportDisplay",
+                "reportEvents",
+            ].includes(operation)
+        ) {
+            const workspace = id(message.workspaceId);
+            if (workspace !== this.selectedWorkspace) throw new Error("WORKSPACE_SCOPE_MISMATCH");
+            const query = message.query === undefined ? {} : object(message.query);
+            if (operation === "bundlePage") {
+                const { debug, ...page } = query;
+                if (debug !== undefined && typeof debug !== "boolean") throw new Error("INVALID_FILTER");
+                const rows = (await this.catalog()).filter(
+                    (item) => item.workspaceId === workspace && (debug === undefined || item.debug === debug),
+                );
+                if (workspace !== this.selectedWorkspace) throw new Error("WORKSPACE_SCOPE_MISMATCH");
+                return projectPage(
+                    rows,
+                    page,
+                    (row) => [row.id, row.engineVersion, row.createdAt],
+                    (a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id),
+                );
+            }
+            if (operation === "auditPage") return projectPage([], query, () => []);
+            if (operation === "historyPage" || operation === "runPage" || operation === "reportEvents") {
+                const store = await LocalStore.open(this.executionRoot);
+                try {
+                    if (workspace !== this.selectedWorkspace) throw new Error("WORKSPACE_SCOPE_MISMATCH");
+                    if (operation === "reportEvents") {
+                        const after = message.afterSequence,
+                            attemptId = id(message.attemptId),
+                            runId = id(message.runId);
+                        if (!Number.isSafeInteger(after) || Number(after) < 0) throw new Error("INVALID_PAGE");
+                        if (!store.result(workspace, runId).attempts.some((row) => row.attemptId === attemptId))
+                            throw new Error("ATTEMPT_NOT_FOUND");
+                        const rows = store.events(workspace, runId, attemptId, Number(after), 101);
+                        const items = rows.slice(0, 100).map((e) => ({ ...e, valuesAvailable: true }));
+                        return { items, nextSequence: items.at(-1)?.sequence ?? after, hasMore: rows.length > 100 };
+                    }
+                    const result = store.historyPage(workspace, query as HistoryQuery, operation === "runPage");
+                    if (operation === "historyPage") return result;
+                    return {
+                        ...result,
+                        items: result.items.map((row) => ({
+                            ...row,
+                            source: "OFFLINE_IMPORT",
+                            triggerKind: "OFFLINE_IMPORT",
+                            gateAtExecution: false,
+                            gateNow: false,
+                        })),
+                    };
+                } finally {
+                    store.close();
+                }
+            }
+            if (operation !== "readResource") {
+                const section = operation as "reportHeader" | "casesPage" | "artifactPage" | "reportDisplay";
+                const snapshot = await new LocalReports(this.executionRoot, () => false).snapshot(
+                    workspace,
+                    id(message.runId),
+                    { section, ...(message.attemptId !== undefined ? { attemptId: id(message.attemptId) } : {}) },
+                );
+                if (workspace !== this.selectedWorkspace) throw new Error("WORKSPACE_SCOPE_MISMATCH");
+                const report = snapshot.reports[0]!;
+                if (operation === "reportHeader") {
+                    const { cases: _, ...header } = report;
+                    return {
+                        ...header,
+                        finishedCaseCount: report.run.state === "FINISHED" ? report.statistics.caseCount : 0,
+                    };
+                }
+                if (operation === "casesPage")
+                    return projectPage(
+                        report.cases,
+                        query,
+                        (row) => [row.id, row.caseVersionId, row.state, row.outcome],
+                        (a, b) => a.id.localeCompare(b.id),
+                    );
+                const attempt = id(message.attemptId);
+                if (!Object.hasOwn(operation === "reportDisplay" ? snapshot.displays : snapshot.artifacts, attempt))
+                    throw new Error("ATTEMPT_NOT_FOUND");
+                if (operation === "reportDisplay") return snapshot.displays[attempt];
+                return projectPage(
+                    snapshot.artifacts[attempt]!,
+                    query,
+                    (row) => [row.id, row.kind, row.sha256, row.state],
+                    (a, b) => a.id.localeCompare(b.id),
+                );
+            }
+        }
         if (operation === "select") {
             const workspace = id(message.workspaceId);
             const cached = (await this.catalog()).some((bundle) => bundle.workspaceId === workspace);
@@ -535,55 +646,69 @@ export class DesktopAgent {
             }
         }
         if (
+            operation === "readResource" ||
             operation === "snapshot" ||
             operation === "source" ||
             operation === "credentials" ||
             operation.endsWith("Credential")
         ) {
             const { checked } = await this.selected(id(message.bundleId));
-            const selection = JSON.parse(checked.contents.get("selection.json")!.toString()) as {
-                environmentVersionId: string;
-            };
-            const environmentValue = checked.snapshot.assets.find(
-                (asset) => asset.versionId === selection.environmentVersionId,
-            )?.document;
-            if (validateSchema("EnvironmentV1", environmentValue).length) throw new Error("BUNDLE_ENVIRONMENT_MISSING");
-            const environment = environmentValue as unknown as EnvironmentV1;
-            const references = [
-                ...environment.roles,
-                ...(environment.fixtureIdentity ? [environment.fixtureIdentity] : []),
-            ].map((role) => ({ secretRef: role.secretRef, versionId: role.secretVersionId }));
-            if (operation === "credentials")
-                return {
-                    issuerId: checked.manifest.issuerId,
-                    workspaceId: checked.manifest.workspaceId,
-                    references,
+            if (
+                operation === "readResource" &&
+                !["sourceFiles", "sourcePage", "draft"].includes(String(message.collection))
+            ) {
+                const { operation: _operation, workspaceId, bundleId: _bundle, ...read } = message;
+                if (workspaceId !== checked.manifest.workspaceId || workspaceId !== this.selectedWorkspace)
+                    throw new Error("WORKSPACE_SCOPE_MISMATCH");
+                return queryResources(checked.resources, read as ResourceRead);
+            }
+            if (operation === "credentials" || operation.endsWith("Credential")) {
+                const selection = JSON.parse(checked.contents.get("selection.json")!.toString()) as {
+                    environmentVersionId: string;
                 };
-            if (operation.endsWith("Credential")) {
-                const reference = object(message.reference, ["issuerId", "workspaceId", "secretRef", "versionId"]);
-                if (
-                    reference.issuerId !== checked.manifest.issuerId ||
-                    reference.workspaceId !== checked.manifest.workspaceId ||
-                    !references.some(
-                        (pin) => pin.secretRef === reference.secretRef && pin.versionId === reference.versionId,
+                const environmentValue = checked.snapshot.assets.find(
+                    (asset) => asset.versionId === selection.environmentVersionId,
+                )?.document;
+                if (validateSchema("EnvironmentV1", environmentValue).length)
+                    throw new Error("BUNDLE_ENVIRONMENT_MISSING");
+                const environment = environmentValue as unknown as EnvironmentV1;
+                const references = [
+                    ...environment.roles,
+                    ...(environment.fixtureIdentity ? [environment.fixtureIdentity] : []),
+                ].map((role) => ({ secretRef: role.secretRef, versionId: role.secretVersionId }));
+                if (operation === "credentials")
+                    return {
+                        issuerId: checked.manifest.issuerId,
+                        workspaceId: checked.manifest.workspaceId,
+                        references,
+                    };
+                if (operation.endsWith("Credential")) {
+                    const reference = object(message.reference, ["issuerId", "workspaceId", "secretRef", "versionId"]);
+                    if (
+                        reference.issuerId !== checked.manifest.issuerId ||
+                        reference.workspaceId !== checked.manifest.workspaceId ||
+                        !references.some(
+                            (pin) => pin.secretRef === reference.secretRef && pin.versionId === reference.versionId,
+                        )
                     )
-                )
-                    throw new Error("CREDENTIAL_SCOPE_MISMATCH");
-                const ref: SecretReference = {
-                    issuerId: text(reference.issuerId),
-                    workspaceId: id(reference.workspaceId),
-                    secretRef: text(reference.secretRef),
-                    versionId: id(reference.versionId),
-                };
-                if (operation === "removeCredential") await this.secrets.remove(ref);
-                else {
-                    if (validateSchema("JsonValue", message.value).length) throw new Error("INVALID_SECRET_VALUE");
-                    await this.secrets.set(ref, message.value as JsonValue);
+                        throw new Error("CREDENTIAL_SCOPE_MISMATCH");
+                    const ref: SecretReference = {
+                        issuerId: text(reference.issuerId),
+                        workspaceId: id(reference.workspaceId),
+                        secretRef: text(reference.secretRef),
+                        versionId: id(reference.versionId),
+                    };
+                    if (operation === "removeCredential") await this.secrets.remove(ref);
+                    else {
+                        if (validateSchema("JsonValue", message.value).length) throw new Error("INVALID_SECRET_VALUE");
+                        await this.secrets.set(ref, message.value as JsonValue);
+                    }
+                    return { saved: true };
                 }
-                return { saved: true };
             }
             const sourceFiles: Record<string, S["CompiledSourceDTO"]> = {};
             for (const version of checked.resources.versions) {
+                if (message.versionId && version.id !== message.versionId) continue;
                 const bytes = checked.contents.get(`provenance/${version.id}/descriptor.json`);
                 if (!bytes) continue;
                 const descriptor: CompiledAssetBundle = JSON.parse(bytes.toString());
@@ -596,6 +721,13 @@ export class DesktopAgent {
             }
             if (operation === "source") {
                 const versionId = id(message.versionId);
+                const resourceId = id(message.resourceId);
+                if (
+                    id(message.workspaceId) !== this.selectedWorkspace ||
+                    message.workspaceId !== checked.manifest.workspaceId
+                )
+                    throw new Error("WORKSPACE_SCOPE_MISMATCH");
+                queryResources(checked.resources, { collection: "version", resourceId, versionId });
                 const file = object(message.file, ["path", "sha256", "sizeBytes"]);
                 const member = sourceFiles[versionId]?.files.find(
                     (item) =>
@@ -621,6 +753,12 @@ export class DesktopAgent {
                     updatedAt: frozen.frozenAt,
                     documentHash: asset.sha256,
                 });
+            }
+            if (operation === "readResource") {
+                const { operation: _op, workspaceId, bundleId: _bundle, ...read } = message;
+                if (workspaceId !== checked.manifest.workspaceId || workspaceId !== this.selectedWorkspace)
+                    throw new Error("WORKSPACE_SCOPE_MISMATCH");
+                return queryResources({ ...checked.resources, drafts, sourceFiles }, read as ResourceRead);
             }
             return {
                 workspaceId: checked.manifest.workspaceId,

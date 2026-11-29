@@ -31,7 +31,7 @@ from sqlalchemy.dialects.mysql import DATETIME, LONGBLOB
 from sqlalchemy.engine import Dialect, Engine, ExecutionContext
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, validates
 from sqlalchemy.pool import ConnectionPoolEntry
 
 from .log import log
@@ -336,6 +336,10 @@ class Database:
         )
         instrument_database(self.engine.sync_engine)
         self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
+        # 共用连接池；只在分页请求事务内启用可重复读，使授权、匹配总数和当前页使用同一快照。
+        self.page_sessions = async_sessionmaker(
+            self.engine.execution_options(isolation_level="REPEATABLE READ"), expire_on_commit=False
+        )
         self._pending_activity: dict[str, datetime] = {}
         self._activity_writer: asyncio.Task[None] | None = None
         self._closing = False
@@ -1253,12 +1257,21 @@ class AiProvider(Base):
     )
     revision: Mapped[int] = mapped_column(Integer)
     config: Mapped[dict[str, Any]] = mapped_column(JSON)
+    public_base_url: Mapped[str | None] = mapped_column(String(2048))
     enabled: Mapped[bool] = mapped_column(Boolean)
     deleted: Mapped[bool] = mapped_column(Boolean, default=False)
     key_id: Mapped[str] = mapped_column(String(80))
     key_version: Mapped[str] = mapped_column(uuid_type)
     nonce: Mapped[bytes] = mapped_column(LONGBLOB)
     ciphertext: Mapped[bytes] = mapped_column(LONGBLOB)
+
+    @validates("config")
+    def project_base_url(self, _key: str, config: dict[str, Any]) -> dict[str, Any]:
+        """写入配置时同步用于搜索的公开值；即使历史配置含凭据，计数和结果也只匹配 DTO 展示文字。"""
+        from .services.ai_endpoints import public_provider_config
+
+        self.public_base_url = public_provider_config(config).get("baseURL")
+        return config
 
 
 class AiGeneration(Base):

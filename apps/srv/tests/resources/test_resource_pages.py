@@ -1,4 +1,4 @@
-"""资源页查询经真实 HTTP 检验搜索先于分页、总数与权限范围，并覆盖旧游标调用的兼容语义。"""
+"""资源页查询经真实 HTTP 检验搜索先于分页、总数与权限范围，并覆盖统一页码契约。"""
 
 import pytest
 from sqlalchemy import update
@@ -61,14 +61,14 @@ async def test_resource_pages_filter_before_offset_and_count_only_authorized_mat
             .values(name="Needle published", status="PUBLISHED")
         )
     url = f"/api/v1/workspaces/{ws}/resources"
-    params = {"kind": "ELEMENT_CATALOG", "status": "DRAFT", "query": " NEEDLE ", "size": 1}
+    params = {"kind": "ELEMENT_CATALOG", "status": "DRAFT", "q": " NEEDLE ", "size": 1}
     async with client(owner, "member@example.com") as viewer:
         response = await viewer.get(url, params={**params, "page": 2})
         assert response.status_code == 200, response.text
         data = response.json()["data"]
         assert data["total"] == 2 and data["page"] == 2 and data["size"] == 1
         assert [item["key"] for item in data["items"]] == ["gamma"]
-        assert data["nextCursor"] is None
+        assert data["totalPages"] == 2
         data = (await viewer.get(url, params={**params, "page": 99})).json()["data"]
         assert data["items"] == [] and data["total"] == 2 and data["page"] == 99
         assert (
@@ -78,7 +78,7 @@ async def test_resource_pages_filter_before_offset_and_count_only_authorized_mat
         assert data["total"] == 1 and data["items"][0]["key"] == "alpha"
         data = (await viewer.get(url, params={**params, "status": "PUBLISHED"})).json()["data"]
         assert data["total"] == 1 and data["items"][0]["key"] == "zeta"
-        data = (await viewer.get(url, params={"page": 1, "query": "absent"})).json()["data"]
+        data = (await viewer.get(url, params={"page": 1, "q": "absent"})).json()["data"]
         assert data["items"] == [] and data["total"] == 0 and data["size"] == 25
         revoked = await owner.put(
             f"/api/v1/workspaces/{ws}/members/{member_id}",
@@ -90,8 +90,8 @@ async def test_resource_pages_filter_before_offset_and_count_only_authorized_mat
         assert "data" not in rejected.json()
 
 
-async def test_resource_page_search_treats_sql_wildcards_as_literal_text_and_keeps_cursor(site):
-    """名称中的百分号、下划线、转义符和引号只按字面匹配，同时旧游标仍保留按键排序和下一页语义。"""
+async def test_resource_page_search_treats_sql_wildcards_as_literal_text_and_rejects_cursor(site):
+    """名称中的百分号、下划线、转义符和引号只按字面匹配，旧游标和旧页容量返回统一错误码。"""
     owner, db = site
     await setup(owner)
     await login(owner)
@@ -111,12 +111,12 @@ async def test_resource_page_search_treats_sql_wildcards_as_literal_text_and_kee
         )
     url = f"/api/v1/workspaces/{ws}/resources"
     for query in ["%", "_", "/", "'", "\\", "中文"]:
-        response = await owner.get(url, params={"query": query})
+        response = await owner.get(url, params={"q": query})
         assert response.status_code == 200, (query, response.text)
         data = response.json()["data"]
         assert data["total"] == 1 and [row["key"] for row in data["items"]] == ["b"]
     for query, expected in [("CAFÉ", ["c"]), ("é", ["c"]), ("😀", ["c"]), ("cafe", [])]:
-        response = await owner.get(url, params={"query": query})
+        response = await owner.get(url, params={"q": query})
         assert response.status_code == 200, (query, response.text)
         data = response.json()["data"]
         assert data["total"] == len(expected) and [row["key"] for row in data["items"]] == expected
@@ -134,18 +134,15 @@ async def test_resource_page_search_treats_sql_wildcards_as_literal_text_and_kee
                 .where(Resource.workspace_id == ws, Resource.key == "c")
                 .values(name=name)
             )
-        response = await owner.get(url, params={"query": query})
+        response = await owner.get(url, params={"q": query})
         assert response.status_code == 200, (query, response.text)
         data = response.json()["data"]
         assert data["total"] == len(expected) and [row["key"] for row in data["items"]] == expected
-    all_items = (await owner.get(url, params={"size": 100, "query": " "})).json()["data"]
+    all_items = (await owner.get(url, params={"size": 100, "q": " "})).json()["data"]
     assert all_items["total"] == 3 and len(all_items["items"]) == 3
-    first = (await owner.get(url, params={"limit": 1})).json()["data"]
-    assert set(first) == {"items", "nextCursor"}
-    second = (await owner.get(url, params={"limit": 1, "cursor": first["nextCursor"]})).json()[
-        "data"
-    ]
-    assert [row["key"] for row in first["items"] + second["items"]] == ["a", "b"]
+    for legacy in ({"limit": 1}, {"cursor": "legacy"}):
+        rejected = await owner.get(url, params=legacy)
+        assert rejected.status_code == 400 and rejected.json()["code"] == "INVALID_PAGE"
     unicode_name = "😀" * 160
     created = await owner.post(
         url,
@@ -157,7 +154,7 @@ async def test_resource_page_search_treats_sql_wildcards_as_literal_text_and_kee
         },
     )
     assert created.status_code == 201, created.text
-    data = (await owner.get(url, params={"query": unicode_name})).json()["data"]
+    data = (await owner.get(url, params={"q": unicode_name})).json()["data"]
     assert data["total"] == 1 and data["items"][0]["name"] == unicode_name
 
 
@@ -167,15 +164,15 @@ async def test_resource_page_search_treats_sql_wildcards_as_literal_text_and_kee
         ({"page": "0"}, "INVALID_PAGE"),
         ({"page": "-1"}, "INVALID_PAGE"),
         ({"page": "1.5"}, "INVALID_PAGE"),
-        ({"page": "2147483648"}, "INVALID_PAGE"),
+        ({"page": "9007199254740992"}, "INVALID_PAGE"),
         ({"size": "0"}, "INVALID_PAGE"),
         ({"size": "101"}, "INVALID_PAGE"),
         ({"page": "1", "limit": "2"}, "INVALID_PAGE"),
         ({"size": "1", "cursor": "anything"}, "INVALID_PAGE"),
         ({"page": "1", "status": "ACTIVE"}, "INVALID_FILTER"),
         ({"page": "1", "kind": "unknown"}, "INVALID_FILTER"),
-        ({"query": "x" * 161}, "INVALID_FILTER"),
-        ({"query": "😀" * 161}, "INVALID_FILTER"),
+        ({"q": "x" * 255}, "INVALID_FILTER"),
+        ({"q": "😀" * 255}, "INVALID_FILTER"),
     ],
 )
 async def test_resource_pages_reject_invalid_or_mixed_queries(site, params, code):

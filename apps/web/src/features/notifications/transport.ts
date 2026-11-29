@@ -1,3 +1,4 @@
+import { pageQueryString } from "../../page-query";
 /**
  * 通知传输复用 Web 会话和标准事件流解析，连接只发送失效信号，内容由各自授权的快照请求读取。
  */
@@ -8,15 +9,16 @@ import type { AgentNotificationTarget, InboxNotification, InboxPage } from "./mo
 const path = "/notifications";
 
 /**
- * 所有写入均沿用已有的会话 CSRF 请求头；列表筛选与分页仅使用服务端返回的游标和当前界面选项。
+ * 所有写入均沿用已有的会话 CSRF 请求头；列表筛选与分页仅使用当前界面提交的页码和筛选条件。
  */
 export const notificationApi = {
-    list: (limit: number, unread: boolean, signal: AbortSignal, cursor?: string) => {
-        const query = new URLSearchParams({ limit: String(limit) });
-        if (unread) query.set("unread", "true");
-        if (cursor) query.set("cursor", cursor);
-        return request<InboxPage>(`${path}?${query}`, "GET", undefined, signal);
-    },
+    list: (size: number, unread: boolean, signal: AbortSignal, page = 1, q?: string) =>
+        request<InboxPage>(
+            path + pageQueryString({ size, unread: unread || undefined, page, q }),
+            "GET",
+            undefined,
+            signal,
+        ),
     detail: (id: string, signal: AbortSignal) =>
         request<InboxNotification>(`${path}/${encodeURIComponent(id)}`, "GET", undefined, signal),
     read: (id: string, signal: AbortSignal) =>

@@ -105,20 +105,15 @@ export function createRecordingServices(workspaceId: string) {
         return resources.publish(resourceId, { revision, validationReceiptId: receipt.id }, polling);
     }
 
-    async function runtimes(signal?: AbortSignal): Promise<Schema["RuntimeDTO"][]> {
-        const results: Schema["RuntimeDTO"][] = [];
-        let cursor: string | null = null;
-        do {
-            const page: Schema["RuntimeDTOPageEnvelope"]["data"] = await cloud(
-                { operation: "listRuntimes", params, ...(cursor ? { query: { cursor } } : {}) },
-                signal,
-            );
-            results.push(...page.items);
-            cursor = page.nextCursor ?? null;
-        } while (cursor);
-        return results;
+    function runtimes(query: import("../../shared/local-query").PageQuery, signal: AbortSignal) {
+        return cloud<Schema["RuntimeDTOPageEnvelope"]["data"]>(
+            { operation: "listRuntimes", params, query: { ...query, excludeStatus: "REVOKED" } },
+            signal,
+        );
     }
-
+    function runtime(runtimeId: string, signal: AbortSignal) {
+        return cloud<Schema["RuntimeDTO"]>({ operation: "getRuntime", params: { workspaceId, runtimeId } }, signal);
+    }
     return {
         resources,
         reports,
@@ -126,6 +121,7 @@ export function createRecordingServices(workspaceId: string) {
         validateDraft,
         publishDraft,
         runtimes,
+        runtime,
         startTrial: (data: Schema["RunCreate"], idempotencyKey: string, signal?: AbortSignal) =>
             cloud<Schema["RunDTO"]>({ operation: "createRun", params, data, idempotencyKey }, signal),
         cancelTrial: (runId: string, signal?: AbortSignal) =>

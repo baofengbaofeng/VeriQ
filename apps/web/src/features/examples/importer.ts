@@ -1,3 +1,4 @@
+import { pageQueryString, type Page } from "../../page-query";
 import { canonicalBytes, validateSchema, type ResourceDocumentV1 } from "@veriq/contracts";
 import { request } from "../../api";
 import {
@@ -82,23 +83,14 @@ export async function loadSamplePackage(signal: AbortSignal): Promise<SamplePack
 }
 
 /**
- * 所有分页都使用当前员工传输和同一取消信号，游标作为不透明字符串原样编码，避免只读第一页导致错误创建重复资源或把相邻空
- * 间的列表结果拼进当前导入状态。
+ * 恢复样例导入时使用当前工作区和实体的精确标识查询，与交互选择器共用页码协议并沿用调用者的取消信号。
  */
-export async function allItems<T>(path: string, signal: AbortSignal): Promise<T[]> {
-    const result: T[] = [];
-    let cursor: string | null = null;
-    do {
-        const page: { items: T[]; nextCursor: string | null } = await request(
-            path + (cursor ? `${path.includes("?") ? "&" : "?"}cursor=${encodeURIComponent(cursor)}` : ""),
-            "GET",
-            undefined,
-            signal,
-        );
-        result.push(...page.items);
-        cursor = page.nextCursor;
-    } while (cursor);
-    return result;
+export function readCollection<T>(
+    path: string,
+    options: Record<string, string | boolean | number | undefined>,
+    signal: AbortSignal,
+) {
+    return request<Page<T>>(path + pageQueryString(options), "GET", undefined, signal);
 }
 
 function rewrite(value: unknown, aliases: Record<string, string>): unknown {
@@ -160,9 +152,13 @@ export async function importSample(
         throw new SampleImportError("IMPORT_OPTIONS_CHANGED");
     if (!progress.adapterVersion) {
         if (secrets.adapterVersion) {
-            const adapter = (await allItems<Schemas["AuthAdapterDTO"]>(base + "/auth-adapters", signal)).find(
-                (item) => item.versionId === secrets.adapterVersion && !item.revoked,
-            );
+            const adapter = (
+                await readCollection<Schemas["AuthAdapterDTO"]>(
+                    base + "/auth-adapters",
+                    { versionId: secrets.adapterVersion, revoked: false, kind: "HTTP_BEARER" },
+                    signal,
+                )
+            ).items.find((item) => item.versionId === secrets.adapterVersion && !item.revoked);
             if (!adapter || adapter.configuration.kind !== "HTTP_BEARER")
                 throw new SampleImportError("ADAPTER_INVALID");
             progress.adapterVersion = adapter.versionId;
@@ -183,18 +179,33 @@ export async function importSample(
         }
         persist();
     }
-    const currentAdapter = (await allItems<Schemas["AuthAdapterDTO"]>(base + "/auth-adapters", signal)).find(
+    const currentAdapter = (
+        await readCollection<Schemas["AuthAdapterDTO"]>(
+            base + "/auth-adapters",
+            { versionId: progress.adapterVersion, revoked: false, kind: "HTTP_BEARER" },
+            signal,
+        )
+    ).items.find(
         (item) =>
             item.versionId === progress.adapterVersion && !item.revoked && item.configuration.kind === "HTTP_BEARER",
     );
     if (!currentAdapter) throw new SampleImportError("ADAPTER_INVALID");
-    const credentials = await allItems<Schemas["CredentialDTO"]>(base + "/credentials", signal);
     for (const kind of ["business", "fixture"] as const) {
         const version = kind === "business" ? secrets.businessVersion : secrets.fixtureVersion;
         const secretRef = kind === "business" ? options.businessRef : options.fixtureRef;
         const identity = kind === "business" ? options.businessIdentity : options.fixtureIdentity;
         const token = kind === "business" ? secrets.businessToken : secrets.fixtureToken;
         const previous = progress[kind];
+        const exactVersion = previous?.versionId ?? version;
+        const credentials = exactVersion
+            ? (
+                  await readCollection<Schemas["CredentialDTO"]>(
+                      base + "/credentials",
+                      { versionId: exactVersion, revoked: false, identityId: identity },
+                      signal,
+                  )
+              ).items
+            : [];
         if (previous && version && previous.versionId !== version)
             throw new SampleImportError("IMPORT_OPTIONS_CHANGED");
         if (previous) {
@@ -244,7 +255,6 @@ export async function importSample(
     aliases[sourceAliases.adapter!] = progress.adapterVersion!;
     aliases[sourceAliases.business!] = progress.business!.versionId;
     aliases[sourceAliases["fixture-secret"]!] = progress.fixture!.versionId;
-    const resources = await allItems<Schemas["ResourceDTO"]>(base + "/resources", signal);
     for (const asset of sampleOrder) {
         signal.throwIfAborted();
         const content = rewrite(sample.assets[asset], aliases) as ResourceDocumentV1;
@@ -278,7 +288,9 @@ export async function importSample(
         }
         if (validateSchema("ResourceDocumentV1", content).length) throw new SampleImportError("SAMPLE_PACKAGE_INVALID");
         const key = "demo-" + asset;
-        let resource = resources.find((item) => item.kind === content.kind && item.key === key);
+        let resource = (
+            await readCollection<Schemas["ResourceDTO"]>(base + "/resources", { key, kind: content.kind }, signal)
+        ).items.find((item) => item.kind === content.kind && item.key === key);
         if (!resource)
             resource = await request<Schemas["ResourceDTO"]>(
                 base + "/resources",
@@ -373,8 +385,7 @@ export async function importSample(
         plan = await request(`${base}/execution-plans/${progress.planId}`, "GET", undefined, signal);
         if (!matches(plan)) throw new SampleImportError("PLAN_CHANGED");
     } else {
-        const existing = (await allItems<Schemas["ExecutionPlanDTO"]>(base + "/execution-plans", signal)).find(matches);
-        plan = existing ?? (await request(base + "/execution-plans", "POST", selection, signal));
+        plan = await request(base + "/execution-plans/resolve", "POST", selection, signal);
         progress.planId = plan.id;
         persist();
     }

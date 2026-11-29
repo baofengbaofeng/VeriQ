@@ -6,9 +6,7 @@ store 以内容寻址写入 INLINE。外部后端未过期对象在钉死内联�
 
 from hashlib import sha256
 from typing import Any, Protocol, cast
-from sqlalchemy import and_, func, literal, or_, select, true, tuple_
-from sqlalchemy.orm import aliased
-from sqlalchemy.dialects.mysql import CHAR
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth.authorization import WorkspaceScope
 from ..db import (
@@ -19,7 +17,7 @@ from ..db import (
     Job,
     ValidationReceipt,
 )
-from ..pagination import NumberedPage, Page
+from ..pagination import Page
 from ..service import Problem, stamp
 
 
@@ -59,50 +57,6 @@ class ResourceRepository:
         错误码与调用方契约阅读，勿假设通用成功默认值。
         """
         self.session, self.scope = session, scope
-
-    async def list_page(
-        self, page: NumberedPage, *, kind: str | None, status: str | None, query: str
-    ) -> tuple[list[Resource], int]:
-        """在已授权的工作区内先按种类、状态和字面搜索筛选，再以稳定顺序直接读取指定页及同范围总数。"""
-        filtered = select(Resource).where(Resource.workspace_id == self.scope.workspace_id)
-        if kind is not None:
-            filtered = filtered.where(Resource.kind == kind)
-        if status is not None:
-            filtered = filtered.where(Resource.status == status)
-        if query:
-            # 搜索字符只表达用户输入的字面子串，百分号、下划线及转义符均不得扩张成数据库通配条件。
-            text = query.replace("/", "//").replace("%", "/%").replace("_", "/_")
-            pattern = func.lower(literal(f"%{text}%").collate("utf8mb4_0900_as_cs"))
-            # 资源键按 ASCII 二进制存储，搜索时先显式转换字符集，避免中文名称查询在键条件处触发非法转换。
-            # 两边用同一 Unicode 规则小写化再按重音和宽度区分比较，避免跨语言映射不一致或把全角字母视为半角。
-            filtered = filtered.where(
-                or_(
-                    func.lower(
-                        Resource.key.cast(CHAR(charset="utf8mb4")).collate("utf8mb4_0900_as_cs")
-                    ).like(pattern, escape="/"),
-                    func.lower(Resource.name.collate("utf8mb4_0900_as_cs")).like(
-                        pattern, escape="/"
-                    ),
-                )
-            )
-        # 数据库使用读已提交隔离，计数与分页必须在同一条语句中取快照；外连接还须保留越界页的匹配总数。
-        total = select(func.count().label("total")).select_from(filtered.subquery()).subquery()
-        shown = aliased(
-            Resource,
-            filtered.order_by(Resource.key, Resource.id)
-            .offset((page.page - 1) * page.size)
-            .limit(page.size)
-            .subquery(),
-        )
-        result = (
-            await self.session.execute(
-                select(shown, total.c.total)
-                .select_from(total)
-                .outerjoin(shown, true())
-                .order_by(shown.key, shown.id)
-            )
-        ).all()
-        return [row for row, _ in result if row is not None], int(result[0][1])
 
     async def resource(self, resource_id: str) -> Resource:
         """按 Workspace 与资源 ID 加载资源头，缺失则 RESOURCE_NOT_FOUND，ResourceRepository.resource 路径必须遵守
@@ -218,27 +172,21 @@ class ResourceRepository:
                 Resource.kind == "DATASET",
             )
         )
-        if page.last:
-            query = query.where(
-                tuple_(Resource.key, ResourceVersion.version_no) > (page.last[0], int(page.last[1]))
-            )
-        rows = (
-            await self.session.execute(
-                query.order_by(Resource.key, ResourceVersion.version_no).limit(page.limit + 1)
-            )
-        ).all()
-        items = [
-            {"resourceId": rid, "key": key, "name": name, "versionId": vid, "versionNo": number}
-            for rid, key, name, vid, number in rows[: page.limit]
-        ]
-        return {
-            "items": items,
-            "nextCursor": (
-                page.next((items[-1]["key"], str(items[-1]["versionNo"])), len(rows) > page.limit)
-                if items
-                else None
-            ),
-        }
+        rows, total = await page.rows(
+            self.session,
+            query.order_by(Resource.key, ResourceVersion.version_no),
+            Resource.key,
+            Resource.name,
+            ResourceVersion.id,
+            ResourceVersion.version_no,
+        )
+        return page.result(
+            [
+                {"resourceId": rid, "key": key, "name": name, "versionId": vid, "versionNo": number}
+                for rid, key, name, vid, number in rows
+            ],
+            total,
+        )
 
     async def version(self, version_id: str) -> ResourceVersion:
         """读取不可变版本，必须属当前 Workspace，否则 VERSION_NOT_FOUND，ResourceRepository.version 路径必须遵守

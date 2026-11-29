@@ -1,3 +1,4 @@
+import { useCollectionPage, CollectionControls } from "../../collection-page";
 /**
  * 报告页：按 Workspace 列出 Run，选中后加载报告、时间线、证据与审计。SSE 断开后按 signal 停止重连。
  * CloudReportAdapter(selected)；订阅随 Workspace signal abort。
@@ -15,13 +16,13 @@ import {
     type SetStateAction,
 } from "react";
 import { Navigate, useSearchParams } from "react-router-dom";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Auth } from "../../auth-context";
 import { Button } from "../../components/Button";
 import { useOperationFeedback } from "../../operation-feedback";
 import { Panel } from "../../ui";
-import { canExportWorkspaceTable, collectTablePages, DataTable, useTableView } from "../../table-view";
+import { canExportWorkspaceTable, DataTable } from "../../table-view";
 import { useWorkspaceDirectory, WorkspaceStatus } from "../workspaces/WorkspaceDirectory";
 import { useWorkspace } from "../workspaces/WorkspaceContext";
 import {
@@ -30,6 +31,7 @@ import {
     type ReportAdapter,
     type ReportArtifact,
     type RunReport,
+    type ReportHeader,
     type ReportEvent,
 } from "./adapters";
 import { reportI18n } from "./i18n";
@@ -76,7 +78,7 @@ export function ReportPage({
     );
 }
 /**
- * 运行清单先读取授权空间的游标页，再按标识、来源、状态和结果搜索；筛选与分页不影响已打开报告的历史订阅。
+ * 运行清单在授权空间按标识、来源、状态和结果搜索后返回指定页；筛选与分页不影响已打开报告的历史订阅。
  */
 export function ReportWorkspaceView({
     initialRunId = "",
@@ -96,31 +98,15 @@ export function ReportWorkspaceView({
     const { language } = useAppLocale();
     const t = useLabels(),
         [selected, setSelected] = useState(initialRunId);
-    const runs = useQuery({
+    const runs = useCollectionPage({
         queryKey: ["workspace", "reports", adapter],
-        queryFn: ({ signal: querySignal }) =>
-            collectTablePages(
-                (cursor, activeSignal) => adapter.list(cursor, activeSignal),
-                signal ? AbortSignal.any([querySignal, signal]) : querySignal,
-            ),
+        queryFn: ({ pageParam, signal: querySignal }) =>
+            adapter.list(pageParam, signal ? AbortSignal.any([signal, querySignal]) : querySignal),
     });
     const auditPanel = !adapter.readOnly && (
         <WorkspaceAudit adapter={adapter} signal={signal} initiallyOpen={initialAuditOpen} />
     );
-    const runView = useTableView(runs.data ?? [], {
-        scope: adapter,
-        // 运维可直接粘贴平台接口的原始标识，操作员也可使用界面中当前语言的来源、状态或结果文字查找。
-        matches: (run, term) =>
-            [
-                run.id,
-                run.source,
-                run.state,
-                run.outcome ?? "",
-                tx(`Run source: ${run.source}`),
-                tx(`Run state: ${run.state}`),
-                run.outcome ? tx(`Run outcome: ${run.outcome}`) : tx("Pending"),
-            ].some((value) => value.toLowerCase().includes(term)),
-    });
+    const runView = { ...runs.view, rows: runs.data?.items ?? [] };
     const formatDate = (value: string) => new Date(value).toLocaleString(language, { timeZone: "Asia/Shanghai" });
     return (
         <div className="veriq-reports">
@@ -135,7 +121,7 @@ export function ReportWorkspaceView({
                 </div>
             )}
             {runs.isPending && <p role="status">{t("loading")}</p>}
-            {(runs.isSuccess || runView.filteredCount > 0) && (
+            {!runs.isError && (
                 <DataTable
                     label={t("history")}
                     view={runView}
@@ -177,7 +163,7 @@ export function ReportWorkspaceView({
                                 {runView.filteredCount === 0 && (
                                     <tr>
                                         <td className="vq-table-empty" colSpan={5}>
-                                            {t(runs.data?.length ? "runNoMatches" : "empty")}
+                                            {t(runs.data?.total ? "runNoMatches" : "empty")}
                                         </td>
                                     </tr>
                                 )}
@@ -222,7 +208,7 @@ export function ReportWorkspaceView({
     );
 }
 /**
- * 空间审计与单次运行证据使用独立入口；展开时才按服务端游标读取下一页，断开空间会话后立即停止请求。
+ * 空间审计与单次运行证据使用独立入口；展开时才按页码读取审计记录，断开空间会话后立即停止请求。
  */
 function WorkspaceAudit({
     adapter,
@@ -235,16 +221,14 @@ function WorkspaceAudit({
 }) {
     const t = useLabels();
     const [open, setOpen] = useState(initiallyOpen);
-    const audit = useInfiniteQuery({
+    const audit = useCollectionPage({
         queryKey: ["workspace", "report-audit-pages", adapter],
         enabled: open,
-        initialPageParam: undefined as string | undefined,
         queryFn: ({ pageParam, signal: querySignal }) =>
             adapter.audit(pageParam, signal ? AbortSignal.any([signal, querySignal]) : querySignal),
-        getNextPageParam: (page) => page.nextCursor ?? undefined,
     });
     // 后续页可能因成员资格变化而被拒绝；加载失败时停止显示此前缓存的空间审计，重新读取成功后再恢复。
-    const pages = audit.error ? undefined : audit.data?.pages;
+    const pages = audit.error ? undefined : audit.data?.items;
     return (
         <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
             <summary>{t("audit")}</summary>
@@ -262,27 +246,18 @@ function WorkspaceAudit({
                 </>
             )}
             {audit.isLoading && <p role="status">{tx("正在加载 / Loading…")}</p>}
-            {pages?.[0]?.items.length === 0 && <p>{t("auditEmpty")}</p>}
+            {pages?.length === 0 && <p>{t("auditEmpty")}</p>}
             {pages && (
                 <ul>
-                    {pages
-                        .flatMap((page) => page.items)
-                        .map((item) => (
-                            <li key={item.id}>
-                                {item.createdAt} · {item.action} · {item.actorId ?? tx("Service")} · {item.targetId}
-                            </li>
-                        ))}
+                    {pages.map((item) => (
+                        <li key={item.id}>
+                            {item.createdAt} · {item.action} · {item.actorId ?? tx("Service")} · {item.targetId}
+                        </li>
+                    ))}
                 </ul>
             )}
-            {pages && audit.hasNextPage && (
-                <Button
-                    tone="secondary"
-                    size="compact"
-                    disabled={audit.isFetchingNextPage}
-                    onClick={() => void audit.fetchNextPage()}
-                >
-                    {t("moreAudit")}
-                </Button>
+            {open && !audit.error && (
+                <CollectionControls label={t("moreAudit")} view={audit.view} busy={audit.isFetching} />
             )}
         </details>
     );
@@ -305,12 +280,22 @@ export function ReportView({
 }) {
     useAppLocale();
     const t = useLabels(),
-        [report, setReport] = useState<RunReport>(),
+        [report, setReport] = useState<ReportHeader>(),
         [error, setError] = useState(""),
         [attemptId, setAttempt] = useState(""),
         [generation, setGeneration] = useState(0),
-        [restart, setRestart] = useState(0),
-        [caseLimit, setCaseLimit] = useState(25);
+        [restart, setRestart] = useState(0);
+    const cases = useCollectionPage({
+        queryKey: ["workspace", "report-cases", adapter, runId],
+        queryFn: ({ pageParam, signal: qs }) =>
+            adapter.cases(runId, pageParam, signal ? AbortSignal.any([signal, qs]) : qs),
+        enabled: !!report,
+    });
+    const { refetch: refreshCases } = cases;
+    useEffect(() => {
+        if (generation) void refreshCases();
+    }, [generation, refreshCases]);
+
     const retry = () => {
         setError("");
         setReport(undefined);
@@ -365,13 +350,14 @@ export function ReportView({
                         `${t("retryPass")}: ${report.statistics.retryPassCount} · ${t("infra")}: ` +
                         `${report.statistics.infrastructureErrorCount}`}
                 </p>
-                {report.cases.slice(0, caseLimit).map((c) => (
+                {cases.data?.items.map((c) => (
                     <CaseCard key={c.id} value={c} runId={runId} adapter={adapter} choose={setAttempt} />
                 ))}
-                {report.cases.length > caseLimit && (
-                    <Button size="compact" tone="secondary" onClick={() => setCaseLimit((n) => n + 25)}>
-                        {t("moreCases")}
-                    </Button>
+                <CollectionControls label={t("cases")} view={cases.view} busy={cases.isFetching} />
+                {cases.error && (
+                    <button type="button" onClick={() => void cases.refetch()}>
+                        {t("retry")}
+                    </button>
                 )}
                 <details>
                     <summary>{t("technical")}</summary>
@@ -407,7 +393,7 @@ function ReportSubscription({
     adapter: ReportAdapter;
     runId: string;
     signal?: AbortSignal;
-    setReport: Dispatch<SetStateAction<RunReport | undefined>>;
+    setReport: Dispatch<SetStateAction<ReportHeader | undefined>>;
     setError: Dispatch<SetStateAction<string>>;
     setGeneration: Dispatch<SetStateAction<number>>;
 }) {
@@ -419,7 +405,7 @@ function ReportSubscription({
         const snapshot = new AbortController();
         const initial = AbortSignal.any([active, snapshot.signal]);
         void adapter
-            .report(runId, initial)
+            .header(runId, initial)
             .then((r) => {
                 if (!initial.aborted) setReport(r);
             })
@@ -427,7 +413,7 @@ function ReportSubscription({
                 if (!initial.aborted) setError(e instanceof Error ? e.message : String(e));
             });
         void adapter
-            .subscribe(
+            .subscribeHeader(
                 runId,
                 (r) => {
                     if (!active.aborted) {
@@ -576,10 +562,14 @@ function AttemptDetails({
         },
         [lifetime],
     );
-    const artifacts = useQuery({
-        queryKey: ["workspace", "report-artifacts", adapter, attemptId, generation],
-        queryFn: ({ signal }) => adapter.artifacts(attemptId, AbortSignal.any([signal, active])),
+    const artifacts = useCollectionPage({
+        queryKey: ["workspace", "report-artifacts", adapter, attemptId],
+        queryFn: ({ pageParam, signal }) => adapter.artifacts(attemptId, pageParam, AbortSignal.any([signal, active])),
     });
+    const refreshArtifacts = artifacts.refetch;
+    useEffect(() => {
+        if (generation) void refreshArtifacts();
+    }, [generation, refreshArtifacts]);
     const metadata = useQuery({
         queryKey: ["workspace", "report-display", adapter, runId, attemptId],
         queryFn: ({ signal }) => adapter.display(runId, attemptId, AbortSignal.any([signal, active])),
@@ -814,6 +804,7 @@ function AttemptDetails({
             </p>
             {artifacts.error && <p role="alert">{artifacts.error.message}</p>}
             <ul>
+                <CollectionControls label={t("artifacts")} view={artifacts.view} />
                 {artifacts.data?.items.map((artifact) => {
                     const kind = reportCode(t, "artifactKind", artifact.kind, t("unknown"));
                     return (

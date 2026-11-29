@@ -1,3 +1,5 @@
+import { pageQueryString, type Page } from "../../page-query";
+import { useCollectionPage, useSelectedOptions, CollectionControls } from "../../collection-page";
 /**
  * 执行计划页面在当前员工和空间的生命周期内管理已发布资产选择及受限自动化身份，切换身份或空间时卸载全部表单和一次性令牌
  * ，查询缓存只保存无秘密的计划与令牌元数据。
@@ -5,7 +7,7 @@
 import { tx, useAppLocale } from "../../locale";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PlatformComponents } from "@veriq/contracts";
 import { Auth } from "../../auth-context";
 import { ApiError, inheritAgentFormSignal, request, runtimeApi, type Workspace } from "../../api";
@@ -13,7 +15,7 @@ import { Button } from "../../components/Button";
 import { Field } from "../../components/Field";
 import { Select, SelectItem } from "../../components/Select";
 import { useOperationFeedback } from "../../operation-feedback";
-import { canExportWorkspaceTable, collectTablePages, DataTable, useTableView } from "../../table-view";
+import { canExportWorkspaceTable, DataTable } from "../../table-view";
 import { Panel, useAction } from "../../ui";
 import { useWorkspaceDirectory, WorkspaceStatus } from "../workspaces/WorkspaceDirectory";
 import { useWorkspace } from "../workspaces/WorkspaceContext";
@@ -23,7 +25,6 @@ import "./execution-plans.css";
 type S = PlatformComponents["schemas"];
 type Plan = S["ExecutionPlanDTO"];
 type Write = S["ExecutionPlanWrite"];
-type Page<T> = { items: T[]; nextCursor: string | null };
 
 // 触发接口的回执表示本次提交如何处理，结果文案不把入队、复用或跳过误报为实际执行已完成。
 const TRIGGER_MESSAGES = {
@@ -84,20 +85,30 @@ function VersionSelector({
     useAppLocale();
     const adapter = useMemo(() => new CloudResourceAdapter(workspace), [workspace]);
     const [resource, setResource] = useState("");
-    const resources = useInfiniteQuery({
+    const resources = useCollectionPage({
         queryKey: ["workspace", workspace, "plan-resources", kind],
-        queryFn: ({ pageParam, signal: q }) => adapter.list(kind, pageParam, AbortSignal.any([signal, q])),
-        initialPageParam: undefined as string | undefined,
-        getNextPageParam: (p) => p.nextCursor ?? undefined,
+        queryFn: ({ pageParam, signal: q }) =>
+            adapter.list({ ...pageParam, kind, excludeStatus: "ARCHIVED" }, AbortSignal.any([signal, q])),
     });
-    const versions = useInfiniteQuery({
+    const versions = useCollectionPage({
         queryKey: ["workspace", workspace, "plan-versions", resource],
         queryFn: ({ pageParam, signal: q }) => adapter.versions(resource, pageParam, AbortSignal.any([signal, q])),
-        initialPageParam: undefined as string | undefined,
-        getNextPageParam: (p) => p.nextCursor ?? undefined,
         enabled: !!resource,
     });
-    const listed = versions.data?.pages.flatMap((p) => p.items) ?? [];
+    const resourceOptions = useSelectedOptions(
+        ["workspace", workspace, "plan-resource"],
+        [resource],
+        resources.data?.items ?? [],
+        (row) => row.id,
+        (id, qs) => adapter.resource(id, AbortSignal.any([qs, signal])),
+    );
+    const listed = useSelectedOptions(
+        ["workspace", workspace, "pinned-version"],
+        [value],
+        (versions.data?.items ?? []).map((row) => ({ id: row.id, versionNo: row.versionNo })),
+        (row) => row.id,
+        (id, qs) => adapter.versionOption(id, AbortSignal.any([qs, signal])),
+    );
     const isSuite = kind === "SUITE";
     const resourceId = `plan-${kind.toLowerCase()}-resource`;
     const versionId = `plan-${kind.toLowerCase()}-version`;
@@ -107,9 +118,7 @@ function VersionSelector({
         <fieldset>
             <legend>{tx(isSuite ? "套件 / Suite" : "环境 / Environment")}</legend>
             {resources.isPending && <p role="status">{tx("Loading resources…")}</p>}
-            {resources.isSuccess && !resources.data.pages.some((page) => page.items.length) && (
-                <p>{tx("No resources available.")}</p>
-            )}
+            {resources.isSuccess && !resources.data.items.length && <p>{tx("No resources available.")}</p>}
             {resource && versions.isPending && <p role="status">{tx("Loading versions…")}</p>}
             {resource && versions.isSuccess && !listed.length && <p>{tx("No published versions available.")}</p>}
             <Field
@@ -128,21 +137,18 @@ function VersionSelector({
                     }}
                 >
                     <SelectItem value={UNSELECTED}>{resourcePrompt}</SelectItem>
-                    {resources.data?.pages
-                        .flatMap((p) => p.items)
-                        .filter((r) => r.status !== "ARCHIVED")
-                        .map((r) => (
-                            <SelectItem key={r.id} value={r.id}>
-                                {r.name}
-                            </SelectItem>
-                        ))}
+                    {resourceOptions.map((r) => (
+                        <SelectItem key={r.id} value={r.id}>
+                            {r.name}
+                        </SelectItem>
+                    ))}
                 </Select>
             </Field>
-            {resources.hasNextPage && (
-                <Button size="compact" tone="secondary" onClick={() => void resources.fetchNextPage()}>
-                    {tx("更多资源 / More resources")}
-                </Button>
-            )}
+            <CollectionControls
+                label={tx("更多资源 / More resources")}
+                view={resources.view}
+                busy={resources.isFetching}
+            />
             <Field
                 label={tx(isSuite ? "Suite version" : "Environment version")}
                 hint={tx("Use a published version.")}
@@ -166,11 +172,11 @@ function VersionSelector({
                     ))}
                 </Select>
             </Field>
-            {versions.hasNextPage && (
-                <Button size="compact" tone="secondary" onClick={() => void versions.fetchNextPage()}>
-                    {tx("更多版本 / More versions")}
-                </Button>
-            )}
+            <CollectionControls
+                label={tx("更多版本 / More versions")}
+                view={versions.view}
+                busy={versions.isFetching}
+            />
             {(resources.error || versions.error) && (
                 <p role="alert">{resources.error?.message ?? versions.error?.message}</p>
             )}
@@ -178,20 +184,15 @@ function VersionSelector({
     );
 }
 
-function usePlanList(workspaceId: string, signal: AbortSignal) {
-    return useQuery({
-        queryKey: ["workspace", workspaceId, "plans"],
-        queryFn: ({ signal: q }) =>
-            collectTablePages(
-                (cursor, activeSignal) =>
-                    request<Page<Plan>>(
-                        `/workspaces/${workspaceId}/execution-plans` +
-                            (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""),
-                        "GET",
-                        undefined,
-                        activeSignal,
-                    ),
-                AbortSignal.any([signal, q]),
+function usePlanList(workspaceId: string, signal: AbortSignal, archived?: boolean) {
+    return useCollectionPage({
+        queryKey: ["workspace", workspaceId, "plans", archived],
+        queryFn: ({ pageParam, signal: qs }) =>
+            request<Page<Plan>>(
+                "/workspaces/" + workspaceId + "/execution-plans" + pageQueryString({ ...pageParam, archived }),
+                "GET",
+                undefined,
+                AbortSignal.any([signal, qs]),
             ),
     });
 }
@@ -200,22 +201,7 @@ function usePlanList(workspaceId: string, signal: AbortSignal) {
  * 从计划令牌卡片只进入服务账号面板。签发时可选计划直接来自当前空间的计划列表，避免请求运行或资源编辑数据。
  */
 function PlanTokenForm({ workspaceId, signal }: { workspaceId: string; signal: AbortSignal }) {
-    const plans = usePlanList(workspaceId, signal);
-    if (plans.isPending) return <p role="status">{tx("加载计划 / Loading plans…")}</p>;
-    if (plans.isError)
-        return (
-            <p role="alert">
-                {plans.error.message} <Button onClick={() => void plans.refetch()}>{tx("Retry")}</Button>
-            </p>
-        );
-    return (
-        <ServiceAccounts
-            workspace={workspaceId}
-            plans={plans.data.filter((plan) => !plan.archived)}
-            signal={signal}
-            executionOnly
-        />
-    );
+    return <ServiceAccounts workspace={workspaceId} signal={signal} executionOnly />;
 }
 
 /**
@@ -253,12 +239,17 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
         [receipt, setReceipt] = useState<S["TriggerReceipt"] | null>(null);
     const triggerKey = useRef<{ plan: string; key: string }>();
     const plans = usePlanList(workspace.id, signal);
-    const runtimes = useInfiniteQuery({
+    const runtimes = useCollectionPage({
         queryKey: ["workspace", workspace.id, "plan-runtimes"],
         queryFn: ({ pageParam, signal: q }) => runtimeApi.list(workspace.id, pageParam, AbortSignal.any([signal, q])),
-        initialPageParam: undefined as string | undefined,
-        getNextPageParam: (p) => p.nextCursor ?? undefined,
     });
+    const runtimeOptions = useSelectedOptions(
+        ["workspace", workspace.id, "runtime"],
+        runtimeIds,
+        runtimes.data?.items ?? [],
+        (row) => row.id,
+        (id, qs) => runtimeApi.detail(workspace.id, id, AbortSignal.any([qs, signal])),
+    );
     const status = useQuery({
         queryKey: ["workspace", workspace.id, "plan-status", receipt?.runId],
         queryFn: ({ signal: q }) =>
@@ -277,22 +268,8 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
             ),
         enabled: !!requestedPlanId,
     });
-    const listedRows = plans.data ?? [];
-    const rows =
-        requested.data && !listedRows.some((plan) => plan.id === requested.data.id)
-            ? [requested.data, ...listedRows]
-            : listedRows;
-    const planView = useTableView(rows, {
-        scope: workspace.id,
-        matches: (plan, term) =>
-            [
-                plan.name,
-                plan.overlapPolicy,
-                tx(`Overlap: ${plan.overlapPolicy}`),
-                tx(plan.archived ? "归档 / Archived" : "Active plan"),
-                String(plan.revision),
-            ].some((value) => value.toLowerCase().includes(term)),
-    });
+    const rows = plans.data?.items ?? [];
+    const planView = { ...plans.view, rows };
     const refresh = () => cache.invalidateQueries({ queryKey: ["workspace", workspace.id, "plans"] });
     const edit = (p: Plan | null) => {
         setEditing(p);
@@ -349,12 +326,23 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                 {(error || plans.error || runtimes.error) && (
                     <p role="alert">{tx(error || plans.error?.message || runtimes.error?.message || "")}</p>
                 )}
+                {requested.data && !rows.some((row) => row.id === requested.data.id) && (
+                    <section aria-label={tx("执行计划")}>
+                        <strong>{requested.data.name}</strong>
+                        {canEdit && <Button onClick={() => edit(requested.data)}>{tx("Edit")}</Button>}
+                        {canExecute && !requested.data.archived && (
+                            <Button onClick={(event) => void trigger(requested.data, event.currentTarget)}>
+                                {tx("触发 / Trigger")}
+                            </Button>
+                        )}
+                    </section>
+                )}
                 {(plans.isPending || (requestedPlanId && requested.isPending)) && (
                     <p role="status">{tx("加载计划 / Loading plans…")}</p>
                 )}
                 {requested.error && <p role="alert">{tx(requested.error.message)}</p>}
                 {!canEdit && <p>{tx("Your role or the archived Workspace allows read-only plan access.")}</p>}
-                {(rows.length > 0 || (plans.isSuccess && !requested.isFetching)) && (
+                {!plans.isError && (
                     <DataTable
                         label={tx("Plan list")}
                         view={planView}
@@ -398,7 +386,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                         <tr>
                                             <td className="vq-table-empty" colSpan={5}>
                                                 {tx(
-                                                    rows.length
+                                                    planView.search
                                                         ? "No matching execution plans."
                                                         : "No execution plans yet.",
                                                 )}
@@ -637,26 +625,24 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                 </span>
                             </legend>
                             <div className="vq-plan-choices">
-                                {runtimes.data?.pages
-                                    .flatMap((p) => p.items)
-                                    .map((r) => (
-                                        <label key={r.id} className="check">
-                                            <input
-                                                type="checkbox"
-                                                checked={runtimeIds.includes(r.id)}
-                                                onChange={(e) =>
-                                                    setRuntimeIds(
-                                                        e.target.checked
-                                                            ? [...runtimeIds, r.id]
-                                                            : runtimeIds.filter((v) => v !== r.id),
-                                                    )
-                                                }
-                                            />
-                                            {r.name} · {tx(`Trust: ${r.trustStatus}`)}
-                                        </label>
-                                    ))}
+                                {runtimeOptions.map((r) => (
+                                    <label key={r.id} className="check">
+                                        <input
+                                            type="checkbox"
+                                            checked={runtimeIds.includes(r.id)}
+                                            onChange={(e) =>
+                                                setRuntimeIds(
+                                                    e.target.checked
+                                                        ? [...runtimeIds, r.id]
+                                                        : runtimeIds.filter((v) => v !== r.id),
+                                                )
+                                            }
+                                        />
+                                        {r.name} · {tx(`Trust: ${r.trustStatus}`)}
+                                    </label>
+                                ))}
                                 {runtimeIds
-                                    .filter((id) => !runtimes.data?.pages.some((p) => p.items.some((r) => r.id === id)))
+                                    .filter((id) => !runtimeOptions.some((r) => r.id === id))
                                     .map((id) => (
                                         <label key={id} className="check">
                                             <input
@@ -668,11 +654,11 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                         </label>
                                     ))}
                             </div>
-                            {runtimes.hasNextPage && (
-                                <Button size="compact" tone="secondary" onClick={() => void runtimes.fetchNextPage()}>
-                                    {tx("更多设备 / More Runtimes")}
-                                </Button>
-                            )}
+                            <CollectionControls
+                                label={tx("更多设备 / More Runtimes")}
+                                view={runtimes.view}
+                                busy={runtimes.isFetching}
+                            />
                             <small id="plan-runtimes-help" className="vq-field-hint">
                                 {tx("Select one or more devices.")}
                             </small>
@@ -734,7 +720,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                 </form>
             )}
             {["OWNER", "ADMIN"].includes(workspace.role) && !workspace.archived && (
-                <ServiceAccounts workspace={workspace.id} plans={rows.filter((p) => !p.archived)} signal={signal} />
+                <ServiceAccounts workspace={workspace.id} signal={signal} />
             )}
         </div>
     );
@@ -746,12 +732,10 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
  */
 function ServiceAccounts({
     workspace,
-    plans,
     signal,
     executionOnly = false,
 }: {
     workspace: string;
-    plans: Plan[];
     signal: AbortSignal;
     executionOnly?: boolean;
 }) {
@@ -766,30 +750,57 @@ function ServiceAccounts({
         [purpose, setPurpose] = useState<S["ServiceTokenDTO"]["purpose"]>("EXECUTION"),
         [scopes, setScopes] = useState<string[]>(["trigger", "read", "cancel"]),
         [planIds, setPlanIds] = useState<string[]>([]);
-    const accounts = useInfiniteQuery({
+    const planChoices = usePlanList(workspace, signal, false);
+    const plans = useSelectedOptions(
+        ["workspace", workspace, "token-plan"],
+        planIds,
+        planChoices.data?.items ?? [],
+        (row) => row.id,
+        (id, qs) =>
+            request<Plan>(
+                "/workspaces/" + workspace + "/execution-plans/" + encodeURIComponent(id),
+                "GET",
+                undefined,
+                AbortSignal.any([qs, signal]),
+            ),
+    );
+    const accounts = useCollectionPage({
         queryKey: ["workspace", workspace, "service-accounts"],
         queryFn: ({ pageParam, signal: q }) =>
             request<Page<S["ServiceAccountDTO"]>>(
-                base + (pageParam ? "?cursor=" + encodeURIComponent(pageParam) : ""),
+                base + pageQueryString(pageParam),
                 "GET",
                 undefined,
                 AbortSignal.any([signal, q]),
             ),
-        initialPageParam: undefined as string | undefined,
-        getNextPageParam: (p) => p.nextCursor ?? undefined,
     });
-    const tokens = useQuery({
-        queryKey: ["workspace", workspace, "service-tokens", account],
-        queryFn: ({ signal: q }) =>
-            collectTablePages(
-                (cursor, activeSignal) =>
-                    request<S["ServiceTokenPage"]>(
-                        base + "/" + account + "/tokens" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""),
-                        "GET",
-                        undefined,
-                        activeSignal,
-                    ),
-                AbortSignal.any([signal, q]),
+    const accountOptions = useSelectedOptions(
+        ["workspace", workspace, "account"],
+        [account],
+        accounts.data?.items ?? [],
+        (row) => row.id,
+        async (id, qs) =>
+            (
+                await request<Page<S["ServiceAccountDTO"]>>(
+                    base + pageQueryString({ id, size: 1 }),
+                    "GET",
+                    undefined,
+                    AbortSignal.any([qs, signal]),
+                )
+            ).items[0],
+    );
+    const tokens = useCollectionPage({
+        queryKey: ["workspace", workspace, "service-tokens", account, executionOnly],
+        queryFn: ({ pageParam, signal: qs }) =>
+            request<S["ServiceTokenPage"]>(
+                base +
+                    "/" +
+                    account +
+                    "/tokens" +
+                    pageQueryString({ ...pageParam, purpose: executionOnly ? "EXECUTION" : undefined }),
+                "GET",
+                undefined,
+                AbortSignal.any([signal, qs]),
             ),
         enabled: !!account,
     });
@@ -808,19 +819,8 @@ function ServiceAccounts({
         ]
             .filter(Boolean)
             .join(" · ");
-    const visibleTokens = executionOnly ? tokens.data?.filter((token) => token.purpose === "EXECUTION") : tokens.data;
-    const tokenView = useTableView(visibleTokens ?? [], {
-        scope: account,
-        matches: (token, term) =>
-            [
-                token.id,
-                tokenPurpose(token),
-                tokenOperations(token),
-                tokenStatus(token),
-                formatDate(token.expiresAt),
-                ...token.planIds,
-            ].some((value) => value.toLowerCase().includes(term)),
-    });
+    const visibleTokens = tokens.data?.items;
+    const tokenView = { ...tokens.view, rows: visibleTokens ?? [] };
     const act = (action: Parameters<typeof submit>[0], options?: Parameters<typeof submit>[1]) => {
         setDelivery(undefined);
         return submit(action, options);
@@ -848,9 +848,7 @@ function ServiceAccounts({
         <section className="vq-plan-section" aria-label={tx("Service accounts")}>
             <h2>{tx("服务账号与受限令牌 / Service accounts")}</h2>
             {accounts.isPending && <p role="status">{tx("Loading service accounts…")}</p>}
-            {accounts.isSuccess && !accounts.data.pages.some((page) => page.items.length) && (
-                <p>{tx("No service accounts yet.")}</p>
-            )}
+            {accounts.isSuccess && !accounts.data.items.length && <p>{tx("No service accounts yet.")}</p>}
             {(error || accounts.error || tokens.error) && (
                 <p role="alert">{tx(error || accounts.error?.message || tokens.error?.message || "")}</p>
             )}
@@ -902,22 +900,20 @@ function ServiceAccounts({
                         }}
                     >
                         <SelectItem value={UNSELECTED}>{tx("选择账号 / Select account")}</SelectItem>
-                        {accounts.data?.pages
-                            .flatMap((p) => p.items)
-                            .map((a) => (
-                                <SelectItem key={a.id} value={a.id} disabled={a.disabled}>
-                                    {a.name}
-                                    {a.disabled ? tx(" (disabled)") : ""}
-                                </SelectItem>
-                            ))}
+                        {accountOptions.map((a) => (
+                            <SelectItem key={a.id} value={a.id} disabled={a.disabled}>
+                                {a.name}
+                                {a.disabled ? tx(" (disabled)") : ""}
+                            </SelectItem>
+                        ))}
                     </Select>
                 </Field>
                 <div className="vq-plan-actions">
-                    {accounts.hasNextPage && (
-                        <Button size="compact" tone="secondary" onClick={() => void accounts.fetchNextPage()}>
-                            {tx("更多账号 / More accounts")}
-                        </Button>
-                    )}
+                    <CollectionControls
+                        label={tx("更多账号 / More accounts")}
+                        view={accounts.view}
+                        busy={accounts.isFetching}
+                    />
                     {account && (
                         <Button
                             size="compact"
@@ -1039,6 +1035,7 @@ function ServiceAccounts({
                                     )}
                                 </small>
                                 <div className="vq-plan-choices">
+                                    <CollectionControls label={tx("执行计划")} view={planChoices.view} />
                                     {plans.map((p) => (
                                         <label key={p.id} className="check">
                                             <input
@@ -1080,7 +1077,7 @@ function ServiceAccounts({
                         </section>
                     )}
                     {tokens.isPending && <p role="status">{tx("Loading tokens…")}</p>}
-                    {(tokens.isSuccess || !!visibleTokens?.length) && (
+                    {!tokens.isError && (
                         <DataTable
                             label={tx("Service tokens")}
                             view={tokenView}
@@ -1117,7 +1114,7 @@ function ServiceAccounts({
                                             <tr>
                                                 <td className="vq-table-empty" colSpan={7}>
                                                     {tx(
-                                                        visibleTokens?.length
+                                                        tokenView.search
                                                             ? "No matching service tokens."
                                                             : "No tokens issued for this account.",
                                                     )}

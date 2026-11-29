@@ -498,7 +498,7 @@ async function aiEffectProvider(page: Page, headers: Record<string, string>, wor
     return provider;
 }
 
-test("AI call history filters across real cursor pages", async ({ page }) => {
+test("AI call history filters across real numbered pages", async ({ page }) => {
     test.setTimeout(90_000);
     const { workspaceId, headers } = await editorScope(page, `ai-call-table-${randomUUID()}`);
     const provider = await aiEffectProvider(page, headers, workspaceId, 11);
@@ -562,12 +562,12 @@ function aiEffectLists(page: Page, workspaceId: string) {
 async function aiEffectWorkspaces(page: Page, firstPage: Response, workspaceIds: readonly string[]) {
     await openWorkspaceMenu(page);
     const seenIds = new Set<string>();
-    const seenCursors = new Set<string>();
+
     let response = firstPage;
     for (let pageNumber = 0; pageNumber < 100; pageNumber++) {
         expect(response.status()).toBe(200);
         const body: PlatformComponents["schemas"]["WorkspaceDTOPageEnvelope"] = await response.json();
-        const { items, nextCursor } = body.data;
+        const { items, page: currentPage, totalPages } = body.data;
         const last = items.at(-1);
         if (!last) throw new Error("Workspace pages must contain new options");
         for (const item of items) {
@@ -576,22 +576,21 @@ async function aiEffectWorkspaces(page: Page, firstPage: Response, workspaceIds:
         }
         await expect(workspaceOption(page, last.id)).toBeVisible();
         if (workspaceIds.every((id) => seenIds.has(id))) {
-            for (const id of workspaceIds) await expect(workspaceOption(page, id)).toBeVisible();
             await page.keyboard.press("Escape");
             return;
         }
-        if (!nextCursor) throw new Error("Known AI Workspaces were absent from the complete list");
-        if (seenCursors.has(nextCursor)) throw new Error("Workspace pagination repeated a cursor");
-        seenCursors.add(nextCursor);
+        if (currentPage >= totalPages) throw new Error("Known AI Workspaces were absent from the complete list");
         if (pageNumber === 99) break;
-        const more = page.getByRole("menuitem", { name: "More Workspaces", exact: true });
+        const more = page
+            .getByRole("navigation", { name: "Select Workspace" })
+            .getByRole("button", { name: "Next", exact: true });
         await expect(more).toBeEnabled();
         const nextPage = page.waitForResponse((candidate) => {
             const url = new URL(candidate.url());
             return (
                 candidate.request().method() === "GET" &&
                 url.pathname === "/api/v1/workspaces" &&
-                url.searchParams.get("cursor") === nextCursor
+                url.searchParams.get("page") === String(currentPage + 1)
             );
         });
         await more.click();
@@ -622,7 +621,7 @@ test("AI request inputs invalidate reviewed context and preserve manual scope", 
         return (
             response.request().method() === "GET" &&
             url.pathname === "/api/v1/workspaces" &&
-            !url.searchParams.has("cursor")
+            url.searchParams.get("page") === "1"
         );
     });
     await page.getByRole("link", { name: "AI", exact: true }).click();
@@ -812,7 +811,7 @@ test("AI generation completion stays in its owning workspace", async ({ page }) 
         return (
             response.request().method() === "GET" &&
             url.pathname === "/api/v1/workspaces" &&
-            !url.searchParams.has("cursor")
+            url.searchParams.get("page") === "1"
         );
     });
     await page.getByRole("link", { name: "AI", exact: true }).click();

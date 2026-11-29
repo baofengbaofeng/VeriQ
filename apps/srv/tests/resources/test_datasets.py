@@ -107,7 +107,10 @@ async def test_copy_dataset_is_independent(site, legacy):
                 "versionNo": 1,
             }
         ],
-        "nextCursor": None,
+        "page": 1,
+        "size": 25,
+        "total": 1,
+        "totalPages": 1,
     }
     # 先让来源草稿与已发布正文产生差异，使误读草稿的实现即使生成新的资源标识也无法通过内容断言。
     assert (
@@ -170,16 +173,16 @@ async def test_dataset_copy_discovery_paginates_only_source_dataset_versions(sit
     ).status_code == 404
     await client.put(source_path + "/draft", json={"revision": 1, "content": content})
     second, _, _ = await publish(client, db, source_path)
-    query = {"sourceWorkspaceId": source, "limit": 1}
+    query = {"sourceWorkspaceId": source, "size": 1}
     first = (await client.get(route, params=query)).json()["data"]
-    assert len(first["items"]) == 1 and first["nextCursor"]
-    query["cursor"] = first["nextCursor"]
+    assert len(first["items"]) == 1 and first["totalPages"] == 2
+    query["page"] = 2
     last = (await client.get(route, params=query)).json()["data"]
-    assert len(last["items"]) == 1 and last["nextCursor"] is None
+    assert len(last["items"]) == 1 and last["totalPages"] == 2
     assert {row["versionId"] for row in first["items"] + last["items"]} == {
         body["sourceDatasetVersionId"],
         second["id"],
     }
     wrong_scope = {**query, "sourceWorkspaceId": route.split("/")[4]}
-    assert (await client.get(route, params=wrong_scope)).status_code == 400
+    assert (await client.get(route, params=wrong_scope)).json()["data"]["items"] == []
     assert (await client.get(route, params={"sourceWorkspaceId": "bad-id"})).status_code == 400

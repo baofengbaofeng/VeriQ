@@ -98,7 +98,7 @@ export function InboxProvider({
     const overview = useQuery({
         queryKey: [...inboxKey(owner), "overview"],
         queryFn: ({ signal: request }) =>
-            notificationApi.list(10, false, lifetime ? AbortSignal.any([request, lifetime]) : request),
+            notificationApi.list(25, false, lifetime ? AbortSignal.any([request, lifetime]) : request),
         enabled: !!owner && !!lifetime,
         refetchOnMount: "always",
         refetchInterval: ({ state }) =>

@@ -1,3 +1,12 @@
+import { HttpDatasetFields, newHttpDataset } from "../src/features/resources/HttpDatasetFields";
+import { Markdown } from "../src/features/agent/Markdown";
+import { EditorChoices, EditorChoiceSelect } from "../src/features/resources/editor-choices";
+import { ReportWorkspaceView } from "../src/features/reports/ReportPage";
+import { CaseEditor } from "../src/features/cases/CaseEditor";
+import { VersionSelectionScope } from "../src/features/resources/version-selection";
+import { TemporaryTableScope, useTemporaryTable } from "../src/temporary-table";
+import { CollectionControls, useCollectionPage } from "../src/collection-page";
+import { pageQueryString, type Page } from "../src/page-query";
 /**
  * 浏览器夹具仅组合实际抽屉、字段、输入和共享确认框，保留生产样式与严格模式，不复制焦点或对话框实现。
  * 本入口只由开发服务器按测试路径加载，未注册到产品路由，也未加入发布构建入口。
@@ -5,7 +14,7 @@
  */
 import { lazy, StrictMode, Suspense, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, QueryObserver, focusManager } from "@tanstack/react-query";
 import { BrowserRouter } from "react-router-dom";
 import { FormProvider, useForm, useWatch } from "react-hook-form";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
@@ -25,7 +34,7 @@ import { DatasetFields, newStaticDataset } from "../src/features/resources/Datas
 import { CloudResourceAdapter } from "../src/features/resources/adapters";
 import { ChoiceFilter } from "../src/features/workspaces/ChoiceFilter";
 import { SettingsPanel, SettingsTabList } from "../src/features/workspaces/SettingsTabs";
-import { canExportWorkspaceTable, DataTable, TablePagination, TableSearch, useTableView } from "../src/table-view";
+import { canExportWorkspaceTable, DataTable, TablePagination, TableSearch } from "../src/table-view";
 import "../src/menu-focus";
 import "../src/features/agent/agent.css";
 import "../src/features/resources/resources.css";
@@ -37,6 +46,9 @@ const FocusEditor = lazy(async () => ({ default: (await import("../src/features/
 const FixtureAgent = lazy(async () => ({
     default: (await import("../src/features/agent/AgentWorkspaceView")).AgentWorkspaceView,
 }));
+const HistoryFixture = lazy(async () => ({
+    default: (await import("../src/features/resources/ResourcePage")).VersionHistory,
+}));
 const ResourceDirectory = lazy(async () => ({
     default: (await import("../src/features/resources/ResourcePage")).ResourceWorkspaceView,
 }));
@@ -44,6 +56,208 @@ const ResourceDirectory = lazy(async () => ({
 /**
  * 目录夹具在严格模式挂载生产资源列表，请求由浏览器测试拦截，保证重放时使用真实查询和取消信号。
  */
+function ReceiptTable() {
+    const table = useTemporaryTable(["row"], { kind: "MESSAGE_TABLE" });
+    return <output>{table.view.rows.length}</output>;
+}
+
+function BindingFixture() {
+    const [workspace, setWorkspace] = useState("bindings");
+    const lifecycle = new URLSearchParams(location.search).has("receipt");
+    const large = new URLSearchParams(location.search).has("large");
+    const [client] = useState(() => new QueryClient());
+    const [adapter] = useState(() => new CloudResourceAdapter("bindings"));
+    const [controller] = useState(() => new AbortController());
+    const choiceFixture = new URLSearchParams(location.search).has("editor-choices");
+    const stepFixture = new URLSearchParams(location.search).has("scope");
+    const steps = stepFixture
+        ? [
+              {
+                  id: "previous",
+                  action: "goto",
+                  path: "/",
+                  observers: Array.from({ length: large ? 60 : 27 }, (_, i) => ({
+                      kind: "newPage",
+                      pageKey: "tab" + i,
+                  })),
+              },
+              {
+                  id: "current",
+                  action: "goto",
+                  path: "/",
+                  pageKey: "tab26",
+                  observers: [{ id: "api", method: "GET", path: "/" }],
+                  extract: [{ source: "request:api", pointer: "", to: "v", valueType: "string", required: true }],
+                  afterAssertions: [
+                      { id: "rule", type: "responseField", source: "response:api", operator: "equals", expected: "ok" },
+                  ],
+              },
+          ]
+        : [];
+    if (large)
+        steps.push(
+            ...Array.from({ length: 58 }, (_, i) => ({
+                id: "extra" + i,
+                action: "goto",
+                path: "/",
+                observers: [{ id: "api", method: "GET", path: "/" }],
+            })),
+        );
+    const form = useForm({
+        defaultValues: {
+            content: {
+                document: {
+                    datasetBindings: { sample: "original" },
+                    steps,
+                    fixtureInput: choiceFixture ? { destination: "" } : {},
+                    initialVariables: Object.fromEntries(
+                        Array.from({ length: choiceFixture ? 60 : 0 }, (_, i) => ["key" + i, "string"]),
+                    ),
+                },
+            },
+        },
+    });
+    const bindings = useWatch({ control: form.control, name: "content.document.datasetBindings" });
+    return (
+        <QueryClientProvider client={client}>
+            <OperationFeedbackProvider>
+                <VersionSelectionScope workspaceId="bindings" adapter={adapter} signal={controller.signal}>
+                    <FormProvider {...form}>
+                        {lifecycle && (
+                            <>
+                                <button type="button" onClick={() => setWorkspace("alternate")}>
+                                    Workspace B
+                                </button>
+                                <button type="button" onClick={() => setWorkspace("bindings")}>
+                                    Workspace A
+                                </button>
+                                <button type="button" onClick={() => setWorkspace("")}>
+                                    Unmount editors
+                                </button>
+                            </>
+                        )}
+                        {workspace && (
+                            <TemporaryTableScope workspaceId={workspace}>
+                                {lifecycle ? (
+                                    <>
+                                        <EditorChoices source='{"fields":{},"variables":{},"steps":[]}'>
+                                            {null}
+                                        </EditorChoices>
+                                        <ReceiptTable />
+                                    </>
+                                ) : (
+                                    <CaseEditor versions={[]} />
+                                )}
+                            </TemporaryTableScope>
+                        )}
+                    </FormProvider>
+                    <output aria-label="Bound version">{JSON.stringify(bindings)}</output>
+                </VersionSelectionScope>
+            </OperationFeedbackProvider>
+        </QueryClientProvider>
+    );
+}
+
+const markdownMessages = Array.from({ length: 17 }, (_, i) =>
+    ["| Heading |", "|---|", "| first-" + i + " |", "", "| Heading |", "|---|", "| second-" + i + " |"].join("\n"),
+);
+function ManyTablesFixture() {
+    const [open, setOpen] = useState(true);
+    return (
+        <TemporaryTableScope workspaceId="bindings">
+            <button type="button" onClick={() => setOpen(false)}>
+                Close conversation
+            </button>
+            {open && markdownMessages.map((message) => <Markdown key={message}>{message}</Markdown>)}
+        </TemporaryTableScope>
+    );
+}
+
+let serializedTerms = 0;
+const valuesFixture = Array.from({ length: 75 }, (_, i) => ({
+    id: "row" + i,
+    get terms() {
+        serializedTerms++;
+        return ["row" + i];
+    },
+}));
+const fixtureRowId = (row: { id: string }) => row.id;
+function MemoTableFixture() {
+    const table = useTemporaryTable(valuesFixture, { kind: "FORM_ROWS", rowId: fixtureRowId });
+    return (
+        <>
+            <CollectionControls view={table.view} label="Memo rows" busy={table.busy} />
+            <output aria-label="Serialized terms">{serializedTerms}</output>
+            <output aria-label="Visible rows">{table.view.rows.map((r) => r.id).join(" ")}</output>
+        </>
+    );
+}
+
+function HttpFixture() {
+    const [dataset] = useState(() => newHttpDataset("TABLE"));
+    const form = useForm({ defaultValues: { content: { document: dataset } } });
+    const [adapter] = useState(() => new CloudResourceAdapter("bindings"));
+    if (dataset.source.kind !== "HTTP") throw Error("HTTP fixture source unavailable");
+    return (
+        <FormProvider {...form}>
+            <TemporaryTableScope workspaceId="bindings">
+                <HttpDatasetFields
+                    dataset={dataset}
+                    source={dataset.source}
+                    preview={(body, signal) => adapter.httpPreview("dataset", body, signal)}
+                />
+            </TemporaryTableScope>
+        </FormProvider>
+    );
+}
+
+function PagedFormFixture({ catalog, wide }: { catalog: boolean; wide: boolean }) {
+    const kind = catalog ? "ELEMENT_CATALOG" : "DATASET";
+    const columns = wide
+        ? Object.fromEntries(Array.from({ length: 31 }, (_, i) => ["col_" + i, "string"]))
+        : { a: "string" };
+    const rows = Array.from({ length: 30 }, (_, i) => ({
+        key: "row_" + i,
+        values: wide
+            ? {
+                  col_30: "row-value-" + i,
+                  ...Object.fromEntries(Array.from({ length: 32 }, (_, j) => ["extra_" + j, "private-" + i])),
+                  "Odd.字段": "private-" + i,
+              }
+            : { a: "value" },
+    }));
+    const [snapshot, setSnapshot] = useState("");
+    const elements = rows.map(({ key }) => ({ key, locator: { by: "veriqId", value: key } }));
+    const form = useForm({
+        defaultValues: {
+            content: {
+                kind,
+                document: catalog ? { schemaVersion: "1.0", elements } : { schemaVersion: "1.0", columns, rows },
+            },
+        },
+    });
+    return (
+        <FormProvider {...form}>
+            <TemporaryTableScope workspaceId="bindings">
+                <ResourceForms kind={kind} versions={[]} />
+                {wide && (
+                    <>
+                        <button
+                            type="button"
+                            onClick={() =>
+                                setSnapshot(JSON.stringify(form.getValues().content.document.rows?.slice(25, 27)))
+                            }
+                        >
+                            Inspect saved paths
+                        </button>
+                        <output aria-label="Saved paths">{snapshot}</output>
+                    </>
+                )}
+            </TemporaryTableScope>
+        </FormProvider>
+    );
+}
+
 function ResourceDirectoryFixture() {
     const workspace = {
         id: "00000000-0000-4000-8000-000000000001",
@@ -249,18 +463,18 @@ function PaginationFixture() {
     );
 }
 
-const sampleTableRows = Array.from({ length: 12 }, (_, index) => ({
-    name: `Record ${String(index + 1).padStart(2, "0")}`,
-    note: index === 5 ? "=1+2" : index === 6 ? 'Value, "quoted"\nnew line' : "",
-}));
-
 /**
  * 表格夹具使用相同的分页状态和生产表格框架，保留可筛选的显示列，同时用合成文本检查导出后的转义行为。
  */
 function DataTableFixture({ exportAllowed }: { exportAllowed: boolean }) {
-    const view = useTableView(sampleTableRows, {
-        matches: (row, term) => row.name.toLowerCase().includes(term),
+    const collection = useCollectionPage({
+        queryKey: ["example-table"],
+        queryFn: async ({ pageParam, signal }): Promise<Page<{ name: string; note: string }>> => {
+            const response = await fetch("/fixture/data-table" + pageQueryString(pageParam), { signal });
+            return response.json();
+        },
     });
+    const view = { ...collection.view, rows: collection.data?.items ?? [] };
     const table = (
         <div className="table-scroll">
             <table className="vq-user-table" aria-label="Example records">
@@ -428,7 +642,9 @@ function CatalogFormFixture() {
     const form = useForm({ defaultValues: { content } });
     return (
         <FormProvider {...form}>
-            <ResourceForms kind="ELEMENT_CATALOG" versions={[]} />
+            <TemporaryTableScope workspaceId="bindings">
+                <ResourceForms kind="ELEMENT_CATALOG" versions={[]} />
+            </TemporaryTableScope>
             <output aria-label="Catalog JSON">{JSON.stringify(useWatch({ control: form.control }))}</output>
         </FormProvider>
     );
@@ -437,9 +653,104 @@ const params = new URLSearchParams(location.search);
 let content = <InteractionFixture />;
 if (params.has("pagination")) content = <PaginationFixture />;
 if (params.has("data-table")) {
-    content = <DataTableFixture exportAllowed={canExportWorkspaceTable(params.has("viewer") ? "VIEWER" : "OWNER")} />;
+    content = (
+        <QueryClientProvider client={new QueryClient()}>
+            <DataTableFixture exportAllowed={canExportWorkspaceTable(params.has("viewer") ? "VIEWER" : "OWNER")} />
+        </QueryClientProvider>
+    );
     document.documentElement.dataset.veriqWeb = "";
 }
+if (params.has("memo-table"))
+    content = (
+        <TemporaryTableScope workspaceId="bindings">
+            <MemoTableFixture />
+        </TemporaryTableScope>
+    );
+if (params.has("sample"))
+    Object.assign(window, {
+        refocusSample: () => {
+            focusManager.setFocused(false);
+            focusManager.setFocused(true);
+        },
+    });
+if (params.has("sample"))
+    content = (
+        <QueryClientProvider client={new QueryClient()}>
+            <OperationFeedbackProvider>
+                <HttpFixture />
+            </OperationFeedbackProvider>
+        </QueryClientProvider>
+    );
+if (params.has("review-versions"))
+    content = (
+        <QueryClientProvider client={new QueryClient()}>
+            <Suspense>
+                <HistoryFixture
+                    workspaceId="bindings"
+                    adapter={new CloudResourceAdapter("bindings")}
+                    resource={{
+                        id: "dataset",
+                        key: "dataset",
+                        name: "Dataset",
+                        kind: "DATASET",
+                        status: "PUBLISHED",
+                        workspaceId: "bindings",
+                        latestVersionId: "v4",
+                    }}
+                    signal={new AbortController().signal}
+                    content={{
+                        kind: "DATASET",
+                        document: { schemaVersion: "1.0", columns: { label: "string" }, rows: [] },
+                    }}
+                />
+            </Suspense>
+        </QueryClientProvider>
+    );
+if (params.has("many-tables")) content = <ManyTablesFixture />;
+if (params.has("blur-choice")) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let leave: (() => void) | undefined;
+    Object.assign(window, {
+        choicePeer: (enabled: boolean) => {
+            if (!enabled) {
+                leave?.();
+                return;
+            }
+            const read = client
+                .getQueryCache()
+                .getAll()
+                .find((query) => query.state.fetchStatus === "fetching");
+            if (!read) throw Error("MISSING_CHOICE_QUERY");
+            leave = new QueryObserver(client, { queryKey: read.queryKey, queryFn: read.options.queryFn }).subscribe(
+                () => {},
+            );
+        },
+    });
+    content = (
+        <QueryClientProvider client={client}>
+            <TemporaryTableScope workspaceId="bindings">
+                <EditorChoices source='{"parameters":{"selected":"string"}}'>
+                    <EditorChoiceSelect field="parameters" value="" label="Parameter" onChange={() => {}} />
+                </EditorChoices>
+                <button type="button">Outside</button>
+            </TemporaryTableScope>
+        </QueryClientProvider>
+    );
+}
+if (params.has("review-form"))
+    content = (
+        <PagedFormFixture
+            catalog={params.get("review-form") === "catalog"}
+            wide={params.get("review-form") === "wide"}
+        />
+    );
+if (params.has("review-report"))
+    content = (
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+            <ReportWorkspaceView adapter={new CloudReportAdapter("bindings")} initialRunId="sample" initialAuditOpen />
+        </QueryClientProvider>
+    );
+if (params.has("binding-race")) content = <BindingFixture />;
 if (params.has("catalog-form")) content = <CatalogFormFixture />;
 if (params.has("resource-directory")) content = <ResourceDirectoryFixture />;
 if (params.has("model-settings") || params.has("agent-appearance")) {

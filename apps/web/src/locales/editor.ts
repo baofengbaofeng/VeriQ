@@ -564,6 +564,7 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     "精确匹配 / Exact": ["精确匹配", "Exact"],
     "设为缺失 / Mark missing": ["设为缺失", "Mark missing"],
     "设置值 / Set": ["设置值", "Set"],
+    "未声明字段 / Undeclared fields": ["未声明字段", "Undeclared fields"],
     "未声明列 / Undeclared: {{value0}}": ["未声明列 {{value0}}", "Undeclared: {{value0}}"],
     "删除 / Remove": ["删除", "Remove"],
     "根类型 / Root type": ["根类型", "Root type"],

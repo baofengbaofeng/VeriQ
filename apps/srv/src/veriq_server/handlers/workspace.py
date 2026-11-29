@@ -3,11 +3,12 @@ from datetime import timedelta
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import case
+from sqlalchemy import select
 
 from ..auth.authorization import Authorization, Permission, WorkspaceScope
 from ..db import User, Workspace, WorkspaceMember, WorkspaceInvite
-from ..pagination import Page, boolean_filter
+from ..pagination import Page, boolean_filter, enums, identifier_filter, text_filter
 from ..service import Problem, audit, create_user, digest, lock_installation, now, stamp, user_dto
 from ..services.agent_form_receipts import FORM_ORIGIN_HEADER, record_form_receipt
 from ..services.notification_events import (
@@ -53,57 +54,37 @@ class WorkspaceAPI(API):
         if self.request.method not in allowed[self.action]:
             raise Problem(405, "METHOD_NOT_ALLOWED", "Method not allowed")
 
-    def page(self, actor_id: str, workspace_id: str | None = None, **filters: Any) -> Page:
-        """构造绑定当前 action/actor/workspace 与附加过滤条件的签名分页游标读取器；游标签名密钥取自配置 signing_key，
-        防止篡改翻页。page 必须坚持 Workspace 归属与成员授权，
-
-        嵌套资源引用不得跨空间隐式放行。
-        """
-        return Page.read(
-            self,
-            {"list": self.action, "actor": actor_id, "workspaceId": workspace_id, **filters},
-            self.config.signing_key.get_secret_value(),
-        )
-
     async def get(self, workspace_id: str | None = None) -> None:
         """GET 列出本人活跃成员关系、单个 Workspace，或分页成员/邀请（邀请需 MANAGE_MEMBERS）；列表查询不持安装写锁，
         仅只读会话即可完成授权。
         get 必须坚持 Workspace 归属与成员授权，嵌套资源引用不得跨空间隐式放行。
         """
-        async with self.db.sessions() as s:
+        async with self.db.page_sessions() as s:
             user, _ = await self.identity(s)
             if self.action == "workspaces":
                 archived = boolean_filter(self, "archived")
-                page = self.page(user.id, archived=archived)
+                page = Page.read(self)
                 query = (
                     select(Workspace, WorkspaceMember)
                     .join(WorkspaceMember)
                     .where(WorkspaceMember.user_id == user.id, WorkspaceMember.status == "ACTIVE")
                 )
+                roles = enums(
+                    self, "role", set(Authorization.roles(Permission.VIEW)), multiple=True
+                )
+                if roles:
+                    query = query.where(WorkspaceMember.role.in_(roles))
+                excluded = identifier_filter(self, "excludeId")
+                if excluded is not None:
+                    query = query.where(Workspace.id != excluded)
+                if (key := text_filter(self, "key", key=True)) is not None:
+                    query = query.where(Workspace.key == key)
                 if archived is not None:
                     query = query.where(Workspace.archived.is_(archived))
-                if page.last:
-                    key, identifier = page.last
-                    query = query.where(
-                        or_(
-                            Workspace.key > key,
-                            and_(Workspace.key == key, Workspace.id > identifier),
-                        )
-                    )
-                rows = (
-                    await s.execute(
-                        query.order_by(Workspace.key, Workspace.id).limit(page.limit + 1)
-                    )
-                ).all()
-                items = rows[: page.limit]
-                cursor = (
-                    page.next((items[-1][0].key, items[-1][0].id), len(rows) > page.limit)
-                    if items
-                    else None
+                workspaces, total = await page.rows(
+                    s, query.order_by(Workspace.key, Workspace.id), Workspace.key, Workspace.name
                 )
-                self.respond(
-                    {"items": [workspace_dto(w, m.role) for w, m in items], "nextCursor": cursor}
-                )
+                self.respond(page.result([workspace_dto(w, m.role) for w, m in workspaces], total))
                 return
             assert workspace_id is not None
             repo = WorkspaceRepository(s, WorkspaceScope(workspace_id))
@@ -114,65 +95,71 @@ class WorkspaceAPI(API):
             if self.action == "workspace":
                 self.respond(workspace_dto(workspace, actor.role))
                 return
-            page = self.page(user.id, workspace_id)
+            page = Page.read(self)
             if self.action == "members":
                 query_members = (
                     select(WorkspaceMember, User)
                     .join(User)
                     .where(WorkspaceMember.workspace_id == workspace_id)
                 )
-                if page.last:
-                    email, identifier = page.last
+                if (target_user := identifier_filter(self, "userId")) is not None:
+                    query_members = query_members.where(WorkspaceMember.user_id == target_user)
+                roles = enums(
+                    self, "role", {"OWNER", "ADMIN", "EDITOR", "EXECUTOR", "VIEWER"}, multiple=True
+                )
+                if roles:
+                    query_members = query_members.where(WorkspaceMember.role.in_(roles))
+                if (active := boolean_filter(self, "active")) is not None:
                     query_members = query_members.where(
-                        or_(User.email > email, and_(User.email == email, User.id > identifier))
+                        (WorkspaceMember.status == "ACTIVE") == active
                     )
-                members = (
-                    await s.execute(
-                        query_members.order_by(User.email, User.id).limit(page.limit + 1)
-                    )
-                ).all()
-                shown_members = members[: page.limit]
-                cursor = (
-                    page.next(
-                        (shown_members[-1][1].email, shown_members[-1][1].id),
-                        len(members) > page.limit,
-                    )
-                    if shown_members
-                    else None
+                if (disabled := boolean_filter(self, "userDisabled")) is not None:
+                    query_members = query_members.where(User.disabled.is_(disabled))
+                members, total = await page.rows(
+                    s,
+                    query_members.order_by(User.email, User.id),
+                    User.email,
+                    User.display_name,
+                    WorkspaceMember.role,
+                    case(
+                        {
+                            "OWNER": "所有者 Owner",
+                            "ADMIN": "管理员 Administrator",
+                            "EDITOR": "编辑者 Editor",
+                            "EXECUTOR": "执行者 Executor",
+                            "VIEWER": "查看者 Viewer",
+                        },
+                        value=WorkspaceMember.role,
+                    ),
                 )
-                self.respond(
-                    {"items": [member_dto(m, u) for m, u in shown_members], "nextCursor": cursor}
-                )
+                self.respond(page.result([member_dto(m, u) for m, u in members], total))
             else:
                 query_invites = select(WorkspaceInvite).where(
                     WorkspaceInvite.workspace_id == workspace_id
                 )
-                if page.last:
-                    email, identifier = page.last
-                    query_invites = query_invites.where(
-                        or_(
-                            WorkspaceInvite.email > email,
-                            and_(WorkspaceInvite.email == email, WorkspaceInvite.id > identifier),
-                        )
-                    )
-                invites = (
-                    (
-                        await s.execute(
-                            query_invites.order_by(WorkspaceInvite.email, WorkspaceInvite.id).limit(
-                                page.limit + 1
-                            )
-                        )
-                    )
-                    .scalars()
-                    .all()
+                if (target_user := identifier_filter(self, "userId")) is not None:
+                    query_members = query_members.where(WorkspaceMember.user_id == target_user)
+                roles = enums(
+                    self, "role", {"OWNER", "ADMIN", "EDITOR", "EXECUTOR", "VIEWER"}, multiple=True
                 )
-                shown = invites[: page.limit]
-                cursor = (
-                    page.next((shown[-1].email, shown[-1].id), len(invites) > page.limit)
-                    if shown
-                    else None
+                if roles:
+                    query_invites = query_invites.where(WorkspaceInvite.role.in_(roles))
+                observed_at = now()
+                statuses = enums(self, "status", {"REVOKED", "ACCEPTED", "EXPIRED", "PENDING"})
+                if statuses:
+                    state = case(
+                        (WorkspaceInvite.revoked, "REVOKED"),
+                        (WorkspaceInvite.consumed, "ACCEPTED"),
+                        (WorkspaceInvite.expires_at <= observed_at, "EXPIRED"),
+                        else_="PENDING",
+                    )
+                    query_invites = query_invites.where(state.in_(statuses))
+                rows, total = await page.rows(
+                    s,
+                    query_invites.order_by(WorkspaceInvite.email, WorkspaceInvite.id),
+                    WorkspaceInvite.email,
                 )
-                self.respond({"items": [invitation_dto(i) for i in shown], "nextCursor": cursor})
+                self.respond(page.result([invitation_dto(i, observed_at) for (i,) in rows], total))
 
     async def post(self, workspace_id: str | None = None) -> None:
         """POST 创建 Workspace（创建者即 OWNER）或签发七天有效邀请；可选邮件失败不撤销可复制链接；写路径一律先

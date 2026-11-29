@@ -28,6 +28,8 @@ async def _clear_test_tables(db: Database) -> None:
     async with db.engine.begin() as conn:
         tables = (await conn.execute(text("SHOW TABLES"))).scalars().all()
         owned = {
+            "veriq_table_query_rows",
+            "veriq_table_queries",
             "veriq_execution_plans",
             "veriq_offline_imports",
             "veriq_offline_import_keys",
@@ -160,7 +162,11 @@ async def site(request, monkeypatch):
     settings = Settings(
         **storage,
         database_url=env["mysql_dsn"],
-        public_url=env.get("public_url", "http://127.0.0.1:18889"),
+        public_url=(
+            f"http://127.0.0.1:{os.environ['VERIQ_TEST_HTTP_PORT']}"
+            if "VERIQ_TEST_HTTP_PORT" in os.environ
+            else env.get("public_url", "http://127.0.0.1:18889")
+        ),
         master_key="a" * 64,
         signing_key="b" * 64,
         environment="development",
@@ -197,6 +203,7 @@ async def site(request, monkeypatch):
     server.stop()
     await server.close_all_connections()
     await application.settings["notification_watcher"].close()
+    await application.settings["table_query_sweeper"].close()
     await db.close()
     if moto:
         moto.stop()

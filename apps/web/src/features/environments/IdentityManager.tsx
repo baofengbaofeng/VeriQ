@@ -1,3 +1,4 @@
+import { useCollectionPage, useSelectedOptions, CollectionControls } from "../../collection-page";
 /**
  * 工作区认证与凭证面板展示固定版本；允许写入时提供创建和轮换，密钥通过适配器提交，查询缓存只保留版本摘要。
  * 两类版本通过页内标签分别展示，工作区、外层设置页签或写入权限边界变化时销毁本地表单草稿。
@@ -6,7 +7,7 @@
 import { tx, useAppLocale } from "../../locale";
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Controller, useController, useForm } from "react-hook-form";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
     validateSchema,
@@ -19,11 +20,9 @@ import { Field, Select, SelectItem } from "../../components";
 import { ApiError, type Workspace } from "../../api";
 import { useOperationFeedback } from "../../operation-feedback";
 import { useRequestLifetime } from "../../request-lifetime";
-import { DataTable, useTableView } from "../../table-view";
+import { DataTable } from "../../table-view";
 import {
     CloudIdentityAdapter,
-    listAllAdapters,
-    listAllCredentials,
     type AdapterSummary,
     type CredentialSummary,
     type IdentityAdapter,
@@ -31,8 +30,6 @@ import {
 import { ErrorState } from "../resources/ResourcePage";
 import { SettingsPanel, SettingsTabList } from "../workspaces/SettingsTabs";
 import "./identity-manager.css";
-
-const noVersions: readonly never[] = [];
 
 type CredentialForm = {
     secretRef: string;
@@ -521,38 +518,34 @@ function IdentityForms({
         },
         [resetCredential, resetAuth],
     );
-    const credentials = useQuery({
+    const credentials = useCollectionPage({
         queryKey: ["workspace", workspaceId, "credential-summaries", "all"],
-        queryFn: ({ signal: qs }) => listAllCredentials(adapter, AbortSignal.any([scope, qs])),
+        queryFn: ({ pageParam, signal: qs }) => adapter.credentials(pageParam, AbortSignal.any([scope, qs])),
     });
-    const refsLoading = credentials.isPending || credentials.isFetching;
-    const references = useMemo(
-        () => [...new Set(credentials.data?.map((version) => version.secretRef))].sort(),
-        [credentials.data],
+    const refs = useCollectionPage({
+        queryKey: ["workspace", workspaceId, "credential-refs"],
+        queryFn: ({ pageParam, signal: qs }) =>
+            adapter.credentials({ ...pageParam, distinctRef: true }, AbortSignal.any([scope, qs])),
+    });
+    const refsLoading = refs.isFetching;
+    const options = useSelectedOptions(
+        ["workspace", workspaceId, "credential-ref"],
+        [rotationDraft],
+        refs.data?.items ?? [],
+        (row) => row.secretRef,
+        async (secretRef, qs) =>
+            (await adapter.credentials({ secretRef, distinctRef: true, size: 1 }, AbortSignal.any([scope, qs])))
+                .items[0],
     );
-    const referenceOptions = credentials.isSuccess && !refsLoading ? references : [];
-    const selectedRef = referenceOptions.includes(rotationDraft) ? rotationDraft : "";
-    const adapters = useQuery({
+    const referenceOptions = options.map((row) => row.secretRef);
+    const selectedRef = rotationDraft;
+    const adapters = useCollectionPage({
         queryKey: ["workspace", workspaceId, "auth-adapters", "all"],
-        queryFn: ({ signal: qs }) => listAllAdapters(adapter, AbortSignal.any([scope, qs])),
+        queryFn: ({ pageParam, signal: qs }) => adapter.adapters(pageParam, AbortSignal.any([scope, qs])),
     });
     // 两张表在当前工作区各自维护页码和搜索词，版本列表改变不影响轮换表单读取全部已授权的引用选项。
-    const adapterTable = useTableView(adapters.data ?? noVersions, {
-        matches: ({ configuration, versionId, revoked }, term) =>
-            [
-                configuration.kind,
-                configuration.identityPath,
-                configuration.identityPointer,
-                versionId,
-                revoked ? "REVOKED" : "ACTIVE",
-            ].some((value) => value.toLowerCase().includes(term)),
-    });
-    const credentialTable = useTableView(credentials.data ?? noVersions, {
-        matches: ({ secretRef, versionId, allowedIdentityIds, revoked }, term) =>
-            [secretRef, versionId, ...allowedIdentityIds, revoked ? "REVOKED" : "ACTIVE"].some((value) =>
-                value.toLowerCase().includes(term),
-            ),
-    });
+    const adapterTable = { ...adapters.view, rows: adapters.data?.items ?? [] };
+    const credentialTable = { ...credentials.view, rows: credentials.data?.items ?? [] };
     // 等待框和终态共用同一个条目；工作区失效时立即关闭等待框，过期响应不再更新用户当前看到的页面。
     const run = (trigger: HTMLButtonElement | null, message: string, fn: () => Promise<string>) => {
         if (!trigger || saving.current || scope.aborted) return;
@@ -681,7 +674,7 @@ function IdentityForms({
                     )}
                     {adapters.isPending && <p role="status">{tx("正在加载 / Loading…")}</p>}
                     {adapters.error && <ErrorState error={adapters.error} retry={() => void adapters.refetch()} />}
-                    {adapters.data && (
+                    {!adapters.isError && (
                         <DataTable
                             label={tx("Authentication adapter versions")}
                             view={adapterTable}
@@ -722,7 +715,7 @@ function IdentityForms({
                                             <tr>
                                                 <td className="vq-table-empty" colSpan={6}>
                                                     {tx(
-                                                        adapters.data.length
+                                                        adapterTable.search
                                                             ? "No matching adapter versions."
                                                             : "尚无适配器 / No adapters.",
                                                     )}
@@ -864,6 +857,10 @@ function IdentityForms({
                                                 ))}
                                             </Select>
                                         </Field>
+                                        <CollectionControls
+                                            label={tx("Select an existing reference")}
+                                            view={refs.view}
+                                        />
                                         <small id={credentialRefHint} className="vq-field-hint">
                                             {tx("Existing credential reference hint")}
                                         </small>
@@ -871,12 +868,9 @@ function IdentityForms({
                                             <small id={credentialRefStatus} role="status">
                                                 {tx("Loading credential references…")}
                                             </small>
-                                        ) : credentials.error ? (
+                                        ) : refs.error ? (
                                             <div id={credentialRefStatus}>
-                                                <ErrorState
-                                                    error={credentials.error}
-                                                    retry={() => void credentials.refetch()}
-                                                />
+                                                <ErrorState error={refs.error} retry={() => void refs.refetch()} />
                                             </div>
                                         ) : (
                                             !referenceOptions.length && (
@@ -1008,7 +1002,7 @@ function IdentityForms({
                     {!rotating && credentials.error && (
                         <ErrorState error={credentials.error} retry={() => void credentials.refetch()} />
                     )}
-                    {credentials.data && (
+                    {!credentials.isError && (
                         <DataTable
                             label={tx("Credential version list")}
                             view={credentialTable}
@@ -1044,7 +1038,7 @@ function IdentityForms({
                                             <tr>
                                                 <td className="vq-table-empty" colSpan={5}>
                                                     {tx(
-                                                        credentials.data.length
+                                                        credentialTable.search
                                                             ? "No matching credential versions."
                                                             : "尚无凭证 / No credentials.",
                                                     )}

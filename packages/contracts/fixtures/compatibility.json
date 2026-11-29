@@ -6384,7 +6384,11 @@
                 }
             ],
             "unreadCount": 1,
-            "readThrough": "opaque-user-bound-watermark"
+            "readThrough": "opaque-user-bound-watermark",
+            "page": 1,
+            "size": 25,
+            "total": 1,
+            "totalPages": 1
         },
         "valid": true
     },

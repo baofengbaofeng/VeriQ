@@ -1,3 +1,7 @@
+import { EditorChoiceSelect } from "./editor-choices";
+import { useTemporaryTable, TemporaryTableStatus, type EditorChoiceField } from "../../temporary-table";
+import { CollectionControls } from "../../collection-page";
+import { VersionSelection } from "./version-selection";
 /**
  * 资源草稿 RHF 字段工具：路径读写、版本选择、列表编辑与受控 JSON 值，路径深度有界。禁止在控件内 fetch；字段控件内部禁
  * 止发起任何 Workspace fetch。
@@ -6,7 +10,7 @@
 
 import { ResourceSelectField, ResourceSelectItem, ResourceSelect } from "./ResourceSelect";
 import { tx, useAppLocale } from "../../locale";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import {
     Controller,
     useFieldArray,
@@ -86,6 +90,7 @@ export function Field({
     defaultChecked = false,
     disabled,
     password,
+    choice,
     showUnlistedValue = false,
 }: {
     name: string;
@@ -98,6 +103,7 @@ export function Field({
     defaultChecked?: boolean;
     disabled?: boolean;
     password?: boolean;
+    choice?: EditorChoiceField;
     showUnlistedValue?: boolean;
 }) {
     useAppLocale();
@@ -133,7 +139,16 @@ export function Field({
             name={name as FieldPath<EditorValues>}
             render={({ field }) => (
                 <FormField label={label} htmlFor={id} required={!optional} hint={hint}>
-                    {options ? (
+                    {choice ? (
+                        <EditorChoiceSelect
+                            id={id}
+                            field={choice}
+                            label={label}
+                            value={typeof field.value === "string" ? field.value : ""}
+                            optional={optional}
+                            onChange={(value) => field.onChange(optional && !value ? undefined : value)}
+                        />
+                    ) : options ? (
                         <ResourceSelect
                             id={id}
                             required={!optional}
@@ -208,7 +223,6 @@ export function VersionField({
     name,
     label,
     kind,
-    versions,
     optional,
 }: {
     name: string;
@@ -217,39 +231,19 @@ export function VersionField({
     versions: VersionOption[];
     optional?: boolean;
 }) {
-    useAppLocale();
     const { control } = useFormContext<EditorValues>();
-    const id = useId();
     return (
         <Controller
             control={control}
             name={name as FieldPath<EditorValues>}
             render={({ field }) => (
-                <FormField label={label} htmlFor={id} required={!optional}>
-                    <ResourceSelect
-                        id={id}
-                        required={!optional}
-                        placeholder={tx("选择固定版本 / Select pinned version")}
-                        value={typeof field.value === "string" ? field.value : ""}
-                        onValueChange={(selection) => field.onChange(optional && !selection ? undefined : selection)}
-                    >
-                        <ResourceSelectItem value="">{tx("选择固定版本 / Select pinned version")}</ResourceSelectItem>
-                        {typeof field.value === "string" &&
-                            field.value &&
-                            !versions.some((v) => v.id === field.value) && (
-                                <ResourceSelectItem value={field.value}>
-                                    {field.value} {tx(" (未加载 / unavailable)")}
-                                </ResourceSelectItem>
-                            )}
-                        {versions
-                            .filter((v) => v.kind === kind)
-                            .map((v) => (
-                                <ResourceSelectItem key={v.id} value={v.id}>
-                                    {v.name} · v{v.versionNo} · {v.id}
-                                </ResourceSelectItem>
-                            ))}
-                    </ResourceSelect>
-                </FormField>
+                <VersionSelection
+                    label={label}
+                    kind={kind}
+                    value={typeof field.value === "string" ? field.value : ""}
+                    onChange={(value) => field.onChange(optional && !value ? undefined : value)}
+                    required={!optional}
+                />
             )}
         />
     );
@@ -280,44 +274,54 @@ function DragRow({ id, children }: { id: string; children: ReactNode }) {
         </div>
     );
 }
+type PrepareRow = (append: (value: unknown) => void) => void;
+type ListProps = {
+    ordered?: boolean;
+    name: string;
+    title: string;
+    disableAdd?: boolean;
+    addLabel?: string;
+    children: (path: string, index: number, id: string) => ReactNode;
+} & ({ initial: () => unknown; prepareAdd?: never } | { initial?: never; prepareAdd: PrepareRow });
 /**
  * 通用数组字段编辑器：上移/下移/删除/添加，子项由 render 回调绘制。添加时调用调用方提供的 factory；新增一行时调用调用
  * 方传入的 factory 函数。
  * 变更经 useSet 写回；用于步骤、断言、字符串列表等。
  */
-export function List(props: {
-    name: string;
-    title: string;
-    initial: () => unknown;
-    ordered?: boolean;
-    children: (path: string, index: number) => ReactNode;
-}) {
+export function List(props: ListProps) {
     useAppLocale();
     const value = useValue<unknown>(props.name),
         set = useSet(),
         { t } = useTranslation(undefined, useEditorTranslationOptions);
+    const create: PrepareRow = props.prepareAdd ?? ((append) => append(props.initial()));
     if (!Array.isArray(value))
         return (
             <Section title={props.title}>
-                <Button tone="secondary" onClick={() => set(props.name, [props.initial()])}>
-                    {t("add")} {props.title}
+                <Button
+                    tone="secondary"
+                    disabled={props.disableAdd}
+                    onClick={() => create((value) => set(props.name, [value]))}
+                >
+                    {props.addLabel ?? t("add") + " " + props.title}
                 </Button>
             </Section>
         );
-    return <FieldArrayList {...props} />;
+    return <FieldArrayList {...props} values={value} create={create} />;
 }
+const formRowId = (row: { id: string }) => row.id;
+
 function FieldArrayList({
     name,
     title,
-    initial,
     ordered = true,
+    create,
+    values,
+    disableAdd,
+    addLabel,
     children,
-}: {
-    name: string;
-    title: string;
-    initial: () => unknown;
-    ordered?: boolean;
-    children: (path: string, index: number) => ReactNode;
+}: Pick<ListProps, "ordered" | "name" | "title" | "disableAdd" | "addLabel" | "children"> & {
+    create: PrepareRow;
+    values: unknown[];
 }) {
     useAppLocale();
     const { control } = useFormContext<EditorValues>(),
@@ -327,31 +331,74 @@ function FieldArrayList({
         name,
         keyName: "_formId",
     });
+    // 表单列表只同步行的稳定身份、当前位置和可搜索的业务标识，避免把动作正文或凭据写入临时索引。
+    const indexed = useMemo(
+        () =>
+            array.fields.map((item, index) => {
+                const value = values[index];
+                const row = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+                const terms = [
+                    String(index + 1),
+                    row.id,
+                    row.key,
+                    row.name,
+                    row.action,
+                    row.kind,
+                    row.type,
+                    row.versionId,
+                    row.roleKey,
+                ].filter((term): term is string => typeof term === "string");
+                return { id: item._formId, index, terms };
+            }),
+        [array.fields, values],
+    );
+    const table = useTemporaryTable(indexed, { kind: "FORM_ROWS", rowId: formRowId });
+    const move = (from: number, to: number) => {
+        array.move(from, to);
+        const destination = Math.floor(to / table.view.pageSize) + 1;
+        if (!table.view.search && destination !== table.view.page) table.view.revealPage(destination);
+    };
     const sensors = useSensors(
         useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
         useSensor(KeyboardSensor),
     );
+    const addButton = (
+        <Button
+            tone="secondary"
+            disabled={disableAdd}
+            onClick={() =>
+                create((value) => {
+                    array.append(value as never);
+                    table.view.revealLastPage();
+                })
+            }
+        >
+            {addLabel ?? t("add") + " " + title}
+        </Button>
+    );
     if (!ordered)
         return (
             <Section title={title}>
-                {array.fields.map((item, index) => (
-                    <div key={item._formId} className="vq-item vq-unordered-element">
+                <CollectionControls label={title} view={table.view} busy={table.busy} />
+                <TemporaryTableStatus state={table} />
+                {table.view.rows.map(({ id, index }) => (
+                    <div key={id} className="vq-item vq-unordered-element">
                         <div className="vq-actions">
                             <Button tone="danger" onClick={() => array.remove(index)}>
                                 {t("remove")}
                             </Button>
                         </div>
-                        <div className="vq-fields">{children(`${name}.${index}`, index)}</div>
+                        <div className="vq-fields">{children(`${name}.${index}`, index, id)}</div>
                     </div>
                 ))}
-                <Button tone="secondary" onClick={() => array.append(initial() as never)}>
-                    {t("add")} {title}
-                </Button>
+                {addButton}
             </Section>
         );
     return (
         <Section title={title}>
             <p>{tx("Use Move up and Move down to reorder rows with the keyboard.")}</p>
+            <CollectionControls label={title} view={table.view} busy={table.busy} />
+            <TemporaryTableStatus state={table} />
             <DndContext
                 sensors={sensors}
                 accessibility={{
@@ -379,18 +426,18 @@ function FieldArrayList({
                     if (!over || over.id === active.id) return;
                     const from = array.fields.findIndex((x) => x._formId === active.id),
                         to = array.fields.findIndex((x) => x._formId === over.id);
-                    if (from >= 0 && to >= 0) array.move(from, to);
+                    if (from >= 0 && to >= 0) move(from, to);
                 }}
             >
-                {array.fields.map((item, index) => (
-                    <DragRow key={item._formId} id={item._formId}>
+                {table.view.rows.map(({ id, index }) => (
+                    <DragRow key={id} id={id}>
                         <div className="vq-actions">
                             <span>{index + 1}</span>
                             <Button
                                 tone="secondary"
                                 disabled={!index}
                                 aria-label={tx("Move row {{position}} up", { position: index + 1 })}
-                                onClick={() => array.move(index, index - 1)}
+                                onClick={() => move(index, index - 1)}
                             >
                                 {t("up")}
                             </Button>
@@ -400,7 +447,7 @@ function FieldArrayList({
                                 aria-label={tx("Move row {{position}} down", {
                                     position: index + 1,
                                 })}
-                                onClick={() => array.move(index, index + 1)}
+                                onClick={() => move(index, index + 1)}
                             >
                                 {t("down")}
                             </Button>
@@ -408,13 +455,11 @@ function FieldArrayList({
                                 {t("remove")}
                             </Button>
                         </div>
-                        <div className="vq-fields">{children(`${name}.${index}`, index)}</div>
+                        <div className="vq-fields">{children(`${name}.${index}`, index, id)}</div>
                     </DragRow>
                 ))}
             </DndContext>
-            <Button tone="secondary" onClick={() => array.append(initial() as never)}>
-                {t("add")} {title}
-            </Button>
+            {addButton}
         </Section>
     );
 }
@@ -484,7 +529,7 @@ export function JsonValueControl({
     onChange: (value: JsonValue) => void;
     label: string;
     allowBinding?: boolean;
-    bindings?: string[];
+    bindings?: boolean;
     renderString?: (label: string, value: string, change: (next: string) => void) => ReactNode;
     declaredType?: DataFieldV2["type"];
 }) {
@@ -531,38 +576,33 @@ export function JsonValueControl({
                 (renderString ? (
                     renderString(label, value as string, onChange)
                 ) : (
-                    <label>
-                        {label}
-                        <input
-                            aria-label={label}
-                            aria-describedby={allowBinding ? bindingHintId : undefined}
-                            value={value as string}
-                            onChange={(e) => onChange(e.target.value)}
-                        />
-                        {allowBinding && (
-                            <small id={bindingHintId} className="vq-field-hint">
-                                {tx("支持完整占位符并保留类型 / Whole placeholders retain value types.")}
-                            </small>
-                        )}
+                    <>
+                        <label>
+                            {label}
+                            <input
+                                aria-label={label}
+                                aria-describedby={allowBinding ? bindingHintId : undefined}
+                                value={value as string}
+                                onChange={(e) => onChange(e.target.value)}
+                            />
+                            {allowBinding && (
+                                <small id={bindingHintId} className="vq-field-hint">
+                                    {tx("支持完整占位符并保留类型 / Whole placeholders retain value types.")}
+                                </small>
+                            )}
+                        </label>
                         {allowBinding && bindings && (
-                            <ResourceSelect
-                                aria-label={tx("{{value0}} 插入绑定 / Insert binding", {
-                                    value0: label,
-                                })}
+                            <EditorChoiceSelect
+                                field="bindings"
+                                label={tx("{{value0}} 插入绑定 / Insert binding", { value0: label })}
                                 value=""
-                                onValueChange={(selection) => {
+                                optional
+                                onChange={(selection) => {
                                     if (selection) onChange(selection);
                                 }}
-                            >
-                                <ResourceSelectItem value="">{tx("选择绑定 / Select binding")}</ResourceSelectItem>
-                                {bindings.map((binding) => (
-                                    <ResourceSelectItem key={binding} value={binding}>
-                                        {binding}
-                                    </ResourceSelectItem>
-                                ))}
-                            </ResourceSelect>
+                            />
                         )}
-                    </label>
+                    </>
                 ))}
             {type === "number" && (
                 <label>
@@ -662,7 +702,7 @@ function JsonArrayControl({
     onChange: (value: JsonValue) => void;
     label: string;
     allowBinding: boolean;
-    bindings?: string[];
+    bindings?: boolean;
     renderString?: (label: string, value: string, change: (next: string) => void) => ReactNode;
 }) {
     useAppLocale();
@@ -720,7 +760,7 @@ export function JsonField({
     name: string;
     label: string;
     allowBinding?: boolean;
-    bindings?: string[];
+    bindings?: boolean;
 }) {
     useAppLocale();
     const { control } = useFormContext<EditorValues>();
@@ -778,15 +818,22 @@ function FreeStringRows({ name, label, value }: { name: string; label: string; v
     useAppLocale();
     const rows = usePrimitiveRows(value.length),
         set = useSet();
+    const indexed = useMemo(
+        () => value.map((entry, index) => ({ id: rows.keys[index]!, index, terms: [entry] })),
+        [value, rows.keys],
+    );
+    const table = useTemporaryTable(indexed, { kind: "FORM_ROWS", rowId: formRowId });
     // 每行仍有独立可访问名称，而 fieldset 的 legend 命名整个字符串集合；行标记与文本分离，重复或空值不会合并，删除前面
     // 的行也不会重建仍在输入的后续节点。
     return (
         <>
-            {value.map((entry, index) => (
-                <div className="vq-actions" key={rows.keys[index]}>
+            <CollectionControls label={label} view={table.view} busy={table.busy} />
+            <TemporaryTableStatus state={table} />
+            {table.view.rows.map(({ id, index }) => (
+                <div className="vq-actions" key={id}>
                     <input
                         aria-label={`${label} ${index + 1}`}
-                        value={entry}
+                        value={value[index] ?? ""}
                         onChange={(e) =>
                             set(
                                 name,
@@ -813,6 +860,7 @@ function FreeStringRows({ name, label, value }: { name: string; label: string; v
                 onClick={() => {
                     rows.append();
                     set(name, [...value, ""]);
+                    table.view.revealLastPage();
                 }}
             >
                 {tx("添加 / Add ")}
@@ -825,52 +873,73 @@ function FreeStringRows({ name, label, value }: { name: string; label: string; v
  * string->类型 的映射编辑器，用于流程参数声明等 Record 结构。删除键不会残留空条目；删除某个键之后不得残留空的占位条目。
  * 键名冲突时覆盖；不调用 Workspace API。
  */
-export function TypeMap({ name, label }: { name: string; label: string }) {
+export function TypeMap({
+    name,
+    label,
+    children,
+}: {
+    name: string;
+    label: string;
+    children?: (fields: readonly { id: string; type: string }[]) => ReactNode;
+}) {
     useAppLocale();
     const value = useValue<Record<string, string> | undefined>(name) ?? {},
         set = useSet(),
         [key, keySet] = useState("");
+    const indexed = useMemo(
+        () => Object.entries(value).map(([id, type]) => ({ id, type, terms: [id, type] })),
+        [value],
+    );
+    const table = useTemporaryTable(indexed, { kind: "FORM_ROWS", rowId: formRowId });
     return (
-        <Section title={label}>
-            {Object.entries(value).map(([k, v]) => (
-                <div key={k} className="vq-actions">
-                    <span>{k}</span>
-                    <ResourceSelect
-                        aria-label={`${label}.${k}`}
-                        value={v}
-                        onValueChange={(selection) => set(name, { ...value, [k]: selection })}
-                    >
-                        {types.map((x) => (
-                            <ResourceSelectItem value={x} key={x}>
-                                {x}
-                            </ResourceSelectItem>
-                        ))}
-                    </ResourceSelect>
+        <>
+            <Section title={label}>
+                <CollectionControls label={label} view={table.view} busy={table.busy} />
+                <TemporaryTableStatus state={table} />
+                {table.view.rows.map(({ id: k, type: v }) => (
+                    <div key={k} className="vq-actions">
+                        <span>{k}</span>
+                        <ResourceSelect
+                            aria-label={`${label}.${k}`}
+                            value={v}
+                            onValueChange={(selection) => set(name, { ...value, [k]: selection })}
+                        >
+                            {types.map((x) => (
+                                <ResourceSelectItem value={x} key={x}>
+                                    {x}
+                                </ResourceSelectItem>
+                            ))}
+                        </ResourceSelect>
+                        <Button
+                            tone="danger"
+                            onClick={() =>
+                                set(name, Object.fromEntries(Object.entries(value).filter(([n]) => n !== k)))
+                            }
+                        >
+                            {tx("删除 / Remove")}
+                        </Button>
+                    </div>
+                ))}
+                <div className="vq-actions">
+                    <label>
+                        {tx("名称 / Name")}
+                        <input value={key} onChange={(e) => keySet(e.target.value)} />
+                    </label>
                     <Button
-                        tone="danger"
-                        onClick={() => set(name, Object.fromEntries(Object.entries(value).filter(([n]) => n !== k)))}
+                        tone="secondary"
+                        disabled={!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || Object.hasOwn(value, key)}
+                        onClick={() => {
+                            set(name, { ...value, [key]: "string" });
+                            table.view.revealLastPage();
+                            keySet("");
+                        }}
                     >
-                        {tx("删除 / Remove")}
+                        {tx("添加 / Add ")}
+                        {label}
                     </Button>
                 </div>
-            ))}
-            <div className="vq-actions">
-                <label>
-                    {tx("名称 / Name")}
-                    <input value={key} onChange={(e) => keySet(e.target.value)} />
-                </label>
-                <Button
-                    tone="secondary"
-                    disabled={!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || Object.hasOwn(value, key)}
-                    onClick={() => {
-                        set(name, { ...value, [key]: "string" });
-                        keySet("");
-                    }}
-                >
-                    {tx("添加 / Add ")}
-                    {label}
-                </Button>
-            </div>
-        </Section>
+            </Section>
+            {children?.(table.view.rows)}
+        </>
     );
 }

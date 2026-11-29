@@ -24,6 +24,7 @@ export type PendingOperation = {
     update: (message: ReactNode) => void;
     complete: (variant: TerminalVariant, message: ReactNode, retry?: OperationRetry) => void;
     dismiss: () => void;
+    withdraw: () => void;
 };
 type OperationResult = {
     id: symbol;
@@ -83,6 +84,7 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
                         setResults((queue) =>
                             queue.filter((entry) => !ownsPending(entry) && !(entry.id === id && entry.retry)),
                         ),
+                    withdraw: () => setResults((queue) => queue.filter((entry) => entry.id !== id)),
                 };
             },
         };

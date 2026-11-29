@@ -1,3 +1,4 @@
+import { CollectionControls } from "../../collection-page";
 /**
  * 顶栏提供成员空间菜单和居中的新建对话框。创建操作绑定当前登录身份，账户卸载后忽略旧结果，空间切换不打断请求。
  */
@@ -24,29 +25,10 @@ function workspaceLabel(item: Workspace) {
  * 分页只更新菜单。键盘用户提交后从第一条新记录继续浏览，移动到别处或关闭菜单则不再转移焦点。
  */
 function WorkspaceMenu() {
-    const { workspace, items, choose, loading, error, retry, nextCursor, more, loadingMore, pagingError } =
-        useWorkspaceDirectory();
-    const content = useRef<HTMLDivElement>(null);
-    const action = useRef<HTMLDivElement>(null);
-    const previous = useRef<{ cursor: string; ids: Set<string>; focused: boolean }>();
+    const { workspace, items, choose, loading, error, retry, view } = useWorkspaceDirectory();
     const label = workspace ? workspaceLabel(workspace) : tx("Select Workspace");
-    useLayoutEffect(() => {
-        const pending = previous.current;
-        if (!pending || loadingMore || !content.current || (pending.cursor === nextCursor && !pagingError)) return;
-        previous.current = undefined;
-        if (!pending.focused || pagingError) return;
-        if (document.activeElement !== action.current && document.activeElement !== document.body) return;
-        const next = items.find((item) => !pending.ids.has(item.id)) ?? items.at(-1);
-        const row = next && content.current.querySelector<HTMLElement>(`[data-workspace-id="${next.id}"]`);
-        (row || content.current).focus();
-    }, [items, loadingMore, pagingError, nextCursor]);
     return (
-        <DropdownMenu.Root
-            modal={false}
-            onOpenChange={(open) => {
-                if (!open) previous.current = undefined;
-            }}
-        >
+        <DropdownMenu.Root modal={false}>
             <DropdownMenu.Trigger
                 className="vq-workspace-picker"
                 data-workspace-id={workspace?.id ?? ""}
@@ -60,7 +42,9 @@ function WorkspaceMenu() {
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>
                 <DropdownMenu.Content
-                    ref={content}
+                    onKeyDown={(event) => {
+                        if (event.target instanceof HTMLInputElement && event.key.length === 1) event.stopPropagation();
+                    }}
                     className="vq-workspace-menu"
                     align="start"
                     sideOffset={4}
@@ -104,31 +88,7 @@ function WorkspaceMenu() {
                             {tx("Retry Workspaces")}
                         </DropdownMenu.Item>
                     )}
-                    {nextCursor && (
-                        <DropdownMenu.Item
-                            className="vq-menu-item"
-                            ref={action}
-                            aria-disabled={loadingMore}
-                            onSelect={(event) => {
-                                event.preventDefault();
-                                if (loadingMore) return;
-                                previous.current = {
-                                    cursor: nextCursor,
-                                    ids: new Set(items.map((item) => item.id)),
-                                    focused: action.current === document.activeElement,
-                                };
-                                more();
-                            }}
-                        >
-                            {tx(
-                                loadingMore
-                                    ? "Loading Workspaces…"
-                                    : pagingError
-                                      ? "Retry more workspaces"
-                                      : "More Workspaces",
-                            )}
-                        </DropdownMenu.Item>
-                    )}
+                    {view && <CollectionControls label={tx("Select Workspace")} view={view} />}
                 </DropdownMenu.Content>
             </DropdownMenu.Portal>
         </DropdownMenu.Root>
@@ -144,6 +104,7 @@ export function WorkspaceControls({ visible }: { visible: boolean }) {
     const [lifetime] = useState(() => new AbortController());
     const signal = lifetime.signal;
     useEffect(() => () => lifetime.abort(), [lifetime]);
+    const trigger = useRef<HTMLButtonElement>(null);
     const commit = useRef(created);
     useLayoutEffect(() => {
         commit.current = created;
@@ -166,7 +127,7 @@ export function WorkspaceControls({ visible }: { visible: boolean }) {
             setBusy(false);
             setOpen(false);
             commit.current(result);
-            feedback.showSuccess("Workspace created");
+            feedback.showSuccess("Workspace created", () => trigger.current?.focus({ preventScroll: true }));
         } catch (failure) {
             if (current()) {
                 feedback.showFailure(
@@ -191,6 +152,7 @@ export function WorkspaceControls({ visible }: { visible: boolean }) {
             {visible && <WorkspaceMenu />}
             <Dialog.Trigger asChild>
                 <button
+                    ref={trigger}
                     className="vq-workspace-icon"
                     aria-label={tx("Add workspace")}
                     title={tx("Add workspace")}

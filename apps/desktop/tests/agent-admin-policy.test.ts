@@ -143,7 +143,7 @@ test("personal inbox uses fixed actor-scoped operations and only single-item rec
         assert.equal(request.method, "POST");
     }
     const reads = [
-        { operation: "listNotifications", query: { unread: true, limit: 10 } },
+        { operation: "listNotifications", query: { unread: true, page: 1, size: 10 } },
         { operation: "getNotification", params },
         { operation: "markAllNotificationsRead", data: { through: new Date(0).toISOString() } },
     ];

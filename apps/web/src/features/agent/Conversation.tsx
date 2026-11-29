@@ -1,8 +1,9 @@
+import { useCollectionPage, CollectionControls } from "../../collection-page";
 /**
  * 单条会话拥有自己的读写和报告取消边界。先显示服务器记录的轮次顺序，重新读取后以权威状态补齐正在处理的试验。
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { EventSourceParserStream } from "eventsource-parser/stream";
 import { tx } from "../../locale";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -51,17 +52,16 @@ const paperclipPath = "m21 11-8.5 8.5a5 5 0 0 1-7-7L14 4a3 3 0 0 1 4 4l-8.5 8.5a
 // 同页重开会话时查询缓存可能仍显示旧提议，待审阅的拒绝随重试作用域保留到新提议真正显示。
 const supersededTargets = new Map<string, string>();
 
-const sortTurns = (a: Turn, b: Turn) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
-
 // 刷新将服务端记录与刚完成的请求合并：较早的读取不覆盖已确认回执或刚取得的最终轮次。
 function mergeTurns(loaded: Turn[], updates: Map<string, Turn>): Turn[] {
-    const result = new Map(updates);
+    const result = new Map<string, Turn>();
     for (const turn of loaded) {
         const local = updates.get(turn.id);
         if ((!local?.receipt || turn.receipt) && (local?.status === "RUNNING" || turn.status !== "RUNNING" || !local))
             result.set(turn.id, turn);
+        else result.set(turn.id, local);
     }
-    return [...result.values()].sort(sortTurns);
+    return [...result.values()];
 }
 
 // 正常确认与聊天确认可以引用相同运行，各轮保留自己的业务回执，报告查询按真正的运行标识去重。
@@ -97,7 +97,7 @@ interface ConversationProps {
     focusTurnId?: string;
     onReplyVisible?: (target: AgentNotificationTarget, signal: AbortSignal) => Promise<void>;
     adapter: CloudAgentAdapter;
-    reports: Pick<ReportAdapter, "report" | "subscribe">;
+    reports: Pick<ReportAdapter, "header" | "subscribeHeader">;
     parentSignal: AbortSignal;
     navigate: ReportNavigation;
     formLauncher?: FormLauncher;
@@ -158,8 +158,8 @@ function Thread({
         if (signal.aborted) return;
         const scope = ["workspace", workspace.id, "agent", owner];
         void cache.invalidateQueries({ queryKey: [...scope, "session", id], exact: true });
-        void cache.invalidateQueries({ queryKey: [...scope, "sessions", false], exact: true });
-        void cache.invalidateQueries({ queryKey: [...scope, "session", id, "tasks"], exact: true });
+        void cache.invalidateQueries({ queryKey: [...scope, "sessions", false] });
+        void cache.invalidateQueries({ queryKey: [...scope, "session", id, "tasks"] });
     }, [cache, id, owner, signal, workspace.id]);
     const current = useQuery({
         queryKey: key,
@@ -168,42 +168,46 @@ function Thread({
             return observeAgentRead(adapter.session(id, active), active, onReadDenied);
         },
     });
-    const history = useInfiniteQuery({
+    const history = useCollectionPage({
         queryKey: [...key, "turns"],
         queryFn: ({ pageParam, signal: request }) => {
             const active = AbortSignal.any([signal, request]);
             return observeAgentRead(adapter.turns(id, pageParam, active), active, onReadDenied);
         },
-        initialPageParam: undefined as string | undefined,
-        getNextPageParam: (page, _pages, _parameter, parameters) =>
-            page.nextCursor && !parameters.includes(page.nextCursor) ? page.nextCursor : undefined,
         refetchInterval: (query) => {
             // 关闭表单面板可能中止浏览器等待，但服务端事务仍可能稍后提交，因此在回执对账窗口内继续短间隔读取历史。
             const remaining = reconcileFormUntil.current - Date.now();
             if (remaining > 0) return Math.max(250, Math.min(1500, remaining));
-            const loaded = query.state.data?.pages.flatMap((page) => page.items) ?? [];
+            const loaded = query.state.data?.items ?? [];
             return mergeTurns(loaded, updates).some((turn) => turn.status === "RUNNING") ? 2_000 : false;
         },
     });
     const session = current.data;
     const sessionId = session?.id;
-    const tasks = useAgentTasks({
-        owner,
-        workspaceId: workspace.id,
-        sessionId: id,
-        adapter,
-        signal,
-        onReadDenied,
-        enabled: sessionId === id && current.isSuccess,
-    });
     const editable = !workspace.archived && !!session && !session.archived;
     const editor = ["OWNER", "ADMIN", "EDITOR"].includes(workspace.role);
     const plan = editable && editor;
     const execute = editable && workspace.role !== "VIEWER";
-    const turns = mergeTurns(history.data?.pages.flatMap((page) => page.items) ?? [], updates);
+    const focusedTurn = useQuery({
+        queryKey: [...key, "focused-turn", focusTurnId],
+        queryFn: ({ signal: qs }) =>
+            observeAgentRead(adapter.turn(id, focusTurnId!, AbortSignal.any([signal, qs])), signal, onReadDenied),
+        enabled:
+            !!focusTurnId &&
+            current.isSuccess &&
+            history.isSuccess &&
+            !history.data.items.some((turn) => turn.id === focusTurnId),
+        retry: false,
+    });
+    const currentTurns = history.data?.items ?? [];
+    const turns = mergeTurns(
+        focusedTurn.isSuccess && !currentTurns.some((turn) => turn.id === focusedTurn.data.id)
+            ? [...currentTurns, focusedTurn.data]
+            : currentTurns,
+        updates,
+    );
     const lastTurn = turns.at(-1);
     const lastTurnKey = lastTurn ? `${lastTurn.id}:${lastTurn.status}` : "";
-    const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError } = history;
     const targetReady =
         current.isSuccess && history.isSuccess && current.isFetchedAfterMount && history.isFetchedAfterMount;
     const focusedReply =
@@ -216,21 +220,6 @@ function Thread({
         signal,
         acknowledge: onReplyVisible,
     });
-
-    // 只有通知定位尚未找到目标时才继续读取较早的签名页，发生失败或会话切换时交回现有手动重试入口。
-    useEffect(() => {
-        if (
-            focusTurnId &&
-            targetReady &&
-            !focusedReply &&
-            hasNextPage &&
-            !isFetching &&
-            !isFetchNextPageError &&
-            !signal.aborted
-        ) {
-            void fetchNextPage({ cancelRefetch: false });
-        }
-    }, [fetchNextPage, focusTurnId, focusedReply, hasNextPage, isFetchNextPageError, isFetching, signal, targetReady]);
 
     // 授权历史装入后只对当前定位目标滚动一次；同步聚焦回复，后续重渲染与其它流式轮次不会抢走焦点。
     useEffect(() => {
@@ -258,6 +247,16 @@ function Thread({
         messages.scrollTo({ top: messages.scrollHeight, behavior: "smooth" });
     }, [focusTurnId, lastTurnKey, sessionId]);
     const references = runReferences(turns);
+    const tasks = useAgentTasks({
+        runIds: references.map((run) => run.id),
+        owner,
+        workspaceId: workspace.id,
+        sessionId: id,
+        adapter,
+        signal,
+        onReadDenied,
+        enabled: sessionId === id && current.isSuccess,
+    });
     const focused = references.filter((run) => !completedRuns.has(run.id)).at(-1)?.id;
     const phrase = agentConfirmation(text);
     const isConfirmation = !!phrase;
@@ -266,7 +265,9 @@ function Thread({
         !!latest &&
         latest.id !== supersededTarget &&
         (!supersededTarget || (current.isSuccess && history.isSuccess && history.isFetchedAfterMount)) &&
-        (!history.hasNextPage || updates.has(latest.id));
+        !history.view.search.trim() &&
+        history.view.page === history.view.pageCount &&
+        currentTurns.some((turn) => turn.id === latest.id);
     useEffect(() => {
         if (
             !signal.aborted &&
@@ -330,7 +331,28 @@ function Thread({
         signal.throwIfAborted();
         setUpdates((previous) => new Map(previous).set(turn.id, turn));
         if (turn.status === "COMPLETED") refreshTitles();
-        void history.refetch();
+        // 新轮次按服务端稳定次序追加到末页，提交后直接定位返回的总页数，实时回复不会因当前停在旧页而被隐藏，
+        // 也不遍历中间页。
+        if (history.view.search.trim()) {
+            void observeAgentRead(
+                adapter.turns(id, { page: 1, size: history.view.pageSize }, signal),
+                signal,
+                onReadDenied,
+            )
+                .then((page) => {
+                    if (signal.aborted) return;
+                    history.view.setSearch("");
+                    history.view.setPage(Math.max(1, page.totalPages));
+                })
+                .catch((error: unknown) => {
+                    if (!signal.aborted) showFailure(agentOperationError(error));
+                });
+        } else {
+            void history.refetch().then(({ data }) => {
+                if (data && !signal.aborted && data.totalPages > history.view.page)
+                    history.view.setPage(data.totalPages);
+            });
+        }
     };
 
     // 网络结果未知时，同一文本重试沿用同一个请求编号；收到已存轮次后清空编号，后续输入才是新的请求。
@@ -532,7 +554,7 @@ function Thread({
             {focusTurnId &&
                 !focusedReply &&
                 targetReady &&
-                (hasNextPage ? (
+                (focusedTurn.isFetching ? (
                     <p role="status">{tx("Loading requested reply…")}</p>
                 ) : (
                     <p role="alert">{tx("The requested Agent reply is no longer available.")}</p>
@@ -882,16 +904,7 @@ function Thread({
                     );
                 })}
             </ol>
-            {history.hasNextPage && (
-                <button
-                    type="button"
-                    className="vq-agent-load-more"
-                    disabled={history.isFetchingNextPage}
-                    onClick={() => void history.fetchNextPage()}
-                >
-                    {`—— ${tx("Load more messages")} ——`}
-                </button>
-            )}
+            <CollectionControls label={tx("Conversation history")} view={history.view} busy={history.isFetching} />
             {references.map((run) => (
                 <RunCard
                     key={run.id}

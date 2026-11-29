@@ -1,10 +1,11 @@
+from datetime import timedelta
 from typing import Any
-from sqlalchemy import false, or_, select
+from sqlalchemy import case, false, or_, select
 
 from ..db import Runtime, RuntimeBinding, RuntimeGrant
 from ..auth.authorization import Permission, WorkspaceScope
-from ..pagination import Page
-from ..service import Problem, audit, lock_installation
+from ..pagination import Page, enums
+from ..service import Problem, audit, lock_installation, now
 from ..services.agent_form_receipts import FORM_ORIGIN_HEADER, record_form_receipt
 from ..services.runtime import RuntimeService
 from ..services.workspace import WorkspaceRepository
@@ -201,7 +202,7 @@ class RuntimeAPI(API):
         """
         if self.action not in {"runtimes", "runtime"}:
             raise Problem(405, "METHOD_NOT_ALLOWED", "Method not allowed")
-        async with self.db.sessions() as session:
+        async with self.db.page_sessions() as session:
             user, _ = await self.identity(session)
             service = RuntimeService(session)
             await WorkspaceRepository(session, WorkspaceScope(workspace_id)).authorize(user)
@@ -209,11 +210,7 @@ class RuntimeAPI(API):
                 runtime, binding = await service.require_access(user, workspace_id, runtime_id)
                 self.respond(await service.dto(runtime, binding, user))
                 return
-            page = Page.read(
-                self,
-                {"list": "runtimes", "workspaceId": workspace_id, "actor": user.id},
-                self.config.signing_key.get_secret_value(),
-            )
+            page = Page.read(self)
             grant = select(RuntimeGrant.runtime_id).where(
                 RuntimeGrant.workspace_id == workspace_id, RuntimeGrant.user_id == user.id
             )
@@ -239,19 +236,27 @@ class RuntimeAPI(API):
                     ),
                 )
             )
-            if page.last:
-                query = query.where(Runtime.id > page.last[1])
-            rows = (await session.execute(query.order_by(Runtime.id).limit(page.limit + 1))).all()
-            shown = rows[: page.limit]
+            observed = now()
+            excluded = enums(self, "excludeStatus", {"PENDING", "ONLINE", "OFFLINE", "REVOKED"})
+            if excluded:
+                status = case(
+                    (Runtime.trust_status == "REVOKED", "REVOKED"),
+                    (Runtime.last_seen_at > observed - timedelta(seconds=60), "ONLINE"),
+                    else_="OFFLINE",
+                )
+                query = query.where(status.not_in(excluded))
+            rows, total = await page.rows(
+                session,
+                query.order_by(Runtime.id),
+                Runtime.id,
+                Runtime.name,
+                Runtime.location,
+                Runtime.trust_status,
+            )
             self.respond(
-                {
-                    "items": [await service.dto(r, b, user) for r, b in shown],
-                    "nextCursor": (
-                        page.next((shown[-1][0].id, shown[-1][0].id), len(rows) > page.limit)
-                        if shown
-                        else None
-                    ),
-                }
+                page.result(
+                    [await service.dto(r, b, user, observed=observed) for r, b in rows], total
+                )
             )
 
     async def put(self, workspace_id: str, runtime_id: str) -> None:

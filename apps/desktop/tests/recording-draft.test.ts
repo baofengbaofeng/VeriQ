@@ -1,3 +1,4 @@
+import { storeRecordingDraft } from "./legacy-recording";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { validateCaseSchema, type ElementCatalogV1 } from "@veriq/contracts";
@@ -7,9 +8,9 @@ import {
     confirmTarget,
     copyRecordingDraft,
     editRecordingStep,
-    listRecordingDrafts,
+    migrateRecordingDrafts,
+    readRecordingDraft,
     newRecordingDraft,
-    storeRecordingDraft,
     sameLocator,
 } from "../src/renderer/recording/draft-model";
 
@@ -135,7 +136,7 @@ test("a standalone toolbar navigation becomes one goto action", () => {
     assert.equal(applyRecordingEvent(recorded, event), recorded);
 });
 
-test("local draft recovery is isolated by origin, account and workspace", () => {
+test("local draft recovery is isolated by origin, account and workspace", async () => {
     const backing = new Map<string, string>();
     const storage: Storage = {
         get length() {
@@ -154,18 +155,33 @@ test("local draft recovery is isolated by origin, account and workspace", () => 
     const draft = { ...newRecordingDraft(), title: "Original", existing: { resourceId: "cloud", revision: 2 } };
     const scope = JSON.stringify(["https://platform.example", "account", "space"]);
     storeRecordingDraft(storage, scope, draft);
+    async function migrated(scope: string) {
+        const rows: { id: string }[] = [];
+        await migrateRecordingDrafts(
+            storage,
+            scope,
+            async (command) => {
+                if (command.action === "migration") return { version: 0, unreadable: 0 };
+                if (command.action === "legacyHandled") return false;
+                if (command.action === "import") rows.push({ id: command.draft.id });
+                if (command.action === "complete") return { version: 1, unreadable: 0 };
+            },
+            new AbortController().signal,
+        );
+        return rows;
+    }
     for (const mismatch of [
         ["https://second.example", "account", "space"],
         ["https://platform.example", "another", "space"],
         ["https://platform.example", "account", "elsewhere"],
     ])
-        assert.deepEqual(listRecordingDrafts(storage, JSON.stringify(mismatch)), []);
+        assert.deepEqual(await migrated(JSON.stringify(mismatch)), []);
     const copy = copyRecordingDraft(draft);
     storeRecordingDraft(storage, scope, copy);
     assert.notEqual(copy.id, draft.id);
     assert.equal(copy.existing, undefined);
     assert.deepEqual(
-        listRecordingDrafts(storage, scope).map(({ id, existing }) => [id, existing?.revision]),
+        (await migrated(scope)).map(({ id }) => [id, readRecordingDraft(storage, scope, id)?.existing?.revision]),
         [
             [draft.id, 2],
             [copy.id, undefined],

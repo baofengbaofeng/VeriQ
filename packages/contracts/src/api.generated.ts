@@ -187,6 +187,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
+         * pages return empty items and the actual total. Invalid pagination or filter values return 400.
+         */
         get: operations["listWorkspaces"];
         put?: never;
         post: operations["createWorkspace"];
@@ -219,6 +223,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
+         * pages return empty items and the actual total. Invalid pagination or filter values return 400.
+         */
         get: operations["listMembers"];
         put?: never;
         post?: never;
@@ -251,6 +259,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
+         * pages return empty items and the actual total. Invalid pagination or filter values return 400.
+         */
         get: operations["listInvitations"];
         put?: never;
         post: operations["inviteMember"];
@@ -268,7 +280,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * @description Resource list. With kind=DATASET, items include the saved draft summary.
+         * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
+         * pages return empty items and the actual total. Invalid pagination or filter values return 400.
          */
         get: operations["listResources"];
         put?: never;
@@ -286,6 +299,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
+         * pages return empty items and the actual total. Invalid pagination or filter values return 400.
+         */
         get: operations["listDatasetCopySources"];
         put?: never;
         post: operations["copyDataset"];
@@ -385,6 +402,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
+         * pages return empty items and the actual total. Invalid pagination or filter values return 400.
+         */
         get: operations["listVersions"];
         put?: never;
         post?: never;
@@ -417,6 +438,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
+         * pages return empty items and the actual total. Invalid pagination or filter values return 400.
+         */
         get: operations["listDependents"];
         put?: never;
         post?: never;
@@ -449,6 +474,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
+         * pages return empty items and the actual total. Invalid pagination or filter values return 400.
+         */
         get: operations["listAgentSessions"];
         put?: never;
         post: operations["createAgentSession"];
@@ -481,6 +510,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
+         * pages return empty items and the actual total. Invalid pagination or filter values return 400.
+         */
         get: operations["listAgentTurns"];
         put?: never;
         post: operations["submitAgentTurn"];
@@ -497,6 +530,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
+         * pages return empty items and the actual total. Invalid pagination or filter values return 400.
+         */
         get: operations["listAgentTasks"];
         put?: never;
         post: operations["createAgentTask"];
@@ -583,6 +620,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
+         * pages return empty items and the actual total. Invalid pagination or filter values return 400.
+         */
         get: operations["listExecutionPlans"];
         put?: never;
         post: operations["createExecutionPlan"];
@@ -615,6 +656,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
+         * pages return empty items and the actual total. Invalid pagination or filter values return 400.
+         */
         get: operations["listProviders"];
         put?: never;
         post: operations["createProvider"];
@@ -647,6 +692,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
+         * pages return empty items and the actual total. Invalid pagination or filter values return 400.
+         */
         get: operations["listServiceAccounts"];
         put?: never;
         post: operations["createServiceAccount"];
@@ -679,6 +728,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
+         * pages return empty items and the actual total. Invalid pagination or filter values return 400.
+         */
         get: operations["listRuns"];
         put?: never;
         post: operations["createRun"];
@@ -775,6 +828,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
+         * pages return empty items and the actual total. Invalid pagination or filter values return 400.
+         */
         get: operations["listRuntimes"];
         put?: never;
         post?: never;
@@ -903,6 +960,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
+         * pages return empty items and the actual total. Invalid pagination or filter values return 400.
+         */
         get: operations["listBundles"];
         put?: never;
         post?: never;
@@ -951,6 +1012,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
+         * pages return empty items and the actual total. Invalid pagination or filter values return 400.
+         */
         get: operations["listGenerations"];
         put?: never;
         post: operations["generateDraft"];
@@ -999,6 +1064,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
+         * pages return empty items and the actual total. Invalid pagination or filter values return 400.
+         */
         get: operations["getWorkspaceAudit"];
         put?: never;
         post?: never;
@@ -1015,6 +1084,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
+         * pages return empty items and the actual total. Invalid pagination or filter values return 400.
+         */
         get: operations["listServiceTokens"];
         put?: never;
         post: operations["issueServiceToken"];
@@ -1342,6 +1415,8 @@ export interface paths {
         };
         /**
          * List notifications for the current employee
+         * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
+         * pages return empty items and the actual total. Invalid pagination or filter values return 400.
          */
         get: operations["listNotifications"];
         put?: never;
@@ -1509,7 +1584,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * @description Own unexpired sessions only, bounded keyset pagination in stable createdAt/ID order.
+         * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
+         * pages return empty items and the actual total. Invalid pagination or filter values return 400.
          */
         get: operations["listAccountSessions"];
         put?: never;
@@ -1563,8 +1639,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * @description Bounded keyset pagination in stable email/ID order. Concurrent changes are not a frozen
-         * snapshot; restart paging to refresh filters or see newly inserted preceding rows.
+         * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
+         * pages return empty items and the actual total. Invalid pagination or filter values return 400.
          */
         get: operations["listGlobalUsers"];
         put?: never;
@@ -1694,6 +1770,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
+         * pages return empty items and the actual total. Invalid pagination or filter values return 400.
+         */
         get: operations["listCredentials"];
         put?: never;
         post: operations["createCredential"];
@@ -1742,6 +1822,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
+         * pages return empty items and the actual total. Invalid pagination or filter values return 400.
+         */
         get: operations["listAuthAdapters"];
         put?: never;
         post: operations["createAuthAdapter"];
@@ -1984,6 +2068,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * @description Default streams full reports and events using signed cursors. The header projection emits a
+         * header event with RunReportHeader on each observed change and reconnects from the current snapshot.
+         */
         post: operations["streamRunReport"];
         delete?: never;
         options?: never;
@@ -2014,6 +2102,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * @description Read a page of authorized artifacts. Offline uploads must be present in the immutable attempt
+         * manifest.
+         */
         get: operations["getAttemptArtifacts"];
         put?: never;
         post?: never;
@@ -2174,6 +2266,205 @@ export interface paths {
          * credentials or server configuration.
          */
         get: operations["getSampleWorkspacePackage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/table-queries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Private versioned temporary table; pagination, search and row selection execute on the backend.
+         * Contexts expire after 30 minutes idle.
+         */
+        post: operations["createTableQuery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/table-queries/{queryId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Private versioned temporary table; pagination, search and row selection execute on the backend.
+         * Contexts expire after 30 minutes idle.
+         */
+        get: operations["queryTableRows"];
+        /**
+         * @description Private versioned temporary table; pagination, search and row selection execute on the backend.
+         * Contexts expire after 30 minutes idle.
+         */
+        put: operations["replaceTableQuery"];
+        post?: never;
+        /**
+         * @description Private versioned temporary table; pagination, search and row selection execute on the backend.
+         * Contexts expire after 30 minutes idle.
+         */
+        delete: operations["closeTableQuery"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/resource-version-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
+         * pages return empty items and the actual total. Invalid pagination or filter values return 400.
+         */
+        get: operations["listResourceVersionOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/resource-version-options/{versionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getResourceVersionOption"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/agent/sessions/{sessionId}/turns/{turnId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Read an exact turn in the currently authorized employee-owned session without traversing history
+         * pages.
+         */
+        get: operations["getAgentTurn"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/table-queries/import-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Private versioned temporary table; pagination, search and row selection execute on the backend.
+         * Contexts expire after 30 minutes idle.
+         */
+        post: operations["previewTableImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/runs/{runId}/report/cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 分页查询报告用例
+         */
+        get: operations["listRunReportCases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/resources/{resourceId}/versions/{versionId}/compiled-source/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List retained source path descriptors within one verified published version
+         * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
+         * pages return empty items and the actual total. Invalid pagination or filter values return 400.
+         */
+        get: operations["listCompiledSourceFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/execution-plans/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reuse or create a non-archived plan with an exact name and selection
+         */
+        post: operations["resolveExecutionPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/runs/{runId}/report/header": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getRunReportHeader"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4513,6 +4804,19 @@ export interface components {
                 at: string;
                 expected: string;
             };
+            samplePage?: Record<string, never> | {
+                id: components["schemas"]["Id"];
+                revision: number;
+                /**
+                 * @default 1
+                 */
+                page: number;
+                /**
+                 * @default 25
+                 */
+                size: number;
+                q?: string;
+            };
         };
         HttpDatasetPreviewResult: {
             rowCount: number;
@@ -4521,6 +4825,21 @@ export interface components {
             }[];
         } | {
             signatureMatches: boolean;
+        } | {
+            rowCount: number;
+            context: components["schemas"]["TableQueryDTO"];
+        } | {
+            items: {
+                id: string;
+                value: {
+                    fields: string[];
+                };
+            }[];
+            page: number;
+            size: number;
+            total: number;
+            totalPages: number;
+            revision: number;
         };
         HttpDatasetPreviewEnvelope: {
             data: components["schemas"]["HttpDatasetPreviewResult"];
@@ -4542,7 +4861,10 @@ export interface components {
         DatasetCopySourcePageEnvelope: {
             data: {
                 items: components["schemas"]["DatasetCopySource"][];
-                nextCursor: string | null;
+                page: number;
+                size: number;
+                total: number;
+                totalPages: number;
             };
             requestId: string;
         };
@@ -4771,6 +5093,10 @@ export interface components {
         };
         AgentTaskCollection: {
             items: components["schemas"]["AgentTask"][];
+            page: number;
+            size: number;
+            total: number;
+            totalPages: number;
         };
         AgentTaskEnvelope: {
             data: components["schemas"]["AgentTask"];
@@ -4996,14 +5322,20 @@ export interface components {
         AgentSessionDTOPageEnvelope: {
             data: {
                 items: components["schemas"]["AgentSessionDTO"][];
-                nextCursor: string | null;
+                page: number;
+                size: number;
+                total: number;
+                totalPages: number;
             };
             requestId: components["schemas"]["Id"];
         };
         AgentTurnDTOPageEnvelope: {
             data: {
                 items: components["schemas"]["AgentTurnDTO"][];
-                nextCursor: string | null;
+                page: number;
+                size: number;
+                total: number;
+                totalPages: number;
             };
             requestId: components["schemas"]["Id"];
         };
@@ -5136,9 +5468,12 @@ export interface components {
             | components["schemas"]["NotificationAgentReplyDTO"] | components["schemas"]["NotificationRunDTO"];
         NotificationInboxDTO: {
             items: components["schemas"]["NotificationDTO"][];
-            nextCursor?: string;
             unreadCount: number;
             readThrough: string;
+            page: number;
+            size: number;
+            total: number;
+            totalPages: number;
         };
         NotificationReadAllRequest: {
             through: string;
@@ -5517,7 +5852,10 @@ export interface components {
         WorkspaceDTOPageEnvelope: {
             data: {
                 items: components["schemas"]["WorkspaceDTO"][];
-                nextCursor: string | null;
+                page: number;
+                size: number;
+                total: number;
+                totalPages: number;
             };
             requestId: string;
         };
@@ -5528,7 +5866,10 @@ export interface components {
         MemberDTOPageEnvelope: {
             data: {
                 items: components["schemas"]["MemberDTO"][];
-                nextCursor: string | null;
+                page: number;
+                size: number;
+                total: number;
+                totalPages: number;
             };
             requestId: string;
         };
@@ -5543,10 +5884,10 @@ export interface components {
         ResourceDTOPageEnvelope: {
             data: {
                 items: components["schemas"]["ResourceDTO"][];
-                nextCursor: string | null;
-                page?: number;
-                size?: number;
-                total?: number;
+                page: number;
+                size: number;
+                total: number;
+                totalPages: number;
             };
             requestId: string;
         };
@@ -5569,14 +5910,20 @@ export interface components {
         ResourceVersionDTOPageEnvelope: {
             data: {
                 items: components["schemas"]["ResourceVersionDTO"][];
-                nextCursor: string | null;
+                page: number;
+                size: number;
+                total: number;
+                totalPages: number;
             };
             requestId: string;
         };
         ExecutionPlanDTOPageEnvelope: {
             data: {
                 items: components["schemas"]["ExecutionPlanDTO"][];
-                nextCursor: string | null;
+                page: number;
+                size: number;
+                total: number;
+                totalPages: number;
             };
             requestId: string;
         };
@@ -5587,7 +5934,10 @@ export interface components {
         ProviderDTOPageEnvelope: {
             data: {
                 items: components["schemas"]["ProviderDTO"][];
-                nextCursor: string | null;
+                page: number;
+                size: number;
+                total: number;
+                totalPages: number;
             };
             requestId: string;
         };
@@ -5598,7 +5948,10 @@ export interface components {
         ServiceAccountDTOPageEnvelope: {
             data: {
                 items: components["schemas"]["ServiceAccountDTO"][];
-                nextCursor: string | null;
+                page: number;
+                size: number;
+                total: number;
+                totalPages: number;
             };
             requestId: string;
         };
@@ -5613,7 +5966,10 @@ export interface components {
         RunDTOPageEnvelope: {
             data: {
                 items: components["schemas"]["RunDTO"][];
-                nextCursor: string | null;
+                page: number;
+                size: number;
+                total: number;
+                totalPages: number;
             };
             requestId: string;
         };
@@ -5624,7 +5980,10 @@ export interface components {
         JobDTOPageEnvelope: {
             data: {
                 items: components["schemas"]["JobDTO"][];
-                nextCursor: string | null;
+                page: number;
+                size: number;
+                total: number;
+                totalPages: number;
             };
             requestId: string;
         };
@@ -5635,7 +5994,10 @@ export interface components {
         RuntimeDTOPageEnvelope: {
             data: {
                 items: components["schemas"]["RuntimeDTO"][];
-                nextCursor: string | null;
+                page: number;
+                size: number;
+                total: number;
+                totalPages: number;
             };
             requestId: string;
         };
@@ -5658,7 +6020,10 @@ export interface components {
         BundleDTOPageEnvelope: {
             data: {
                 items: components["schemas"]["BundleDTO"][];
-                nextCursor: string | null;
+                page: number;
+                size: number;
+                total: number;
+                totalPages: number;
             };
             requestId: string;
         };
@@ -5681,7 +6046,10 @@ export interface components {
         GenerationDTOPageEnvelope: {
             data: {
                 items: components["schemas"]["GenerationDTO"][];
-                nextCursor: string | null;
+                page: number;
+                size: number;
+                total: number;
+                totalPages: number;
             };
             requestId: string;
         };
@@ -5692,14 +6060,20 @@ export interface components {
         SecretDTOPageEnvelope: {
             data: {
                 items: components["schemas"]["SecretDTO"][];
-                nextCursor: string | null;
+                page: number;
+                size: number;
+                total: number;
+                totalPages: number;
             };
             requestId: string;
         };
         AuditDTOPageEnvelope: {
             data: {
                 items: components["schemas"]["AuditDTO"][];
-                nextCursor: string | null;
+                page: number;
+                size: number;
+                total: number;
+                totalPages: number;
             };
             requestId: string;
         };
@@ -5825,11 +6199,17 @@ export interface components {
         };
         AdminUsersDTO: {
             items: components["schemas"]["AdminUserDTO"][];
-            nextCursor: string | null;
+            page: number;
+            size: number;
+            total: number;
+            totalPages: number;
         };
         AccountSessionsDTO: {
             items: components["schemas"]["AccountSessionDTO"][];
-            nextCursor: string | null;
+            page: number;
+            size: number;
+            total: number;
+            totalPages: number;
         };
         SetupDTOEnvelope: {
             data: components["schemas"]["SetupDTO"];
@@ -5885,7 +6265,10 @@ export interface components {
         InvitationSummaryDTOPageEnvelope: {
             data: {
                 items: components["schemas"]["InvitationSummaryDTO"][];
-                nextCursor: string | null;
+                page: number;
+                size: number;
+                total: number;
+                totalPages: number;
             };
             requestId: string;
         };
@@ -5926,7 +6309,10 @@ export interface components {
         };
         CredentialListDTO: {
             items: components["schemas"]["CredentialDTO"][];
-            nextCursor: string | null;
+            page: number;
+            size: number;
+            total: number;
+            totalPages: number;
         };
         CredentialDTOEnvelope: {
             data: components["schemas"]["CredentialDTO"];
@@ -5948,7 +6334,10 @@ export interface components {
         };
         AuthAdapterListDTO: {
             items: components["schemas"]["AuthAdapterDTO"][];
-            nextCursor: string | null;
+            page: number;
+            size: number;
+            total: number;
+            totalPages: number;
         };
         AuthAdapterDTOEnvelope: {
             data: components["schemas"]["AuthAdapterDTO"];
@@ -6101,6 +6490,10 @@ export interface components {
         };
         ReportStreamRequest: {
             cursor?: string;
+            /**
+             * @enum {string}
+             */
+            projection?: "header";
         };
         ReportEventDTO: {
             schemaVersion: string;
@@ -6135,6 +6528,10 @@ export interface components {
         };
         ReportArtifactsDTO: {
             items: components["schemas"]["ReportArtifactDTO"][];
+            page: number;
+            size: number;
+            total: number;
+            totalPages: number;
         };
         ReportAuditDTO: {
             items: {
@@ -6144,7 +6541,10 @@ export interface components {
                 action: string;
                 createdAt: string;
             }[];
-            nextCursor: string | null;
+            page: number;
+            size: number;
+            total: number;
+            totalPages: number;
         };
         RunReportDTOEnvelope: {
             data: components["schemas"]["RunReportDTO"];
@@ -6331,7 +6731,10 @@ export interface components {
         };
         ServiceTokenPage: {
             items: components["schemas"]["ServiceTokenMetadata"][];
-            nextCursor: string | null;
+            page: number;
+            size: number;
+            total: number;
+            totalPages: number;
         };
         ServiceTokenPageEnvelope: {
             data: components["schemas"]["ServiceTokenPage"];
@@ -6398,6 +6801,149 @@ export interface components {
         };
         SampleWorkspacePackageDTOEnvelope: {
             data: components["schemas"]["SampleWorkspacePackageDTO"];
+            requestId: string;
+        };
+        /**
+         * @description A private stable row; UTF-8 search projection per row is limited to 16777215 bytes.
+         */
+        TableQueryRow: {
+            id: string;
+            value: components["schemas"]["JsonValue"];
+        };
+        TableQueryCreate: {
+            /**
+             * @enum {string}
+             */
+            kind: "DATASET_FIELDS" | "DATASET_ROWS" | "IMPORT_MAPPING" | "MESSAGE_TABLE" | "EDITOR_CHOICES"
+                | "FORM_ROWS" | "V1_UNDECLARED_FIELDS";
+            /**
+             * @description EDITOR_CHOICES uses one editor row with value {fields, variables, steps}; project raw
+             * declarations and steps on the trusted backend.
+             */
+            rows: components["schemas"]["TableQueryRow"][];
+        };
+        TableQueryReplace: {
+            revision: number;
+            rows: components["schemas"]["TableQueryRow"][];
+        };
+        TableQueryDTO: {
+            id: components["schemas"]["Id"];
+            revision: number;
+            expiresAt: components["schemas"]["Timestamp"];
+        };
+        TableQueryPage: {
+            items: components["schemas"]["TableQueryRow"][];
+            page: number;
+            size: number;
+            total: number;
+            totalPages: number;
+            revision: number;
+        };
+        TableQueryDTOEnvelope: {
+            data: components["schemas"]["TableQueryDTO"];
+            requestId: string;
+        };
+        TableQueryPageEnvelope: {
+            data: components["schemas"]["TableQueryPage"];
+            requestId: string;
+        };
+        ResourceVersionOptionDTO: {
+            id: components["schemas"]["Id"];
+            resourceId: components["schemas"]["Id"];
+            /**
+             * @enum {string}
+             */
+            kind: "CASE" | "ELEMENT_CATALOG" | "ASSERTION_TEMPLATE" | "DATASET" | "FLOW" | "FIXTURE" | "SUITE"
+                | "ENVIRONMENT";
+            versionNo: number;
+            resourceName: string;
+            resourceKey: string;
+            sha256?: components["schemas"]["Sha256"];
+        };
+        ResourceVersionSelectionDTO: {
+            id: components["schemas"]["Id"];
+            resourceId: components["schemas"]["Id"];
+            /**
+             * @enum {string}
+             */
+            kind: "CASE" | "ELEMENT_CATALOG" | "ASSERTION_TEMPLATE" | "DATASET" | "FLOW" | "FIXTURE" | "SUITE"
+                | "ENVIRONMENT";
+            versionNo: number;
+            resourceName: string;
+            resourceKey: string;
+            content: components["schemas"]["ResourceDocumentV1"];
+        };
+        ResourceVersionOptionPageEnvelope: {
+            data: {
+                items: components["schemas"]["ResourceVersionOptionDTO"][];
+                page: number;
+                size: number;
+                total: number;
+                totalPages: number;
+            };
+            requestId: string;
+        };
+        ResourceVersionSelectionDTOEnvelope: {
+            data: components["schemas"]["ResourceVersionSelectionDTO"];
+            requestId: string;
+        };
+        TableImportPreviewRequest: {
+            dataset: components["schemas"]["JsonObject"];
+            columns: {
+                header: string;
+                field: string;
+                /**
+                 * @enum {string}
+                 */
+                type: "string" | "number" | "integer" | "boolean" | "object" | "array";
+            }[];
+        };
+        TableImportPreviewDTO: {
+            issues: {
+                row: number;
+                field: string;
+                code: string;
+            }[];
+        };
+        TableImportPreviewDTOEnvelope: {
+            data: components["schemas"]["TableImportPreviewDTO"];
+            requestId: string;
+        };
+        ReportCasePageEnvelope: {
+            data: {
+                items: components["schemas"]["ReportCaseDTO"][];
+                page: number;
+                size: number;
+                total: number;
+                totalPages: number;
+            };
+            requestId: string;
+        };
+        CompiledFilePageEnvelope: {
+            data: {
+                items: components["schemas"]["FileEntry"][];
+                page: number;
+                size: number;
+                total: number;
+                totalPages: number;
+                descriptorSha256: components["schemas"]["Sha256"];
+            };
+            requestId: string;
+        };
+        RunReportHeader: {
+            run: components["schemas"]["RunDTO"];
+            gateAtExecution: components["schemas"]["GateDTO"];
+            gateNow: components["schemas"]["GateDTO"];
+            statistics: {
+                caseCount: number;
+                firstPassCount: number;
+                retryPassCount: number;
+                infrastructureErrorCount: number;
+            };
+            finishedCaseCount: number;
+        };
+        RunReportHeaderEnvelope: {
+            data: components["schemas"]["RunReportHeader"];
             requestId: string;
         };
         DatasetSummary: {
@@ -8009,9 +8555,13 @@ export interface operations {
     listWorkspaces: {
         parameters: {
             query?: {
-                cursor?: string;
-                limit?: number;
                 archived?: boolean;
+                page?: number;
+                size?: number;
+                q?: string;
+                role?: string;
+                excludeId?: components["schemas"]["Id"];
+                key?: components["schemas"]["Key"];
             };
             header?: never;
             path?: never;
@@ -8528,8 +9078,13 @@ export interface operations {
     listMembers: {
         parameters: {
             query?: {
-                cursor?: string;
-                limit?: number;
+                page?: number;
+                size?: number;
+                q?: string;
+                role?: string;
+                active?: boolean;
+                userDisabled?: boolean;
+                userId?: components["schemas"]["Id"];
             };
             header?: never;
             path: {
@@ -8852,8 +9407,11 @@ export interface operations {
     listInvitations: {
         parameters: {
             query?: {
-                cursor?: string;
-                limit?: number;
+                page?: number;
+                size?: number;
+                q?: string;
+                role?: string;
+                status?: "REVOKED" | "ACCEPTED" | "EXPIRED" | "PENDING";
             };
             header?: never;
             path: {
@@ -9067,24 +9625,14 @@ export interface operations {
     listResources: {
         parameters: {
             query?: {
-                /**
-                 * @description Direct page number. Selects page mode; cannot combine with cursor/limit. An out-of-range
-                 * page returns an empty items array with the filtered total.
-                 */
-                page?: number;
-                /**
-                 * @description Page size. Selects page mode; cannot combine with cursor/limit.
-                 */
-                size?: number;
-                /**
-                 * @description Trimmed case-insensitive literal substring of resource key or name. Selects page mode.
-                 * Filtering precedes pagination; order is key then ID ascending.
-                 */
-                query?: string;
-                cursor?: string;
-                limit?: number;
                 kind?: components["schemas"]["ResourceKind"];
                 status?: "DRAFT" | "PUBLISHED" | "ARCHIVED";
+                page?: number;
+                size?: number;
+                q?: string;
+                excludeKind?: string;
+                excludeStatus?: "DRAFT" | "PUBLISHED" | "ARCHIVED";
+                key?: components["schemas"]["Key"];
             };
             header?: never;
             path: {
@@ -9320,9 +9868,10 @@ export interface operations {
     listDatasetCopySources: {
         parameters: {
             query: {
-                cursor?: string;
-                limit?: number;
                 sourceWorkspaceId: components["schemas"]["Id"];
+                page?: number;
+                size?: number;
+                q?: string;
             };
             header?: never;
             path: {
@@ -10415,8 +10964,9 @@ export interface operations {
     listVersions: {
         parameters: {
             query?: {
-                cursor?: string;
-                limit?: number;
+                page?: number;
+                size?: number;
+                q?: string;
             };
             header?: never;
             path: {
@@ -10645,8 +11195,9 @@ export interface operations {
     listDependents: {
         parameters: {
             query?: {
-                cursor?: string;
-                limit?: number;
+                page?: number;
+                size?: number;
+                q?: string;
             };
             header?: never;
             path: {
@@ -10934,9 +11485,10 @@ export interface operations {
     listAgentSessions: {
         parameters: {
             query?: {
-                cursor?: string;
-                limit?: number;
                 archived?: boolean;
+                page?: number;
+                size?: number;
+                q?: string;
             };
             header?: never;
             path: {
@@ -11300,8 +11852,9 @@ export interface operations {
     listAgentTurns: {
         parameters: {
             query?: {
-                cursor?: string;
-                limit?: number;
+                page?: number;
+                size?: number;
+                q?: string;
             };
             header?: never;
             path: {
@@ -11510,7 +12063,13 @@ export interface operations {
     };
     listAgentTasks: {
         parameters: {
-            query?: never;
+            query?: {
+                page?: number;
+                size?: number;
+                q?: string;
+                status?: "QUEUED" | "FOLLOWING" | "COMPLETED" | "STOPPED" | "FAILED" | "ANALYZING";
+                runId?: components["schemas"]["Id"];
+            };
             header?: never;
             path: {
                 workspaceId: components["schemas"]["Id"];
@@ -11859,8 +12418,11 @@ export interface operations {
     listExecutionPlans: {
         parameters: {
             query?: {
-                cursor?: string;
-                limit?: number;
+                page?: number;
+                size?: number;
+                q?: string;
+                archived?: boolean;
+                name?: string;
             };
             header?: never;
             path: {
@@ -12382,8 +12944,11 @@ export interface operations {
     listProviders: {
         parameters: {
             query?: {
-                cursor?: string;
-                limit?: number;
+                page?: number;
+                size?: number;
+                q?: string;
+                adapter?: "OPENAI_COMPATIBLE" | "ANTHROPIC";
+                enabled?: boolean;
             };
             header?: never;
             path: {
@@ -12974,8 +13539,10 @@ export interface operations {
     listServiceAccounts: {
         parameters: {
             query?: {
-                cursor?: string;
-                limit?: number;
+                page?: number;
+                size?: number;
+                q?: string;
+                id?: components["schemas"]["Id"];
             };
             header?: never;
             path: {
@@ -13311,8 +13878,9 @@ export interface operations {
     listRuns: {
         parameters: {
             query?: {
-                cursor?: string;
-                limit?: number;
+                page?: number;
+                size?: number;
+                q?: string;
             };
             header?: never;
             path: {
@@ -14041,8 +14609,10 @@ export interface operations {
     listRuntimes: {
         parameters: {
             query?: {
-                cursor?: string;
-                limit?: number;
+                page?: number;
+                size?: number;
+                q?: string;
+                excludeStatus?: "PENDING" | "ONLINE" | "OFFLINE" | "REVOKED";
             };
             header?: never;
             path: {
@@ -14896,8 +15466,9 @@ export interface operations {
     listBundles: {
         parameters: {
             query?: {
-                cursor?: string;
-                limit?: number;
+                page?: number;
+                size?: number;
+                q?: string;
             };
             header?: never;
             path: {
@@ -15231,8 +15802,10 @@ export interface operations {
     listGenerations: {
         parameters: {
             query?: {
-                cursor?: string;
-                limit?: number;
+                page?: number;
+                size?: number;
+                q?: string;
+                status?: "RUNNING" | "SUCCEEDED" | "FAILED" | "REVIEWED" | "REJECTED" | "CANCELLED";
             };
             header?: never;
             path: {
@@ -15716,7 +16289,9 @@ export interface operations {
     getWorkspaceAudit: {
         parameters: {
             query?: {
-                after?: components["schemas"]["Id"];
+                page?: number;
+                size?: number;
+                q?: string;
             };
             header?: never;
             path: {
@@ -15808,8 +16383,10 @@ export interface operations {
     listServiceTokens: {
         parameters: {
             query?: {
-                cursor?: string;
-                limit?: number;
+                page?: number;
+                size?: number;
+                q?: string;
+                purpose?: "MAINTENANCE" | "EXECUTION" | "RUNTIME_ENROLLMENT";
             };
             header?: never;
             path: {
@@ -17836,9 +18413,10 @@ export interface operations {
     listNotifications: {
         parameters: {
             query?: {
-                cursor?: string;
-                limit?: number;
                 unread?: boolean;
+                page?: number;
+                size?: number;
+                q?: string;
             };
             header?: never;
             path?: never;
@@ -18729,15 +19307,9 @@ export interface operations {
     listAccountSessions: {
         parameters: {
             query?: {
-                /**
-                 * @description Maximum page size; rejected outside 1–100. Default 25.
-                 */
-                limit?: number;
-                /**
-                 * @description Opaque continuation cursor, expires after 24 hours and is bound to the caller, list and
-                 * active filters.
-                 */
-                cursor?: string;
+                page?: number;
+                size?: number;
+                q?: string;
             };
             header?: never;
             path?: never;
@@ -19010,19 +19582,6 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description Maximum page size; rejected outside 1–100. Default 25.
-                 */
-                limit?: number;
-                /**
-                 * @description Opaque continuation cursor, expires after 24 hours and is bound to the caller, list and
-                 * active filters.
-                 */
-                cursor?: string;
-                /**
-                 * @description Literal substring of email or display name; wildcard characters are literal.
-                 */
-                q?: string;
-                /**
                  * @description Filter by disabled status. Omit to include both.
                  */
                 disabled?: boolean;
@@ -19042,6 +19601,9 @@ export interface operations {
                  * @description Filter by workspace membership. Ignored without workspaceId.
                  */
                 membership?: "member" | "non-member";
+                page?: number;
+                size?: number;
+                q?: string;
             };
             header?: never;
             path?: never;
@@ -19792,8 +20354,14 @@ export interface operations {
     listCredentials: {
         parameters: {
             query?: {
-                limit?: number;
-                cursor?: string;
+                page?: number;
+                size?: number;
+                q?: string;
+                revoked?: boolean;
+                identityId?: string;
+                versionId?: components["schemas"]["Id"];
+                secretRef?: string;
+                distinctRef?: boolean;
             };
             header?: never;
             path: {
@@ -20144,8 +20712,12 @@ export interface operations {
     listAuthAdapters: {
         parameters: {
             query?: {
-                limit?: number;
-                cursor?: string;
+                page?: number;
+                size?: number;
+                q?: string;
+                revoked?: boolean;
+                kind?: "HTTP_BEARER" | "HTTP_SESSION" | "BROWSER_SSO";
+                versionId?: components["schemas"]["Id"];
             };
             header?: never;
             path: {
@@ -21884,7 +22456,11 @@ export interface operations {
     };
     getAttemptArtifacts: {
         parameters: {
-            query?: never;
+            query?: {
+                page?: number;
+                size?: number;
+                q?: string;
+            };
             header?: never;
             path: {
                 workspaceId: components["schemas"]["Id"];
@@ -22879,6 +23455,1357 @@ export interface operations {
              * @description Bundled example assets are missing or inconsistent.
              */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    createTableQuery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TableQueryCreate"];
+            };
+        };
+        responses: {
+            /**
+             * @description Success.
+             */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TableQueryDTOEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    queryTableRows: {
+        parameters: {
+            query: {
+                page?: number;
+                size?: number;
+                q?: string;
+                revision: number;
+                choiceField?: "bindings" | "checkpoints" | "pages" | "afterPages" | "network" | "requests"
+                    | "responses" | "sources" | "parameters";
+                stepIndex?: number;
+                exactChoice?: string;
+            };
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                queryId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Success.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TableQueryPageEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    replaceTableQuery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                queryId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TableQueryReplace"];
+            };
+        };
+        responses: {
+            /**
+             * @description Success.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TableQueryDTOEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    closeTableQuery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                queryId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Temporary context closed.
+             */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listResourceVersionOptions: {
+        parameters: {
+            query?: {
+                kind?: components["schemas"]["ResourceKind"];
+                page?: number;
+                size?: number;
+                q?: string;
+                excludeArchived?: boolean;
+                resourceId?: components["schemas"]["Id"];
+            };
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Success.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResourceVersionOptionPageEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getResourceVersionOption: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                versionId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Success.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResourceVersionSelectionDTOEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getAgentTurn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                sessionId: components["schemas"]["Id"];
+                turnId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Success.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentTurnDTOEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    previewTableImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TableImportPreviewRequest"];
+            };
+        };
+        responses: {
+            /**
+             * @description Success.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TableImportPreviewDTOEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listRunReportCases: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+                q?: string;
+            };
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                runId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Success
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportCasePageEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description The retained report, bundle or AI payload has expired. This is a domain result and does not
+             * revoke the employee session.
+             */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listCompiledSourceFiles: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+                q?: string;
+                exactPath?: string;
+            };
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                resourceId: components["schemas"]["Id"];
+                versionId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Success.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompiledFilePageEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    resolveExecutionPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExecutionPlanWrite"];
+            };
+        };
+        responses: {
+            /**
+             * @description Success.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExecutionPlanDTOEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON error; code is a machine-readable domain code.
+             */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getRunReportHeader: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                runId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Success
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunReportHeaderEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description The retained report, bundle or AI payload has expired. This is a domain result and does not
+             * revoke the employee session.
+             */
+            410: {
                 headers: {
                     [name: string]: unknown;
                 };

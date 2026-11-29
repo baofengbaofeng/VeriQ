@@ -25,6 +25,17 @@ export function nativeCloudReports(
             }
         return report;
     };
+    const cases = reports.cases.bind(reports);
+    reports.cases = async (runId, query, signal) => {
+        const page = await cases(runId, query, signal);
+        for (const row of page.items)
+            for (const attempt of row.attempts) {
+                const previous = runs.get(attempt.id);
+                if (previous && previous !== runId) throw new Error("REPORT_CONTEXT_MISMATCH");
+                runs.set(attempt.id, runId);
+            }
+        return page;
+    };
     const original = reports.report.bind(reports);
     reports.report = async (...args) => remember(await original(...args), args[0]);
     const subscribe = reports.subscribe.bind(reports);

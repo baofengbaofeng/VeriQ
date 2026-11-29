@@ -1,3 +1,4 @@
+import { pageQueryString, type CollectionQuery } from "../../page-query";
 /**
  * AI 功能适配：在 Workspace 下管理 Provider、预览上下文、发起生成与审核/取消。无模型凭证时连接测试应失败关闭。
  * Cloud 前缀 /workspaces/{id}/ai；生成结果永不自动发布到资源草稿。
@@ -30,13 +31,20 @@ export type GenerationRequest = S["GenerationRequest"];
  */
 export interface AiAdapter {
     resource(id: string, signal?: AbortSignal): Promise<S["ResourceDTO"]>;
-    providers(cursor?: string, signal?: AbortSignal): Promise<S["ProviderDTOPageEnvelope"]["data"]>;
+    provider(id: string, signal?: AbortSignal): Promise<Provider>;
+    providers(
+        options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/ai/providers">,
+        signal?: AbortSignal,
+    ): Promise<S["ProviderDTOPageEnvelope"]["data"]>;
     save(data: S["ProviderWrite"], id?: string, signal?: AbortSignal): Promise<Provider>;
     remove(id: string, signal?: AbortSignal): Promise<unknown>;
     test(id: string, requestId: string, signal?: AbortSignal): Promise<Generation>;
     preview(data: GenerationRequest, signal?: AbortSignal): Promise<S["AiContextDTO"]>;
     generate(data: GenerationRequest, signal?: AbortSignal): Promise<Generation>;
-    history(cursor?: string, signal?: AbortSignal): Promise<S["GenerationDTOPageEnvelope"]["data"]>;
+    history(
+        options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/ai/generations">,
+        signal?: AbortSignal,
+    ): Promise<S["GenerationDTOPageEnvelope"]["data"]>;
     get(id: string, signal?: AbortSignal): Promise<Generation>;
     review(id: string, data: S["GenerationReview"], signal?: AbortSignal): Promise<Generation>;
     cancel(id: string, signal?: AbortSignal): Promise<Generation>;
@@ -51,9 +59,11 @@ export class CloudAiAdapter implements AiAdapter {
     resource = (id: string, signal?: AbortSignal) =>
         request<S["ResourceDTO"]>("/workspaces/" + this.workspaceId + "/resources/" + id, "GET", undefined, signal);
     private base = () => "/workspaces/" + this.workspaceId + "/ai";
-    providers = (cursor?: string, signal?: AbortSignal) =>
+    provider = (id: string, signal?: AbortSignal) =>
+        request<Provider>(this.base() + "/providers/" + encodeURIComponent(id), "GET", undefined, signal);
+    providers = (options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/ai/providers">, signal?: AbortSignal) =>
         request<S["ProviderDTOPageEnvelope"]["data"]>(
-            this.base() + "/providers" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""),
+            this.base() + "/providers" + pageQueryString(options),
             "GET",
             undefined,
             signal,
@@ -68,9 +78,9 @@ export class CloudAiAdapter implements AiAdapter {
         request<S["AiContextDTO"]>(this.base() + "/context", "POST", data, signal);
     generate = (data: GenerationRequest, signal?: AbortSignal) =>
         request<Generation>(this.base() + "/generations", "POST", data, signal);
-    history = (cursor?: string, signal?: AbortSignal) =>
+    history = (options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/ai/generations">, signal?: AbortSignal) =>
         request<S["GenerationDTOPageEnvelope"]["data"]>(
-            this.base() + "/generations" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""),
+            this.base() + "/generations" + pageQueryString(options),
             "GET",
             undefined,
             signal,
@@ -90,6 +100,7 @@ export class CloudAiAdapter implements AiAdapter {
 export class LocalAiAdapter implements AiAdapter {
     constructor(private readonly bridge: AiAdapter) {}
     resource: AiAdapter["resource"] = (...args) => this.bridge.resource(...args);
+    provider: AiAdapter["provider"] = (...args) => this.bridge.provider(...args);
     providers: AiAdapter["providers"] = (...args) => this.bridge.providers(...args);
     save: AiAdapter["save"] = (...args) => this.bridge.save(...args);
     remove: AiAdapter["remove"] = (...args) => this.bridge.remove(...args);

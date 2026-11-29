@@ -214,9 +214,9 @@ async def test_cross_workspace_grants_and_private_rollback_of_trust(site):
     assert private.status_code == 200
     assert private.json()["data"]["trustStatus"] == "USER_REGISTERED"
     assert private.json()["data"]["allowCredentialDelivery"] is False
-    listed = await c.get(f"/api/v1/workspaces/{ws}/runtimes?limit=1")
+    listed = await c.get(f"/api/v1/workspaces/{ws}/runtimes?size=1")
     assert listed.status_code == 200 and len(listed.json()["data"]["items"]) == 1
-    assert (await c.get(f"/api/v1/workspaces/{ws}/runtimes?limit=101")).status_code == 400
+    assert (await c.get(f"/api/v1/workspaces/{ws}/runtimes?size=101")).status_code == 400
 
 
 async def test_service_account_bootstrap_current_scope_and_disable(site):

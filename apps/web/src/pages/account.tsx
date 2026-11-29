@@ -1,9 +1,10 @@
+import { useCollectionPage } from "../collection-page";
 /**
  * 账户页展示当前帐号资料和会话摘要并支持确认后吊销其他会话；切换帐号时立即清空列表并取消未完成的请求。
  */
 
 import { tx, useAppLocale } from "../locale";
-import { useState, useContext, useEffect, useLayoutEffect, useCallback, useRef, useMemo } from "react";
+import { useState, useContext, useLayoutEffect, useRef, useMemo } from "react";
 import { Navigate } from "react-router-dom";
 import * as Dialog from "@radix-ui/react-dialog";
 import { api, ApiError, type AccountSessions } from "../api";
@@ -11,7 +12,7 @@ import { Avatar, Button } from "../components";
 import { Auth } from "../auth-context";
 import adminIcons from "../admin-icons.svg?no-inline";
 import { Notice, Field, useAction, values } from "../ui";
-import { collectTablePages, DataTable, useTableView } from "../table-view";
+import { DataTable } from "../table-view";
 import { ConfirmDialog } from "../locale-ui";
 import "./account-management.css";
 
@@ -58,8 +59,6 @@ export function Account() {
     const { language } = useAppLocale();
     const { user, refresh } = useContext(Auth),
         a = useAction();
-    const [sessions, setSessions] = useState<AccountSessions["items"] | null>(null);
-    const [sessionReadFailed, setSessionReadFailed] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
     const [revokeOpen, setRevokeOpen] = useState(false);
     const userId = user?.id;
@@ -76,52 +75,25 @@ export function Account() {
     const timeText = (value?: string) => (value ? formatTime.format(new Date(value)) : unknownSessionValue);
     const sessionTime = (value?: string) =>
         value ? <time dateTime={value}>{timeText(value)}</time> : unknownSessionValue;
-    const sessionTable = useTableView(sessions ?? noSessions, {
-        scope: userId,
-        pageSize: 25,
-        matches: (session, term) =>
-            [
-                sessionLabel(session),
-                sessionDevice(session),
-                timeText(session.lastActiveAt),
-                timeText(session.createdAt),
-                timeText(session.expiresAt),
-            ].some((value) => value.toLowerCase().includes(term)),
+    const collection = useCollectionPage({
+        queryKey: ["account-sessions", userId],
+        enabled: !!userId,
+        queryFn: ({ pageParam, signal }) => api.sessions(pageParam, signal),
     });
-    const { run } = a;
+    const sessions = collection.isSuccess ? collection.data.items : undefined;
+    const sessionTable = { ...collection.view, rows: sessions ?? noSessions };
+    const sessionReadFailed = collection.isError;
+    const loadSessions = async () => {
+        await collection.refetch();
+    };
     /**
      * 身份切换时在布局阶段终止旧帐号的分页请求并清空结果；本地筛选与每页数量变化不重复获取会话摘要。
      */
     useLayoutEffect(() => {
         const controller = new AbortController();
         owner.current = { userId, controller, request: 0 };
-        setSessions(null);
-        setSessionReadFailed(false);
         return () => controller.abort();
     }, [userId]);
-    /**
-     * 每次列表读取由当前帐号与读取代次拥有，无论收到数据或错误都核对归属，避免过期结果覆盖新会话表或它的重试提示。
-     */
-    const loadSessions = useCallback(async (): Promise<void> => {
-        const active = owner.current;
-        if (!userId || active?.userId !== userId || active.controller.signal.aborted) return;
-        const request = ++active.request;
-        const current = () => !active.controller.signal.aborted && active.request === request;
-        setSessionReadFailed(false);
-        try {
-            const loaded = await collectTablePages(
-                (cursor, signal) => api.sessions({ limit: 100, cursor }, signal),
-                active.controller.signal,
-            );
-            if (current()) setSessions(loaded);
-        } catch {
-            if (current()) setSessionReadFailed(true);
-        }
-    }, [userId]);
-    useEffect(() => {
-        if (userId) void run(() => loadSessions());
-    }, [userId, run, loadSessions]);
-
     /**
      * 只有服务端确认吊销或告知目标已不存在才移除该行。读取重试独立报告，以免把刷新失败误判为吊销失败。
      */
@@ -132,7 +104,6 @@ export function Account() {
         if (signal.aborted) return;
         active.request++;
         const current = () => owner.current === active && !signal.aborted;
-        const removeConfirmedRow = () => setSessions((rows) => rows?.filter(({ id }) => id !== target.id) ?? null);
         void a.submit(
             async (complete) => {
                 try {
@@ -144,13 +115,12 @@ export function Account() {
                         error.status === 404 &&
                         error.code === "SESSION_NOT_FOUND"
                     ) {
-                        removeConfirmedRow();
                         await loadSessions();
                     }
                     throw error;
                 }
                 if (!current()) return;
-                removeConfirmedRow();
+
                 complete("Session revoked.");
                 await loadSessions();
             },
@@ -293,7 +263,7 @@ export function Account() {
                                             <tr>
                                                 <td colSpan={6} className="vq-table-empty">
                                                     {tx(
-                                                        sessions.length
+                                                        sessionTable.search
                                                             ? "No matching sessions."
                                                             : "No active sessions.",
                                                     )}

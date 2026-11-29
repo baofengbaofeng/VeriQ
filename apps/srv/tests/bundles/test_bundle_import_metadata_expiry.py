@@ -365,7 +365,7 @@ async def test_bundle_reads_expire_while_list_and_session_survive(
     assert success_data(await client.get(live_bundle.detail)) == live_bundle.dto
     manifest = success_data(await client.get(live_bundle.detail + "/manifest"))
     assert manifest == json.loads(live_bundle.archive.manifest)
-    page = {"items": [live_bundle.dto], "nextCursor": None}
+    page = {"items": [live_bundle.dto], "page": 1, "size": 25, "total": 1, "totalPages": 1}
     assert success_data(await client.get(live_bundle.bundles)) == page
     expired_at = await _expire_archive(live_bundle)
 

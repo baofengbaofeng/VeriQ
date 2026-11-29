@@ -1,9 +1,10 @@
+import { useCollectionPage, useSelectedOptions, CollectionControls } from "../../collection-page";
 /**
  * 工作区对话的模型设置由服务端解析。顶栏按钮与生效状态由 AgentModelControls 持有，只读详情与编辑表单以弹窗呈现，
  * 避免占用对话首屏；保存与读取仍共用同一份设置缓存。
  */
 import { useId, useState, type FormEvent } from "react";
-import { useInfiniteQuery, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import * as Dialog from "@radix-ui/react-dialog";
 import { tx } from "../../locale";
 import icons from "../../admin-icons.svg?no-inline";
@@ -65,7 +66,7 @@ export function ModelSettings({
     workspace: Workspace;
     owner: string;
     adapter: CloudAgentAdapter;
-    providers: Pick<AiAdapter, "providers">;
+    providers: Pick<AiAdapter, "providers" | "provider">;
     signal: AbortSignal;
     onWorkspaceReadDenied?: (error: unknown) => void;
     onSaved?: () => void;
@@ -79,20 +80,24 @@ export function ModelSettings({
     const [draft, setDraft] = useState<Settings>();
     const [saving, setSaving] = useState(false);
     const cache = useQueryClient();
-    const directory = useInfiniteQuery({
+    const directory = useCollectionPage({
         queryKey: ["workspace", workspace.id, "agent", owner, "providers"],
         queryFn: ({ pageParam, signal: request }) => providers.providers(pageParam, AbortSignal.any([signal, request])),
-        initialPageParam: undefined as string | undefined,
-        getNextPageParam: (page) => page.nextCursor ?? undefined,
         enabled: manage,
     });
-    const available = directory.data?.pages.flatMap((page) => page.items) ?? [];
     const current = settings.data;
     const choice = draft ?? {
         defaultProviderId: current?.defaultProviderId ?? null,
         agentProviderId: current?.agentProviderId ?? null,
     };
 
+    const available = useSelectedOptions(
+        ["workspace", workspace.id, "agent-providers", owner],
+        [choice.defaultProviderId ?? "", choice.agentProviderId ?? ""],
+        directory.data?.items ?? [],
+        (row) => row.id,
+        (id, qs) => providers.provider(id, AbortSignal.any([qs, signal])),
+    );
     // 即使服务器的选定供应商已被删除或仍在后续页，选项也要保留对应 ID，避免无意间改写既有配置。
     const choices = (selected: string | null) => (
         <>
@@ -199,15 +204,11 @@ export function ModelSettings({
                         </Select>
                     </Field>
                     <div className="vq-agent-toolbar">
-                        {directory.hasNextPage && (
-                            <button
-                                type="button"
-                                disabled={directory.isFetchingNextPage}
-                                onClick={() => void directory.fetchNextPage()}
-                            >
-                                {tx("More providers")}
-                            </button>
-                        )}
+                        <CollectionControls
+                            label={tx("More providers")}
+                            view={directory.view}
+                            busy={directory.isFetching}
+                        />
                         <Button
                             type="submit"
                             tone="primary"
@@ -237,7 +238,7 @@ export function AgentModelControls({
     workspace: Workspace;
     owner: string;
     adapter: CloudAgentAdapter;
-    providers: Pick<AiAdapter, "providers">;
+    providers: Pick<AiAdapter, "providers" | "provider">;
     signal?: AbortSignal;
 }) {
     const signal = useRequestLifetime(parentSignal)?.signal;
@@ -262,7 +263,7 @@ function AgentModelControlsView({
     workspace: Workspace;
     owner: string;
     adapter: CloudAgentAdapter;
-    providers: Pick<AiAdapter, "providers">;
+    providers: Pick<AiAdapter, "providers" | "provider">;
     signal: AbortSignal;
 }) {
     const { key: settingsKey, settings } = useAgentSettings(workspace, owner, adapter, signal);

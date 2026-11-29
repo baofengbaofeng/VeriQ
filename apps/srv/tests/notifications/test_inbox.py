@@ -22,6 +22,7 @@ from veriq_server.db import (
     WorkspaceMember,
 )
 from veriq_server.migrate import migrate
+from veriq_server.pagination import Page
 from veriq_server.service import Problem, digest, lock_installation, now
 from veriq_server.services.notification_events import record_agent_reply, record_invitation
 from veriq_server.services.notification_inbox import (
@@ -110,15 +111,17 @@ async def test_inbox_rollback_scope_and_mark_all_watermark(inbox_store):
         await make_invite(session, workspace, owner, guest)
         await session.rollback()
     async with database.sessions.begin() as session:
-        assert not (await NotificationInbox(session, guest, settings).list(None, 1, False))["items"]
+        assert not (await NotificationInbox(session, guest, settings).list(Page(1, 1), False))[
+            "items"
+        ]
         await lock_installation(session)
         await make_invite(session, workspace, owner, guest)
         await make_invite(session, workspace, owner, guest)
     async with database.sessions.begin() as session:
         inbox = NotificationInbox(session, guest, settings)
-        snapshot = await inbox.list(None, 1, False)
+        snapshot = await inbox.list(Page(1, 1), False)
         assert len(snapshot["items"]) == 1 and snapshot["unreadCount"] == 2
-        assert len((await inbox.list(snapshot["nextCursor"], 1, False))["items"]) == 1
+        assert len((await inbox.list(Page(2, 1), False))["items"]) == 1
         hostile = NotificationInbox(session, outsider, settings)
         with pytest.raises(Problem) as denied:
             await hostile.detail(snapshot["items"][0]["id"])
@@ -133,7 +136,7 @@ async def test_inbox_rollback_scope_and_mark_all_watermark(inbox_store):
         inbox = NotificationInbox(session, guest, settings)
         assert await inbox.read_all(snapshot["readThrough"]) == {"updated": 2}
         assert await inbox.read_all(snapshot["readThrough"]) == {"updated": 0}
-        assert (await inbox.list(None, 25, False))["unreadCount"] == 1
+        assert (await inbox.list(Page(), False))["unreadCount"] == 1
 
 
 async def test_notification_quick_accept_rechecks_recipient_and_is_idempotent(inbox_store):
@@ -145,7 +148,7 @@ async def test_notification_quick_accept_rechecks_recipient_and_is_idempotent(in
         await make_invite(session, workspace, owner, guest)
     async with database.sessions.begin() as session:
         inbox = NotificationInbox(session, guest, settings)
-        item, duplicate = (await inbox.list(None, 25, False))["items"]
+        item, duplicate = (await inbox.list(Page(), False))["items"]
         assert item["invitationStatus"] == "PENDING" and "token" not in str(item).lower()
         with pytest.raises(Problem) as denied:
             await NotificationInbox(session, outsider, settings).accept(item["id"])
@@ -207,7 +210,7 @@ async def test_agent_seen_and_revoked_membership_across_deliverers(inbox_store):
     async with database.sessions.begin() as session:
         inbox = NotificationInbox(session, owner, settings)
         assert await inbox.agent_seen(workspace.id, session_id, early) == {"acknowledged": True}
-        assert (await inbox.list(None, 25, False))["unreadCount"] == 0
+        assert (await inbox.list(Page(), False))["unreadCount"] == 0
 
     await _bring_deliveries_due(database, owner)
 
@@ -219,7 +222,7 @@ async def test_agent_seen_and_revoked_membership_across_deliverers(inbox_store):
     await asyncio.gather(poll_node(), poll_node())
     async with database.sessions.begin() as session:
         inbox = NotificationInbox(session, owner, settings)
-        items = (await inbox.list(None, 25, False))["items"]
+        items = (await inbox.list(Page(), False))["items"]
         assert [(item["turnId"], item["preview"]) for item in items] == [(late, "答" * 120)]
         assert await NotificationInbox(session, outsider, settings).agent_seen(
             workspace.id, session_id, late
@@ -227,9 +230,9 @@ async def test_agent_seen_and_revoked_membership_across_deliverers(inbox_store):
             "acknowledged": False,
         }
         assert await inbox.agent_seen(workspace.id, session_id, late) == {"acknowledged": True}
-        assert (await inbox.list(None, 25, False))["unreadCount"] == 0
+        assert (await inbox.list(Page(), False))["unreadCount"] == 0
         await session.execute(delete(WorkspaceMember).where(WorkspaceMember.user_id == owner.id))
-        assert not (await inbox.list(None, 25, False))["items"]
+        assert not (await inbox.list(Page(), False))["items"]
 
 
 async def test_agent_due_delivery_rechecks_membership_before_version_change(inbox_store):
@@ -246,6 +249,4 @@ async def test_agent_due_delivery_rechecks_membership_before_version_change(inbo
                 workspace_id=workspace.id, user_id=owner.id, role="OWNER", status="ACTIVE"
             )
         )
-        assert not (await NotificationInbox(session, owner, settings).list(None, 25, False))[
-            "items"
-        ]
+        assert not (await NotificationInbox(session, owner, settings).list(Page(), False))["items"]

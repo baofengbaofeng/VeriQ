@@ -1,3 +1,4 @@
+import { pageQueryString, type Page, type CollectionQuery } from "../../page-query";
 /**
  * 离线 Bundle 传输适配：Cloud 走 Workspace 作用域 HTTP，Local 委托桌面宿主窄桥。幂等键由页面每次导出新生成。
  * 下载禁止跟随跨源 redirect；超过 64MiB 拒绝以保护渲染进程内存。
@@ -21,7 +22,10 @@ export interface BundleAdapter {
      * 的显式文件下载流程。
      */
     install?(id: string, signal?: AbortSignal): Promise<void>;
-    list(cursor?: string, signal?: AbortSignal): Promise<{ items: Bundle[]; nextCursor: string | null }>;
+    list(
+        options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/bundles">,
+        signal?: AbortSignal,
+    ): Promise<Page<Bundle>>;
     export(selection: S["BundleCreate"], key: string, signal?: AbortSignal): Promise<Bundle>;
     download(id: string, signal?: AbortSignal): Promise<Blob>;
 }
@@ -34,13 +38,8 @@ export class CloudBundleAdapter implements BundleAdapter {
     private base() {
         return `/workspaces/${this.workspaceId}/bundles`;
     }
-    list = (cursor?: string, signal?: AbortSignal) =>
-        request<{ items: Bundle[]; nextCursor: string | null }>(
-            this.base() + (cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""),
-            "GET",
-            undefined,
-            signal,
-        );
+    list = (options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/bundles">, signal?: AbortSignal) =>
+        request<Page<Bundle>>(this.base() + pageQueryString(options), "GET", undefined, signal);
     export = (selection: S["BundleCreate"], key: string, signal?: AbortSignal) =>
         request<Bundle>(this.base(), "POST", selection, signal, {
             "Idempotency-Key": key,
@@ -63,7 +62,8 @@ export class CloudBundleAdapter implements BundleAdapter {
  */
 export class LocalBundleAdapter implements BundleAdapter {
     constructor(private host: BundleAdapter) {}
-    list = (cursor?: string, signal?: AbortSignal) => this.host.list(cursor, signal);
+    list = (options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/bundles">, signal?: AbortSignal) =>
+        this.host.list(options, signal);
     export = (selection: S["BundleCreate"], key: string, signal?: AbortSignal) =>
         this.host.export(selection, key, signal);
     download = (id: string, signal?: AbortSignal) => this.host.download(id, signal);

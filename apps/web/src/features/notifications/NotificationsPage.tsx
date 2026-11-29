@@ -61,25 +61,25 @@ function NotificationDetail({ id }: { id: string }) {
 }
 
 /**
- * 列表页在原应用壳下显示，根据当前账户与筛选参数独立缓存游标页，未读集合更新时仍只显示服务端当前页。
+ * 列表页在原应用壳下显示，根据当前账户与筛选参数独立缓存指定页，未读集合更新时仍只显示服务端当前页。
  */
 export function NotificationsPage() {
     useAppLocale();
     const { owner, signal, openItem, busy, liveUpdates, error, retry, accessGeneration } = useInbox();
     const [params] = useSearchParams();
     const [filter, setFilter] = useState("all");
-    const [pageSize, setPageSize] = useState(10);
+    const [pageSize, setPageSize] = useState(25);
     const [selectedPage, setSelectedPage] = useState(1);
-    const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
-    const cursor = cursors[selectedPage - 1];
+    const [search, setSearch] = useState("");
     const list = useQuery({
-        queryKey: [...inboxKey(owner), "page", filter, pageSize, cursor, accessGeneration],
+        queryKey: [...inboxKey(owner), "page", filter, pageSize, selectedPage, search, accessGeneration],
         queryFn: ({ signal: request }) =>
             notificationApi.list(
                 pageSize,
                 filter === "unread",
                 signal ? AbortSignal.any([request, signal]) : request,
-                cursor,
+                selectedPage,
+                search,
             ),
         enabled: !!owner && !!signal,
         refetchOnMount: "always",
@@ -96,20 +96,7 @@ export function NotificationsPage() {
     const unavailable = list.isError || (!signal && error);
     const current = signal && !signal.aborted && !unavailable && list.isFetchedAfterMount ? list.data : undefined;
     const rows = current?.items ?? [];
-    const nextCursor = current?.nextCursor;
-    const hasMore = !!nextCursor && !cursors.slice(0, selectedPage).includes(nextCursor);
-    const pageCount = hasMore && nextCursor === cursors[selectedPage] ? cursors.length : selectedPage;
     const label = tx("Notifications");
-
-    // 每次只重读正在展示的游标页。返回已访问的页后使用服务端最新的后继游标，避免在后台重复拉取历史页。
-    function setPage(number: number) {
-        if (number === selectedPage + 1 && hasMore && number > pageCount) {
-            setCursors([...cursors.slice(0, selectedPage), nextCursor]);
-            setSelectedPage(number);
-        } else if (number > 0 && number <= pageCount) {
-            setSelectedPage(number);
-        }
-    }
 
     return (
         <Panel title="Notifications" action={<MarkInboxRead list={current} receivedAt={list.dataUpdatedAt} />}>
@@ -118,19 +105,23 @@ export function NotificationsPage() {
                 label={label}
                 view={{
                     page: selectedPage,
-                    pageCount,
+                    pageCount: current?.totalPages || 1,
+                    filteredCount: current?.total,
                     rows,
                     pageSize,
-                    setPage,
-                    search: "",
-                    setSearch: () => undefined,
+                    setPage: setSelectedPage,
+                    search,
+                    setSearch: (value) => {
+                        setSearch(value);
+                        setSelectedPage(1);
+                    },
                     setPageSize: (size) => {
                         setPageSize(size);
-                        setCursors([undefined]);
+
                         setSelectedPage(1);
                     },
                 }}
-                hasMore={hasMore}
+                searchLabel={label}
                 busy={list.isPending || unavailable}
                 actions={
                     <Select
@@ -138,7 +129,7 @@ export function NotificationsPage() {
                         aria-label={tx("Filter notifications")}
                         onValueChange={(value) => {
                             setFilter(value);
-                            setCursors([undefined]);
+
                             setSelectedPage(1);
                         }}
                     >

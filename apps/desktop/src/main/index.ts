@@ -1,3 +1,6 @@
+import { scopedLocalCommand } from "./local-selection";
+import { RecordingDrafts } from "./recording-drafts";
+import { LocalTables } from "./local-tables";
 import { runtimeBrowserMode } from "../../../runtime/src/browser-policy.ts";
 import {
     diagnosticCode,
@@ -502,13 +505,21 @@ async function local(input: unknown) {
         "device",
         "unbind",
         "trust",
-        "snapshot",
+        "readResource",
+        "bundlePage",
+        "historyPage",
+        "runPage",
+        "auditPage",
+        "reportHeader",
+        "casesPage",
+        "reportDisplay",
+        "artifactPage",
+        "reportEvents",
         "source",
         "credentials",
         "setCredential",
         "removeCredential",
         "cancel",
-        "report",
         "onlineStart",
         "onlineStop",
         "migrateCredentials",
@@ -675,6 +686,22 @@ async function artifact(input: unknown) {
  * 未知动作即使带有合法业务参数，也不会回退到某个默认处理器。
  */
 function installBridge() {
+    const tables = new LocalTables();
+    let drafts: RecordingDrafts | undefined;
+    let tableScopeRevision = 0;
+    function clearTableScope() {
+        tableScopeRevision++;
+        tables.clear();
+    }
+    const timer = setInterval(() => tables.sweep(), 60000);
+    timer.unref();
+    window?.webContents.on("render-process-gone", clearTableScope);
+    window?.once("closed", clearTableScope);
+    app.once("will-quit", () => {
+        clearInterval(timer);
+        drafts?.close();
+        clearTableScope();
+    });
     ipcMain.on("veriq:recording-arm-ack", (event, value: unknown) =>
         recording.acknowledge(recordingScope(), event, value),
     );
@@ -692,6 +719,19 @@ function installBridge() {
             { id: window.webContents.id, frame: window.webContents.mainFrame },
         );
         switch (operation) {
+            case "recordingPreview":
+            case "recordingCapture": {
+                const scope = recordingScope();
+                if (!scope) throw new Error("RECORDING_SCOPE_REQUIRED");
+                const preview = operation === "recordingPreview";
+                const value = object(input, preview ? ["sessionId", "captureId", "query"] : ["sessionId", "captureId"]);
+                return recording.capture(
+                    scope,
+                    recordingId(value.sessionId),
+                    recordingId(value.captureId),
+                    preview ? object(value.query, ["page", "size", "q"]) : undefined,
+                );
+            }
             case "recordingOpen":
                 return openRecording(input, window);
             case "recordingAnnotationAction":
@@ -749,6 +789,7 @@ function installBridge() {
                     )
                         throw error;
                 }
+                clearTableScope();
                 await host.retire();
                 origin = next;
                 proxy = value.proxy;
@@ -764,6 +805,7 @@ function installBridge() {
                 return;
             }
             case "login":
+                clearTableScope();
                 closeRecording();
                 if (input !== undefined) throw new Error("IPC_PAYLOAD_INVALID");
                 return host.login();
@@ -771,10 +813,18 @@ function installBridge() {
                 host.cancelLogin();
                 return;
             case "logout":
+                clearTableScope();
                 return host.logout();
             case "workspaces":
-                return host.cloud({ operation: "listWorkspaces" });
+                return host.cloud({
+                    operation: "listWorkspaces",
+                    query:
+                        input === undefined
+                            ? {}
+                            : (object(input, ["page", "size", "q"]) as Record<string, string | number>),
+                });
             case "select": {
+                clearTableScope();
                 const value = object(input, ["workspaceId"]);
                 if (typeof value.workspaceId !== "string") throw new Error("IPC_PAYLOAD_INVALID");
                 const selected = await host.select(value.workspaceId);
@@ -798,8 +848,42 @@ function installBridge() {
                     throw error;
                 }
             }
+            case "recordingDraft": {
+                const raw = object(input),
+                    scope = recordingScope();
+                if (!scope || scope.workspaceId !== recordingId(raw.workspaceId))
+                    throw new Error("WORKSPACE_SCOPE_MISMATCH");
+                const owner = JSON.stringify([scope.origin, scope.userId, scope.workspaceId]);
+                if (raw.owner !== owner) throw new Error("WORKSPACE_SCOPE_MISMATCH");
+                drafts ??= new RecordingDrafts(join(profile, "recording-drafts.sqlite"));
+                return drafts.dispatch(owner, raw);
+            }
+            case "localTable": {
+                const raw = object(input);
+                const workspaceId = recordingId(raw.workspaceId);
+                const scope = recordingScope();
+                let owner: string;
+                if (raw.bundleId !== undefined) {
+                    const bundleId = recordingId(raw.bundleId);
+                    const currentRevision = tableScopeRevision,
+                        currentOrigin = origin;
+                    await local({ operation: "readResource", workspaceId, bundleId, collection: "scope" });
+                    if (
+                        currentRevision !== tableScopeRevision ||
+                        currentOrigin !== origin ||
+                        window?.webContents.id !== event.sender.id ||
+                        JSON.stringify(scope) !== JSON.stringify(recordingScope())
+                    )
+                        throw new Error("WORKSPACE_SCOPE_MISMATCH");
+                    owner = JSON.stringify([event.sender.id, origin, scope?.userId, workspaceId, bundleId]);
+                } else {
+                    if (!scope || scope.workspaceId !== workspaceId) throw new Error("WORKSPACE_SCOPE_MISMATCH");
+                    owner = JSON.stringify([event.sender.id, scope.origin, scope.userId, workspaceId]);
+                }
+                return tables.dispatch(owner, raw);
+            }
             case "local":
-                return local(input);
+                return scopedLocalCommand(input, local, clearTableScope);
             case "streamOpen":
                 resolveOperation(input, host.workspace?.id);
                 return host.openStream(input as CloudOperation);

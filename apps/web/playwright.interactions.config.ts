@@ -5,7 +5,8 @@
  */
 import { defineConfig } from "@playwright/test";
 
-const port = Number(process.env.VERIQ_INTERACTIONS_PORT ?? 5173);
+const webPort = Number(process.env.VERIQ_TEST_WEB_PORT ?? process.env.VERIQ_INTERACTIONS_PORT ?? "5173");
+const origin = "http://127.0.0.1:" + webPort;
 export default defineConfig({
     testDir: "./tests",
     testMatch: "interactions.spec.ts",
@@ -14,7 +15,8 @@ export default defineConfig({
     outputDir: "../../.superpowers/cache/r02-web-components/results",
     reporter: [["list"], ["junit", { outputFile: "../../.superpowers/cache/r02-web-components/junit.xml" }]],
     use: {
-        baseURL: `http://127.0.0.1:${port}`,
+        baseURL: origin,
+        launchOptions: { executablePath: process.env.VERIQ_TEST_CHROMIUM },
         channel: process.env.VERIQ_BROWSER_CHANNEL,
         viewport: { width: 1280, height: 800 },
         actionTimeout: 5_000,
@@ -22,8 +24,8 @@ export default defineConfig({
         trace: "retain-on-failure",
     },
     webServer: {
-        command: `pnpm dev --host 127.0.0.1 --port ${port}`,
-        url: `http://127.0.0.1:${port}/tests/interaction-fixture.html`,
+        command: "pnpm dev --host 127.0.0.1 --port " + webPort,
+        url: origin + "/tests/interaction-fixture.html",
         reuseExistingServer: false,
     },
 });

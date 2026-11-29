@@ -35,7 +35,7 @@ test(
                 configFile: false,
                 logLevel: "silent",
                 esbuild: { jsx: "automatic" },
-                define: { "process.env.NODE_ENV": JSON.stringify("production") },
+                define: { "process.env.NODE_ENV": JSON.stringify("development") },
                 build: {
                     outDir: directory,
                     emptyOutDir: false,
@@ -160,6 +160,22 @@ test(
                     events.push(event);
                 }
                 await page.evaluate((events) => Reflect.get(window, "recordingEditor").openEditor(events), events);
+                await page.evaluate(() => Reflect.get(window, "recordingEditor").openStrictVersions());
+                await page.waitForFunction(() => {
+                    const status = Reflect.get(window, "recordingEditor").strictStatus();
+                    return status.setups === 2 && status.aborted === false;
+                });
+                await page.evaluate(() => Reflect.get(window, "recordingEditor").unmountStrictVersions());
+                assert.equal(
+                    await page.evaluate(() => Reflect.get(window, "recordingEditor").strictStatus().aborted),
+                    true,
+                );
+                assert.deepEqual(await page.evaluate(() => Reflect.get(window, "recordingEditor").cancelledTables()), {
+                    count: 36,
+                    remaining: 0,
+                    registered: 2,
+                    closedSources: 2,
+                });
                 const steps = page.locator("details.recording-step");
                 await steps.nth(5).waitFor();
                 const restored = await page.evaluate(() => {

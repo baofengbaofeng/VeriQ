@@ -1,65 +1,20 @@
+import {
+    parseRecordingDraft,
+    type DraftMigrationCommand,
+    type MigrationState,
+    type RecordingDraft,
+    type EditableStep,
+    type DraftStep,
+    type PendingFill,
+} from "../../shared/recording-draft.js";
+export type { RecordingDraft, DraftStep, DraftReference } from "../../shared/recording-draft.js";
 import type { CaseDslV1, ElementCatalogV1, LocatorV1, StepV1, ValidationIssue } from "@veriq/contracts";
-import type { RecordingCandidate, RecordingEvent } from "../../shared/recording.js";
+import type { RecordingEvent } from "../../shared/recording.js";
 
 export type CleanupOutcome = "SUCCESS" | "FAILURE" | "CANCELLED";
 export type StepPhase = "steps" | "prepare" | CleanupOutcome;
 export const cleanupOutcomes = ["SUCCESS", "FAILURE", "CANCELLED"] as const;
 export const stepPhases = ["prepare", "steps", ...cleanupOutcomes] as const;
-
-type PendingFill = Omit<Extract<StepV1, { action: "fill" }>, "value"> & { value?: never };
-type EditableStep = StepV1 | PendingFill;
-
-export interface DraftStep {
-    step: EditableStep;
-    disabled?: boolean;
-    note?: string;
-    recording?: { catalogVersionId: string; candidates: RecordingCandidate[] };
-    target?: { catalogVersionId: string; key: string };
-}
-
-export interface DraftReference {
-    resourceId: string;
-    revision: number;
-}
-
-export interface RecordingDraft {
-    id: string;
-    title: string;
-    roleKey: string;
-    kind: CaseDslV1["kind"];
-    environmentVersionId: string;
-    catalogVersionId: string;
-    datasetVersionId: string;
-    fixtureVersionId?: string;
-    fixtureInput?: string;
-    initialVariables?: string;
-    persistenceCheckpointStepId?: string;
-    dataRowKeys: string[];
-    datasetBindings: NonNullable<CaseDslV1["datasetBindings"]>;
-    prepare: DraftStep[];
-    steps: DraftStep[];
-    SUCCESS: DraftStep[];
-    FAILURE: DraftStep[];
-    CANCELLED: DraftStep[];
-    annotations: { id: string; candidates: RecordingCandidate[] }[];
-    proposals: { key: string; locator: LocatorV1 }[];
-    existing?: DraftReference;
-    pendingCaseCreate?: { name: string; document: CaseDslV1 };
-    catalogClientId?: string;
-    suiteClientId?: string;
-    catalogDraft?: DraftReference & { clientDraftId: string; baseVersionId: string };
-    suiteDraft?: DraftReference & { caseVersionId: string };
-    casePublication?: { id: string; revision: number; documentSnapshot: string };
-    suitePublication?: { id: string; caseVersionId: string };
-    pendingTrial?: { key: string; jobId: string; revision: number; selection: string };
-    plan?: { id: string; name: string; selection: string; launchKey: string; lastRunId?: string };
-    run?: { runId: string; revision: number; validationJobId?: string };
-    runtimeId?: string;
-    browser?: "chromium" | "firefox" | "webkit";
-    overlapPolicy?: "QUEUE" | "SKIP" | "REJECT";
-    maxCaseRetries?: number;
-    planVariables?: string;
-}
 
 export interface CatalogVersion {
     versionId: string;
@@ -362,23 +317,40 @@ export function buildCaseDraft(
 
 const draftId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 
-export function storeRecordingDraft(storage: Storage, scope: string, draft: RecordingDraft): void {
-    storage.setItem(`veriq:recording:1:${scope}:${draft.id}`, JSON.stringify(draft));
-}
-
-export function listRecordingDrafts(storage: Storage, scope: string): RecordingDraft[] {
-    const prefix = `veriq:recording:1:${scope}:`;
-    const drafts: RecordingDraft[] = [];
-    for (let index = 0; index < storage.length; index++) {
-        const key = storage.key(index);
-        if (!key?.startsWith(prefix) || !draftId.test(key.slice(prefix.length))) continue;
-        try {
-            const draft = JSON.parse(storage.getItem(key) ?? "") as RecordingDraft;
-            if (draft?.id === key.slice(prefix.length) && stepPhases.every((phase) => Array.isArray(draft[phase])))
-                drafts.push(draft);
-        } catch {
-            // 本地存储中的草稿副本若无法解析就跳过该项并继续读取其它副本，避免单条损坏记录阻断有效草稿恢复。
-        }
+/**
+ * 兼容迁移按当前登录范围和草稿标识读取历史浏览器正文，保留原始记录以便中断后恢复并重试。
+ */
+export function readRecordingDraft(storage: Storage, scope: string, id: string): RecordingDraft | undefined {
+    if (!draftId.test(id)) return;
+    const body = storage.getItem(`veriq:recording:1:${scope}:${id}`);
+    if (body === null) throw new Error("LEGACY_DRAFT_UNAVAILABLE");
+    try {
+        return parseRecordingDraft(body, id);
+    } catch {
+        return;
     }
-    return drafts;
+}
+export async function migrateRecordingDrafts(
+    storage: Storage,
+    scope: string,
+    send: (command: DraftMigrationCommand) => Promise<unknown>,
+    signal: AbortSignal,
+): Promise<MigrationState> {
+    signal.throwIfAborted();
+    const status = (await send({ action: "migration" })) as MigrationState;
+    if (status.version === 1) return status;
+    const prefix = `veriq:recording:1:${scope}:`;
+    for (let i = 0; i < storage.length; i++) {
+        signal.throwIfAborted();
+        const key = storage.key(i);
+        if (!key?.startsWith(prefix)) continue;
+        const id = key.slice(prefix.length);
+        if (!draftId.test(id) || (await send({ action: "legacyHandled", id }))) continue;
+        signal.throwIfAborted();
+        const draft = readRecordingDraft(storage, scope, id);
+        if (!draft) await send({ action: "legacyIssue", id });
+        else await send({ action: "import", draft });
+    }
+    signal.throwIfAborted();
+    return (await send({ action: "complete", version: 1 })) as MigrationState;
 }

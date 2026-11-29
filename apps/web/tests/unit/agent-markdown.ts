@@ -28,8 +28,23 @@ test("Agent Markdown renders formatting and links without loading remote assets"
                               'import { createElement } from "react";',
                               'import { createRoot } from "react-dom/client";',
                               'import { Markdown } from "/src/features/agent/Markdown.tsx";',
+                              'import { TemporaryTableScope } from "/src/temporary-table.tsx";',
+                              'import { appI18n } from "/src/locale.ts";',
+                              "let rows = []; const transport = {",
+                              "create: async (_kind, input) => { rows = input;",
+                              'return {id:"formatting", revision:1}; },',
+                              "replace: async (_id, _revision, input) => { rows = input;",
+                              'return {id:"formatting", revision:2}; },',
+                              "query: async (_id, _revision, page, size, q) => {",
+                              'const items = q === "checked" ? [rows[1]] : q === "absent" ? [] : rows;',
+                              "return {items, page, size, total:items.length,",
+                              "totalPages:items.length ? 1 : 0, revision:1}; },",
+                              "close: async () => {}, };",
                               'const target = document.querySelector("main");',
-                              "createRoot(target).render(createElement(Markdown, null, target.textContent));",
+                              'void appI18n.changeLanguage("en").then(() => createRoot(target).render(',
+                              "createElement(TemporaryTableScope,",
+                              '{workspaceId:"formatting", transport},',
+                              "createElement(Markdown, null, target.textContent))));",
                           ].join("\n")
                         : undefined,
             },
@@ -101,9 +116,9 @@ test("Agent Markdown renders formatting and links without loading remote assets"
             `${remote}/table`,
         );
         await page.getByRole("searchbox", { name: "Search message table 1" }).fill("checked");
+        await page.getByText("Showing 1 to 1 of 1 entries", { exact: true }).waitFor();
         assert.equal(await table.getByRole("row").count(), 2);
         assert.equal(await table.getByRole("row").last().textContent(), "BetaChecked");
-        await page.getByText("Showing 1 to 1 of 1 entries", { exact: true }).waitFor();
         await page.getByRole("searchbox", { name: "Search message table 1" }).fill("absent");
         await table.getByRole("cell", { name: "No matching rows." }).waitFor();
         assert.equal(await table.getByRole("columnheader").count(), 2);

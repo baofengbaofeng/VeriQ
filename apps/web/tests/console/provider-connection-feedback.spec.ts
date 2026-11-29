@@ -54,7 +54,13 @@ async function providerSettings(page: Page, edit = true, providers: (typeof prov
             return;
         }
         expect(route.request().method()).toBe("GET");
-        const items = (data: unknown[]) => ({ items: data, nextCursor: null });
+        const items = (data: unknown[]) => ({
+            items: data,
+            page: 1,
+            size: 25,
+            total: data.length,
+            totalPages: data.length ? 1 : 0,
+        });
         const data: Record<string, unknown> = {
             "/api/v1/setup": { initialized: true },
             "/api/v1/auth/session": { user, csrfToken: "synthetic" },

@@ -410,7 +410,9 @@ async def test_server_compiler_completion_and_sanitized_failure_then_agent_execu
         ).status_code == 200
         profile = tmp_path / "profile"
         profile.mkdir(mode=0o700)
-        (profile / "device.json").write_text(json.dumps({"server": "http://127.0.0.1:18889", **d}))
+        (profile / "device.json").write_text(
+            json.dumps({"server": str(c.base_url).rstrip("/"), **d})
+        )
         os.chmod(profile / "device.json", 0o600)
         origin, facts = business
         secrets = {}

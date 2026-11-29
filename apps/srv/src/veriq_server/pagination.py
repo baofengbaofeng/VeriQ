@@ -1,91 +1,126 @@
-"""分页游标用签名 Cookie 绑定列表作用域与 last 键，防止跨 Workspace 或筛选条件复用游标以及篡改翻页位置。
+"""集合查询在当前授权范围和一致性快照中执行搜索、稳定排序、计数和页码定位，响应总量不会包含被排除的主体或条件。"""
 
-Page.read 校验 limit∈[1,100]，并用 cookie_secret 解码 veriq_list_v1；scope 必须字节级等于当前列表过滤。
-next() 在 has_more 时签发新游标，过期窗口一天；boolean_filter 仅接受字面 true/false。
-NumberedPage 显式解析资源列表的新查询协议，并拒绝与旧游标参数混用；其它列表保留原有行为。
-"""
-
-import json
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from tornado.web import RequestHandler, create_signed_value, decode_signed_value
+from sqlalchemy import Select, String, cast, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from tornado.web import RequestHandler
 
+from .contracts import validate_schema
 from .service import Problem
 
 
-@dataclass
-class Page:
-    """已解析的列表分页状态：包含 limit、可选 last 游标键、绑定 scope 以及签名所用密钥，Page 的失败路径返回稳定错误。
-    Page 实现于 apps/srv/src/veriq_server/pagination.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
-    """
+def argument(handler: RequestHandler, name: str) -> str | None:
+    """所有单值查询条件都拒绝重复参数，读取原始文本供业务校验，避免不同客户端或代理对相同请求产生不同解释。"""
+    values = handler.get_query_arguments(name, strip=False)
+    if len(values) > 1:
+        raise Problem(400, "INVALID_FILTER", f"{name} must appear only once")
+    return values[0] if values else None
 
-    limit: int
-    last: tuple[str, str] | None
-    scope: dict[str, Any]
-    secret: str
+
+def identifier_filter(handler: RequestHandler, name: str) -> str | None:
+    """可选 UUID 沿用持久化实体的 Id 契约；允许缺省，显式空值、重复或带空白的值统一拒绝。"""
+    value = argument(handler, name)
+    if value is not None and validate_schema("Id", value):
+        raise Problem(400, "INVALID_FILTER", f"Invalid {name}")
+    return value
+
+
+def text_filter(
+    handler: RequestHandler,
+    name: str,
+    *,
+    key: bool = False,
+    secret: bool = False,
+    maximum: int = 160,
+) -> str | None:
+    """精确文本条件保持原值并拒绝重复、空值和超长输入；资源键和密钥引用沿用各自写入语法。"""
+    value = argument(handler, name)
+    if value is not None and (
+        not value
+        or len(value) > maximum
+        or (key and bool(validate_schema("Key", value)))
+        or (secret and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]{0,159}", value) is None)
+    ):
+        raise Problem(400, "INVALID_FILTER", f"Invalid {name}")
+    return value
+
+
+def enums(
+    handler: RequestHandler, name: str, choices: set[str], *, multiple: bool = False
+) -> list[str]:
+    """枚举条件在进入数据库前验证，逗号多选仅开放给明确声明支持多选的条件，非法字面量不能被静默忽略。"""
+    raw = argument(handler, name)
+    if raw is None:
+        return []
+    values = raw.split(",") if multiple else [raw]
+    if any(value not in choices for value in values):
+        raise Problem(400, "INVALID_FILTER", f"Invalid {name} filter")
+    return values
+
+
+@dataclass(frozen=True)
+class Page:
+    """保存已经校验的页码、容量和搜索条件，数据库计数与结果使用请求专用的可重复读事务，跨请求仍可观察新提交数据。"""
+
+    page: int = 1
+    size: int = 25
+    q: str = ""
 
     @classmethod
-    def read(cls, handler: RequestHandler, scope: dict[str, Any], secret: str) -> "Page":
-        """从查询串解析 limit 与 cursor；游标失效、过期或 scope 不匹配时统一返回 INVALID_CURSOR。
-        read 实现于 apps/srv/src/veriq_server/pagination.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
-        """
-        try:
-            limit = int(handler.get_query_argument("limit", "25"))
-        except ValueError:
-            raise Problem(
-                400, "INVALID_LIMIT", "Page limit must be an integer from 1 to 100"
-            ) from None
-        if not 1 <= limit <= 100:
-            raise Problem(400, "INVALID_LIMIT", "Page limit must be an integer from 1 to 100")
-        cursor = handler.get_query_argument("cursor", None)
-        last = None
-        if cursor is not None:
-            try:
-                if not cursor or len(cursor) > 4096:
-                    raise ValueError
-                decoded = decode_signed_value(
-                    secret, "veriq_list_v1", cursor, max_age_days=1, min_version=2
-                )
-                if decoded is None:
-                    raise ValueError
-                value = json.loads(decoded)
-                if (
-                    not isinstance(value, dict)
-                    or set(value) != {"scope", "last"}
-                    or value["scope"] != scope
-                ):
-                    raise ValueError
-                keys = value["last"]
-                if (
-                    not isinstance(keys, list)
-                    or len(keys) != 2
-                    or not all(isinstance(key, str) and 0 < len(key) <= 254 for key in keys)
-                ):
-                    raise ValueError
-                last = (keys[0], keys[1])
-            except (ValueError, TypeError, UnicodeError):
-                raise Problem(
-                    400,
-                    "INVALID_CURSOR",
-                    "List cursor is invalid, expired or belongs to another list/filter",
-                ) from None
-        return cls(limit, last, scope, secret)
+    def read(cls, handler: RequestHandler) -> "Page":
+        """默认读取第一页二十五条，拒绝旧游标、重复参数和含符号空白或小数的页码，每页数量不得超过一百条。"""
+        if any(key in handler.request.query_arguments for key in ("limit", "cursor", "after")):
+            raise Problem(400, "INVALID_PAGE", "Use page and size for list queries")
+        numbers = []
+        for name, default in (("page", "1"), ("size", "25")):
+            value = argument(handler, name)
+            value = default if value is None else value
+            if not value.isascii() or not value.isdecimal() or len(value) > 16:
+                raise Problem(400, "INVALID_PAGE", f"{name} must be a positive integer")
+            number = int(value)
+            if number < 1 or (name == "size" and number > 100) or number > 9007199254740991:
+                raise Problem(400, "INVALID_PAGE", f"{name} is outside the supported range")
+            numbers.append(number)
+        term = argument(handler, "q") or ""
+        if len(term) > 254:
+            raise Problem(400, "INVALID_FILTER", "Search query is limited to 254 characters")
+        return cls(numbers[0], numbers[1], term.strip())
 
-    def next(self, last: tuple[str, str], has_more: bool) -> str | None:
-        """若仍有后续页则签发绑定当前 scope 的签名游标，否则返回 None 以结束翻页，Page.next 的失败路径返回稳定错误。
-        next 实现于 apps/srv/src/veriq_server/pagination.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
-        """
-        if not has_more:
-            return None
-        value = json.dumps(
-            {"scope": self.scope, "last": list(last)}, separators=(",", ":"), ensure_ascii=False
-        )
-        return create_signed_value(self.secret, "veriq_list_v1", value, version=2).decode()
+    async def rows[T: tuple[Any, ...]](
+        self, session: AsyncSession, query: Select[T], *search: Any
+    ) -> tuple[Sequence[T], int]:
+        """从完全相同的已授权查询计数并直接取指定页，越界请求返回真实匹配总数和空记录，无需读取此前各页。"""
+        if self.q and search:
+            query = query.where(
+                or_(
+                    *(
+                        func.lower(cast(field, String)).contains(self.q.lower(), autoescape=True)
+                        for field in search
+                    )
+                )
+            )
+        total = (
+            await session.scalar(select(func.count()).select_from(query.order_by(None).subquery()))
+        ) or 0
+        offset = (self.page - 1) * self.size
+        if offset >= total:
+            return [], total
+        rows = await session.execute(query.offset(offset).limit(self.size))
+        return rows.tuples().all(), total
+
+    def result(self, items: list[Any], total: int) -> dict[str, Any]:
+        """组装当前条件下的分页元数据，越界请求保留原页码和真实匹配总数，空集合总页数为零而非虚构一个匹配页。"""
+        return {
+            "items": items,
+            "page": self.page,
+            "size": self.size,
+            "total": total,
+            "totalPages": (total + self.size - 1) // self.size,
+        }
 
 
 def boolean_filter(handler: RequestHandler, name: str) -> bool | None:
@@ -93,32 +128,9 @@ def boolean_filter(handler: RequestHandler, name: str) -> bool | None:
     boolean_filter 实现于 apps/srv/src/veriq_server/pagination.py：请按该符号的输入校验、错误码与调用方契约阅读，
     勿假设通用成功默认值。
     """
-    value = handler.get_query_argument(name, None)
+    value = argument(handler, name)
     if value is None:
         return None
     if value not in {"true", "false"}:
         raise Problem(400, "INVALID_FILTER", f"{name} must be true or false")
     return value == "true"
-
-
-@dataclass(frozen=True)
-class NumberedPage:
-    """保存从一开始的直接分页条件；资源列表显式选择此协议后不得再混入旧游标或旧数量参数。"""
-
-    page: int
-    size: int
-
-    @classmethod
-    def read(cls, handler: RequestHandler) -> "NumberedPage | None":
-        """仅在请求包含页码、大小或搜索词时启用新协议，保留未迁移调用方的旧游标默认行为与结果形状。"""
-        if not any(name in handler.request.query_arguments for name in ("page", "size", "query")):
-            return None
-        if any(name in handler.request.query_arguments for name in ("limit", "cursor")):
-            raise Problem(400, "INVALID_PAGE", "Page queries cannot include cursor or limit")
-        values = []
-        for name, default, maximum in (("page", "1", 2147483647), ("size", "25", 100)):
-            raw = handler.get_query_argument(name, default)
-            if not re.fullmatch(r"[0-9]{1,10}", raw) or not 1 <= int(raw) <= maximum:
-                raise Problem(400, "INVALID_PAGE", f"{name} must be an integer from 1 to {maximum}")
-            values.append(int(raw))
-        return cls(page=values[0], size=values[1])

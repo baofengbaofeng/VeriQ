@@ -1,3 +1,4 @@
+import { origin as testOrigin } from "./editor-fixture";
 /**
  * 浏览器通过真实员工会话访问当前工作区，模型响应只在批准的本地协议边界产生，计划、回执和报告均由真实服务持久化。
  */
@@ -21,7 +22,7 @@ test.beforeAll(async ({ request }) => {
     const state = (await (await request.get("/api/v1/setup")).json()).data;
     if (!state.initialized) {
         const response = await request.post("/api/v1/setup", {
-            headers: { Origin: "http://127.0.0.1:5173", "X-CSRF-Token": state.csrfToken },
+            headers: { Origin: testOrigin, "X-CSRF-Token": state.csrfToken },
             data: {
                 installationSecret: "browser-operator-secret",
                 email: "browser-admin@example.com",
@@ -245,7 +246,7 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
     const report = run.getByRole("link", { name: "Open full report" });
     await expect(report).toBeVisible();
     const link = await report.getAttribute("href");
-    const reportHref = new URL(link!, "http://127.0.0.1:5173");
+    const reportHref = new URL(link!, testOrigin);
     const runId = reportHref.searchParams.get("runId");
     expect(reportHref.searchParams.get("workspaceId")).toBe(scope.workspaceId);
     const authorized = await page.request.get(`${base}/runs/${runId}/report`);
@@ -400,7 +401,7 @@ test("StrictMode preserves conversation requests and reload retries reuse the sa
     expect(modelCalls).toBe(callsBefore + 2);
 });
 
-const memberOrigin = "http://127.0.0.1:5173";
+const memberOrigin = testOrigin;
 
 /**
  * 两个浏览器上下文分别保有 Owner 和普通员工会话，禁用成员时继续使用同一个员工 Cookie 观察读取拒绝。
@@ -970,7 +971,7 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         // 报告自身找不到或到期时只收拢卡片，保留对话；报告真实收到工作区拒绝后才撤下整个工作区视图。
         const runs = await page.request.get(`${workspace}/runs`);
         const [run] = (await runs.json()).data.items as S["RunDTO"][];
-        const reportPath = `${workspace}/runs/${run.id}/report`;
+        const reportPath = `${workspace}/runs/${run.id}/report/header`;
         const reportRoute = (url: URL) => url.pathname === reportPath;
         const refreshRun = card.getByRole("button", { name: "Refresh run status" });
         // 无代号的流授权帧只说明报告消费中断，不能据此推断当前工作区与私有会话一起失去读取权限。
@@ -983,7 +984,7 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         await expect(view.getByText(reply, { exact: true })).toBeVisible();
         await view.unroute(streamRoute);
 
-        const absentRun = new URL(`${workspace}/runs/${crypto.randomUUID()}/report`, memberOrigin).href;
+        const absentRun = new URL(`${workspace}/runs/${crypto.randomUUID()}/report/header`, memberOrigin).href;
         await view.route(reportRoute, async (route) => {
             const response = await route.fetch({ url: absentRun });
             expect(response.status(), await response.text()).toBe(404);
@@ -1173,7 +1174,9 @@ for (const status of ["ACTIVE", "DISABLED"] as const) {
             const confirmation = view.waitForResponse((response) => response.url().endsWith("/confirm"));
             const detail = view.waitForResponse((response) => response.url().endsWith(detailPath));
             const history = view.waitForResponse(
-                (response) => response.url().endsWith(`${detailPath}/turns`) && response.request().method() === "GET",
+                (response) =>
+                    new URL(response.url()).pathname.endsWith(`${detailPath}/turns`) &&
+                    response.request().method() === "GET",
             );
             await view.getByRole("button", { name: "Confirm run saved plan" }).click();
             const confirmed = await confirmation;
@@ -1187,7 +1190,7 @@ for (const status of ["ACTIVE", "DISABLED"] as const) {
 
             const checks: BrowserResponse[] = [];
             view.on("response", (response) => {
-                if (response.url().endsWith(`${workspace}/runs/${runId}/report`)) {
+                if (response.url().endsWith(`${workspace}/runs/${runId}/report/header`)) {
                     checks.push(response);
                 }
             });

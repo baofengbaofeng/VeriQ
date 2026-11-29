@@ -35,7 +35,7 @@ test("password submit aligns to the inputs and stacks on compact screens", async
     await page.route("**/api/v1/**", async (route) => {
         expect(route.request().method()).toBe("GET");
         const { pathname } = new URL(route.request().url());
-        const empty = { items: [], nextCursor: null };
+        const empty = { items: [], page: 1, size: 25, total: 0, totalPages: 0 };
         const response: Record<string, unknown> = {
             "/api/v1/setup": { initialized: true },
             "/api/v1/auth/session": { user, csrfToken: "synthetic" },
@@ -208,7 +208,7 @@ test("administrator filters apply to the complete result and next page replaces 
     const pages = page.getByRole("navigation", { name: "User table pagination" });
     const nextResponse = page.waitForResponse((response) => {
         const url = new URL(response.url());
-        return url.pathname === "/api/v1/admin/users" && url.searchParams.has("cursor");
+        return url.pathname === "/api/v1/admin/users" && url.searchParams.get("page") === "2";
     });
     await pages.getByRole("button", { name: "Next" }).click();
     expect((await nextResponse).status()).toBe(200);

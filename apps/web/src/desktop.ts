@@ -36,7 +36,7 @@ export { AiWorkspaceView } from "./features/ai/AiPage";
 export { CloudAiAdapter } from "./features/ai/adapters";
 export { editorI18n } from "./features/resources/i18n";
 export { aiI18n } from "./features/ai/i18n";
-export { canExportWorkspaceTable, DataTable, useTableView } from "./table-view";
+export { canExportWorkspaceTable, DataTable } from "./table-view";
 import "./style.css";
 import "./menu-focus";
 
@@ -52,6 +52,22 @@ export type { VersionOption as RecordingVersionOption } from "./features/resourc
 
 export { validateCaseSchema as validateRecordingCase } from "@veriq/contracts";
 
+export {
+    TemporaryTableScope,
+    useTemporaryTable,
+    TemporaryTableStatus,
+    type TemporaryTableTransport,
+    type TemporaryPage,
+    type TemporaryTableKind,
+    type TemporaryRow,
+    type TemporaryContext,
+} from "./temporary-table";
+export { type Page, type PageQuery, type CollectionQuery } from "./page-query";
+export { useCollectionPage, CollectionControls } from "./collection-page";
+export type { ResourceVersionOption, ResourceVersionDetail } from "./features/resources/adapters";
+
+export { VersionSelectionScope, VersionSelection } from "./features/resources/version-selection";
+export { latestTask } from "./latest-task";
 export { Field as RecordingField, Select as RecordingSelect, SelectItem as RecordingSelectItem } from "./components";
 export { ariaRoleDescriptions } from "./features/resources/aria-role-labels";
 export { validateSchema as validateRecordingSchema } from "@veriq/contracts";

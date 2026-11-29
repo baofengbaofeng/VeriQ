@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page } from "@playwright/test";
 import type { PlatformComponents, ResourceDocumentV1, ResourceKind } from "@veriq/contracts";
 type S = PlatformComponents["schemas"];
-const origin = "http://127.0.0.1:5173";
+export const origin = "http://127.0.0.1:" + (process.env.VERIQ_TEST_WEB_PORT ?? "5173");
 const resourceEntry = {
     ELEMENT_CATALOG: { path: "element-catalogs", link: "Element catalogs", create: "New resource" },
     DATASET: { path: "datasets", link: "Datasets", create: "New dataset" },

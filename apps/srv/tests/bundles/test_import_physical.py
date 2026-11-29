@@ -77,7 +77,10 @@ def _control_server(monkeypatch):
     original = HTTPServer.add_sockets
 
     def capture(server, sockets):
-        if any(socket.getsockname()[1] == 18889 for socket in sockets):
+        if any(
+            socket.getsockname()[1] == int(os.environ.get("VERIQ_TEST_HTTP_PORT", "18889"))
+            for socket in sockets
+        ):
             captured.append(server)
         return original(server, sockets)
 
@@ -164,7 +167,7 @@ async def test_actual_offline_browser_result_uploads_to_enrolled_mysql_import(
             await c.put(runtime + "/credential-delivery", json={"allowCredentialDelivery": True})
         ).status_code == 200
         (profile / "device.json").write_text(
-            json.dumps({"server": "http://127.0.0.1:18889", **credential})
+            json.dumps({"server": str(c.base_url).rstrip("/"), **credential})
         )
         os.chmod(profile / "device.json", 0o600)
 
@@ -436,7 +439,7 @@ async def test_actual_offline_browser_result_uploads_to_enrolled_mysql_import(
         await control.close_all_connections()
         async with httpx.AsyncClient(timeout=2) as disconnected:
             with pytest.raises(httpx.ConnectError):
-                await disconnected.get("http://127.0.0.1:18889/api/v1/setup")
+                await disconnected.get(c.base_url.join("/api/v1/setup"))
         await host(
             "execute_prefix" if scenario == "matrix" else "execute",
             kill_when_blocked=scenario == "recovery_download",
@@ -451,7 +454,7 @@ async def test_actual_offline_browser_result_uploads_to_enrolled_mysql_import(
             local["attempts"][0]["execution"]["assetSourceHash"] == json.loads(source)["sourceHash"]
         )
         replacement = HTTPServer(control.request_callback, max_body_size=MAX_HTTP_BODY_BYTES)
-        replacement.listen(18889, "127.0.0.1")
+        replacement.listen(c.base_url.port, "127.0.0.1")
         await host("upload")
         receipt = json.loads((profile / "import-receipt.json").read_text())
         report_response = await c.get(base + f"/runs/{receipt['runId']}/report")
@@ -521,7 +524,7 @@ async def test_actual_offline_browser_result_uploads_to_enrolled_mysql_import(
             await replacement.close_all_connections()
             await host("execute")
             replacement = HTTPServer(control.request_callback, max_body_size=MAX_HTTP_BODY_BYTES)
-            replacement.listen(18889, "127.0.0.1")
+            replacement.listen(c.base_url.port, "127.0.0.1")
             await host("upload")
             complete = json.loads((profile / "import-receipt.json").read_text())
             complete_report = (await c.get(base + f"/runs/{complete['runId']}/report")).json()[

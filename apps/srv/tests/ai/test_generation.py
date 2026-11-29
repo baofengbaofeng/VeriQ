@@ -553,3 +553,17 @@ async def test_fix1_truncated_unverified_usage_keeps_reservation(site, usage):
         budget = (await c.get(base + "/providers/" + p["id"])).json()["data"]["budget"]
         assert budget["heldUsd"] == g["reservedUsd"] > 0
         assert budget["estimatedUsedUsd"] == 0
+
+
+async def test_search_generation_by_displayed_timestamp(site):
+    """粘贴历史列表实际返回的完整微秒时间及跨越日期分隔符的片段，均应精确命中可见的模型调用。"""
+    client, _ = site
+    async with emulator() as model:
+        _, base, provider = await ai_setup(client, model.base_url)
+        model.output = {"suggestions": ["fixture"], "basis": "fixture"}
+        created = await client.post(base + "/generations", json=request(provider["id"]))
+        assert created.is_success, created.text
+        entry = (await client.get(base + "/generations")).json()["data"]["items"][0]
+        for term in (entry["createdAt"], entry["createdAt"][8:14]):
+            page = (await client.get(base + "/generations", params={"q": term})).json()["data"]
+            assert page["total"] == 1 and page["items"][0]["id"] == entry["id"], term

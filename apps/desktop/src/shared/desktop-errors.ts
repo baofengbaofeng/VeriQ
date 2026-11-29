@@ -1,6 +1,10 @@
 import { credentialGuidance } from "./credential-status";
 
 const guidance: Record<string, readonly [string, string]> = {
+    INVALID_RECORDING_DRAFT: [
+        "这份本机草稿的数据不完整。原记录已保留，可以打开其他草稿。",
+        "This local draft contains incomplete data. Its original record is retained. You can open another draft.",
+    ],
     INSTALLED_RUNTIME_REQUIRED: [
         "此功能需要已安装的本机 Runtime。",
         "This feature requires an installed local Runtime.",
