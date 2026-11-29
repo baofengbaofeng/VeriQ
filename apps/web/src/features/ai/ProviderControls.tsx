@@ -9,6 +9,7 @@ import type { PlatformComponents } from "@veriq/contracts";
 import { ApiError, inheritAgentFormSignal, type Workspace } from "../../api";
 import icons from "../../admin-icons.svg?no-inline";
 import { Button } from "../../components/Button";
+import { FormDialog } from "../../components/FormDialog";
 import { Field } from "../../components/Field";
 import { Select, SelectItem } from "../../components/Select";
 import { tx, useAppLocale } from "../../locale";
@@ -44,7 +45,7 @@ export function useProviderDirectory(
     filters: { adapter?: Provider["adapter"]; enabled?: boolean } = {},
 ) {
     const { t } = useTranslation("ai", { i18n: aiI18n });
-    const { showSuccess, showFailure } = useOperationFeedback();
+    const { showPending, showFailure } = useOperationFeedback();
     const [controller] = useState(() => new AbortController());
     const signal = useMemo(
         () =>
@@ -61,18 +62,31 @@ export function useProviderDirectory(
     });
     // 读取保留行内失败和重试入口，写入在服务端完成后统一报告；自行判断业务返回的调用传入空结果以避免重复提示。
     const action = async (fn: () => Promise<unknown>, result?: string | null) => {
+        if (busy || signal.aborted) return;
+        const trigger = document.activeElement;
+        const feedback =
+            !!result && trigger instanceof HTMLElement
+                ? showPending(tx("Working…"), { trigger, onClose: () => {}, dismissible: false })
+                : undefined;
+        const dismiss = () => feedback?.dismiss();
+        signal.addEventListener("abort", dismiss, { once: true });
         setBusy(true);
         setError("");
         try {
             await fn();
-            if (!signal.aborted && result) showSuccess(result);
+            if (!signal.aborted) {
+                if (result) feedback?.complete("success", result);
+                else feedback?.dismiss();
+            }
         } catch (e) {
             if (!signal.aborted) {
                 const message = e instanceof Error ? e.message : t("failed");
                 if (result === undefined) setError(message);
+                else if (feedback) feedback.complete("failure", message);
                 else showFailure(message);
             }
         } finally {
+            signal.removeEventListener("abort", dismiss);
             if (!signal.aborted) setBusy(false);
         }
     };
@@ -89,7 +103,11 @@ export function useProviderDirectory(
 /**
  * 只有幂等重放可能返回仍运行的测试，使用它的生成标识读取终态，有界等待结束后继续保留可关闭的处理中状态。
  */
-async function trackConnection(adapter: AiAdapter, response: Generation, signal: AbortSignal): Promise<Generation> {
+export async function trackAiGeneration(
+    adapter: AiAdapter,
+    response: Generation,
+    signal: AbortSignal,
+): Promise<Generation> {
     if (response.status !== "RUNNING") return response;
     const limit = AbortSignal.timeout(40_000);
     const tracking = AbortSignal.any([signal, limit]);
@@ -117,7 +135,7 @@ async function trackConnection(adapter: AiAdapter, response: Generation, signal:
 }
 
 /**
- * 设置标签只创建云端提供方适配器。新增/编辑表单位于顶部，连接与预算各占一行；下方以表格列出已保存 Provider，
+ * 设置标签只创建云端提供方适配器。新增/编辑使用集中弹窗，连接与预算各占一组；主页面以表格列出已保存 Provider，
  * 并带名称搜索与适配器、状态筛选。连接测试展示本次调用的真实状态，切换空间或离开标签后清除未提交的密钥。
  */
 export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
@@ -140,6 +158,8 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
     const [editing, setEditing] = useState("");
     const [apiKey, setKey] = useState("");
     const [deleteOpen, setDeleteOpen] = useState(false);
+    const [formOpen, setFormOpen] = useState(false);
+    const firstField = useRef<HTMLInputElement>(null);
     const testing = useRef<AbortController>();
 
     const options = useSelectedOptions(
@@ -173,7 +193,7 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
             let unresolved = false;
             try {
                 const response = await adapter.test(editingProvider.id, crypto.randomUUID(), requestSignal);
-                const generation = await trackConnection(adapter, response, requestSignal);
+                const generation = await trackAiGeneration(adapter, response, requestSignal);
                 requestSignal.throwIfAborted();
                 unresolved = generation.status === "RUNNING";
                 if (unresolved) return;
@@ -209,6 +229,7 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
         setEditing(provider.id);
         applyProvider(provider);
         setKey("");
+        setFormOpen(true);
     };
 
     const resetForm = () => {
@@ -238,232 +259,255 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
             )}
 
             {manage && (
-                <section className="vq-ai-form">
-                    <h3 className="vq-ai-form-title">
-                        {editing && editingProvider
-                            ? `${t("editProvider")} · ${editingProvider.name}`
-                            : t("newProvider")}
-                    </h3>
-                    <div className="vq-ai-form-row">
-                        <h4>{t("connection")}</h4>
-                        <Field label={t("name")} hint={t("providerNameHint")} required>
-                            <input
-                                aria-required="true"
-                                value={form.name}
-                                onChange={(e) => setForm({ ...form, name: e.target.value })}
-                            />
-                        </Field>
-                        <Field label={t("adapter")} htmlFor={adapterId} hint={t("adapterHint")} required>
-                            <Select
-                                id={adapterId}
-                                appearance="default-dropdown"
-                                required
-                                value={form.adapter}
-                                onValueChange={(value) =>
-                                    setForm({ ...form, adapter: value as S["ProviderWrite"]["adapter"] })
-                                }
-                            >
-                                <SelectItem value="OPENAI_COMPATIBLE">OPENAI_COMPATIBLE</SelectItem>
-                                <SelectItem value="ANTHROPIC">ANTHROPIC</SelectItem>
-                            </Select>
-                        </Field>
-                        <Field label={t("endpoint")} hint={t("endpointHint")} required>
-                            <input
-                                aria-required="true"
-                                value={form.baseURL}
-                                onChange={(e) => setForm({ ...form, baseURL: e.target.value })}
-                            />
-                        </Field>
-                        <Field label={t("model")} hint={t("modelHint")} required>
-                            <input
-                                aria-required="true"
-                                value={form.model}
-                                onChange={(e) => setForm({ ...form, model: e.target.value })}
-                            />
-                        </Field>
-                        <Field label={t("key")} hint={t("keyHint")}>
-                            <input
-                                type="password"
-                                autoComplete="new-password"
-                                value={apiKey}
-                                onChange={(e) => setKey(e.target.value)}
-                            />
-                        </Field>
+                <FormDialog
+                    open={formOpen}
+                    onOpenChange={(open) => {
+                        setFormOpen(open);
+                        if (!open) setKey("");
+                    }}
+                    title={
+                        editing && editingProvider ? `${t("editProvider")} · ${editingProvider.name}` : t("newProvider")
+                    }
+                    busy={busy}
+                    initialFocus={firstField}
+                >
+                    <div className="vq-ai vq-ai-provider-dialog">
+                        <section className="vq-ai-form">
+                            <fieldset className="vq-ai-form-row" disabled={busy}>
+                                <h4>{t("connection")}</h4>
+                                <Field label={t("name")} hint={t("providerNameHint")} required>
+                                    <input
+                                        ref={firstField}
+                                        required
+                                        aria-required="true"
+                                        value={form.name}
+                                        onChange={(e) => setForm({ ...form, name: e.target.value })}
+                                    />
+                                </Field>
+                                <Field label={t("adapter")} htmlFor={adapterId} hint={t("adapterHint")} required>
+                                    <Select
+                                        id={adapterId}
+                                        appearance="default-dropdown"
+                                        required
+                                        value={form.adapter}
+                                        onValueChange={(value) =>
+                                            setForm({ ...form, adapter: value as S["ProviderWrite"]["adapter"] })
+                                        }
+                                    >
+                                        <SelectItem value="OPENAI_COMPATIBLE">OPENAI_COMPATIBLE</SelectItem>
+                                        <SelectItem value="ANTHROPIC">ANTHROPIC</SelectItem>
+                                    </Select>
+                                </Field>
+                                <Field label={t("endpoint")} hint={t("endpointHint")} required>
+                                    <input
+                                        aria-required="true"
+                                        value={form.baseURL}
+                                        onChange={(e) => setForm({ ...form, baseURL: e.target.value })}
+                                    />
+                                </Field>
+                                <Field label={t("model")} hint={t("modelHint")} required>
+                                    <input
+                                        aria-required="true"
+                                        value={form.model}
+                                        onChange={(e) => setForm({ ...form, model: e.target.value })}
+                                    />
+                                </Field>
+                                <Field label={t("key")} hint={t("keyHint")}>
+                                    <input
+                                        type="password"
+                                        autoComplete="new-password"
+                                        value={apiKey}
+                                        onChange={(e) => setKey(e.target.value)}
+                                    />
+                                </Field>
+                            </fieldset>
+                            <fieldset className="vq-ai-form-row" disabled={busy}>
+                                <h4>{t("budget")}</h4>
+                                <Field label={t("monthly")} hint={t("monthlyHint")} required>
+                                    <input
+                                        type="number"
+                                        aria-required="true"
+                                        min="0"
+                                        step="any"
+                                        value={form.monthlyBudgetUsd}
+                                        onChange={(e) => setForm({ ...form, monthlyBudgetUsd: Number(e.target.value) })}
+                                    />
+                                </Field>
+                                <Field label={t("inputRate")} hint={t("inputRateHint")} required>
+                                    <input
+                                        type="number"
+                                        aria-required="true"
+                                        min="0"
+                                        step="any"
+                                        value={form.inputUsdPerMillion}
+                                        onChange={(e) =>
+                                            setForm({ ...form, inputUsdPerMillion: Number(e.target.value) })
+                                        }
+                                    />
+                                </Field>
+                                <Field label={t("outputRate")} hint={t("outputRateHint")} required>
+                                    <input
+                                        type="number"
+                                        aria-required="true"
+                                        min="0"
+                                        step="any"
+                                        value={form.outputUsdPerMillion}
+                                        onChange={(e) =>
+                                            setForm({ ...form, outputUsdPerMillion: Number(e.target.value) })
+                                        }
+                                    />
+                                </Field>
+                                <Field label={t("outputLimit")} hint={t("outputLimitHint")} required>
+                                    <input
+                                        type="number"
+                                        aria-required="true"
+                                        min="0"
+                                        step="any"
+                                        value={form.maxOutputTokens}
+                                        onChange={(e) => setForm({ ...form, maxOutputTokens: Number(e.target.value) })}
+                                    />
+                                </Field>
+                                <Field label={t("requestLimit")} hint={t("requestLimitHint")} required>
+                                    <input
+                                        type="number"
+                                        aria-required="true"
+                                        min="0"
+                                        step="any"
+                                        value={form.maxRequestUsd}
+                                        onChange={(e) => setForm({ ...form, maxRequestUsd: Number(e.target.value) })}
+                                    />
+                                </Field>
+                            </fieldset>
+                            <div className="vq-ai-form-row vq-ai-form-actions">
+                                <div className="vq-ai-enabled-field">
+                                    <label className="vq-ai-check">
+                                        <input
+                                            type="checkbox"
+                                            aria-describedby={imageHintId}
+                                            checked={form.supportsImages ?? false}
+                                            disabled={busy}
+                                            onChange={(event) =>
+                                                setForm({ ...form, supportsImages: event.target.checked })
+                                            }
+                                        />
+                                        {t("supportsImages")}
+                                    </label>
+                                    <span id={imageHintId} className="vq-field-hint">
+                                        {t("supportsImagesHint")}
+                                    </span>
+                                </div>
+                                <div className="vq-ai-enabled-field">
+                                    <label className="vq-ai-check">
+                                        <input
+                                            type="checkbox"
+                                            aria-describedby={enabledHintId}
+                                            checked={form.enabled}
+                                            onChange={(e) => setForm({ ...form, enabled: e.target.checked })}
+                                        />
+                                        {t("enabled")}
+                                    </label>
+                                    <span id={enabledHintId} className="vq-field-hint">
+                                        {t("enabledHint")}
+                                    </span>
+                                </div>
+                                <div className="vq-ai-provider-buttons">
+                                    <Button
+                                        tone="primary"
+                                        size="regular"
+                                        disabled={busy}
+                                        onClick={() =>
+                                            void action(async () => {
+                                                const provider = await adapter.save(
+                                                    { ...form, ...(apiKey ? { apiKey } : {}) },
+                                                    editing || undefined,
+                                                    signal,
+                                                );
+                                                if (signal.aborted) return;
+                                                setKey("");
+                                                setEditing(provider.id);
+                                                applyProvider(provider);
+                                                await refreshProviders();
+                                            }, t("providerSaved"))
+                                        }
+                                    >
+                                        {t("save")}
+                                    </Button>
+                                    {editing && editingProvider && (
+                                        <Button
+                                            tone="secondary"
+                                            size="regular"
+                                            className="vq-ai-test-connection"
+                                            disabled={busy || !editingProvider.enabled}
+                                            onClick={(event) => testConnection(event.currentTarget)}
+                                        >
+                                            {t("test")}
+                                        </Button>
+                                    )}
+                                    {editing && (
+                                        <Button
+                                            tone="danger"
+                                            size="regular"
+                                            disabled={busy}
+                                            onClick={() => setDeleteOpen(true)}
+                                        >
+                                            {t("remove")}
+                                        </Button>
+                                    )}
+                                </div>
+                                {editing && (
+                                    <Dialog.Root open={deleteOpen} onOpenChange={setDeleteOpen}>
+                                        <Dialog.Portal>
+                                            <Dialog.Overlay className="vq-overlay vq-workspace-overlay" />
+                                            <Dialog.Content className="vq-dialog vq-workspace-dialog">
+                                                <div className="vq-card-heading">
+                                                    <Dialog.Title>{t("remove")}</Dialog.Title>
+                                                    <Dialog.Close className="vq-sheet-close" aria-label={tx("Close")}>
+                                                        <svg
+                                                            aria-hidden="true"
+                                                            width="16"
+                                                            height="16"
+                                                            viewBox="0 0 16 16"
+                                                        >
+                                                            <path
+                                                                d="m4 4 8 8m0-8-8 8"
+                                                                stroke="currentColor"
+                                                                strokeWidth="1.5"
+                                                            />
+                                                        </svg>
+                                                    </Dialog.Close>
+                                                </div>
+                                                <Dialog.Description className="vq-workspace-key-hint">
+                                                    {t("removeHint")}
+                                                </Dialog.Description>
+                                                <div className="vq-workspace-form-actions">
+                                                    <Dialog.Close type="button" className="vq-btn-secondary">
+                                                        {tx("Cancel")}
+                                                    </Dialog.Close>
+                                                    <Button
+                                                        tone="danger"
+                                                        disabled={busy}
+                                                        onClick={() =>
+                                                            void action(async () => {
+                                                                await adapter.remove(editing, signal);
+                                                                if (signal.aborted) return;
+                                                                await refreshProviders();
+                                                                signal.throwIfAborted();
+                                                                resetForm();
+                                                                setDeleteOpen(false);
+                                                            }, t("providerDeleted"))
+                                                        }
+                                                    >
+                                                        {t("remove")}
+                                                    </Button>
+                                                </div>
+                                            </Dialog.Content>
+                                        </Dialog.Portal>
+                                    </Dialog.Root>
+                                )}
+                            </div>
+                        </section>
                     </div>
-                    <div className="vq-ai-form-row">
-                        <h4>{t("budget")}</h4>
-                        <Field label={t("monthly")} hint={t("monthlyHint")} required>
-                            <input
-                                type="number"
-                                aria-required="true"
-                                min="0"
-                                step="any"
-                                value={form.monthlyBudgetUsd}
-                                onChange={(e) => setForm({ ...form, monthlyBudgetUsd: Number(e.target.value) })}
-                            />
-                        </Field>
-                        <Field label={t("inputRate")} hint={t("inputRateHint")} required>
-                            <input
-                                type="number"
-                                aria-required="true"
-                                min="0"
-                                step="any"
-                                value={form.inputUsdPerMillion}
-                                onChange={(e) => setForm({ ...form, inputUsdPerMillion: Number(e.target.value) })}
-                            />
-                        </Field>
-                        <Field label={t("outputRate")} hint={t("outputRateHint")} required>
-                            <input
-                                type="number"
-                                aria-required="true"
-                                min="0"
-                                step="any"
-                                value={form.outputUsdPerMillion}
-                                onChange={(e) => setForm({ ...form, outputUsdPerMillion: Number(e.target.value) })}
-                            />
-                        </Field>
-                        <Field label={t("outputLimit")} hint={t("outputLimitHint")} required>
-                            <input
-                                type="number"
-                                aria-required="true"
-                                min="0"
-                                step="any"
-                                value={form.maxOutputTokens}
-                                onChange={(e) => setForm({ ...form, maxOutputTokens: Number(e.target.value) })}
-                            />
-                        </Field>
-                        <Field label={t("requestLimit")} hint={t("requestLimitHint")} required>
-                            <input
-                                type="number"
-                                aria-required="true"
-                                min="0"
-                                step="any"
-                                value={form.maxRequestUsd}
-                                onChange={(e) => setForm({ ...form, maxRequestUsd: Number(e.target.value) })}
-                            />
-                        </Field>
-                    </div>
-                    <div className="vq-ai-form-row vq-ai-form-actions">
-                        <div className="vq-ai-enabled-field">
-                            <label className="vq-ai-check">
-                                <input
-                                    type="checkbox"
-                                    aria-describedby={imageHintId}
-                                    checked={form.supportsImages ?? false}
-                                    disabled={busy}
-                                    onChange={(event) => setForm({ ...form, supportsImages: event.target.checked })}
-                                />
-                                {t("supportsImages")}
-                            </label>
-                            <span id={imageHintId} className="vq-field-hint">
-                                {t("supportsImagesHint")}
-                            </span>
-                        </div>
-                        <div className="vq-ai-enabled-field">
-                            <label className="vq-ai-check">
-                                <input
-                                    type="checkbox"
-                                    aria-describedby={enabledHintId}
-                                    checked={form.enabled}
-                                    onChange={(e) => setForm({ ...form, enabled: e.target.checked })}
-                                />
-                                {t("enabled")}
-                            </label>
-                            <span id={enabledHintId} className="vq-field-hint">
-                                {t("enabledHint")}
-                            </span>
-                        </div>
-                        <div className="vq-ai-provider-buttons">
-                            <Button
-                                tone="primary"
-                                size="regular"
-                                disabled={busy}
-                                onClick={() =>
-                                    void action(async () => {
-                                        const provider = await adapter.save(
-                                            { ...form, ...(apiKey ? { apiKey } : {}) },
-                                            editing || undefined,
-                                            signal,
-                                        );
-                                        if (signal.aborted) return;
-                                        setKey("");
-                                        setEditing(provider.id);
-                                        applyProvider(provider);
-                                        await refreshProviders();
-                                    }, t("providerSaved"))
-                                }
-                            >
-                                {t("save")}
-                            </Button>
-                            {editing && editingProvider && (
-                                <Button
-                                    tone="secondary"
-                                    size="regular"
-                                    className="vq-ai-test-connection"
-                                    disabled={busy || !editingProvider.enabled}
-                                    onClick={(event) => testConnection(event.currentTarget)}
-                                >
-                                    {t("test")}
-                                </Button>
-                            )}
-                            {editing && (
-                                <Button
-                                    tone="danger"
-                                    size="regular"
-                                    disabled={busy}
-                                    onClick={() => setDeleteOpen(true)}
-                                >
-                                    {t("remove")}
-                                </Button>
-                            )}
-                        </div>
-                        {editing && (
-                            <Dialog.Root open={deleteOpen} onOpenChange={setDeleteOpen}>
-                                <Dialog.Portal>
-                                    <Dialog.Overlay className="vq-overlay vq-workspace-overlay" />
-                                    <Dialog.Content className="vq-dialog vq-workspace-dialog">
-                                        <div className="vq-card-heading">
-                                            <Dialog.Title>{t("remove")}</Dialog.Title>
-                                            <Dialog.Close className="vq-sheet-close" aria-label={tx("Close")}>
-                                                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16">
-                                                    <path
-                                                        d="m4 4 8 8m0-8-8 8"
-                                                        stroke="currentColor"
-                                                        strokeWidth="1.5"
-                                                    />
-                                                </svg>
-                                            </Dialog.Close>
-                                        </div>
-                                        <Dialog.Description className="vq-workspace-key-hint">
-                                            {t("removeHint")}
-                                        </Dialog.Description>
-                                        <div className="vq-workspace-form-actions">
-                                            <Dialog.Close type="button" className="vq-btn-secondary">
-                                                {tx("Cancel")}
-                                            </Dialog.Close>
-                                            <Button
-                                                tone="danger"
-                                                disabled={busy}
-                                                onClick={() =>
-                                                    void action(async () => {
-                                                        await adapter.remove(editing, signal);
-                                                        if (signal.aborted) return;
-                                                        await refreshProviders();
-                                                        signal.throwIfAborted();
-                                                        resetForm();
-                                                        setDeleteOpen(false);
-                                                    }, t("providerDeleted"))
-                                                }
-                                            >
-                                                {t("remove")}
-                                            </Button>
-                                        </div>
-                                    </Dialog.Content>
-                                </Dialog.Portal>
-                            </Dialog.Root>
-                        )}
-                    </div>
-                </section>
+                </FormDialog>
             )}
 
             <section>
@@ -475,7 +519,10 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                             className="vq-workspace-table-add"
                             aria-label={t("newProvider")}
                             title={t("newProvider")}
-                            onClick={resetForm}
+                            onClick={() => {
+                                resetForm();
+                                setFormOpen(true);
+                            }}
                         >
                             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
                                 <path

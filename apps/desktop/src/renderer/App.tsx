@@ -1,8 +1,10 @@
+import { desktopEnumLabel } from "./desktop-enums";
 import type { HistoryQuery } from "../shared/local-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
     useOperationFeedback,
+    FormDialog,
     ResourceWorkspaceView,
     useCollectionPage,
     CollectionControls,
@@ -92,9 +94,18 @@ export function App() {
     const [tab, setTab] = useState<Tab>("overview"),
         [state, setState] = useState<DesktopState>();
     const [error, setError] = useState(""),
-        [busy, setBusy] = useState(false),
-        [notice, setNotice] = useState("");
+        [busy, setBusy] = useState(false);
     const feedback = useOperationFeedback();
+    const actionRunning = useRef(false);
+    const mounted = useRef(true);
+    const pendingAction = useRef<ReturnType<typeof feedback.showPending>>();
+    useEffect(() => {
+        mounted.current = true;
+        return () => {
+            mounted.current = false;
+            pendingAction.current?.withdraw();
+        };
+    }, []);
     const [origin, setOrigin] = useState(""),
         [proxy, setProxy] = useState("");
     const [workspace, setWorkspace] = useState<Workspace>();
@@ -103,6 +114,7 @@ export function App() {
         [reportLocal, setReportLocal] = useState(false);
     const [cloudRun, setCloudRun] = useState<{ owner: string; id: string }>();
     const [deviceName, setDeviceName] = useState("VeriQ Desktop");
+    const [enrollmentOpen, setEnrollmentOpen] = useState(false);
     const [enrollment, setEnrollment] = useState<Omit<S["EnrollmentDTO"], "deviceCode">>();
     const [shared, setShared] = useState(false),
         [device, setDevice] = useState<S["RuntimeDTO"]>();
@@ -160,17 +172,33 @@ export function App() {
      * 统一动作包装器只管理本次交互的忙碌、错误和刷新状态，不将捕获异常改写成成功结果；后台执行有独立的 preparing 和
      * active 状态，因此 UI 请求结束并不代表业务 Run 已经终结。
      */
-    async function action(work: () => Promise<unknown>) {
+    async function action(work: () => Promise<unknown>, showResult = true) {
+        if (actionRunning.current) return;
+        actionRunning.current = true;
         setBusy(true);
         setError("");
-        setNotice("");
+        const pending = showResult
+            ? feedback.showPending(t.loading, {
+                  trigger: document.activeElement instanceof HTMLElement ? document.activeElement : document.body,
+                  onClose: () => {},
+                  dismissible: false,
+              })
+            : undefined;
+        pendingAction.current = pending;
         try {
             await work();
+            if (!mounted.current) return;
             await refresh();
+            if (mounted.current)
+                pending?.complete("success", language === "zh" ? "请求已完成。" : "Request completed.");
         } catch (failure) {
-            setError(failure instanceof Error ? failure.message : String(failure));
+            if (!mounted.current) return;
+            if (pending) pending.complete("failure", desktopErrorMessage(failure, language));
+            else setError(failure instanceof Error ? failure.message : String(failure));
         } finally {
-            setBusy(false);
+            actionRunning.current = false;
+            if (pendingAction.current === pending) pendingAction.current = undefined;
+            if (mounted.current) setBusy(false);
         }
     }
     useEffect(() => {
@@ -295,10 +323,10 @@ export function App() {
                         )}
                     </div>
                 )}
-                <button type="button" onClick={() => void action(() => bridge.lifecycle("hide"))}>
+                <button type="button" onClick={() => void action(() => bridge.lifecycle("hide"), false)}>
                     {t.tray}
                 </button>
-                <button type="button" onClick={() => void action(() => bridge.lifecycle("quit"))}>
+                <button type="button" onClick={() => void action(() => bridge.lifecycle("quit"), false)}>
                     {t.quit}
                 </button>
             </aside>
@@ -318,17 +346,12 @@ export function App() {
                             <option value="zh">简体中文</option>
                             <option value="en">English</option>
                         </select>
-                        <button type="button" onClick={() => void action(refresh)}>
+                        <button type="button" onClick={() => void action(refresh, false)}>
                             {t.refresh}
                         </button>
                     </div>
                 </header>
-                <main>
-                    {busy && (
-                        <p role="status" className="notice">
-                            {t.loading}
-                        </p>
-                    )}
+                <main tabIndex={-1} aria-busy={busy}>
                     {error && (
                         <div role="alert" className="error">
                             <strong>{t.error}</strong>
@@ -337,11 +360,6 @@ export function App() {
                                 关闭 / Dismiss
                             </button>
                         </div>
-                    )}
-                    {notice && (
-                        <p role="status" className="notice">
-                            {notice}
-                        </p>
                     )}
                     {!state && <p>{t.loading}</p>}
                     {state?.agentIssue && (
@@ -360,7 +378,7 @@ export function App() {
                         </p>
                     )}
                     {(tab === "overview" || tab === "settings") && (
-                        <section className="panel">
+                        <section className="panel desktop-task-panel">
                             <h2>控制平台 / Control platform</h2>
                             <p>
                                 普通账户用于编辑和查看资源；设备绑定单独授权后台下载与回传。 / User accounts edit and
@@ -372,7 +390,7 @@ export function App() {
                                     disabled={busy}
                                     onClick={(event) => {
                                         const trigger = event.currentTarget;
-                                        void action(() => login(trigger));
+                                        void action(() => login(trigger), false);
                                     }}
                                 >
                                     {language === "zh" ? "使用浏览器登录" : "Sign in with browser"}
@@ -397,7 +415,7 @@ export function App() {
                                 <button
                                     type="button"
                                     onClick={() =>
-                                        void action(async () => workspacePage.refetch({ throwOnError: true }))
+                                        void action(async () => workspacePage.refetch({ throwOnError: true }), false)
                                     }
                                 >
                                     读取工作区 / Load workspaces
@@ -407,18 +425,20 @@ export function App() {
                                     <select
                                         aria-label="平台工作区 / Platform workspace"
                                         value={workspace?.id ?? ""}
-                                        onChange={(event) => void action(() => selectWorkspace(event.target.value))}
+                                        onChange={(event) =>
+                                            void action(() => selectWorkspace(event.target.value), false)
+                                        }
                                     >
                                         <option value="">选择工作区 / Choose workspace</option>
                                         {workspace &&
                                             !workspacePage.data?.items.some((row) => row.id === workspace.id) && (
                                                 <option value={workspace.id}>
-                                                    {workspace.name} · {workspace.role}
+                                                    {workspace.name} · {desktopEnumLabel(workspace.role, language)}
                                                 </option>
                                             )}
                                         {(workspacePage.data?.items ?? []).map((item) => (
                                             <option key={item.id} value={item.id}>
-                                                {item.name} · {item.role}
+                                                {item.name} · {desktopEnumLabel(item.role, language)}
                                             </option>
                                         ))}
                                     </select>
@@ -432,13 +452,13 @@ export function App() {
                             </div>
                             {workspace && (
                                 <p className="muted">
-                                    {workspace.name} · {workspace.role} · {state?.origin}
+                                    {workspace.name} · {desktopEnumLabel(workspace.role, language)} · {state?.origin}
                                 </p>
                             )}
                         </section>
                     )}
                     {tab === "overview" && installedRuntimeRequired && (
-                        <section className="panel">
+                        <section className="panel desktop-task-panel">
                             <h2>设备与独立后台 / Device &amp; Agent</h2>
                             <p>
                                 {language === "zh"
@@ -451,13 +471,13 @@ export function App() {
                     {tab === "overview" && !installedRuntimeRequired && (
                         <>
                             <div className="summary-grid">
-                                <section className="panel">
+                                <section className="panel desktop-task-panel">
                                     <span className="eyebrow">LOCAL RUNS</span>
                                     <strong className="metric">{agent?.historyCount ?? 0}</strong>
                                     <p>本机持久历史 / Durable history</p>
                                 </section>
                             </div>
-                            <section className="panel">
+                            <section className="panel desktop-task-panel">
                                 <h2>设备与独立后台 / Device & Agent</h2>
                                 <p>
                                     {agent?.device
@@ -471,22 +491,22 @@ export function App() {
                                         {agent.credentialError} · {credentialGuidance[agent.credentialError]}
                                     </p>
                                 )}
-                                <div className="toolbar">
-                                    <label>
-                                        <span className="field-required" aria-hidden="true">
-                                            *
-                                        </span>
-                                        设备名称 / Device name
-                                        <input
-                                            aria-required="true"
-                                            value={deviceName}
-                                            onChange={(event) => setDeviceName(event.target.value)}
-                                        />
-                                    </label>
-                                    <button
-                                        type="button"
-                                        disabled={!!agent?.credentialError}
-                                        onClick={() =>
+                                <button
+                                    type="button"
+                                    disabled={busy || !!agent?.credentialError}
+                                    onClick={() => setEnrollmentOpen(true)}
+                                >
+                                    绑定设备 / Enroll device
+                                </button>
+                                <FormDialog
+                                    open={enrollmentOpen}
+                                    onOpenChange={setEnrollmentOpen}
+                                    title="设备绑定 / Device enrollment"
+                                    busy={busy}
+                                >
+                                    <form
+                                        onSubmit={(event) => {
+                                            event.preventDefault();
                                             void action(async () =>
                                                 setEnrollment(
                                                     (await bridge.local({
@@ -494,43 +514,63 @@ export function App() {
                                                         name: deviceName,
                                                     })) as typeof enrollment,
                                                 ),
-                                            )
-                                        }
+                                            );
+                                        }}
                                     >
-                                        发起绑定 / Enroll
-                                    </button>
-                                </div>
-                                {enrollment && (
-                                    <div className="notice">
-                                        <strong data-testid="enrollment-code">{enrollment.userCode}</strong>
-                                        <p>请核对设备名与当前工作区后批准。 / Verify this device and workspace.</p>
-                                        <button
-                                            type="button"
-                                            disabled={!workspace}
-                                            onClick={() =>
-                                                void action(async () => {
-                                                    if (!workspace) return;
-                                                    await bridge.cloud({
-                                                        operation: "approveEnrollment",
-                                                        params: { enrollmentId: enrollment.id },
-                                                        data: {
-                                                            workspaceId: workspace.id,
-                                                            private: !shared,
-                                                            sharedWithUserIds: [],
-                                                            userCode: enrollment.userCode,
-                                                        },
-                                                    });
-                                                    await bridge.local({
-                                                        operation: "pollEnrollment",
-                                                    });
-                                                    setEnrollment(undefined);
-                                                })
-                                            }
-                                        >
-                                            批准并完成绑定 / Approve binding
-                                        </button>
-                                    </div>
-                                )}
+                                        <fieldset disabled={busy}>
+                                            <label>
+                                                <span className="field-required" aria-hidden="true">
+                                                    *
+                                                </span>
+                                                设备名称 / Device name
+                                                <input
+                                                    required
+                                                    value={deviceName}
+                                                    onChange={(event) => setDeviceName(event.target.value)}
+                                                />
+                                            </label>
+                                            <button
+                                                type="submit"
+                                                className="vq-btn vq-btn-primary"
+                                                disabled={busy || !deviceName.trim() || !!agent?.credentialError}
+                                            >
+                                                发起绑定 / Enroll
+                                            </button>
+                                        </fieldset>
+                                    </form>
+                                    {enrollment && (
+                                        <div className="notice">
+                                            <strong data-testid="enrollment-code">{enrollment.userCode}</strong>
+                                            <p>请核对设备名与当前工作区后批准。 / Verify this device and workspace.</p>
+                                            <button
+                                                type="button"
+                                                className="vq-btn vq-btn-primary"
+                                                disabled={busy || !workspace}
+                                                onClick={() =>
+                                                    void action(async () => {
+                                                        if (!workspace) return;
+                                                        await bridge.cloud({
+                                                            operation: "approveEnrollment",
+                                                            params: { enrollmentId: enrollment.id },
+                                                            data: {
+                                                                workspaceId: workspace.id,
+                                                                private: !shared,
+                                                                sharedWithUserIds: [],
+                                                                userCode: enrollment.userCode,
+                                                            },
+                                                        });
+                                                        await bridge.local({
+                                                            operation: "pollEnrollment",
+                                                        });
+                                                        setEnrollment(undefined);
+                                                    })
+                                                }
+                                            >
+                                                批准并完成绑定 / Approve binding
+                                            </button>
+                                        </div>
+                                    )}
+                                </FormDialog>
                                 <div className="toolbar">
                                     <label>
                                         <input
@@ -542,7 +582,8 @@ export function App() {
                                     </label>
                                     <button
                                         type="button"
-                                        disabled={!workspace || !agent?.device}
+                                        className="vq-btn vq-btn-primary"
+                                        disabled={busy || !workspace || !agent?.device}
                                         onClick={() =>
                                             void action(async () => {
                                                 if (!workspace || !agent?.device) return;
@@ -585,7 +626,8 @@ export function App() {
                                 </div>
                                 {device && (
                                     <p>
-                                        {device.name} · {device.status} · {device.trustStatus}
+                                        {device.name} · {desktopEnumLabel(device.status, language)} ·{" "}
+                                        {desktopEnumLabel(device.trustStatus, language)}
                                     </p>
                                 )}
                                 <div className="toolbar">
@@ -642,7 +684,7 @@ export function App() {
                         ))}
                     {tab === "reports" && (
                         <>
-                            <section className="panel">
+                            <section className="panel desktop-task-panel">
                                 <div className="toolbar">
                                     <button
                                         type="button"
@@ -836,7 +878,7 @@ export function App() {
                         ))}
                     {tab === "conversation" &&
                         (workspace && userId && conversationOwner && adapters ? (
-                            <section className="panel">
+                            <section className="panel desktop-task-panel">
                                 <h2>{t.conversation}</h2>
                                 <DesktopAgentForms
                                     key={cloudScope}
@@ -895,11 +937,15 @@ export function App() {
                         ))}
                     {tab === "settings" && (
                         <>
-                            <section className="panel">
+                            <section className="panel desktop-task-panel">
                                 <h2>连接与存储 / Connection & storage</h2>
                                 <label>
+                                    <span className="field-required" aria-hidden="true">
+                                        *
+                                    </span>
                                     服务端 Origin / Server origin
                                     <input
+                                        required
                                         readOnly={installedRuntimeRequired}
                                         value={origin}
                                         onChange={(event) => setOrigin(event.target.value)}
@@ -916,7 +962,8 @@ export function App() {
                                 </label>
                                 <button
                                     type="button"
-                                    disabled={installedRuntimeRequired}
+                                    className="vq-btn vq-btn-primary"
+                                    disabled={busy || installedRuntimeRequired || !origin.trim()}
                                     onClick={() => void action(() => bridge.configure(origin, proxy))}
                                 >
                                     {t.save}
@@ -935,28 +982,38 @@ export function App() {
                             </section>
                             {!installedRuntimeRequired && (
                                 <>
-                                    <section className="panel">
+                                    <section className="panel desktop-task-panel">
                                         <h2>签发者信任 / Issuer trust</h2>
                                         <p>
                                             HTTPS 绑定从认证控制平台刷新；本机开发 HTTP 必须核对管理员提供的公钥指纹。 /
                                             Verify an administrator-provided fingerprint for local HTTP development.
                                         </p>
                                         <label>
+                                            <span className="field-required" aria-hidden="true">
+                                                *
+                                            </span>
                                             公钥 JSON / Public issuer JSON
                                             <textarea
+                                                required
                                                 value={issuer}
                                                 onChange={(event) => setIssuer(event.target.value)}
                                             />
                                         </label>
                                         <label>
+                                            <span className="field-required" aria-hidden="true">
+                                                *
+                                            </span>
                                             已核对的 SHA256 指纹 / Verified fingerprint
                                             <input
+                                                required
                                                 value={fingerprint}
                                                 onChange={(event) => setFingerprint(event.target.value)}
                                             />
                                         </label>
                                         <button
                                             type="button"
+                                            className="vq-btn vq-btn-primary"
+                                            disabled={busy || !issuer.trim() || !fingerprint.trim()}
                                             onClick={() =>
                                                 void action(() =>
                                                     bridge.local({
@@ -970,7 +1027,7 @@ export function App() {
                                             建立信任 / Trust issuer
                                         </button>
                                     </section>
-                                    <section className="panel">
+                                    <section className="panel desktop-task-panel">
                                         <h2>自检与恢复 / Diagnostics & recovery</h2>
                                         <div className="toolbar">
                                             <button
@@ -1075,7 +1132,7 @@ export function App() {
                                 </>
                             )}
                             {installedRuntimeRequired && state?.diagnostics && (
-                                <section className="panel">
+                                <section className="panel desktop-task-panel">
                                     <h2>版本与诊断 / Versions and diagnostics</h2>
                                     <pre>{JSON.stringify(state.diagnostics, null, 2)}</pre>
                                 </section>

@@ -21,7 +21,7 @@ const fixtureAdmin = { email: "browser-admin@example.com", password: "Browser pa
 /**
  * 通过正常账户路由测量密码表单，只提供合成账号的读取响应，不发出改密请求或写入任何真实账户。
  */
-test("password submit aligns to the inputs and stacks on compact screens", async ({ page }) => {
+test("password editing stays inside a centered modal on both viewport sizes", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
     const user = {
@@ -66,11 +66,14 @@ test("password submit aligns to the inputs and stacks on compact screens", async
         const { currentBox, nextBox, submitBox } = await positions();
         expect(currentBox.width).toBe(320);
         expect(nextBox.width).toBe(currentBox.width);
-        expect(nextBox.x).toBeGreaterThan(currentBox.x + currentBox.width);
-        expect(submitBox.x).toBeGreaterThan(nextBox.x + nextBox.width);
-        expect(submitBox.height).toBe(currentBox.height);
-        expect(Math.abs(nextBox.y - currentBox.y)).toBeLessThanOrEqual(1);
-        expect(Math.abs(submitBox.y - currentBox.y)).toBeLessThanOrEqual(1);
+        expect(nextBox.y).toBeGreaterThan(currentBox.y + currentBox.height);
+        expect(submitBox.y).toBeGreaterThan(nextBox.y + nextBox.height);
+        const dialog = await page.getByRole("dialog", { name: "Change password", exact: true }).boundingBox();
+        if (!dialog) throw new Error("Expected password dialog bounds");
+        for (const box of [currentBox, nextBox, submitBox]) {
+            expect(box.x).toBeGreaterThanOrEqual(dialog.x);
+            expect(box.x + box.width).toBeLessThanOrEqual(dialog.x + dialog.width);
+        }
     }
     await page.setViewportSize({ width: 640, height: 800 });
     const { currentBox, nextBox, submitBox } = await positions();
@@ -80,7 +83,7 @@ test("password submit aligns to the inputs and stacks on compact screens", async
 });
 
 /**
- * 创建动作从用户目录打开抽屉，并在真实服务拒绝重复邮箱时保留输入，让管理员可以直接更正后重新提交。
+ * 创建动作从用户目录打开集中弹窗，并在真实服务拒绝重复邮箱时保留输入，让管理员可以直接更正后重新提交。
  * 保存成功和每次权限变化都核对服务回读，再检查用户可见的结果提示和焦点恢复。
  */
 test("user creation and changes are acknowledged from the directory", async ({ page }) => {
@@ -116,8 +119,8 @@ test("user creation and changes are acknowledged from the directory", async ({ p
     const create = page.getByRole("button", { name: "Create user", exact: true });
     await create.click();
     const drawer = page.getByRole("dialog", { name: "Create user", exact: true });
-    await expect(drawer).toHaveCSS("width", "480px");
-    await expect(drawer).toHaveCSS("border-radius", "0px");
+    await expect(drawer).toHaveCSS("width", "400px");
+    await expect(drawer).toHaveCSS("border-radius", "16px");
     const emailField = drawer.getByRole("textbox", { name: "Email", exact: true });
     await emailField.fill(duplicate);
     await drawer.getByRole("textbox", { name: "Display name", exact: true }).fill(displayName);

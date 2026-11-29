@@ -1,0 +1,134 @@
+/**
+ * 非数据集资源通过实际页面路由验证统一创建、详情、页签和返回位置，传输仅使用独立HTTP夹具。
+ */
+import { expect, test } from "@playwright/test";
+import { additionalResourceKinds, resourcePages } from "../src/features/resources/resource-routes";
+import { serveFormPages } from "./support/form-pages";
+
+for (const language of ["en", "zh"] as const) {
+    for (const kind of additionalResourceKinds) {
+        test(`${kind} shares creation and detail structure in ${language}`, async ({ page }) => {
+            await page.addInitScript((value) => localStorage.setItem("veriq.language", value), language);
+            const ws = "00000000-0000-4000-8000-000000000001";
+            const id = "00000000-0000-4000-8000-000000000002";
+            const workspace = { id: ws, key: "console", name: "Console workspace", role: "OWNER", archived: false };
+            const user = { id: "owner", email: "owner@example.test", displayName: "Owner", systemAdmin: false };
+            const base = `/api/v1/workspaces/${ws}`;
+            const path = resourcePages[kind].path;
+            let resource: Record<string, unknown> | undefined;
+            let draft: unknown;
+            let reject = true;
+            let writes = 0;
+            const errors: string[] = [];
+            page.on("pageerror", (error) => errors.push(error.message));
+            await page.route("**/api/v1/**", async (route) => {
+                const req = route.request(),
+                    url = new URL(req.url()),
+                    current = url.pathname;
+                const reply = (data: unknown) => route.fulfill({ json: { data } });
+                const empty = { items: [], page: 1, size: 25, total: 0, totalPages: 0 };
+                if (current === "/api/v1/setup") return reply({ initialized: true });
+                if (current === "/api/v1/auth/session") return reply({ user, csrfToken: "fixture" });
+                if (current === "/api/v1/account") return reply(user);
+                if (current === "/api/v1/workspaces")
+                    return reply({ ...empty, items: [workspace], total: 1, totalPages: 1 });
+                if (current === base) return reply(workspace);
+                if (current === base + "/resources") {
+                    if (req.method() === "POST") {
+                        writes++;
+                        expect(req.postDataJSON().kind).toBe(kind);
+                        if (reject)
+                            return route.fulfill({
+                                status: 409,
+                                json: { code: "CONFLICT", message: "Key already exists" },
+                            });
+                        const data = req.postDataJSON();
+                        resource = {
+                            id,
+                            workspaceId: ws,
+                            key: data.key,
+                            name: data.name,
+                            kind,
+                            status: "DRAFT",
+                            latestVersionId: null,
+                        };
+                        draft = { resourceId: id, revision: 1, documentHash: "a".repeat(64), content: data.content };
+                        return reply(resource);
+                    }
+                    expect(url.searchParams.get("page")).toBe("1");
+                    expect(url.searchParams.get("size")).toBe("25");
+                    return reply({
+                        ...empty,
+                        items: resource ? [resource] : [],
+                        total: resource ? 1 : 0,
+                        totalPages: resource ? 1 : 0,
+                    });
+                }
+                if (current === `${base}/resources/${id}`) return reply(resource);
+                if (current === `${base}/resources/${id}/draft`) return reply(draft);
+                if (current.endsWith("/resource-version-options/00000000-0000-4000-8000-000000000000"))
+                    return route.fulfill({ status: 404, json: { code: "VERSION_NOT_FOUND", message: "No version" } });
+                if (current.includes("/table-queries")) return route.fallback();
+                if (current.includes("resource-version-options/") && !current.endsWith("resource-version-options"))
+                    return route.fulfill({ status: 404, json: { code: "VERSION_NOT_FOUND", message: "No version" } });
+                if (current === "/api/v1/notifications") return reply({ items: [], unreadCount: 0 });
+                return reply(empty);
+            });
+            await serveFormPages(page);
+            await page.goto(path);
+            const main = page.getByRole("main");
+            const name = language === "en" ? "Name" : "名称";
+            await expect(main.getByRole("textbox", { name, exact: true })).toHaveCount(0);
+            const search = main.getByRole("searchbox").first();
+            await search.fill("narrow");
+            await main.locator(".vq-page-heading button[aria-haspopup=dialog]").click();
+            const creation = page.getByRole("dialog");
+            await expect(creation.getByRole("textbox", { name, exact: true })).toBeFocused();
+            await creation.getByRole("textbox", { name, exact: true }).fill(`narrow ${kind}`);
+            await creation
+                .getByRole("textbox", { name: language === "en" ? "Key" : "标识", exact: true })
+                .fill(`console_${kind.toLowerCase()}`);
+            const create = creation.getByRole("button", {
+                name: language === "en" ? "Create resource" : "创建资源",
+                exact: true,
+            });
+            await create.click();
+            await expect(page.getByRole("dialog").last()).toContainText("CONFLICT");
+            await page.getByRole("dialog").last().getByRole("button").last().click();
+            await expect(creation.getByRole("textbox", { name, exact: true })).toHaveValue(`narrow ${kind}`);
+            reject = false;
+            await create.click();
+            await expect(page.getByRole("dialog").last()).toContainText(
+                language === "en" ? "Resource created" : "资源已创建",
+            );
+            await page.getByRole("dialog").last().getByRole("button").last().click();
+            await expect(page).toHaveURL(`${path}/${id}?workspaceId=${ws}`);
+            const tabs = main.getByRole("tablist", { name: language === "en" ? "Resource editor" : "资源编辑器" });
+            await expect(tabs.getByRole("tab")).toHaveCount(4);
+            await tabs
+                .getByRole("tab", { name: language === "en" ? "Content (JSON)" : "内容（JSON）", exact: true })
+                .click();
+            await expect(
+                page.getByRole("textbox", { name: language === "en" ? "JSON source" : "JSON 源码", exact: true }),
+            ).toBeVisible();
+            await tabs.getByRole("tab", { name: language === "en" ? "Versions" : "版本", exact: true }).click();
+            await expect(page.getByRole("textbox", { name, exact: true })).not.toBeVisible();
+            await tabs
+                .getByRole("tab", { name: language === "en" ? "Settings & references" : "设置与引用", exact: true })
+                .click();
+            await expect(page.getByRole("textbox", { name, exact: true })).toHaveValue(`narrow ${kind}`);
+            await page.reload();
+            await expect(tabs.getByRole("tab")).toHaveCount(4);
+            await main
+                .getByRole("navigation", { name: language === "en" ? "Breadcrumb" : "面包屑导航", exact: true })
+                .getByRole("link")
+                .last()
+                .click();
+            await expect(page).toHaveURL(path);
+            await expect(search).toHaveValue("narrow");
+            expect(writes).toBe(2);
+            expect(errors).toEqual([]);
+            expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        });
+    }
+}

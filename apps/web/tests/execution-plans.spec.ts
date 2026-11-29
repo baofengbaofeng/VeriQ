@@ -135,6 +135,7 @@ test("plan lifecycle, scoped tokens and report history through actual GUI", asyn
         });
         await page.goto("/execution-plans");
         await chooseWorkspace(page, scope.workspaceId);
+        await page.getByRole("button", { name: "Create plan", exact: true }).click();
         await page.getByRole("textbox", { name: "Plan name", exact: true }).fill("Scheduled GUI smoke");
         await page.getByRole("combobox", { name: "Suite resource", exact: true }).click();
         await page.getByRole("option", { name: suite.resource.name, exact: true }).click();
@@ -193,14 +194,23 @@ test("plan lifecycle, scoped tokens and report history through actual GUI", asyn
         await acknowledgeOperation(page, "Run enqueued.");
         const triggerStatus = page.getByRole("region", { name: "Trigger status", exact: true });
         await expect(triggerStatus).toContainText("Enqueued · Queued · Managed cloud");
-        await page.getByRole("textbox", { name: "Service account name", exact: true }).fill("GUI scheduler");
+        await page.getByRole("tab", { name: "Service accounts", exact: true }).click();
         await page.getByRole("button", { name: "Create account", exact: true }).click();
+        const accountDialog = page.getByRole("dialog", { name: "Create account", exact: true });
+        await accountDialog.getByRole("textbox", { name: "Service account name", exact: true }).fill("GUI scheduler");
+        await accountDialog.getByRole("button", { name: "Create account", exact: true }).click();
         await acknowledgeOperation(page, "Service account created.");
+        await expect(accountDialog).toHaveCount(0);
+        await page.getByRole("tab", { name: "Service tokens", exact: true }).click();
+        await page.getByRole("button", { name: "Issue token", exact: true }).click();
         await page
             .getByRole("group", { name: "Allowed plans" })
             .getByRole("checkbox", { name: "Concurrent update" })
             .check();
-        await page.getByRole("button", { name: "Issue token", exact: true }).click();
+        await page
+            .getByRole("dialog", { name: "Issue token", exact: true })
+            .getByRole("button", { name: "Issue token", exact: true })
+            .click();
         await acknowledgeOperation(page, "Service token issued.");
         const oneTime = page.getByRole("region", { name: "One-time token" });
         await expect(oneTime).toBeVisible();
@@ -217,6 +227,7 @@ test("plan lifecycle, scoped tokens and report history through actual GUI", asyn
         await page.screenshot({ path: testInfo.outputPath("browser-plan.png") });
 
         // 同一真实运行应可按本地化词和平台原值定位，切换语言时保持当前选择，关闭报告后再检查真实取消与归档。
+        await page.getByRole("tab", { name: "Plan list", exact: true }).click();
         await triggerStatus.getByRole("link", { name: "Run report", exact: true }).click();
         const search = page.getByRole("searchbox", { name: "Search run history", exact: true });
         const history = page.getByRole("table", { name: "Run history", exact: true });
@@ -254,6 +265,8 @@ test("plan lifecycle, scoped tokens and report history through actual GUI", asyn
         await chooseWorkspace(page, (await other.json()).data.id);
         await expect(page.getByRole("rowheader", { name: "Concurrent update", exact: true })).toHaveCount(0);
         await expect(oneTime).toHaveCount(0);
+        await expect(page.getByRole("textbox", { name: "Plan name", exact: true })).toHaveCount(0);
+        await page.getByRole("button", { name: "Create plan", exact: true }).click();
         await expect(page.getByRole("textbox", { name: "Plan name", exact: true })).toHaveValue("");
     } finally {
         await compiler.close();

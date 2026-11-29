@@ -23,10 +23,14 @@ export function SignIn() {
             <form
                 onSubmit={(e) => {
                     const v = values(e);
-                    void a.submit(async () => {
-                        await api.login({ email: v.email, password: v.password });
-                        await auth.refresh();
-                    });
+                    const submitter = (e.nativeEvent as SubmitEvent).submitter;
+                    void a.submit(
+                        async () => {
+                            await api.login({ email: v.email, password: v.password });
+                            await auth.refresh();
+                        },
+                        { waitingFrom: submitter, dismissible: false },
+                    );
                 }}
             >
                 <Field name="email" label={tx("Email")} type="email" hint={tx("Account email guidance")} />
@@ -54,16 +58,20 @@ export function Setup() {
             <form
                 onSubmit={(e) => {
                     const v = values(e);
-                    void a.submit(async () => {
-                        await api.initialize({
-                            installationSecret: v.installationSecret,
-                            email: v.email,
-                            displayName: v.displayName,
-                            password: v.password,
-                        });
-                        auth.setupComplete();
-                        nav("/login");
-                    });
+                    const submitter = (e.nativeEvent as SubmitEvent).submitter;
+                    void a.submit(
+                        async () => {
+                            await api.initialize({
+                                installationSecret: v.installationSecret,
+                                email: v.email,
+                                displayName: v.displayName,
+                                password: v.password,
+                            });
+                            auth.setupComplete();
+                            nav("/login");
+                        },
+                        { waitingFrom: submitter, dismissible: false },
+                    );
                 }}
             >
                 <Field
@@ -116,7 +124,7 @@ export function ResetRequest() {
                             await api.resetRequest(v.email);
                             complete("If this account is eligible, your administrator can provide reset instructions.");
                         },
-                        { waitingFrom: submitter },
+                        { waitingFrom: submitter, dismissible: false },
                     );
                 }}
             >
@@ -149,15 +157,19 @@ export function ResetConfirm() {
                 <form
                     onSubmit={(e) => {
                         const v = values(e);
-                        void a.submit(async (complete) => {
-                            await api.resetConfirm({ token, newPassword: v.newPassword });
-                            const accepted = complete(
-                                "Password updated. Your previous sessions have been revoked. Sign in with your new p" +
-                                    "assword.",
-                            );
-                            if (accepted) setDone(true);
-                            await auth.refresh();
-                        });
+                        const submitter = (e.nativeEvent as SubmitEvent).submitter;
+                        void a.submit(
+                            async (complete) => {
+                                await api.resetConfirm({ token, newPassword: v.newPassword });
+                                const accepted = complete(
+                                    "Password updated. Your previous sessions have been revoked. " +
+                                        "Sign in with your new password.",
+                                );
+                                if (accepted) setDone(true);
+                                await auth.refresh();
+                            },
+                            { waitingFrom: submitter, dismissible: false },
+                        );
                     }}
                 >
                     <Field

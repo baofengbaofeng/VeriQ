@@ -203,4 +203,10 @@ export const commonMessages: Record<string, readonly [string, string]> = {
     "Report has expired.": ["报告已到期。", "Report has expired."],
     "Bundle has expired.": ["离线包已到期。", "Bundle has expired."],
     "AI generation has expired.": ["AI 生成记录已到期。", "AI generation has expired."],
+    "Fixture details": ["夹具详情", "Fixture details"],
+    "Assertion details": ["断言详情", "Assertion details"],
+    "Execution environment details": ["执行环境详情", "Execution environment details"],
+    "Flow details": ["公共流程详情", "Flow details"],
+    "Case details": ["用例详情", "Case details"],
+    "Suite details": ["套件详情", "Suite details"],
 };

@@ -604,6 +604,11 @@ function AttemptDetails({
             void adapter.nativeArtifact(attemptId, artifact.id, "save", active).catch(evidenceFailed);
             return;
         }
+        const trigger = document.activeElement;
+        if (!(trigger instanceof HTMLElement)) return;
+        const result = feedback.showPending(tx("Working…"), { trigger, onClose: () => {}, dismissible: false });
+        const dismiss = () => result.dismiss();
+        active.addEventListener("abort", dismiss, { once: true });
         void adapter
             .download(attemptId, artifact.id, active)
             .then((blob) => {
@@ -617,9 +622,13 @@ function AttemptDetails({
                     : `evidence-${artifact.id}.${artifact.kind === "SCREENSHOT" ? "png" : "bin"}`;
                 link.click();
                 setTimeout(() => URL.revokeObjectURL(url), 1000);
-                feedback.showSuccess(t("downloadStarted"));
+                result.complete("success", t("downloadStarted"));
             })
-            .catch(evidenceFailed);
+            .catch((failure: unknown) => {
+                if (!active.aborted)
+                    result.complete("failure", failure instanceof Error ? failure.message : t("evidenceFailed"));
+            })
+            .finally(() => active.removeEventListener("abort", dismiss));
     };
     const previewScreenshot = (artifact: ReportArtifact) => {
         if (adapter.nativeArtifact) {
@@ -627,6 +636,11 @@ function AttemptDetails({
             return;
         }
         // 浏览器先确认本次读取的内容可解码，再显示预览和成功回执；切换运行时只回收本次创建的临时对象地址。
+        const trigger = document.activeElement;
+        if (!(trigger instanceof HTMLElement)) return;
+        const result = feedback.showPending(tx("Working…"), { trigger, onClose: () => {}, dismissible: false });
+        const dismiss = () => result.dismiss();
+        active.addEventListener("abort", dismiss, { once: true });
         void adapter
             .download(attemptId, artifact.id, active)
             .then(async (blob) => {
@@ -644,9 +658,13 @@ function AttemptDetails({
                 if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
                 previewUrl.current = url;
                 setPreview(url);
-                feedback.showSuccess(t("previewReady"));
+                result.complete("success", t("previewReady"));
             })
-            .catch(evidenceFailed);
+            .catch((failure: unknown) => {
+                if (!active.aborted)
+                    result.complete("failure", failure instanceof Error ? failure.message : t("evidenceFailed"));
+            })
+            .finally(() => active.removeEventListener("abort", dismiss));
     };
     return (
         <section aria-label={tx("Attempt details")}>

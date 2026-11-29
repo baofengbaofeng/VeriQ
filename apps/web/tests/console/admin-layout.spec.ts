@@ -632,7 +632,8 @@ const focusColors = [
  */
 test("Web dropdowns preserve trigger fill and support keyboard focus and forced colors", async ({ page }) => {
     await editorScope(page, `focus-${randomUUID()}`, "/resources/fixtures");
-    const filter = page.getByRole("combobox", { name: "Filter status", exact: true });
+    await createResource(page, "FIXTURE", "focus_fixture");
+    const filter = page.getByRole("combobox", { name: "Cleanup method", exact: true });
     const theme = page.getByRole("banner").getByRole("button", { name: "Dark mode" });
     const profile = page.getByRole("button", { name: "Browser Administrator", exact: true });
     const settings = page.getByRole("menuitem", { name: "Account settings" });
@@ -898,16 +899,16 @@ test("TailAdmin profile dimensions and theme persist through real navigation", a
     await expect(theme).toHaveAttribute("aria-pressed", "false");
     const profile = banner.getByRole("button", { name: "Browser Administrator", exact: true });
     await expect(profile.locator(".vq-avatar")).toHaveCSS("width", "32px");
-    await page.getByRole("button", { name: "New fixture", exact: true }).click();
-    await page.getByLabel("Name", { exact: true }).fill("Unsubmitted resource");
+    await createResource(page, "FIXTURE", "theme_fixture");
+    await page.getByRole("textbox", { name: "Prepare path", exact: true }).fill("/unsubmitted-resource");
     await theme.click();
     await expect(theme).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
     await expect(workspacePicker(page)).toHaveCSS("border-color", "rgb(52, 64, 84)");
-    const resourceName = page.getByLabel("Name", { exact: true });
-    await expect(resourceName).toHaveValue("Unsubmitted resource");
+    const resourceName = page.getByRole("textbox", { name: "Prepare path", exact: true });
+    await expect(resourceName).toHaveValue("/unsubmitted-resource");
     await expect(resourceName).toHaveCSS("background-color", "rgb(16, 24, 40)");
-    await expect(page.getByRole("button", { name: "Create resource", exact: true })).toHaveCSS(
+    await expect(page.getByRole("button", { name: "Save draft", exact: true })).toHaveCSS(
         "background-color",
         "rgb(70, 95, 255)",
     );

@@ -15,14 +15,14 @@ type OperationFeedback = {
     showPending: (message: ReactNode, options: PendingOptions) => PendingOperation;
 };
 type TerminalVariant = "success" | "failure";
-type PendingOptions = { trigger: HTMLElement; onClose: () => void };
+type PendingOptions = { trigger: HTMLElement; onClose: () => void; dismissible?: boolean };
 type OperationRetry = { message: ReactNode; onRetry: () => void };
 /**
  * 句柄只更新仍在队列里的操作；重试读取复用该条目，保留原来触发按钮的焦点和同一个模态窗口。
  */
 export type PendingOperation = {
     update: (message: ReactNode) => void;
-    complete: (variant: TerminalVariant, message: ReactNode, retry?: OperationRetry) => void;
+    complete: (variant: TerminalVariant, message: ReactNode, retry?: OperationRetry, onDismiss?: () => void) => void;
     dismiss: () => void;
     withdraw: () => void;
 };
@@ -52,6 +52,7 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
     useAppLocale();
     const [results, setResults] = useState<OperationResult[]>([]);
     const acknowledge = useRef<HTMLButtonElement>(null);
+    const dialogContent = useRef<HTMLDivElement>(null);
     const returnFocus = useRef<HTMLElement | null>(null);
     const afterDismiss = useRef<(() => void)[]>([]);
     const feedback = useMemo<OperationFeedback>(() => {
@@ -76,9 +77,11 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
                         setResults((queue) =>
                             queue.map((entry) => (ownsPending(entry) ? { ...entry, message } : entry)),
                         ),
-                    complete: (variant, message, retry) =>
+                    complete: (variant, message, retry, onDismiss) =>
                         setResults((queue) =>
-                            queue.map((entry) => (ownsPending(entry) ? { ...entry, variant, message, retry } : entry)),
+                            queue.map((entry) =>
+                                ownsPending(entry) ? { ...entry, variant, message, retry, onDismiss } : entry,
+                            ),
                         ),
                     dismiss: () =>
                         setResults((queue) =>
@@ -100,7 +103,7 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
             <Dialog.Root
                 open={!!current}
                 onOpenChange={(open) => {
-                    if (open || !current) return;
+                    if (open || !current || (waiting && current.pending?.dismissible === false)) return;
                     if (current.onDismiss) afterDismiss.current.push(current.onDismiss);
                     if (waiting) current.pending?.onClose();
                     setResults((queue) => queue.filter((entry) => entry.id !== current.id));
@@ -111,13 +114,19 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
                         <Dialog.Overlay className="vq-operation-overlay" />
                         <Dialog.Content
                             className="vq-operation-result"
+                            ref={dialogContent}
+                            tabIndex={-1}
                             data-result={current.variant}
+                            onEscapeKeyDown={(event) => {
+                                if (waiting && current.pending?.dismissible === false) event.preventDefault();
+                            }}
                             onPointerDownOutside={(event) => event.preventDefault()}
                             onOpenAutoFocus={(event) => {
                                 event.preventDefault();
                                 const previous = current.pending?.trigger ?? document.activeElement;
                                 returnFocus.current = previous instanceof HTMLElement ? previous : null;
-                                acknowledge.current?.focus();
+                                if (waiting && current.pending?.dismissible === false) dialogContent.current?.focus();
+                                else acknowledge.current?.focus();
                             }}
                             onCloseAutoFocus={(event) => {
                                 event.preventDefault();
@@ -210,7 +219,12 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
                                         {tx("Retry")}
                                     </button>
                                 )}
-                                <Dialog.Close type="button" ref={acknowledge} className="vq-operation-acknowledge">
+                                <Dialog.Close
+                                    type="button"
+                                    ref={acknowledge}
+                                    className="vq-operation-acknowledge"
+                                    disabled={waiting && current.pending?.dismissible === false}
+                                >
                                     {tx(waiting ? "Close" : "OK")}
                                 </Dialog.Close>
                             </div>

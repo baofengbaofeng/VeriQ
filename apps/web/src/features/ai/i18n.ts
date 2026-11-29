@@ -7,6 +7,19 @@ import i18next, { type i18n } from "i18next";
 import { initReactI18next } from "react-i18next";
 import { initialLanguage } from "../../locales/preference";
 const en = {
+    contextReady: "Context preview is ready for review.",
+    reviewSaved: "Generation review saved.",
+    CASE_DRAFT: "Case draft",
+    BOUNDARY_SUGGESTION: "Boundary suggestions",
+    FAILURE_ANALYSIS: "Failure analysis",
+    CONNECTION_TEST: "Connection test",
+    RUNNING: "Running",
+    SUCCEEDED: "Completed",
+    FAILED: "Failed",
+    REVIEWED: "Reviewed",
+    REJECTED: "Rejected",
+    CANCELLED: "Cancelled",
+
     title: "AI assistance",
     empty: "No providers configured. Add your own provider to generate drafts.",
     independent:
@@ -127,6 +140,19 @@ const en = {
     next: "Next",
 };
 const zh: typeof en = {
+    contextReady: "上下文预览已就绪，请审核。",
+    reviewSaved: "生成结果审核已保存。",
+    CASE_DRAFT: "用例草稿",
+    BOUNDARY_SUGGESTION: "边界建议",
+    FAILURE_ANALYSIS: "失败分析",
+    CONNECTION_TEST: "连接测试",
+    RUNNING: "进行中",
+    SUCCEEDED: "已完成",
+    FAILED: "失败",
+    REVIEWED: "已审核",
+    REJECTED: "已拒绝",
+    CANCELLED: "已取消",
+
     title: "AI 辅助",
     empty: "尚未配置 Provider。请添加您自己的 Provider 生成草稿。",
     independent: "确定性执行不需要模型。关闭 Provider 或预算耗尽不会阻止 Run。",

@@ -597,6 +597,10 @@ async function newAgentSession(page: Page, title: string) {
     const dialog = page.getByRole("dialog", { name: "Rename conversation", exact: true });
     await dialog.getByLabel("Conversation title").fill(title);
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await page
+        .getByRole("dialog", { name: "Operation succeeded", exact: true })
+        .getByRole("button", { name: "OK", exact: true })
+        .click();
     await expect(dialog).not.toBeVisible();
     await expectSelectedSession(page, title);
     return ((await created.json()).data as S["AgentSessionDTO"]).id;

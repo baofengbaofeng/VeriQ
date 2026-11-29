@@ -1,3 +1,4 @@
+import { desktopEnumLabel } from "../desktop-enums";
 import { RecordingVersionScope } from "./RecordingVersionScope";
 import { RecordingChoiceContext, useChoiceSource, useSourcePage, SourceControls } from "./source-choices";
 import { ChoiceControls, useWorkingChoices } from "./working-choices";
@@ -114,6 +115,7 @@ export function RecordingWorkspace(props: Props) {
 function RecordingEditor({ workspaceId, owner, language, openReport, resourceTools }: Props) {
     const bridge = window.veriq;
     const { showPending } = useOperationFeedback();
+    const pendingWrite = useRef<ReturnType<typeof showPending>>();
     const services = useMemo(() => createRecordingServices(workspaceId), [workspaceId]);
     const [draft, setDraft] = useState(newRecordingDraft);
     const draftRef = useRef(draft);
@@ -344,6 +346,7 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
         });
         return () => {
             controller.abort();
+            pendingWrite.current?.withdraw();
             unsubscribe();
             const id = sessionRef.current;
             sessionRef.current = "";
@@ -434,18 +437,39 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
         };
     }, [services, validationJobId]);
 
-    async function action(work: (signal: AbortSignal) => Promise<void>) {
+    /**
+     * 显式保存与发布的进度归当前结果弹窗所有，录制浏览器的即时操作仍使用原状态区，后台布局不随编译过程改变。
+     */
+    function publishStatus(message: string) {
+        if (pendingWrite.current) pendingWrite.current.update(message);
+        else setStatus(message);
+    }
+
+    async function action(work: (signal: AbortSignal) => Promise<void>, result?: string) {
         const signal = lifetime.current?.signal;
         if (!signal || signal.aborted || actionLock.current) return;
         actionLock.current = true;
         setBusy(true);
         setError("");
+        const pending = result
+            ? showPending(language === "zh" ? "正在处理…" : "Working…", {
+                  trigger: document.activeElement instanceof HTMLElement ? document.activeElement : document.body,
+                  onClose: () => {},
+                  dismissible: false,
+              })
+            : undefined;
+        pendingWrite.current = pending;
         try {
             await work(signal);
+            if (!signal.aborted && result) pending?.complete("success", result);
         } catch (failure) {
-            if (!signal.aborted) setError(desktopErrorMessage(failure, language));
+            if (!signal.aborted) {
+                if (pending) pending.complete("failure", desktopErrorMessage(failure, language));
+                else setError(desktopErrorMessage(failure, language));
+            }
         } finally {
             actionLock.current = false;
+            if (pendingWrite.current === pending) pendingWrite.current = undefined;
             if (!signal.aborted) setBusy(false);
         }
     }
@@ -485,7 +509,7 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
         const content = build.content;
         const current = draftRef.current;
         let existing = current.existing;
-        setStatus("正在保存草稿 / Saving draft");
+        publishStatus("正在保存草稿 / Saving draft");
         const remember = (saved: S["DraftDTO"]) => {
             change((previous) => {
                 const { pendingCaseCreate: _initial, ...rest } = previous;
@@ -522,7 +546,7 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
             signal,
         );
         remember(saved);
-        setStatus(`草稿已保存 / Draft saved · r${saved.revision}`);
+        publishStatus(`草稿已保存 / Draft saved · r${saved.revision}`);
         return saved;
     }
 
@@ -536,7 +560,7 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
         const recover = previous?.baseVersionId === baseVersionId ? previous : undefined;
         const clientDraftId = recover?.clientDraftId ?? current.catalogClientId ?? crypto.randomUUID();
         change((item) => ({ ...item, catalogClientId: clientDraftId }));
-        setStatus("正在保存元素目录草稿 / Saving element catalog draft");
+        publishStatus("正在保存元素目录草稿 / Saving element catalog draft");
         const saved = await services.saveDraft(
             {
                 clientDraftId,
@@ -551,7 +575,7 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
             signal,
         );
         change((item) => ({ ...item, catalogDraft: { ...refOf(saved), baseVersionId, clientDraftId } }));
-        setStatus(`元素目录草稿已保存 / Catalog draft saved · r${saved.revision}`);
+        publishStatus(`元素目录草稿已保存 / Catalog draft saved · r${saved.revision}`);
         return saved;
     }
 
@@ -613,14 +637,14 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
         const current = draftRef.current;
         const saved = await saveCatalogDraft(signal);
         if (!saved) return;
-        setStatus("正在发布元素目录 / Publishing element catalog");
+        publishStatus("正在发布元素目录 / Publishing element catalog");
         const published = await services.publishDraft(saved.resourceId, saved.revision, signal);
         await refreshVersions(signal);
         change((item) => {
             const { catalogDraft: _published, catalogClientId: _id, ...rest } = item;
             return { ...rest, catalogVersionId: published.id, proposals: [] };
         });
-        setStatus(`元素目录已发布 / Element catalog published · v${published.versionNo}`);
+        publishStatus(`元素目录已发布 / Element catalog published · v${published.versionNo}`);
     }
 
     async function startTrial(signal: AbortSignal) {
@@ -634,7 +658,7 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
         const pending = current.pendingTrial;
         let jobId = pending?.revision === saved.revision && pending.selection === selection ? pending.jobId : "";
         let key = jobId ? (pending?.key ?? "") : "";
-        setStatus("等待编译 / Waiting for compilation");
+        publishStatus("等待编译 / Waiting for compilation");
         if (!jobId || !key) {
             const job = await services.validateDraft(saved.resourceId, saved.revision, signal);
             jobId = job.id;
@@ -658,7 +682,7 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
             const { pendingTrial: _finished, ...rest } = item;
             return { ...rest, run: { runId: result.id, revision: saved.revision, validationJobId: jobId } };
         });
-        setStatus("试跑已提交 / Trial submitted");
+        publishStatus("试跑已提交 / Trial submitted");
     }
 
     async function publishSuite(signal: AbortSignal) {
@@ -666,7 +690,7 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
         const previous = draftRef.current.casePublication;
         let caseVersionId = previous?.revision === saved.revision ? previous.id : "";
         if (!caseVersionId) {
-            setStatus("正在发布用例 / Publishing case");
+            publishStatus("正在发布用例 / Publishing case");
             const published = await services.publishDraft(saved.resourceId, saved.revision, signal);
             caseVersionId = published.id;
             change((item) => ({
@@ -680,14 +704,14 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
         }
         const oldSuite = draftRef.current.suitePublication;
         if (oldSuite?.caseVersionId === caseVersionId) {
-            setStatus("套件版本已发布 / Suite version already published");
+            publishStatus("套件版本已发布 / Suite version already published");
             return;
         }
         const current = draftRef.current;
         const existing = current.suiteDraft;
         const clientDraftId = current.suiteClientId ?? crypto.randomUUID();
         change((item) => ({ ...item, suiteClientId: clientDraftId }));
-        setStatus("正在发布套件 / Publishing suite");
+        publishStatus("正在发布套件 / Publishing suite");
         const savedSuite = await services.saveDraft(
             {
                 clientDraftId,
@@ -701,7 +725,7 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
         change((item) => ({ ...item, suiteDraft: { ...refOf(savedSuite), caseVersionId } }));
         const published = await services.publishDraft(savedSuite.resourceId, savedSuite.revision, signal);
         change((item) => ({ ...item, suitePublication: { id: published.id, caseVersionId } }));
-        setStatus(`套件已发布 / Suite published · v${published.versionNo}`);
+        publishStatus(`套件已发布 / Suite published · v${published.versionNo}`);
     }
 
     async function launchPlan(signal: AbortSignal) {
@@ -714,7 +738,7 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
         const selection = JSON.stringify([suite.id, configuration, overlapPolicy, maxCaseRetries, variables]);
         let plan = current.plan;
         if (plan?.selection !== selection) {
-            setStatus("正在创建计划 / Creating execution plan");
+            publishStatus("正在创建计划 / Creating execution plan");
             const created = await services.createPlan(
                 {
                     name: `${current.title} plan`,
@@ -738,7 +762,7 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
         const result = await services.launchPlan(plan.id, {}, plan.launchKey, signal);
         const launched = { ...plan, launchKey: crypto.randomUUID(), lastRunId: result.runId };
         change((item) => ({ ...item, plan: launched }));
-        setStatus(`计划已启动 / Plan launched · ${plan.name}`);
+        publishStatus(`计划已启动 / Plan launched · ${plan.name}`);
         openReport(result.runId);
     }
 
@@ -786,6 +810,7 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
             adapter={services.resources}
             workspaceId={workspaceId}
             kind={kind}
+            required={kind === "ENVIRONMENT" || kind === "ELEMENT_CATALOG"}
             value={value}
             label={label}
             onChange={changeValue}
@@ -869,7 +894,7 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                                         draftRef.current = restored;
                                         setDraft(restored);
                                         setDraftSaved(true);
-                                        setStatus("已恢复本机草稿 / Local draft restored");
+                                        publishStatus("已恢复本机草稿 / Local draft restored");
                                     }
                                 });
                             }}
@@ -916,7 +941,7 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                             void action(async () => {
                                 await closeBrowser();
                                 change(newRecordingDraft);
-                                setStatus("");
+                                publishStatus("");
                             })
                         }
                     >
@@ -929,7 +954,7 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                             void action(async () => {
                                 await closeBrowser();
                                 change(copyRecordingDraft);
-                                setStatus("已保留原草稿 / Original draft retained");
+                                publishStatus("已保留原草稿 / Original draft retained");
                             })
                         }
                     >
@@ -942,8 +967,12 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                 <fieldset disabled={busy}>
                     <legend>用例设置 / Case settings</legend>
                     <label>
+                        <span className="field-required" aria-hidden="true">
+                            *
+                        </span>
                         用例标题 / Case title
                         <input
+                            required
                             data-testid="recording-title"
                             maxLength={160}
                             value={draft.title}
@@ -951,8 +980,12 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                         />
                     </label>
                     <label>
+                        <span className="field-required" aria-hidden="true">
+                            *
+                        </span>
                         用例类型 / Case kind
                         <select
+                            required
                             value={draft.kind}
                             onChange={(event) =>
                                 change((item) => ({
@@ -961,8 +994,8 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                                 }))
                             }
                         >
-                            <option value="READ">READ</option>
-                            <option value="WRITE">WRITE</option>
+                            <option value="READ">{desktopEnumLabel("READ", language)}</option>
+                            <option value="WRITE">{desktopEnumLabel("WRITE", language)}</option>
                         </select>
                     </label>
                     {versionControl(
@@ -978,8 +1011,12 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                         "recording-environment",
                     )}
                     <label>
+                        <span className="field-required" aria-hidden="true">
+                            *
+                        </span>
                         业务角色 / Business role
                         <select
+                            required
                             data-testid="recording-role"
                             value={draft.roleKey}
                             onChange={(event) => change((item) => ({ ...item, roleKey: event.target.value }))}
@@ -1035,8 +1072,12 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                     </label>
                     {draft.kind === "WRITE" && (
                         <label>
+                            <span className="field-required" aria-hidden="true">
+                                *
+                            </span>
                             持久化检查点 / Persistence checkpoint
                             <select
+                                required
                                 value={draft.persistenceCheckpointStepId ?? ""}
                                 onChange={(event) =>
                                     change((item) => ({ ...item, persistenceCheckpointStepId: event.target.value }))
@@ -1242,11 +1283,12 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                     <button
                         type="button"
                         data-testid="recording-catalog-save"
+                        className="vq-btn vq-btn-primary"
                         disabled={!draft.proposals.length}
                         onClick={() =>
                             void action(async (signal) => {
                                 await saveCatalogDraft(signal);
-                            })
+                            }, "元素目录草稿已保存 / Element catalog draft saved")
                         }
                     >
                         保存目录草稿 / Save catalog draft
@@ -1254,8 +1296,9 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                     <button
                         type="button"
                         data-testid="recording-catalog-publish"
+                        className="vq-btn vq-btn-primary"
                         disabled={!draft.proposals.length}
-                        onClick={() => void action(publishCatalog)}
+                        onClick={() => void action(publishCatalog, "元素目录已发布 / Element catalog published")}
                     >
                         发布新目录版本 / Publish new catalog version
                     </button>
@@ -1387,8 +1430,12 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                 <fieldset disabled={busy}>
                     <legend>执行配置 / Execution settings</legend>
                     <label>
+                        <span className="field-required" aria-hidden="true">
+                            *
+                        </span>
                         浏览器 / Browser
                         <select
+                            required
                             value={draft.browser ?? defaultBrowser}
                             onChange={(event) => {
                                 const value = event.target.value;
@@ -1402,8 +1449,12 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                         </select>
                     </label>
                     <label>
+                        <span className="field-required" aria-hidden="true">
+                            *
+                        </span>
                         Runtime
                         <select
+                            required
                             data-testid="recording-runtime"
                             value={draft.runtimeId ?? ""}
                             onChange={(event) =>
@@ -1416,7 +1467,7 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                             <option value="">选择 Runtime / Choose Runtime</option>
                             {runtimes.map(({ id, name, status }) => (
                                 <option key={id} value={id}>
-                                    {name} · {status}
+                                    {name} · {desktopEnumLabel(status, language)}
                                 </option>
                             ))}
                             {draft.runtimeId && !runtimes.some(({ id }) => id === draft.runtimeId) && (
@@ -1428,8 +1479,12 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                     </label>
                     <CollectionControls label="Runtime" view={runtimePage.view} busy={runtimePage.isFetching} />
                     <label>
+                        <span className="field-required" aria-hidden="true">
+                            *
+                        </span>
                         计划并发策略 / Plan overlap policy
                         <select
+                            required
                             value={draft.overlapPolicy ?? "QUEUE"}
                             onChange={(event) => {
                                 const policy = event.target.value;
@@ -1437,14 +1492,18 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                                     change((item) => ({ ...item, overlapPolicy: policy }));
                             }}
                         >
-                            <option value="QUEUE">QUEUE</option>
-                            <option value="SKIP">SKIP</option>
-                            <option value="REJECT">REJECT</option>
+                            <option value="QUEUE">{desktopEnumLabel("QUEUE", language)}</option>
+                            <option value="SKIP">{desktopEnumLabel("SKIP", language)}</option>
+                            <option value="REJECT">{desktopEnumLabel("REJECT", language)}</option>
                         </select>
                     </label>
                     <label>
+                        <span className="field-required" aria-hidden="true">
+                            *
+                        </span>
                         计划重试次数 / Plan case retries
                         <input
+                            required
                             type="number"
                             min={0}
                             max={1}
@@ -1468,11 +1527,12 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                         <button
                             type="button"
                             data-testid="recording-save"
+                            className="vq-btn vq-btn-primary"
                             disabled={!build.content}
                             onClick={() =>
                                 void action(async (signal) => {
                                     await saveCase(signal);
-                                })
+                                }, "云端草稿已保存 / Cloud draft saved")
                             }
                         >
                             保存云端草稿 / Save cloud draft
@@ -1480,6 +1540,7 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                         <button
                             type="button"
                             data-testid="recording-trial"
+                            className="vq-btn vq-btn-primary"
                             disabled={!build.content || !readyForRun}
                             onClick={() => void action(startTrial)}
                         >
@@ -1488,14 +1549,16 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
                         <button
                             type="button"
                             data-testid="recording-publish"
+                            className="vq-btn vq-btn-primary"
                             disabled={!build.content}
-                            onClick={() => void action(publishSuite)}
+                            onClick={() => void action(publishSuite, "用例及套件已发布 / Case and suite published")}
                         >
                             发布用例及套件 / Publish case and suite
                         </button>
                         <button
                             type="button"
                             data-testid="recording-launch"
+                            className="vq-btn vq-btn-primary"
                             disabled={!readyForRun || !publicationCurrent}
                             onClick={() => void action(launchPlan)}
                         >

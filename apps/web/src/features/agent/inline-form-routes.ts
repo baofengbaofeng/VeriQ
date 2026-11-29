@@ -1,6 +1,7 @@
 /**
  * 内嵌页只接受当前能力的产品路径与明确支持的查询参数，忽略浏览器全局历史。数据集返回列表时补回固定工作区。
  */
+import { resourcePageAt } from "../resources/resource-routes";
 import { datasetListPath } from "../resources/dataset-routes";
 import { formDestination, type WorkspaceFormReference } from "./workspace-forms";
 
@@ -29,7 +30,12 @@ export function inlineFormPath(scope: RouteScope, href: string): string | undefi
         scope.capability === "HTTP_DATASET" &&
         target.pathname.startsWith(`${datasetListPath}/`) &&
         uuid.test(target.pathname.slice(datasetListPath.length + 1));
-    if (target.origin !== base || (target.pathname !== entry.pathname && !dataset)) return;
+    const resource = resourcePageAt(target.pathname);
+    const scopedResource =
+        resource?.path === entry.pathname &&
+        ["ENVIRONMENT", "FIXTURE"].includes(scope.capability) &&
+        uuid.test(target.pathname.slice(entry.pathname.length + 1));
+    if (target.origin !== base || (target.pathname !== entry.pathname && !dataset && !scopedResource)) return;
     const query = target.searchParams;
     const extra =
         scope.capability === "NOTIFICATION_INBOX"

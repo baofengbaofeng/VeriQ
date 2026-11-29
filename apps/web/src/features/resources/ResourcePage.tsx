@@ -55,8 +55,8 @@ import {
 } from "./adapters";
 import { formJson } from "./dataset-import";
 import { ImportRows } from "./DatasetImportRows";
-import { catalogDetailHref } from "./catalog-routes";
-import { datasetDetailHref, restoreDatasetListPosition, type DatasetListPosition } from "./dataset-routes";
+import { resourceDetailHref, resourcePages } from "./resource-routes";
+import { restoreDatasetListPosition, type DatasetListPosition } from "./dataset-routes";
 import {
     ResourceForms,
     datasetCreationFormats,
@@ -167,19 +167,37 @@ const datasetIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export function CatalogDetailPage() {
     return <DatasetDetailPage catalog />;
 }
-export function DatasetDetailPage({ catalog = false }: { catalog?: boolean }) {
+export function ResourceDetailPage({ kind }: { kind: ResourceKind }) {
+    return <DatasetDetailPage resourceKind={kind} />;
+}
+export function DatasetDetailPage({
+    catalog = false,
+    resourceKind,
+}: {
+    catalog?: boolean;
+    resourceKind?: ResourceKind;
+}) {
     useAppLocale();
     const { user } = useContext(Auth);
-    const { datasetId: routeDatasetId = "", catalogId = "" } = useParams();
-    const datasetId = catalog ? catalogId : routeDatasetId;
-    const detailTitle = catalog ? "Element catalog details" : "Dataset details";
+    const { datasetId: routeDatasetId = "", catalogId = "", resourceId = "" } = useParams();
+    const kind = resourceKind ?? (catalog ? "ELEMENT_CATALOG" : "DATASET");
+    const datasetId = resourceKind ? resourceId : catalog ? catalogId : routeDatasetId;
+    const detailTitle = resourcePages[kind].detail;
     const { workspace, requested } = useWorkspaceDirectory();
     const { signal } = useWorkspace();
     if (!user) return <Navigate to="/login" />;
     if (!datasetIdPattern.test(datasetId))
         return (
             <Panel title={detailTitle}>
-                <p role="alert">{tx(catalog ? "Element catalog not found." : "Dataset not found.")}</p>
+                <p role="alert">
+                    {tx(
+                        resourceKind
+                            ? "Resource not found."
+                            : catalog
+                              ? "Element catalog not found."
+                              : "Dataset not found.",
+                    )}
+                </p>
             </Panel>
         );
     if (!workspace || workspace.id !== requested)
@@ -194,7 +212,7 @@ export function DatasetDetailPage({ catalog = false }: { catalog?: boolean }) {
                 <DatasetDetail
                     key={`${workspace.id}:${datasetId}`}
                     workspace={workspace}
-                    kind={catalog ? "ELEMENT_CATALOG" : "DATASET"}
+                    kind={kind}
                     id={datasetId.toLowerCase()}
                     signal={lifetime}
                 />
@@ -222,7 +240,12 @@ function DatasetDetail({
     const client = useQueryClient();
     const adapter = useMemo(() => new CloudResourceAdapter(workspace.id), [workspace.id]);
     const queryKey = ["workspace", workspace.id, "resource", id, kind];
-    const notFound = kind === "ELEMENT_CATALOG" ? "Element catalog not found." : "Dataset not found.";
+    const notFound =
+        kind === "ELEMENT_CATALOG"
+            ? "Element catalog not found."
+            : kind === "DATASET"
+              ? "Dataset not found."
+              : "Resource not found.";
     const matchesDetail = (resource: Resource) =>
         resource.kind === kind && resource.id === id && resource.workspaceId === workspace.id;
     const header = useQuery({
@@ -247,9 +270,7 @@ function DatasetDetail({
             <div className="vq-resources" data-console>
                 <div className="vq-page-heading">
                     <h1 ref={heading} tabIndex={-1}>
-                        {resource && !denied
-                            ? resource.name
-                            : tx(kind === "ELEMENT_CATALOG" ? "Element catalog details" : "Dataset details")}
+                        {resource && !denied ? resource.name : tx(resourcePages[kind].detail)}
                     </h1>
                 </div>
                 {!resource || denied ? (
@@ -288,7 +309,7 @@ function CloudWorkspace({
         { signal } = useWorkspace(),
         navigate = useNavigate(),
         { state } = useLocation();
-    const datasets = fixedKind === "DATASET" || fixedKind === "ELEMENT_CATALOG";
+    const datasets = !!fixedKind;
     return (
         <ResourceWorkspaceView
             workspace={workspace}
@@ -301,15 +322,9 @@ function CloudWorkspace({
             openDataset={
                 datasets
                     ? (id, position) =>
-                          void navigate(
-                              (fixedKind === "ELEMENT_CATALOG" ? catalogDetailHref : datasetDetailHref)(
-                                  workspace.id,
-                                  id,
-                              ),
-                              {
-                                  state: position,
-                              },
-                          )
+                          void navigate(resourceDetailHref(fixedKind!, workspace.id, id), {
+                              state: position,
+                          })
                     : undefined
             }
         />
@@ -367,7 +382,7 @@ function ResourceWorkspaceContent({
     const [creating, setCreating] = useState(false);
     const catalog = webConsole && fixedKind === "ELEMENT_CATALOG";
     const datasetToolbar = webConsole && fixedKind === "DATASET";
-    const modernToolbar = datasetToolbar || catalog;
+    const modernToolbar = webConsole && !!fixedKind;
     const createInDialog = library && modernToolbar;
     const creatingPage = creating && !createInDialog;
     const heading = useRef<HTMLHeadingElement>(null);
@@ -522,7 +537,7 @@ function ResourceWorkspaceContent({
     const columns = useMemo<ColumnDef<Resource>[]>(() => {
         const firstKey = library ? "name" : "key";
         const secondKey = library ? "key" : "name";
-        const datasetActions = fixedKind === "DATASET" || catalog;
+        const datasetActions = fixedKind === "DATASET" || (webConsole && !!fixedKind);
         const cols: ColumnDef<Resource>[] = [
             {
                 header: t(library ? "columnName" : "columnKey"),
@@ -616,10 +631,7 @@ function ResourceWorkspaceContent({
                         return (
                             <Link
                                 className="vq-dataset-details-link"
-                                to={(catalog ? catalogDetailHref : datasetDetailHref)(
-                                    resource.workspaceId,
-                                    resource.id,
-                                )}
+                                to={resourceDetailHref(resource.kind, resource.workspaceId, resource.id)}
                                 state={listPosition}
                                 aria-label={t("detailsLabel", { name: resource.name, key: resource.key })}
                             >
@@ -643,7 +655,7 @@ function ResourceWorkspaceContent({
                 },
             });
         return cols;
-    }, [catalog, datasetColumns, datasetToolbar, fixedKind, library, listPosition, openDataset, t, webConsole]);
+    }, [datasetColumns, datasetToolbar, fixedKind, library, listPosition, openDataset, t, webConsole]);
     const table = useReactTable({
         data: view.rows,
         columns,
@@ -806,7 +818,7 @@ function ResourceWorkspaceContent({
         <Field
             htmlFor={nameFieldId}
             label={t("columnName")}
-            hint={catalog ? tx("Catalog name hint") : t(createInDialog ? "datasetNameHint" : "nameHint")}
+            hint={catalog ? tx("Catalog name hint") : t(datasetToolbar ? "datasetNameHint" : "nameHint")}
             required
         >
             <input
@@ -824,7 +836,7 @@ function ResourceWorkspaceContent({
         <Field
             htmlFor={keyFieldId}
             label={tx("Key")}
-            hint={catalog ? tx("Catalog key hint") : createInDialog ? t("datasetKeyHint") : undefined}
+            hint={catalog ? tx("Catalog key hint") : datasetToolbar ? t("datasetKeyHint") : undefined}
             longHint={createInDialog ? undefined : tx("Resource key format")}
             required
         >
@@ -865,7 +877,7 @@ function ResourceWorkspaceContent({
     function announceDraft(resource: Resource, kind: ResourceKind, opener: RefObject<HTMLElement>, message: string) {
         showSuccess(message, () => {
             if (resource.workspaceId !== workspace.id || !canWrite(kind)) return;
-            if ((kind === "DATASET" || kind === "ELEMENT_CATALOG") && openDataset) {
+            if (openDataset) {
                 openDataset(resource.id, listPosition);
                 return;
             }
@@ -900,12 +912,14 @@ function ResourceWorkspaceContent({
                     showFailure(tx("Catalog name validation"));
                     return;
                 }
-                const pending = catalog
-                    ? showPending(tx("Creating element catalog…"), {
-                          trigger: (e.nativeEvent as SubmitEvent).submitter as HTMLElement,
-                          onClose() {},
-                      })
-                    : undefined;
+                const pending =
+                    webConsole && !datasetToolbar
+                        ? showPending(tx(catalog ? "Creating element catalog…" : "Creating resource…"), {
+                              trigger: (e.nativeEvent as SubmitEvent).submitter as HTMLElement,
+                              dismissible: false,
+                              onClose() {},
+                          })
+                        : undefined;
                 createRequest.current = true;
                 setBusy(true);
                 void adapter
@@ -921,13 +935,23 @@ function ResourceWorkspaceContent({
                     .then((resource) => {
                         signal.throwIfAborted();
                         if (pending) {
-                            pending.complete("success", t("created"));
-                            if (resource.workspaceId === workspace.id && canWrite("ELEMENT_CATALOG"))
+                            pending.complete("success", t("created"), undefined, () => {
+                                if (
+                                    resource.workspaceId !== workspace.id ||
+                                    resource.kind !== createKind ||
+                                    !canWrite(createKind)
+                                )
+                                    return;
+                                setCreating(false);
+                                resetCreateFields();
                                 openDataset?.(resource.id, listPosition);
-                        } else if (createInDialog) createdDataset.current = resource;
-                        else announceDraft(resource, createKind, newResource, t("created"));
-                        setCreating(false);
-                        resetCreateFields();
+                            });
+                        } else {
+                            if (createInDialog) createdDataset.current = resource;
+                            else announceDraft(resource, createKind, newResource, t("created"));
+                            setCreating(false);
+                            resetCreateFields();
+                        }
                         void refresh();
                     })
                     .catch((e) => {
@@ -1618,7 +1642,7 @@ function ScopedResourceEditor({
     const dataset = resource.kind === "DATASET";
     const standaloneDatasetSource = dataset && standalone;
     const standaloneCatalog = standalone && resource.kind === "ELEMENT_CATALOG";
-    const standaloneSourceEditor = standaloneDatasetSource || standaloneCatalog;
+    const standaloneSourceEditor = standalone;
     const form = useForm<EditorValues>({
         defaultValues: { content: formJson(initial.content) },
         shouldUnregister: false,
@@ -2186,7 +2210,7 @@ function ScopedResourceEditor({
         publicationRequest.current = controller;
         const needsValidation = showJsonDraftActions && !currentReceipt;
         const feedback =
-            showJsonDraftActions || standaloneCatalog
+            showJsonDraftActions || (standalone && !dataset)
                 ? showPending(t(needsValidation ? "preparingValidation" : "publishing"), {
                       trigger: event.currentTarget,
                       onClose: () => controller.abort(),
@@ -2237,7 +2261,7 @@ function ScopedResourceEditor({
                     disabled={!writable || busy}
                     onClick={(event) => {
                         const feedback =
-                            showJsonDraftActions || standaloneCatalog
+                            showJsonDraftActions || (standalone && !dataset)
                                 ? startFeedback(t("saving"), event.currentTarget)
                                 : undefined;
                         run(async () => {
@@ -2291,7 +2315,7 @@ function ScopedResourceEditor({
             )}
         </>
     );
-    // 数据集与独立元素目录共用页签布局，字段持续挂载以保留未保存内容；仅当前内容页签显示草稿反馈和操作按钮。
+    // 独立资源详情共用页签布局，字段持续挂载以保留未保存内容；仅当前内容页签显示草稿反馈和操作按钮。
     function renderDraft(editor: ReactNode, active = true) {
         return (
             <FormProvider {...form}>
@@ -2309,15 +2333,24 @@ function ScopedResourceEditor({
             <Button
                 size={webConsole ? "compact" : undefined}
                 disabled={!writable || busy || !rename.trim()}
-                onClick={() =>
+                onClick={(event) => {
+                    const feedback =
+                        standalone && !dataset
+                            ? showPending(tx("Updating resource…"), {
+                                  trigger: event.currentTarget,
+                                  dismissible: false,
+                                  onClose() {},
+                              })
+                            : undefined;
                     run(async () => {
                         const next = await adapter.update(resource.id, { name: rename }, signal);
                         signal.throwIfAborted();
                         onResource(next);
-                        showSuccess(t("renamed"));
+                        if (feedback) feedback.complete("success", t("renamed"));
+                        else showSuccess(t("renamed"));
                         void refresh();
-                    })
-                }
+                    }, feedback);
+                }}
             >
                 {tx("更新名称 / Rename")}
             </Button>
@@ -2325,7 +2358,15 @@ function ScopedResourceEditor({
                 <ConfirmDialog
                     title={resource.status === "ARCHIVED" ? t("restore") : t("archive")}
                     trigger={resource.status === "ARCHIVED" ? t("restore") : t("archive")}
-                    onConfirm={() =>
+                    onConfirm={() => {
+                        const feedback =
+                            standalone && !dataset && document.activeElement instanceof HTMLElement
+                                ? showPending(tx("Updating resource…"), {
+                                      trigger: document.activeElement,
+                                      dismissible: false,
+                                      onClose() {},
+                                  })
+                                : undefined;
                         run(async () => {
                             const next = await adapter.update(
                                 resource.id,
@@ -2337,10 +2378,12 @@ function ScopedResourceEditor({
                             );
                             signal.throwIfAborted();
                             onResource(next);
-                            showSuccess(t(next.status === "ARCHIVED" ? "archived" : "restored"));
+                            if (feedback)
+                                feedback.complete("success", t(next.status === "ARCHIVED" ? "archived" : "restored"));
+                            else showSuccess(t(next.status === "ARCHIVED" ? "archived" : "restored"));
                             void refresh();
-                        })
-                    }
+                        }, feedback);
+                    }}
                 >
                     <p>{tx("版本及 key 会保留 / Immutable versions and keys are retained.")}</p>
                 </ConfirmDialog>
@@ -2374,19 +2417,31 @@ function ScopedResourceEditor({
                     {t("draftRevision", { revision: saved.revision })} · {t(`roles.${workspace.role}`)}
                 </span>
             </div>
-            {dataset || standaloneCatalog ? (
+            {dataset || standalone ? (
                 <>
                     <SettingsTabList
                         tabs={
                             [
                                 {
                                     id: "form",
-                                    label: tx(standaloneCatalog ? "Elements (Form)" : "Data (Form)"),
+                                    label: tx(
+                                        standaloneCatalog
+                                            ? "Elements (Form)"
+                                            : dataset
+                                              ? "Data (Form)"
+                                              : "Content (Form)",
+                                    ),
                                     icon: "table",
                                 },
                                 {
                                     id: "json",
-                                    label: tx(standaloneCatalog ? "Elements (JSON)" : "Data (JSON)"),
+                                    label: tx(
+                                        standaloneCatalog
+                                            ? "Elements (JSON)"
+                                            : dataset
+                                              ? "Data (JSON)"
+                                              : "Content (JSON)",
+                                    ),
                                     icon: "code",
                                 },
                                 ...(importDataset
@@ -2399,7 +2454,13 @@ function ScopedResourceEditor({
                         selected={selectedDatasetTab}
                         prefix={tabsId}
                         activate={activateDatasetTab}
-                        label={tx(standaloneCatalog ? "Element catalog editor" : "Dataset editor")}
+                        label={tx(
+                            standaloneCatalog
+                                ? "Element catalog editor"
+                                : dataset
+                                  ? "Dataset editor"
+                                  : "Resource editor",
+                        )}
                         className="vq-settings-tabs vq-dataset-tabs"
                     />
                     <div className="vq-dataset-panels">

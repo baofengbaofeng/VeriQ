@@ -1,0 +1,174 @@
+import { test, expect } from "@playwright/test";
+/**
+ * 用受控 IPC 的实际完成与拒绝驱动生产表单，验证同一个弹窗、背景稳定和焦点恢复；不把该检查宣称为原生维护验收。
+ */
+declare global {
+    interface Window {
+        rendererControl: { calls: number; finish(): void; finishDevice(): void; fail(): void; unmount(): void };
+    }
+}
+for (const language of ["en", "zh"]) {
+    test(`settings retains input and the same Dialog through failure (${language})`, async ({ page }) => {
+        await page.goto(`/tests/renderer-feedback.html?lang=${language}`);
+        await page
+            .getByRole("button", { name: language === "en" ? "Settings & diagnostics" : "设置与诊断", exact: true })
+            .click();
+        const origin = page.getByRole("textbox", { name: "服务端 Origin / Server origin" });
+        await origin.fill("https://changed.example");
+        const save = page.getByRole("button", { name: language === "en" ? "Save" : "保存", exact: true });
+        await save.evaluate((node) => {
+            (node as HTMLElement).dataset.fixtureSave = "yes";
+        });
+        const backgroundSave = page.locator("[data-fixture-save]");
+        const box = await backgroundSave.boundingBox();
+        await save.click();
+        const dialog = page.getByRole("dialog");
+        await expect(dialog).toHaveAttribute("data-result", "pending");
+        await dialog.evaluate((node) => {
+            (node as HTMLElement).dataset.sameDialog = "yes";
+        });
+        await page.keyboard.press("Escape");
+        await expect(dialog).toHaveAttribute("data-result", "pending");
+        await backgroundSave.evaluate((node) => (node as HTMLButtonElement).click());
+        expect(await page.evaluate(() => window.rendererControl.calls)).toBe(1);
+        expect(await backgroundSave.boundingBox()).toEqual(box);
+        await page.evaluate(() => window.rendererControl.fail());
+        await expect(dialog).toHaveAttribute("data-result", "failure");
+        await expect(dialog).toHaveAttribute("data-same-dialog", "yes");
+        await page.getByRole("button", { name: language === "en" ? "OK" : "确定", exact: true }).click();
+        await expect(origin).toHaveValue("https://changed.example");
+        await expect(save).toBeFocused();
+    });
+}
+
+test("cleanup keeps policy and real counts in one non-dismissible Dialog", async ({ page }) => {
+    await page.goto("/tests/renderer-feedback.html?retention");
+    const days = page.getByRole("spinbutton", { name: "成功原始证据天数 / Successful raw evidence days" });
+    await days.fill("37");
+    const cleanup = page.getByRole("button", { name: "核对并清理一批 / Confirm and clean one batch" });
+    await expect(cleanup).toHaveClass(/danger/);
+    await cleanup.evaluate((node) => {
+        (node as HTMLElement).dataset.fixtureCleanup = "yes";
+    });
+    await cleanup.click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toHaveAttribute("data-result", "pending");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveAttribute("data-result", "pending");
+    await page.locator("[data-fixture-cleanup]").evaluate((node) => (node as HTMLButtonElement).click());
+    expect(await page.evaluate(() => window.rendererControl.calls)).toBe(1);
+    await dialog.evaluate((node) => {
+        (node as HTMLElement).dataset.sameDialog = "yes";
+    });
+    await page.evaluate(() => window.rendererControl.finish());
+    await expect(dialog).toHaveAttribute("data-result", "success");
+    await expect(dialog).toHaveAttribute("data-same-dialog", "yes");
+    await expect(dialog).toContainText("Runs examined");
+    await expect(dialog).toContainText("More candidates");
+    await page.getByRole("button", { name: "OK", exact: true }).click();
+    await expect(days).toHaveValue("37");
+    await expect(cleanup).toBeFocused();
+});
+
+test("unmount withdraws pending UI and ignores a late outcome", async ({ page }) => {
+    await page.goto("/tests/renderer-feedback.html?retention");
+    await page.getByRole("button", { name: "核对并清理一批 / Confirm and clean one batch" }).click();
+    await expect(page.getByRole("dialog")).toHaveAttribute("data-result", "pending");
+    await page.evaluate(() => window.rendererControl.unmount());
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.evaluate(() => window.rendererControl.finish());
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("cleanup keyboard failure preserves input and returns focus without replay", async ({ page }) => {
+    await page.goto("/tests/renderer-feedback.html?retention");
+    const days = page.getByRole("spinbutton", { name: "成功原始证据天数 / Successful raw evidence days" });
+    await days.fill("43");
+    await days.press("Enter");
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toHaveAttribute("data-result", "pending");
+    await page.evaluate(() => window.rendererControl.fail());
+    await expect(dialog).toHaveAttribute("data-result", "failure");
+    await page.getByRole("button", { name: "OK", exact: true }).click();
+    await expect(days).toHaveValue("43");
+    await expect(days).toBeFocused();
+    expect(await page.evaluate(() => window.rendererControl.calls)).toBe(1);
+});
+
+test("cleanup refresh failure preserves the completed outcome and warns against replay", async ({ page }) => {
+    await page.goto("/tests/renderer-feedback.html?retention&refresh-failure");
+    await page.getByRole("button", { name: "核对并清理一批 / Confirm and clean one batch" }).click();
+    await expect(page.getByRole("dialog")).toHaveAttribute("data-result", "pending");
+    await page.evaluate(() => window.rendererControl.finish());
+    await expect(page.getByRole("dialog")).toHaveAttribute("data-result", "success");
+    await expect(page.getByRole("dialog")).toContainText("refreshing failed");
+    await expect(page.getByRole("dialog")).toContainText("Runs examined");
+    expect(await page.evaluate(() => window.rendererControl.calls)).toBe(1);
+});
+
+test("settings unmount cannot publish a late request result", async ({ page }) => {
+    await page.goto("/tests/renderer-feedback.html");
+    await page.getByRole("button", { name: "Settings & diagnostics", exact: true }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveAttribute("data-result", "pending");
+    await page.evaluate(() => window.rendererControl.unmount());
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.evaluate(() => window.rendererControl.finish());
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("device enrollment is a short focused form, and failure preserves its name", async ({ page }) => {
+    await page.goto("/tests/renderer-feedback.html");
+    const opener = page.getByRole("button", { name: "绑定设备 / Enroll device", exact: true });
+    await opener.click();
+    const form = page.getByRole("dialog", { name: "设备绑定 / Device enrollment", exact: true });
+    const name = form.getByRole("textbox", { name: "设备名称 / Device name", exact: true });
+    await expect(name).toBeFocused();
+    await expect(name).toHaveAttribute("required", "");
+    await name.fill("My retryable device");
+    await form.getByRole("button", { name: "发起绑定 / Enroll", exact: true }).click();
+    const progress = page.locator('[role="dialog"][data-result]');
+    await expect(progress).toHaveAttribute("data-result", "pending");
+    await page.evaluate(() => window.rendererControl.fail());
+    await expect(progress).toHaveAttribute("data-result", "failure");
+    await progress.getByRole("button", { name: "OK", exact: true }).click();
+    await expect(name).toHaveValue("My retryable device");
+    await form.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(opener).toBeFocused();
+});
+
+test("host headings respect the font limit and connection/trust inputs expose required semantics", async ({ page }) => {
+    await page.goto("/tests/renderer-feedback.html");
+    for (const selector of [".desktop-header h1", ".desktop-brand strong", ".metric"]) {
+        const size = await page
+            .locator(selector)
+            .evaluate((node) => Number.parseFloat(getComputedStyle(node).fontSize));
+        expect(size).toBeLessThanOrEqual(16);
+    }
+    await page.getByRole("button", { name: "Settings & diagnostics", exact: true }).click();
+    for (const label of [
+        "服务端 Origin / Server origin",
+        "公钥 JSON / Public issuer JSON",
+        "已核对的 SHA256 指纹 / Verified fingerprint",
+    ]) {
+        const input = page.getByRole("textbox", { name: label, exact: true });
+        await expect(input).toHaveAttribute("required", "");
+        await expect(input.locator("..").locator(".field-required")).toHaveAttribute("aria-hidden", "true");
+    }
+});
+
+for (const language of ["en", "zh"]) {
+    test(`device status and trust render in the active language (${language})`, async ({ page }) => {
+        await page.goto(`/tests/renderer-feedback.html?lang=${language}`);
+        await page.getByRole("button", { name: "检查设备权限 / Inspect device", exact: true }).click();
+        await expect(page.getByRole("dialog")).toHaveAttribute("data-result", "pending");
+        await page.evaluate(() => window.rendererControl.finishDevice());
+        await expect(page.getByRole("dialog")).toHaveAttribute("data-result", "success");
+        await page.getByRole("button", { name: language === "en" ? "OK" : "确定", exact: true }).click();
+        await expect(
+            page.getByText(language === "en" ? "Test device · Online · Managed" : "Test device · 在线 · 受管理", {
+                exact: true,
+            }),
+        ).toBeVisible();
+    });
+}

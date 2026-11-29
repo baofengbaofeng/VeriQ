@@ -31,8 +31,11 @@ test("acknowledges enrollment token issuance and dismisses its one-time delivery
         await creation;
         await route.continue();
     });
-    await page.getByRole("textbox", { name: "Service account name", exact: true }).fill("Enrollment test");
+    await page.getByRole("tab", { name: "Service accounts", exact: true }).click();
     await page.getByRole("button", { name: "Create account", exact: true }).click();
+    const accountDialog = page.getByRole("dialog", { name: "Create account", exact: true });
+    await accountDialog.getByRole("textbox", { name: "Service account name", exact: true }).fill("Enrollment test");
+    await accountDialog.getByRole("button", { name: "Create account", exact: true }).click();
     try {
         const waiting = page.getByRole("dialog", { name: "Operation in progress", exact: true });
         await expect(waiting).toBeVisible();
@@ -45,12 +48,16 @@ test("acknowledges enrollment token issuance and dismisses its one-time delivery
         "creation",
     );
     await acknowledgeOperation(page, "Service account created.");
-    await page.getByRole("combobox", { name: "Token purpose", exact: true }).click();
+    await expect(accountDialog).toHaveCount(0);
+    await page.getByRole("tab", { name: "Service tokens", exact: true }).click();
+    await page.getByRole("button", { name: "Issue token", exact: true }).click();
+    const tokenDialog = page.getByRole("dialog", { name: "Issue token", exact: true });
+    await tokenDialog.getByRole("combobox", { name: "Token purpose", exact: true }).click();
     await page.getByRole("option", { name: "Runtime enrollment", exact: true }).click();
     const issued = page.waitForResponse((response) => {
         return response.request().method() === "POST" && response.url().endsWith("/tokens");
     });
-    await page.getByRole("button", { name: "Issue token", exact: true }).press("Enter");
+    await tokenDialog.getByRole("button", { name: "Issue token", exact: true }).press("Enter");
     const issueResponse = await issued;
     expect(issueResponse.status()).toBe(201);
     const tokenId: string = (await issueResponse.json()).data.id;
@@ -112,6 +119,7 @@ test("localizes plan policy options and preserves the draft choice", async ({ pa
     const { workspaceId } = await editorScope(page, `plan-options-${randomUUID()}`);
     await page.goto("/execution-plans");
     await chooseWorkspace(page, workspaceId);
+    await page.getByRole("button", { name: "Create plan", exact: true }).click();
     const overlap = page.getByRole("combobox", { name: "Overlap policy", exact: true });
     await overlap.press("Enter");
     await page.getByRole("option", { name: "Skip", exact: true }).click();
@@ -122,7 +130,14 @@ test("localizes plan policy options and preserves the draft choice", async ({ pa
     await expect(page.getByText("Suite version", { exact: true })).toHaveCSS("white-space", "nowrap");
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: testInfo.outputPath("plan-en.png") });
-    await chooseLanguage(page, "zh");
+    // 另一真实页签修改全局语言，当前模态保留尚未提交的策略选择。
+    const preferences = await page.context().newPage();
+    try {
+        await preferences.goto("/account");
+        await chooseLanguage(preferences, "zh");
+    } finally {
+        await preferences.close();
+    }
     const localized = page.getByRole("combobox", { name: "重叠策略", exact: true });
     await expect(localized).toContainText("跳过");
     await localized.press("Enter");

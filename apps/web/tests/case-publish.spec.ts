@@ -179,6 +179,7 @@ test("resource forms save a canonical case and publish only after server-side va
             ).json()
         ).data;
         const generated = files.files.find((f: { path: string }) => f.path.startsWith("cases/"));
+        await page.getByRole("tab", { name: "Versions", exact: true }).click();
         await expect(retainedFile).toBeVisible();
         await selectResourceOption(retainedFile, `${generated.path} · ${generated.sha256}`);
         await expect(
@@ -906,11 +907,7 @@ test("all eight kinds expose usable typed controls and preserve literal business
         expect(created.status(), await created.text()).toBe(201);
         await acknowledgeOperation(page, "Resource created");
         const datasetPage = kind === "DATASET";
-        const standalone = datasetPage || kind === "ELEMENT_CATALOG";
-        const kindLabel = kind === "FIXTURE" ? "Fixture" : kind === "ASSERTION_TEMPLATE" ? "Assertion" : kind;
-        const heading = standalone
-            ? page.getByRole("main").getByRole("heading", { name: `Typed ${kind}`, exact: true, level: 1 })
-            : page.getByRole("article").getByRole("heading", { name: `Typed ${kind} · ${kindLabel}`, exact: true });
+        const heading = page.getByRole("main").getByRole("heading", { name: `Typed ${kind}`, exact: true, level: 1 });
         await expect(heading).toBeVisible();
         if (kind === "CASE" || kind === "FLOW") {
             await selectResourceOption(page.getByRole("combobox", { name: "Action", exact: true }), "fill");
@@ -1097,18 +1094,18 @@ test("all eight kinds expose usable typed controls and preserve literal business
                 kind: "download",
             });
         await acknowledgeOperation(page, "Saved");
-        const editorMode = standalone ? "tab" : "button";
+        const editorMode = "tab";
         await page
             .getByRole(editorMode, {
-                name: datasetPage ? "Data (JSON)" : standalone ? "Elements (JSON)" : "JSON source",
+                name: datasetPage ? "Data (JSON)" : kind === "ELEMENT_CATALOG" ? "Elements (JSON)" : "Content (JSON)",
                 exact: true,
             })
             .click();
-        const editor = page.getByRole(standalone ? "article" : "dialog");
+        const editor = page.getByRole("article");
         await expect(editor.getByRole("textbox", { name: "JSON source", exact: true })).toBeVisible();
         await page
             .getByRole(editorMode, {
-                name: datasetPage ? "Data (Form)" : standalone ? "Elements (Form)" : "Visual form",
+                name: datasetPage ? "Data (Form)" : kind === "ELEMENT_CATALOG" ? "Elements (Form)" : "Content (Form)",
                 exact: true,
             })
             .click();

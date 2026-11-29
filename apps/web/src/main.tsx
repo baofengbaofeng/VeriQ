@@ -1,3 +1,4 @@
+import { additionalResourceKinds, resourcePages } from "./features/resources/resource-routes";
 /**
  * Web 入口先探测安装状态再读取当前会话与账户，向 Auth 注入稳定刷新入口并按用户身份挂载各功能路由，使启动、重试和退出共
  * 享明确的异步结果发布边界。
@@ -23,7 +24,12 @@ import { AdminUsers } from "./pages/users";
 import { WorkspaceProvider } from "./features/workspaces/WorkspaceContext";
 import { WorkspacePage, AcceptInvitation } from "./features/workspaces/WorkspacePage";
 import { RuntimePage } from "./features/runtimes/RuntimePage";
-import { CatalogDetailPage, DatasetDetailPage, ResourcePage } from "./features/resources/ResourcePage";
+import {
+    CatalogDetailPage,
+    DatasetDetailPage,
+    ResourceDetailPage,
+    ResourcePage,
+} from "./features/resources/ResourcePage";
 import { isScopedFormPath } from "./features/agent/workspace-forms";
 import { catalogDetailRoute } from "./features/resources/catalog-routes";
 import { datasetDetailRoute, datasetListPath } from "./features/resources/dataset-routes";
@@ -186,6 +192,13 @@ function App() {
                 <Route path="/runtimes" element={<RuntimePage />} />
                 <Route path="/resources/element-catalogs" element={<ResourcePage fixedKind="ELEMENT_CATALOG" />} />
                 <Route path={catalogDetailRoute} element={<CatalogDetailPage />} />
+                {additionalResourceKinds.map((kind) => (
+                    <Route
+                        key={kind}
+                        path={`${resourcePages[kind].path}/:resourceId`}
+                        element={<ResourceDetailPage kind={kind} />}
+                    />
+                ))}
                 <Route path={datasetListPath} element={<ResourcePage fixedKind="DATASET" />} />
                 <Route path={datasetDetailRoute} element={<DatasetDetailPage />} />
                 <Route path="/resources/fixtures" element={<ResourcePage fixedKind="FIXTURE" />} />

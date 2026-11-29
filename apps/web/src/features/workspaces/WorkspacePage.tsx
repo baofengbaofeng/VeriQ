@@ -15,6 +15,7 @@ import { api, ApiError, type Workspace } from "../../api";
 import icons from "../../admin-icons.svg?no-inline";
 import { Button, Field as FormField, Input, Select, SelectItem } from "../../components";
 import * as Dialog from "@radix-ui/react-dialog";
+import { FormDialog } from "../../components/FormDialog";
 import { Auth } from "../../auth-context";
 import { Field, Notice, Panel, useAction, values } from "../../ui";
 import { useOperationFeedback } from "../../operation-feedback";
@@ -288,7 +289,12 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
 
     return (
         <>
-            <Dialog.Root open={renameOpen} onOpenChange={setRenameOpen}>
+            <Dialog.Root
+                open={renameOpen}
+                onOpenChange={(open) => {
+                    if (!a.busy) setRenameOpen(open);
+                }}
+            >
                 <section className="vq-workspace-overview" aria-labelledby={titleId}>
                     <header className="vq-workspace-overview-head">
                         <div className="vq-workspace-overview-title">
@@ -377,12 +383,15 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
                             className="vq-workspace-form vq-workspace-compact-form"
                             onSubmit={(event) => {
                                 const v = values(event);
-                                void a.submit(async (complete) => {
-                                    await api.renameWorkspace(id, v.name, signal);
-                                    setRenameOpen(false);
-                                    complete("Workspace updated");
-                                    await refresh();
-                                });
+                                const submitter = (event.nativeEvent as SubmitEvent).submitter;
+                                void a.submit(
+                                    async (complete) => {
+                                        await api.renameWorkspace(id, v.name, signal);
+                                        complete("Workspace updated", () => setRenameOpen(false));
+                                        await refresh();
+                                    },
+                                    { waitingFrom: submitter, signal, dismissible: false },
+                                );
                             }}
                         >
                             <FormField
@@ -421,7 +430,12 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
                 </p>
             )}
             <Notice error={a.error} />
-            <Dialog.Root open={archiveOpen} onOpenChange={setArchiveOpen}>
+            <Dialog.Root
+                open={archiveOpen}
+                onOpenChange={(open) => {
+                    if (!a.busy) setArchiveOpen(open);
+                }}
+            >
                 {canArchive && (
                     <div className="vq-workspace-overview-archive">
                         <p id={archiveHintId}>{tx("Archive Workspace hint")}</p>
@@ -461,13 +475,15 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
                                 size="regular"
                                 tone="danger"
                                 disabled={a.busy}
-                                onClick={() =>
-                                    void a.submit(async (complete) => {
-                                        await api.archiveWorkspace(id, signal);
-                                        setArchiveOpen(false);
-                                        complete("Workspace archived");
-                                        await refresh();
-                                    })
+                                onClick={(event) =>
+                                    void a.submit(
+                                        async (complete) => {
+                                            await api.archiveWorkspace(id, signal);
+                                            complete("Workspace archived", () => setArchiveOpen(false));
+                                            await refresh();
+                                        },
+                                        { waitingFrom: event.currentTarget, signal, dismissible: false },
+                                    )
                                 }
                             >
                                 {tx("Archive Workspace")}
@@ -562,6 +578,7 @@ function WorkspaceMembers({
     const [inviteOpen, setInviteOpen] = useState(false);
     const [inviteRole, setInviteRole] = useState("VIEWER");
     const inviteTrigger = useRef<HTMLButtonElement>(null);
+    const showIssuedLink = useRef(false);
     const invitationAccess = useRef({ denied: false, revision: 0 });
     const invitationAccessDenied =
         deniesWorkspaceAccess(invites.error) || (!invites.isSuccess && invitationAccess.current.denied);
@@ -575,6 +592,7 @@ function WorkspaceMembers({
         if (invitationAccessDenied) {
             access.revision++;
             onClearIssued();
+            showIssuedLink.current = false;
             setInviteOpen(false);
             setLinkOpen(false);
         }
@@ -771,138 +789,128 @@ function WorkspaceMembers({
             )}
             {canManage && (
                 <>
-                    <Dialog.Root
+                    <FormDialog
                         open={inviteOpen && !invitationAccessDenied}
                         onOpenChange={setInviteOpen}
-                        modal={false}
+                        title={tx("Invite a member")}
+                        description={tx(
+                            "Links expire after seven days and can be used once. " +
+                                "Existing accounts sign in with their own credentials.",
+                        )}
+                        busy={a.busy}
+                        onAfterClose={() => {
+                            inviteTrigger.current?.focus();
+                            if (showIssuedLink.current) {
+                                showIssuedLink.current = false;
+                                setLinkOpen(true);
+                            }
+                        }}
                     >
-                        <Dialog.Portal>
-                            <Dialog.Overlay className="vq-overlay vq-workspace-overlay" />
-                            <Dialog.Content
-                                className="vq-dialog vq-workspace-dialog"
-                                onCloseAutoFocus={(event) => {
-                                    event.preventDefault();
-                                    inviteTrigger.current?.focus();
-                                }}
+                        <form
+                            className="vq-workspace-form vq-workspace-compact-form"
+                            onSubmit={(e) => {
+                                const v = values(e);
+                                const submitter = (e.nativeEvent as SubmitEvent).submitter;
+                                const revision = invitationAccess.current.revision;
+                                const canDeliver = () =>
+                                    !signal?.aborted &&
+                                    !invitationAccess.current.denied &&
+                                    invitationAccess.current.revision === revision;
+                                void a.submit(
+                                    async (complete) => {
+                                        const result = await api.invite(
+                                            ws.id,
+                                            {
+                                                email: v.email,
+                                                role: inviteRole as "ADMIN" | "EDITOR" | "EXECUTOR" | "VIEWER",
+                                                sendEmail: v.sendEmail === "on",
+                                            },
+                                            signal,
+                                        );
+                                        if (signal?.aborted) return;
+                                        const delivery =
+                                            result.delivery === "FAILED"
+                                                ? "Email delivery failed. Copy the invitation link instead."
+                                                : result.delivery === "SENT"
+                                                  ? "Invitation emailed"
+                                                  : "Invitation created";
+                                        const receipt =
+                                            result.delivery === "FAILED"
+                                                ? "Invitation created. Email delivery failed."
+                                                : delivery;
+                                        // Radix Dialog 归还焦点后再交付链接，回执仅存 receipt 和回调。
+                                        if (
+                                            !complete(receipt, () => {
+                                                if (activeMembers.current && canDeliver()) {
+                                                    showIssuedLink.current = true;
+                                                    setInviteOpen(false);
+                                                }
+                                            })
+                                        )
+                                            return;
+                                        if (canDeliver()) onIssued(result.invitationUrl);
+                                        setDeliveryMessage(delivery);
+                                        await refresh();
+                                    },
+                                    { waitingFrom: submitter, signal, dismissible: false },
+                                );
+                            }}
+                        >
+                            <FormField
+                                htmlFor="workspace-invite-email"
+                                label={tx("Email")}
+                                hint={tx("Invite email guidance")}
+                                required
                             >
-                                <div className="vq-card-heading">
-                                    <Dialog.Title>{tx("Invite a member")}</Dialog.Title>
-                                    <Dialog.Close className="vq-sheet-close" aria-label={tx("Close")}>
-                                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16">
-                                            <path d="m4 4 8 8m0-8-8 8" stroke="currentColor" strokeWidth="1.5" />
-                                        </svg>
-                                    </Dialog.Close>
-                                </div>
-                                <Dialog.Description className="vq-workspace-key-hint">
-                                    {tx(
-                                        "Links expire after seven days and can be used once. " +
-                                            "Existing accounts sign in with their own credentials.",
-                                    )}
-                                </Dialog.Description>
-                                <form
-                                    className="vq-workspace-form vq-workspace-compact-form"
-                                    onSubmit={(e) => {
-                                        const v = values(e);
-                                        const revision = invitationAccess.current.revision;
-                                        const canDeliver = () =>
-                                            !signal?.aborted &&
-                                            !invitationAccess.current.denied &&
-                                            invitationAccess.current.revision === revision;
-                                        void a.submit(async (complete) => {
-                                            const result = await api.invite(
-                                                ws.id,
-                                                {
-                                                    email: v.email,
-                                                    role: inviteRole as "ADMIN" | "EDITOR" | "EXECUTOR" | "VIEWER",
-                                                    sendEmail: v.sendEmail === "on",
-                                                },
-                                                signal,
-                                            );
-                                            if (signal?.aborted) return;
-                                            const delivery =
-                                                result.delivery === "FAILED"
-                                                    ? "Email delivery failed. Copy the invitation link instead."
-                                                    : result.delivery === "SENT"
-                                                      ? "Invitation emailed"
-                                                      : "Invitation created";
-                                            const receipt =
-                                                result.delivery === "FAILED"
-                                                    ? "Invitation created. Email delivery failed."
-                                                    : delivery;
-                                            // Radix Dialog 归还焦点后再交付链接，回执仅存 receipt 和回调。
-                                            if (
-                                                !complete(receipt, () => {
-                                                    if (activeMembers.current && canDeliver()) setLinkOpen(true);
-                                                })
-                                            )
-                                                return;
-                                            if (canDeliver()) onIssued(result.invitationUrl);
-                                            setDeliveryMessage(delivery);
-                                            setInviteOpen(false);
-                                            await refresh();
-                                        });
-                                    }}
+                                <Input id="workspace-invite-email" name="email" type="email" required maxLength={254} />
+                            </FormField>
+                            <FormField
+                                htmlFor="workspace-invite-role"
+                                label={tx("Role")}
+                                hint={tx("Invite role guidance")}
+                                required
+                            >
+                                <Select
+                                    id="workspace-invite-role"
+                                    value={inviteRole}
+                                    onValueChange={setInviteRole}
+                                    required
                                 >
-                                    <FormField
-                                        htmlFor="workspace-invite-email"
-                                        label={tx("Email")}
-                                        hint={tx("Invite email guidance")}
-                                        required
-                                    >
-                                        <Input
-                                            id="workspace-invite-email"
-                                            name="email"
-                                            type="email"
-                                            required
-                                            maxLength={254}
-                                        />
-                                    </FormField>
-                                    <FormField
-                                        htmlFor="workspace-invite-role"
-                                        label={tx("Role")}
-                                        hint={tx("Invite role guidance")}
-                                        required
-                                    >
-                                        <Select
-                                            id="workspace-invite-role"
-                                            value={inviteRole}
-                                            onValueChange={setInviteRole}
-                                            required
-                                        >
-                                            {invitationRoles.map((role) => (
-                                                <SelectItem key={role} value={role}>
-                                                    {tx(role)}
-                                                </SelectItem>
-                                            ))}
-                                        </Select>
-                                    </FormField>
-                                    <div className="vq-workspace-check">
-                                        <label className="check">
-                                            <input
-                                                type="checkbox"
-                                                name="sendEmail"
-                                                aria-describedby="workspace-invite-delivery-help"
-                                            />
-                                            {tx("Send by configured SMTP")}
-                                        </label>
-                                        <p id="workspace-invite-delivery-help" className="vq-field-hint">
-                                            {tx("Invite email delivery guidance")}
-                                        </p>
-                                    </div>
-                                    <div className="vq-workspace-form-actions">
-                                        <Dialog.Close asChild>
-                                            <Button size="regular" tone="secondary">
-                                                {tx("Cancel")}
-                                            </Button>
-                                        </Dialog.Close>
-                                        <Button type="submit" size="regular" disabled={a.busy}>
-                                            {tx("Create invitation")}
-                                        </Button>
-                                    </div>
-                                </form>
-                            </Dialog.Content>
-                        </Dialog.Portal>
-                    </Dialog.Root>
+                                    {invitationRoles.map((role) => (
+                                        <SelectItem key={role} value={role}>
+                                            {tx(role)}
+                                        </SelectItem>
+                                    ))}
+                                </Select>
+                            </FormField>
+                            <div className="vq-workspace-check">
+                                <label className="check">
+                                    <input
+                                        type="checkbox"
+                                        name="sendEmail"
+                                        aria-describedby="workspace-invite-delivery-help"
+                                    />
+                                    {tx("Send by configured SMTP")}
+                                </label>
+                                <p id="workspace-invite-delivery-help" className="vq-field-hint">
+                                    {tx("Invite email delivery guidance")}
+                                </p>
+                            </div>
+                            <div className="vq-workspace-form-actions">
+                                <Button
+                                    size="regular"
+                                    tone="secondary"
+                                    disabled={a.busy}
+                                    onClick={() => setInviteOpen(false)}
+                                >
+                                    {tx("Cancel")}
+                                </Button>
+                                <Button type="submit" size="regular" disabled={a.busy}>
+                                    {tx("Create invitation")}
+                                </Button>
+                            </div>
+                        </form>
+                    </FormDialog>
                     <Dialog.Root open={linkOpen && !!link && !invitationAccessDenied} onOpenChange={setLinkOpen}>
                         <Dialog.Portal>
                             <Dialog.Overlay className="vq-overlay vq-workspace-overlay" />

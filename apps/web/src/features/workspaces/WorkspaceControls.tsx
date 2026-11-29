@@ -3,14 +3,14 @@ import { CollectionControls } from "../../collection-page";
  * 顶栏提供成员空间菜单和居中的新建对话框。创建操作绑定当前登录身份，账户卸载后忽略旧结果，空间切换不打断请求。
  */
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { Link } from "react-router-dom";
 import icons from "../../admin-icons.svg?no-inline";
-import { api, ApiError, type Workspace } from "../../api";
+import { api, type Workspace } from "../../api";
 import { Button, Field, Input } from "../../components";
 import { tx } from "../../locale";
-import { useOperationFeedback } from "../../operation-feedback";
+import { useAction } from "../../ui";
+import { FormDialog } from "../../components/FormDialog";
 import { useWorkspaceDirectory } from "./WorkspaceDirectory";
 import "./workspace-management.css";
 
@@ -106,7 +106,7 @@ function WorkspaceMenu() {
  */
 export function WorkspaceControls({ visible }: { visible: boolean }) {
     const { created } = useWorkspaceDirectory();
-    const feedback = useOperationFeedback();
+    const action = useAction();
     const [lifetime] = useState(() => new AbortController());
     const signal = lifetime.signal;
     useEffect(() => () => lifetime.abort(), [lifetime]);
@@ -116,59 +116,43 @@ export function WorkspaceControls({ visible }: { visible: boolean }) {
         commit.current = created;
     }, [created]);
     const [open, setOpen] = useState(false);
-    const [busy, setBusy] = useState(false);
-    const request = useRef(0);
+    const busy = action.busy;
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
+        if (busy || signal.aborted) return;
         const values = new FormData(event.currentTarget);
-        const token = ++request.current;
-        const current = () => token === request.current && !signal.aborted;
-        setBusy(true);
-        try {
-            const result = await api.createWorkspace(
-                { key: String(values.get("key")), name: String(values.get("name")) },
-                signal,
-            );
-            if (!current()) return;
-            setBusy(false);
-            setOpen(false);
-            commit.current(result);
-            feedback.showSuccess("Workspace created", () => trigger.current?.focus({ preventScroll: true }));
-        } catch (failure) {
-            if (current()) {
-                feedback.showFailure(
-                    failure instanceof ApiError ? failure.message : "Unable to reach VeriQ. Please try again.",
+        const submitter = (event.nativeEvent as SubmitEvent).submitter;
+        await action.submit(
+            async (complete) => {
+                const result = await api.createWorkspace(
+                    { key: String(values.get("key")), name: String(values.get("name")) },
+                    signal,
                 );
-                setBusy(false);
-            }
-        }
+                if (signal.aborted) return;
+                complete("Workspace created", () => {
+                    setOpen(false);
+                    commit.current(result);
+                });
+            },
+            { waitingFrom: submitter, signal, dismissible: false },
+        );
     }
     return (
-        <Dialog.Root
-            open={open}
-            onOpenChange={(next) => {
-                if (next) {
-                    setBusy(false);
-                } else {
-                    request.current += 1;
-                }
-                setOpen(next);
-            }}
-        >
+        <>
             {visible && <WorkspaceMenu />}
-            <Dialog.Trigger asChild>
-                <button
-                    ref={trigger}
-                    className="vq-workspace-icon"
-                    aria-label={tx("Add workspace")}
-                    title={tx("Add workspace")}
-                    type="button"
-                >
-                    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20">
-                        <path d="M10 4v12M4 10h12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                    </svg>
-                </button>
-            </Dialog.Trigger>
+            <button
+                ref={trigger}
+                className="vq-workspace-icon"
+                aria-label={tx("Add workspace")}
+                title={tx("Add workspace")}
+                type="button"
+                aria-haspopup="dialog"
+                onClick={() => setOpen(true)}
+            >
+                <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20">
+                    <path d="M10 4v12M4 10h12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                </svg>
+            </button>
             <Link
                 className="vq-workspace-icon"
                 to="/workspaces"
@@ -179,54 +163,37 @@ export function WorkspaceControls({ visible }: { visible: boolean }) {
                     <use href={`${icons}#settings`} />
                 </svg>
             </Link>
-            <Dialog.Portal>
-                <Dialog.Overlay className="vq-overlay vq-workspace-overlay" />
-                <Dialog.Content className="vq-dialog vq-workspace-dialog">
-                    <div className="vq-card-heading">
-                        <Dialog.Title>{tx("Add workspace")}</Dialog.Title>
-                        <Dialog.Close className="vq-sheet-close" aria-label={tx("Close")}>
-                            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16">
-                                <path d="m4 4 8 8m0-8-8 8" stroke="currentColor" strokeWidth="1.5" />
-                            </svg>
-                        </Dialog.Close>
-                    </div>
-                    <Dialog.Description className="vq-workspace-key-hint">
-                        {tx("One project is one Workspace. Membership controls access to its resources.")}
-                    </Dialog.Description>
-                    <form
-                        className="vq-workspace-form vq-workspace-compact-form"
-                        onSubmit={(event) => void submit(event)}
-                    >
-                        <Field htmlFor="workspace-key" label={tx("Key")} hint={tx("Workspace key guidance")} required>
-                            <Input
-                                id="workspace-key"
-                                name="key"
-                                required
-                                pattern={String.raw`[A-Za-z_][A-Za-z0-9_.\-]*`}
-                                maxLength={160}
-                            />
-                        </Field>
-                        <Field
-                            htmlFor="workspace-name"
-                            label={tx("Name")}
-                            hint={tx("Workspace name guidance")}
+            <FormDialog
+                open={open}
+                onOpenChange={setOpen}
+                title={tx("Add workspace")}
+                description={tx("One project is one Workspace. Membership controls access to its resources.")}
+                busy={busy}
+                onAfterClose={() => trigger.current?.focus({ preventScroll: true })}
+            >
+                <form className="vq-workspace-form vq-workspace-compact-form" onSubmit={(event) => void submit(event)}>
+                    <Field htmlFor="workspace-key" label={tx("Key")} hint={tx("Workspace key guidance")} required>
+                        <Input
+                            id="workspace-key"
+                            name="key"
                             required
-                        >
-                            <Input id="workspace-name" name="name" required maxLength={160} />
-                        </Field>
-                        <div className="vq-workspace-form-actions">
-                            <Dialog.Close asChild>
-                                <Button size="regular" tone="secondary">
-                                    {tx("Cancel")}
-                                </Button>
-                            </Dialog.Close>
-                            <Button type="submit" size="regular" disabled={busy}>
-                                {tx("Create Workspace")}
-                            </Button>
-                        </div>
-                    </form>
-                </Dialog.Content>
-            </Dialog.Portal>
-        </Dialog.Root>
+                            pattern={String.raw`[A-Za-z_][A-Za-z0-9_.\-]*`}
+                            maxLength={160}
+                        />
+                    </Field>
+                    <Field htmlFor="workspace-name" label={tx("Name")} hint={tx("Workspace name guidance")} required>
+                        <Input id="workspace-name" name="name" required maxLength={160} />
+                    </Field>
+                    <div className="vq-workspace-form-actions">
+                        <Button size="regular" tone="secondary" disabled={busy} onClick={() => setOpen(false)}>
+                            {tx("Cancel")}
+                        </Button>
+                        <Button type="submit" size="regular" disabled={busy}>
+                            {tx("Create Workspace")}
+                        </Button>
+                    </div>
+                </form>
+            </FormDialog>
+        </>
     );
 }

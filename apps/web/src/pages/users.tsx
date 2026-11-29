@@ -7,12 +7,13 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, 
 import { Navigate } from "react-router-dom";
 import { api, ApiError, type ResetLink, type User, type UserListQuery } from "../api";
 import { Auth } from "../auth-context";
-import { Button, Field, Input, Sheet } from "../components";
+import { Button, Field, Input } from "../components";
 import { ChoiceFilter } from "../features/workspaces/ChoiceFilter";
 import { tx, useAppLocale } from "../locale";
 import { DataTable } from "../table-view";
 import { Notice, Panel, useAction, values } from "../ui";
 import "./account-management.css";
+import { FormDialog } from "../components/FormDialog";
 
 const firstUserPage = { number: 1, total: 0, pageCount: 1 };
 const userPageSizes = [1, 5, 10, 20, 25, 50, 100];
@@ -61,8 +62,6 @@ function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Pro
     const [pagination, setPagination] = useState(firstUserPage);
     const createTrigger = useRef<HTMLButtonElement>(null);
     const resetTrigger = useRef<HTMLButtonElement | null>(null);
-    const createSheetActive = useRef(false);
-    const createReceipt = useRef<() => boolean>();
     const key = JSON.stringify(filters);
     const owner = useRef({ key, request: 0, controller: new AbortController() });
     const locked = listing || action.busy;
@@ -160,20 +159,20 @@ function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Pro
 
     function createUser(event: FormEvent<HTMLFormElement>) {
         const input = values(event);
-        void action.submit(async (complete) => {
-            await api.createUser({
-                email: input.email,
-                displayName: input.displayName,
-                password: input.password,
-                systemAdmin: input.systemAdmin === "on",
-            });
-            // 先将焦点还给创建入口，再打开共享结果框；手动提前关闭时直接按当时的焦点发布结果。
-            if (createSheetActive.current) {
-                createReceipt.current = () => complete("User created.");
-                setCreateOpen(false);
-            } else complete("User created.");
-            await load();
-        });
+        const submitter = (event.nativeEvent as SubmitEvent).submitter;
+        void action.submit(
+            async (complete) => {
+                await api.createUser({
+                    email: input.email,
+                    displayName: input.displayName,
+                    password: input.password,
+                    systemAdmin: input.systemAdmin === "on",
+                });
+                complete("User created.", () => setCreateOpen(false));
+                await load();
+            },
+            { waitingFrom: submitter, dismissible: false },
+        );
     }
 
     /**
@@ -203,7 +202,6 @@ function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Pro
                     aria-disabled={locked}
                     onClick={() => {
                         if (locked) return;
-                        createSheetActive.current = true;
                         setCreateOpen(true);
                     }}
                 >
@@ -211,23 +209,16 @@ function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Pro
                 </Button>
             }
         >
-            <Sheet
+            <FormDialog
                 open={createOpen}
                 onOpenChange={setCreateOpen}
                 title={tx("Create user")}
                 description={tx("Create accounts, manage access and issue one-time password reset links.")}
-                size="third"
-                resizable
-                fallbackFocus={createTrigger}
-                onAfterClose={() => {
-                    createSheetActive.current = false;
-                    const publish = createReceipt.current;
-                    createReceipt.current = undefined;
-                    publish?.();
-                }}
+                busy={action.busy}
+                onAfterClose={() => createTrigger.current?.focus({ preventScroll: true })}
             >
                 <CreateUserForm busy={action.busy} onSubmit={createUser} onCancel={() => setCreateOpen(false)} />
-            </Sheet>
+            </FormDialog>
             <Notice error={action.error} />
             {link && (
                 <aside className="vq-admin-reset-link" aria-labelledby="vq-admin-reset-title">
@@ -451,7 +442,7 @@ function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Pro
 }
 
 /**
- * 抽屉字段在一次编辑期间由浏览器持有，服务端拒绝时保留输入，成功关闭后销毁；密码明确标为新账号密码。
+ * 弹窗字段在一次编辑期间由浏览器持有，服务端拒绝时保留输入，成功关闭后销毁；密码明确标为新账号密码。
  */
 function CreateUserForm({
     busy,
@@ -496,7 +487,7 @@ function CreateUserForm({
                 </p>
             </div>
             <div className="vq-admin-user-actions">
-                <Button size="regular" tone="secondary" onClick={onCancel}>
+                <Button size="regular" tone="secondary" disabled={busy} onClick={onCancel}>
                     {tx("Cancel")}
                 </Button>
                 <Button type="submit" size="regular" disabled={busy}>

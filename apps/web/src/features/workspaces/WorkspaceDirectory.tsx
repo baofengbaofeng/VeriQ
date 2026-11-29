@@ -1,3 +1,4 @@
+import { resourcePageAt } from "../resources/resource-routes";
 import { useCollectionPage, type CollectionView } from "../../collection-page";
 /**
  * 服务端外壳只为本次登录维护一份成员空间目录。选中项的取消信号和查询缓存仍由原有作用域提供，
@@ -56,7 +57,8 @@ export function WorkspaceDirectory({ children }: { children: ReactNode }) {
     const raw = params.get("workspaceId") ?? "";
     const credentialTab = params.get("tab") === "auth-credentials" && !!matchPath("/workspaces", location.pathname);
     const catalogDetails = !!matchPath(catalogDetailRoute, location.pathname);
-    const datasetDetails = !!matchPath(datasetDetailRoute, location.pathname) || catalogDetails;
+    const resourceDetails = resourcePageAt(location.pathname);
+    const datasetDetails = !!matchPath(datasetDetailRoute, location.pathname) || catalogDetails || !!resourceDetails;
     const formTarget = params.get("fromAgentForm") === "1" && isScopedFormPath(location.pathname);
     const invalidTarget =
         (formTarget || datasetDetails || (credentialTab && params.has("workspaceId"))) && !uuid.test(raw);
@@ -122,7 +124,9 @@ export function WorkspaceDirectory({ children }: { children: ReactNode }) {
         if (datasetDetails) {
             if (id === requested) return;
             superseded.current = location.key;
-            void navigate(catalogDetails ? catalogListPath : datasetListPath, { replace: true });
+            void navigate(resourceDetails?.path ?? (catalogDetails ? catalogListPath : datasetListPath), {
+                replace: true,
+            });
         } else if (linked && targetKeys.some((key) => params.has(key))) {
             superseded.current = location.key;
             for (const key of targetKeys) params.delete(key);

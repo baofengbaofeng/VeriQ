@@ -290,3 +290,33 @@
     font-size: calc(16px - var(--vq-font-reduction, 0px));
     font-weight: 600;
 }
+
+/* Provider forms keep the directory in place and fit the shared centered dialog. */
+.vq-ai-provider-dialog .vq-ai-form {
+    border: 0;
+    background: transparent;
+}
+.vq-ai-provider-dialog .vq-ai-form-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border: 0;
+    padding: 0;
+    min-inline-size: 0;
+}
+.vq-ai-provider-dialog .vq-ai-form-actions > .vq-ai-provider-buttons {
+    grid-column: 1 / -1;
+}
+
+.vq-workspace-dialog:has(.vq-ai-provider-dialog) {
+    width: min(800px, calc(100vw - 32px));
+}
+.vq-ai-provider-dialog .vq-ai-form-row {
+    display: grid;
+    background: transparent;
+}
+.vq-ai-provider-dialog .vq-field :is(input:not([type="checkbox"]), .vq-select-trigger) {
+    inline-size: 100%;
+    min-inline-size: 0;
+}
+.vq-ai-provider-dialog .vq-field-hint {
+    white-space: normal;
+}

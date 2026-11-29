@@ -186,114 +186,43 @@ test("provider directory groups filters and centers the create icon", async ({ p
     await expect(sheet.getByText("Showing 1 to 5 of 6 entries", { exact: true })).toBeVisible();
     await table.getByRole("button", { name: "Edit · Synthetic provider", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Edit · Synthetic provider", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
     await add.click();
-    await expect(page.getByRole("heading", { name: "New provider", exact: true })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "New provider", exact: true })).toBeVisible();
 });
 
 /**
- * 使用实际位置核对两组输入填满对齐的五列，图片和启用选项排在第三行左侧，保存与两行最右字段对齐。
+ * 配置表单集中在弹窗内，目录不受打开表单影响；连接、预算和操作在窄容器内保留可访问控件。
  */
-test("new provider puts image support, enabled and save on the third row", async ({ page }) => {
+test("new provider opens a centered form without moving the directory", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await providerSettings(page, false);
-    const form = page
-        .locator(".vq-ai-form")
-        .filter({ has: page.getByRole("heading", { name: "New provider", exact: true }) });
-    const fields = form.locator(".vq-field, .vq-ai-enabled-field");
-    const save = form.getByRole("button", { name: "Save provider", exact: true });
-    await expect(fields).toHaveCount(12);
+    const { table } = await providerSettings(page, false);
+    const before = await table.boundingBox();
+    const add = page.getByRole("button", { name: "New provider", exact: true });
+    await add.click();
+    const form = page.getByRole("dialog", { name: "New provider", exact: true });
+    await expect(form).toHaveCSS("border-radius", "16px");
+    await expect(form.getByRole("textbox", { name: "Name", exact: true })).toBeFocused();
+    await expect(form.locator(".vq-field, .vq-ai-enabled-field")).toHaveCount(12);
     await expect(form.getByRole("checkbox").nth(0)).toHaveAccessibleName("Accept images in Test Agent");
     await expect(form.getByRole("checkbox").nth(1)).toHaveAccessibleName("Enabled");
-    await expect(save).toBeVisible();
-    await expect(form.getByRole("button", { name: /^(Save provider|Test connection|Delete provider)$/ })).toHaveCount(
-        1,
-    );
-    const positions = () =>
-        form.evaluate((element) => {
-            const action = element.querySelector(".vq-ai-form-actions button");
-            if (!action) throw new Error("Provider save action is missing");
-            const cells = [...element.querySelectorAll(".vq-field, .vq-ai-enabled-field")].map((cell) => {
-                const { top, bottom, left, width } = cell.getBoundingClientRect();
-                const control = cell.querySelector("input, [role='combobox']");
-                if (!control) throw new Error("Provider field control is missing");
-                const box = control.getBoundingClientRect();
-                return {
-                    top,
-                    bottom,
-                    left,
-                    width,
-                    controlCenter: box.top + box.height / 2,
-                    controlHeight: box.height,
-                    checkbox: control.matches("input[type='checkbox']"),
-                };
-            });
-            const { top, bottom, left, right } = action.getBoundingClientRect();
-            const bottomSpace = element.getBoundingClientRect().bottom - bottom;
-            return { cells, save: { top, left, right, bottomSpace } };
-        });
-    const { cells: desktop, save: desktopSave } = await positions();
-    expect(desktop.map(({ checkbox }) => checkbox)).toEqual([...Array<boolean>(10).fill(false), true, true]);
-    for (const row of [desktop.slice(0, 5), desktop.slice(5, 10)]) {
-        expect(new Set(row.map(({ top }) => Math.round(top))).size).toBe(1);
-        expect(new Set(row.map(({ left }) => Math.round(left))).size).toBe(5);
-        expect(Math.max(...row.map(({ width }) => width)) - Math.min(...row.map(({ width }) => width))).toBeLessThan(1);
-        const centers = row.map(({ controlCenter }) => controlCenter);
-        expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1);
-    }
-    const [images, enabled] = desktop.slice(10);
-    expect(images.top).toBeGreaterThan(Math.max(...desktop.slice(5, 10).map(({ bottom }) => bottom)));
-    expect(images.left).toBe(desktop[0].left);
-    expect(enabled.left).toBe(desktop[1].left);
-    expect(images.top).toBe(enabled.top);
-    expect(desktopSave.top).toBeGreaterThanOrEqual(images.top);
-    for (const rightmost of [desktop[4], desktop[9]]) {
-        expect(desktopSave.left).toBeGreaterThanOrEqual(rightmost.left - 1);
-        expect(Math.abs(desktopSave.right - (rightmost.left + rightmost.width))).toBeLessThan(1);
-    }
-    const checkControlHeights = async () => {
-        for (const theme of ["light", "dark"] as const) {
-            await page.locator("html").evaluate((root, next) => {
-                root.dataset.theme = next;
-            }, theme);
-            const reference = await page
-                .getByRole("searchbox", { name: "Search providers", exact: true })
-                .evaluate((input) => input.parentElement?.getBoundingClientRect().height ?? 0);
-            expect(reference).toBe(34);
-            const { cells, save: action } = await positions();
-            const heights = cells.filter(({ checkbox }) => !checkbox).map(({ controlHeight }) => controlHeight);
-            expect(heights, `Provider input heights in ${theme}`).toEqual(Array<number>(10).fill(reference));
-            expect(action.bottomSpace, `Save bottom spacing in ${theme}`).toBeGreaterThanOrEqual(12);
-            expect(action.bottomSpace, `Save bottom spacing in ${theme}`).toBeLessThanOrEqual(18);
-        }
-    };
-    await checkControlHeights();
-
-    for (const width of [640, 420]) {
+    for (const width of [1280, 640, 420]) {
         await page.setViewportSize({ width, height: 800 });
-        const { cells: compact, save: compactSave } = await positions();
-        expect(new Set(compact.slice(0, 5).map(({ top }) => Math.round(top))).size).toBeGreaterThan(1);
-        expect(compact.every(({ left, width: size }) => left >= 0 && left + size <= width)).toBe(true);
-        expect(compactSave.right).toBeLessThanOrEqual(width);
-        expect(
-            compact.slice(10).every(({ left, width, bottom }) => {
-                return compactSave.left >= left + width || compactSave.top >= bottom;
+        const inputs = await form.locator("input:not([type=checkbox]), [role=combobox]").evaluateAll((controls) =>
+            controls.map((control) => {
+                const box = control.getBoundingClientRect();
+                return { left: box.left, right: box.right, height: box.height };
             }),
-        ).toBe(true);
+        );
+        expect(inputs).toHaveLength(10);
+        expect(inputs.every((box) => box.left >= 0 && box.right <= width)).toBe(true);
+        if (width >= 1280)
+            expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }
-
-    // 扩大共享控件行来模拟布局拉伸，验证各输入框的外框高度仍与同页标准搜索栏一致，并保留各行中心对齐。
     await page.setViewportSize({ width: 1280, height: 800 });
-    await form.locator(".vq-ai-form-row:not(.vq-ai-form-actions)").evaluateAll((rows) => {
-        for (const row of rows) {
-            if (row instanceof HTMLElement) row.style.gridTemplateRows = "auto auto 56px auto";
-        }
-    });
-    await checkControlHeights();
-    const { cells: stretched } = await positions();
-    for (const row of [stretched.slice(0, 5), stretched.slice(5, 10)]) {
-        const centers = row.map(({ controlCenter }) => controlCenter);
-        expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1);
-    }
+    await page.keyboard.press("Escape");
+    await expect(add).toBeFocused();
+    expect((await table.boundingBox())?.y).toBe(before?.y);
 });
 
 /**
@@ -425,7 +354,8 @@ test("dismissed connection feedback ignores late results", async ({ page }) => {
     await route.fulfill({ json: { code: "OK", data: generation("SUCCEEDED") } });
     await expect(trigger).toBeEnabled();
     await expect(trigger).toBeFocused();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.locator(".vq-operation-result")).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "Edit · Synthetic provider", exact: true })).toBeVisible();
     expect(posts()).toBe(1);
 });
 
@@ -435,6 +365,7 @@ test("dismissed connection feedback ignores late results", async ({ page }) => {
 test("leaving provider settings dismisses its pending connection feedback", async ({ page }) => {
     const { trigger, posted, posts } = await providerSettings(page);
     const basic = page.getByRole("tab", { name: "Basic information", exact: true });
+    await page.keyboard.press("Escape");
     await basic.click();
     await page.getByRole("tab", { name: "AI providers", exact: true }).click();
     await page.getByRole("button", { name: "Edit · Synthetic provider", exact: true }).click();

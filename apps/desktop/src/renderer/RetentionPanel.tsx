@@ -1,3 +1,4 @@
+import { useOperationFeedback } from "@veriq/web/desktop";
 import { desktopErrorMessage } from "../shared/desktop-errors";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -25,8 +26,8 @@ export function RetentionPanel({
 }) {
     const [policy, setPolicy] = useState({ ...localRetentionDefaults });
     const [pending, setPending] = useState(false);
-    const [result, setResult] = useState<{ workspaceId: string; outcome: LocalRetentionOutcome }>();
-    const [error, setError] = useState("");
+    const { showPending } = useOperationFeedback();
+    const pendingFeedback = useRef<ReturnType<typeof showPending>>();
     /**
      * 请求中状态使用同步 ref 而不是只依赖下一次 React render，两个快速提交不能在 disabled 生效前发出两份原生请求；
      * mount 标记只控制迟到UI更新，绝不把组件卸载当成后台操作的取消或事务回滚。
@@ -40,6 +41,7 @@ export function RetentionPanel({
         mounted.current = true;
         return () => {
             mounted.current = false;
+            pendingFeedback.current?.withdraw();
         };
     }, []);
     const fields: { name: keyof typeof localRetentionDefaults; label: string }[] = [
@@ -51,7 +53,7 @@ export function RetentionPanel({
     ];
     /**
      * 一次提交先解析有限数字并只调用明确的 pruneCache 能力，得到真实结果后再刷新界面；如果结果已经返回而刷新失败，提示
-     * 必须区分这两件事，不能让用户误以为清理失败从而重放同一批次。setResult
+     * 必须区分这两件事，不能让用户误以为清理失败从而重放同一批次。结果弹窗
      * 只存有限计数与原来工作区，不保存宿主路径或异常对象。原生确认取消通过已知错误码说明未发出保护操作。真正维护一旦开
      * 始，不提供会假称撤销的 AbortController 或取消按钮。finally 释放 UI
      * 请求门闩不表示后台未知请求已经终结。后续批次只能由用户重新提交，hasMore 不驱动自动定时清理。
@@ -60,8 +62,16 @@ export function RetentionPanel({
         if (running.current || !workspaceId) return;
         running.current = true;
         setPending(true);
-        setError("");
-        setResult(undefined);
+        const pending = showPending(
+            "正在等待原生确认或清理；已开始的操作不能通过关闭界面撤销。 / " +
+                "Awaiting native confirmation or cleanup; closing the UI cannot undo a started operation.",
+            {
+                trigger: document.activeElement instanceof HTMLElement ? document.activeElement : document.body,
+                onClose: () => {},
+                dismissible: false,
+            },
+        );
+        pendingFeedback.current = pending;
         try {
             const command = parseLocalRetentionCommand({
                 operation: "pruneCache",
@@ -69,23 +79,29 @@ export function RetentionPanel({
                 ...policy,
             });
             const value = parseLocalRetentionOutcome(await window.veriq.local(command));
-            if (mounted.current) setResult({ workspaceId: command.workspaceId, outcome: value });
+            if (!mounted.current) return;
+            let warning = "";
             try {
                 await onCompleted();
             } catch {
-                if (mounted.current)
-                    setError(
-                        "本批已返回真实结果，但界面刷新未完成；请先刷新，不要因刷新失败重复清理。 / T" +
-                            "he batch returned an outcome, but refreshing failed" +
-                            ". Refresh before requesting another cleanup.",
-                    );
+                warning =
+                    "本批已返回真实结果，但界面刷新未完成；请先刷新，不要重复清理。 / " +
+                    "The batch returned an outcome, but refreshing failed. Refresh before requesting another cleanup.";
             }
+            if (mounted.current)
+                pending.complete(
+                    "success",
+                    <RetentionOutcome workspaceId={command.workspaceId} outcome={value} warning={warning} />,
+                );
         } catch (failure) {
-            if (mounted.current) {
-                setError(`${desktopErrorMessage(failure, "zh")} / ${desktopErrorMessage(failure, "en")}`);
-            }
+            if (mounted.current)
+                pending.complete(
+                    "failure",
+                    `${desktopErrorMessage(failure, "zh")} / ${desktopErrorMessage(failure, "en")}`,
+                );
         } finally {
             running.current = false;
+            if (pendingFeedback.current === pending) pendingFeedback.current = undefined;
             if (mounted.current) setPending(false);
         }
     }
@@ -95,7 +111,7 @@ export function RetentionPanel({
      * 工作区缺失时仍显示原因，用户无需猜测为什么按钮不可用。
      * 忙碌状态包含原生确认等待，因此一份请求不会被用户双击重放。
      * 结果区域保留最初命令的Workspace，切换空间也不会重标旧结果归属。
-     * error/status使用真实可访问性语义，失败不只靠颜色表达。
+     * 共享结果弹窗播报进度和最终结果，失败不只靠颜色表达。
      * 不渲染任何任意文件浏览器或命令参数输入。
      */
     return (
@@ -141,7 +157,9 @@ export function RetentionPanel({
                             />
                         </label>
                     ))}
-                    <button type="submit">核对并清理一批 / Confirm and clean one batch</button>
+                    <button type="submit" className="vq-btn vq-btn-danger danger">
+                        核对并清理一批 / Confirm and clean one batch
+                    </button>
                 </fieldset>
             </form>
             {!workspaceId && <p>请先选择本机工作区。 / Choose a local workspace first.</p>}
@@ -151,39 +169,45 @@ export function RetentionPanel({
                     retrying.
                 </p>
             )}
-            {pending && (
-                <p role="status">
-                    正在等待原生确认或清理；关闭此页不会撤销已开始的操作。 / Awaiting native confirmation or cleanup;
-                    closing this page does not undo a started operation.
-                </p>
-            )}
-            {error && <p role="alert">{error}</p>}
-            {result !== undefined && (
-                <div role="status">
-                    <p>本批工作区 / Workspace: {result.workspaceId}</p>
-                    <dl>
-                        <dt>已检查执行 / Runs examined</dt>
-                        <dd>{result.outcome.examinedRuns}</dd>
-                        <dt>已退休原始证据 / Runs with raw evidence retired</dt>
-                        <dd>{result.outcome.rawRetiredRuns}</dd>
-                        <dt>已退休执行元数据 / Run metadata retired</dt>
-                        <dd>{result.outcome.metadataRetiredRuns}</dd>
-                        <dt>已退休资源包 / Packages retired</dt>
-                        <dd>{result.outcome.bundlesRetired}</dd>
-                        <dt>保留或未满足条件 / Retained or ineligible candidates</dt>
-                        <dd>{result.outcome.retained}</dd>
-                    </dl>
-                    <p>
-                        {result.outcome.hasMore
-                            ? "仍有后续候选，可核对后再次发起一批。 / More candidates remain; explicitly re" +
-                              "quest another batch after c" +
-                              "hecking."
-                            : "本批已结束；保留项不代表所有材料都已清除。 / This batch ended; retained cand" +
-                              "idates do not mean all data wa" +
-                              "s cleared."}
-                    </p>
-                </div>
-            )}
         </section>
+    );
+}
+
+/**
+ * 清理结果只展示可信后台返回的有限计数与原命令工作区，刷新故障仍保留已完成结果并提示不要重放本批维护。
+ */
+function RetentionOutcome({
+    workspaceId,
+    outcome,
+    warning,
+}: {
+    workspaceId: string;
+    outcome: LocalRetentionOutcome;
+    warning: string;
+}) {
+    return (
+        <div>
+            <p>本批工作区 / Workspace: {workspaceId}</p>
+            <dl>
+                <dt>已检查执行 / Runs examined</dt>
+                <dd>{outcome.examinedRuns}</dd>
+                <dt>已退休原始证据 / Runs with raw evidence retired</dt>
+                <dd>{outcome.rawRetiredRuns}</dd>
+                <dt>已退休执行元数据 / Run metadata retired</dt>
+                <dd>{outcome.metadataRetiredRuns}</dd>
+                <dt>已退休资源包 / Packages retired</dt>
+                <dd>{outcome.bundlesRetired}</dd>
+                <dt>保留或未满足条件 / Retained or ineligible candidates</dt>
+                <dd>{outcome.retained}</dd>
+            </dl>
+            <p>
+                {outcome.hasMore
+                    ? "仍有后续候选，可核对后再次发起一批。 / " +
+                      "More candidates remain; explicitly request another batch after checking."
+                    : "本批已结束；保留项不代表所有材料都已清除。 / " +
+                      "This batch ended; retained candidates do not mean all data was cleared."}
+            </p>
+            {warning && <p>{warning}</p>}
+        </div>
     );
 }
