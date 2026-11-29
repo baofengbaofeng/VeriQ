@@ -38,6 +38,59 @@ import { ExecutionSupervisor, type AttemptResult } from "../../src/execution/sup
 import type { DarwinSourceCapability } from "../../src/execution/darwin-source.ts";
 
 /**
+ * 第三方原生错误只在内存归类，公开诊断仅含白名单错误类、固定故障码与单调启动事实，不传出端点、堆栈或原因。
+ */
+export function nativeBusinessFailure(
+    phase: "OFFLINE_RUN" | "BROWSER_LAUNCH" | "FIXTURE_CLEANUP",
+    error: unknown,
+    launch?: { elapsedMs: number; publicServerReturned: boolean },
+) {
+    const value = error instanceof Error ? error.message : "";
+    const codes = new Set([
+        "LOCAL_OWNERSHIP_LOST",
+        "LOCAL_CAPACITY_HELD",
+        "DARWIN_CONTROLLED_START_FAILED",
+        "DARWIN_ATTEMPT_STOPPING",
+        "PROCESS_STOP_UNCONFIRMED",
+        "COMMIT_UNCONFIRMED",
+        "UNSAFE_CONFIGURATION",
+        "UNSAFE_DESTINATION",
+        "BUNDLE_DESTINATION_EXISTS",
+        "INVALID_OFFLINE_RESULT",
+    ]);
+    const classes = new Set([
+        "Error",
+        "TimeoutError",
+        "TypeError",
+        "RangeError",
+        "SyntaxError",
+        "ReferenceError",
+        "AggregateError",
+        "AssertionError",
+    ]);
+    const name = error instanceof Error ? error.name : undefined;
+    const errorClass =
+        error instanceof Error ? (typeof name === "string" && classes.has(name) ? name : "OTHER_ERROR") : "NON_ERROR";
+    return {
+        nativeFailure: {
+            phase,
+            error: true,
+            code: codes.has(value) ? value : "OTHER",
+            moduleMissing: /ERR_MODULE_NOT_FOUND|Cannot find module/.test(value),
+            connectionError: /browserType\.connect|ECONNREFUSED|WebSocket/.test(value),
+            errorClass,
+            timeoutError: errorClass === "TimeoutError",
+            ...(launch
+                ? {
+                      elapsedMs: Number.isFinite(launch.elapsedMs) ? Math.max(0, Math.round(launch.elapsedMs)) : null,
+                      publicServerReturned: launch.publicServerReturned === true,
+                  }
+                : {}),
+        },
+    };
+}
+
+/**
  * 失去激活回执的第三次业务探针只采样一次时钟，以同一起点推导恰好六十秒的租约终点，避免毫秒推进扩大授权窗口；此夹具接口
  * 只覆盖认领时间，不改变尝试标识、生产校验或失败关闭断言。
  */

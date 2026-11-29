@@ -903,12 +903,16 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         await refresh.click();
         await expect(view.getByRole("alert")).toHaveCount(0);
 
+        await expect(message).toBeEnabled();
+        const readableHistory = await member.request.get(historyPath);
+        expect(readableHistory.status(), await readableHistory.text()).toBe(200);
+        const priorTurns = (await readableHistory.json()).data.items.map((turn: S["AgentTurnDTO"]) => turn.id);
         await membership("VIEWER", "ACTIVE");
         const afterWriteDetail = view.waitForResponse(
             (response) => response.url().endsWith(detailPath) && response.request().method() === "GET",
         );
         const afterWriteHistory = view.waitForResponse(
-            (response) => response.url().endsWith(historyPath) && response.request().method() === "GET",
+            (response) => new URL(response.url()).pathname === historyPath && response.request().method() === "GET",
         );
         const forbiddenWrite = view.waitForResponse(
             (response) => response.url().endsWith(`${historyPath}/stream`) && response.request().method() === "POST",
@@ -916,10 +920,13 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         await message.fill("This member can still read but cannot write");
         await send.click();
         const refused = await forbiddenWrite;
-        expect(refused.status(), await refused.text()).toBe(403);
-        expect((await refused.json()).code).toBe("WORKSPACE_FORBIDDEN");
+        expect(refused.status()).toBe(200);
+        expect(refused.headers()["content-type"]).toContain("text/event-stream");
+        expect(await refused.text()).toBe('event: error\ndata: {"code": "WORKSPACE_FORBIDDEN"}\n\n');
         expect((await afterWriteDetail).status()).toBe(200);
-        expect((await afterWriteHistory).status()).toBe(200);
+        const stillReadable = await afterWriteHistory;
+        expect(stillReadable.status()).toBe(200);
+        expect((await stillReadable.json()).data.items.map((turn: S["AgentTurnDTO"]) => turn.id)).toEqual(priorTurns);
         await expect(view.getByRole("alert")).toHaveText("WORKSPACE_FORBIDDEN");
         await expect(view.getByText(reply, { exact: true })).toBeVisible();
         await membership("EDITOR", "ACTIVE");
@@ -983,7 +990,7 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         // 暂停浏览器正在消费的真实报告流，使本轮明确由历史读取交付拒绝，流只能经视图取消信号解除门控。
         await view.evaluate(() => window.dispatchEvent(new Event("pauseAgentReportRead")));
         const denied = view.waitForResponse(
-            (response) => response.url().endsWith(historyPath) && response.status() === 403,
+            (response) => new URL(response.url()).pathname === historyPath && response.status() === 403,
         );
         await membership("EDITOR", "DISABLED");
         releaseHistory.resolve();
@@ -1046,7 +1053,7 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
             await route.fulfill({ response });
         });
         const newHistory = view.waitForResponse(
-            (response) => response.url().endsWith(historyPath) && response.request().method() === "GET",
+            (response) => new URL(response.url()).pathname === historyPath && response.request().method() === "GET",
         );
         await selectAgentSession(view, title);
         try {
@@ -1065,7 +1072,7 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         expect(await record()).toEqual(stored);
 
         const replay = view.waitForResponse(
-            (response) => response.url().endsWith(historyPath) && response.request().method() === "POST",
+            (response) => new URL(response.url()).pathname === historyPath && response.request().method() === "POST",
         );
         await message.fill("confirm plan");
         await send.click();
@@ -1212,7 +1219,7 @@ test("R15 fix1 keeps a private session retry within its original filter", async 
                     expect(
                         (await response.json()).data.items.map((item: S["AgentSessionDTO"]) => item.title),
                     ).toContain(archived);
-                    if (new URL(route.request().url()).searchParams.get("search") === archived) archiveList.resolve();
+                    if (new URL(route.request().url()).searchParams.get("q") === archived) archiveList.resolve();
                     await releaseArchive.promise;
                 } else {
                     activeList.resolve();

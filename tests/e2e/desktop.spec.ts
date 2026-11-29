@@ -10,6 +10,7 @@ import { closeTestDesktop } from "./desktop-close";
 import { selectDesktopWorkspace } from "./desktop-workspace";
 import { signInDesktop } from "./desktop-oauth";
 import { testEngine } from "./engine";
+import { observeAttemptReadiness, requireUnfinishedAttempt } from "./attempt-readiness";
 import { observeHeadedRun, assertHeadedStopped } from "./headed";
 import { terminateRenderer, reconnectRenderer } from "./renderer-fault";
 import type { RecordingEvent } from "../../apps/desktop/src/shared/recording";
@@ -799,9 +800,15 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
                 { workspaceId, id },
             ) as Promise<any>;
         let trackedRun: { id: string; runtimeId: string; target: typeof page } | undefined;
+        let preparation: Awaited<ReturnType<typeof observeAttemptReadiness>> | { failure: string } | undefined;
         const checkpoint = async (stage: string) => {
             const target = trackedRun?.target ?? page;
-            const observation: Record<string, unknown> = { stage, at: new Date().toISOString(), runId: trackedRun?.id };
+            const observation: Record<string, unknown> = {
+                stage,
+                at: new Date().toISOString(),
+                runId: trackedRun?.id,
+                preparation,
+            };
             try {
                 const state = await target.evaluate(() => window.veriq.state());
                 const agent = state.agent;
@@ -963,6 +970,37 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
                 saved,
             ) as Promise<{ id: string }>;
         };
+        // 在线只表示领取循环存活，冷准备沿用桌面启动预算；持久 RUNNING 提交后才计算原业务请求的五秒观察窗口。
+        const waitForAttemptReady = async (runId: string, runtimeId: string, profile: string, stage: string) => {
+            preparation = { state: "PENDING" };
+            await expect
+                .poll(
+                    async () => {
+                        owned.check();
+                        const current: PlatformComponents["schemas"]["RunReportDTO"] = await report(runId);
+                        if (current.run.state === "FINISHED") throw new Error("TEST_RUN_FINISHED_DURING_PREPARATION");
+                        const attempts = current.cases.flatMap((item) => item.attempts);
+                        const attempt = attempts[0];
+                        if (!attempt) return false;
+                        if (attempts.length !== 1 || attempt.runtimeId !== runtimeId)
+                            throw new Error("TEST_ATTEMPT_IDENTITY_MISMATCH");
+                        try {
+                            requireUnfinishedAttempt(attempt);
+                            preparation = await observeAttemptReadiness(profile, attempt.id, runtimeId);
+                        } catch (error) {
+                            preparation = { failure: error instanceof Error ? error.message : "NON_ERROR_FAILURE" };
+                            throw error;
+                        }
+                        return preparation.state === "RUNNING";
+                    },
+                    {
+                        timeout: testInfo.project.timeout,
+                        message: "Owned Attempt must finish preparation before business observation",
+                    },
+                )
+                .toBe(true);
+            await checkpoint(`${stage}:attempt-ready`);
+        };
         const waitForBusiness = () =>
             expect
                 .poll(async () => (await (await request.get("http://127.0.0.1:18891/__state")).json()).waiting)
@@ -976,6 +1014,7 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
             expect((await report(run.id)).run.state).toBe("QUEUED");
             await startWorker(page, agentPid);
             await checkpoint(`${stage}:worker-started`);
+            await waitForAttemptReady(run.id, saved.runtimeId, profile, stage);
             await waitForBusiness();
             const running = await report(run.id);
             expect(running.run.state).toBe("RUNNING");
@@ -1133,6 +1172,7 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
         expect((await report(policyRun.id)).run.state).toBe("QUEUED");
         await startWorker(headedPage, headedAgentPid);
         await checkpoint("headed:worker-started");
+        await waitForAttemptReady(policyRun.id, headedRuntimeId, headedProfile, "headed");
         await waitForBusiness();
         const running = await report(policyRun.id);
         expect(running.run.state).toBe("RUNNING");

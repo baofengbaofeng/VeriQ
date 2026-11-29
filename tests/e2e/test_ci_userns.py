@@ -235,7 +235,8 @@ class CiUsernsBoundaryTests(unittest.TestCase):
         }
         release = {"ID": "ubuntu", "VERSION_ID": "24.04"}
         self.assertEqual(
-            ci_userns.job_identity(environment, release, "server"), "veriq-t20-server-12345-2"
+            ci_userns.job_identity(environment, release, "server"),
+            "veriq-t20-server-12345-2",
         )
         for changes in [
             {"GITHUB_JOB": "ubuntu-desktop"},
@@ -254,7 +255,11 @@ class CiUsernsBoundaryTests(unittest.TestCase):
             patch.dict(os.environ, environment, clear=True),
             patch.object(ci_userns.platform, "freedesktop_os_release", return_value=release),
             patch.object(ci_userns.os, "geteuid", return_value=0),
-            patch.object(ci_userns.sys, "argv", ["ci_userns.py", "prepare", "--purpose", "server"]),
+            patch.object(
+                ci_userns.sys,
+                "argv",
+                ["ci_userns.py", "prepare", "--purpose", "server"],
+            ),
             patch.object(ci_userns, "invoke") as invoke,
         ):
             with self.assertRaisesRegex(ValueError, "CI_UNPRIVILEGED_RUNNER_REQUIRED"):
@@ -300,7 +305,11 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                 ci_userns.evidence_path(root, environment, "server")
 
     def test_server_binaries_need_exact_locked_browser_roles_without_electron(self):
-        """服务端只能授权固定 Playwright 分发的完整浏览器及无界面壳，不读取或授予未使用 Electron；文件摘要、执行权限和
+        """服务端持续验证锁定浏览器的文件身份、版本与所有权拒绝路径，避免新增 Web 目的改变原有两角色授权边界。"""
+        self._check_locked_browser_roles_without_electron("server")
+
+    def _check_locked_browser_roles_without_electron(self, purpose):
+        """浏览器目的只能授权固定 Playwright 分发的完整浏览器及无界面壳，不读取未使用 Electron；文件摘要、执行权限和
         所有权继续核对，版本探测只在外部命令边界使用受控输出以避免本机启动浏览器。
         """
         with tempfile.TemporaryDirectory(prefix="veriq-server-binaries-") as directory:
@@ -334,32 +343,38 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                     clear=True,
                 ),
                 patch.object(
-                    ci_userns, "cookie_electron", side_effect=AssertionError("Electron accessed")
+                    ci_userns,
+                    "cookie_electron",
+                    side_effect=AssertionError("Electron accessed"),
                 ),
                 patch.object(ci_userns, "invoke", version),
             ):
-                result = ci_userns.binaries(root, evidence, "server")
+                result = ci_userns.binaries(root, evidence, purpose)
                 self.assertEqual(set(result), {"shell", "chrome"})
                 self.assertEqual(result["chrome"]["realpath"], str(chrome))
                 self.assertEqual(result["shell"]["realpath"], str(shell))
                 self.assertEqual(result["chrome"]["sha256"], hashlib.sha256(b"chrome").hexdigest())
                 reported = "Chromium 159.0.0.0"
                 with self.assertRaisesRegex(ValueError, "CI_BROWSER_VERSION_MISMATCH"):
-                    ci_userns.binaries(root, evidence, "server")
+                    ci_userns.binaries(root, evidence, purpose)
                 reported = "Chromium 158.0.8127.18"
                 with patch.dict(os.environ, {"VERIQ_TEST_HEADED_BROWSER": str(shell)}):
                     with self.assertRaisesRegex(ValueError, "CI_BINARY_PATH_MISMATCH"):
-                        ci_userns.binaries(root, evidence, "server")
+                        ci_userns.binaries(root, evidence, purpose)
                 owner = os.getuid()
                 with patch.object(ci_userns.os, "getuid", return_value=owner + 1):
                     with self.assertRaisesRegex(ValueError, "CI_BINARY_METADATA_INVALID"):
-                        ci_userns.binaries(root, evidence, "server")
+                        ci_userns.binaries(root, evidence, purpose)
                 chrome.chmod(0o644)
                 with self.assertRaisesRegex(ValueError, "CI_BINARY_METADATA_INVALID"):
-                    ci_userns.binaries(root, evidence, "server")
+                    ci_userns.binaries(root, evidence, purpose)
 
     def test_server_browser_redirects_never_authorize_another_checkout_binary(self):
-        """服务端的缓存、发行父目录及浏览器叶节点都不能经符号链接改授 checkout 内其它同版本二进制；测试读取自有文件，
+        """服务端继续拒绝缓存目录、分发父级和叶文件的符号链接，真实路径必须逐字命中锁定的浏览器分发位置。"""
+        self._check_browser_redirects("server")
+
+    def _check_browser_redirects(self, purpose):
+        """浏览器目的的缓存、发行父目录及叶节点都不能经符号链接改授 checkout 内其它同版本二进制；测试读取自有文件，
         仅版本命令采用受控输出，避免路径重定向因仍在源码根下而获得策略授权。
         """
         for location, role in [
@@ -410,7 +425,7 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                         with self.assertRaisesRegex(
                             ValueError, "CI_(BINARY_PATH|BROWSER_ROOT)_MISMATCH"
                         ):
-                            ci_userns.binaries(root, evidence, "server")
+                            ci_userns.binaries(root, evidence, purpose)
 
     def test_desktop_keeps_fuse_copy_and_rejects_browser_cache_or_shell_redirects(self):
         """桌面正常三角色仍接受独立 fuse 副本而非原包 Electron，浏览器缓存或壳重定向则不能扩展精确路径授权；临时文件和
@@ -487,10 +502,14 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                                 ci_userns.binaries(root, evidence)
 
     def test_missing_state_cleanup_only_accepts_proven_absence_of_owned_residue(self):
+        """服务端缺少状态时仍须真实观察所有自有策略与文件都不存在，不能由一次缺失记录推定清理完成或删除未知成员。"""
+        self._check_missing_state_cleanup("server")
+
+    def _check_missing_state_cleanup(self, purpose):
         """缺少意图状态不能直接宣布尚未安装，必须先只读核对本目的精确内核名字与文件均不存在；已载成员或悬空链接残留均硬
         失败且保留，不能凭缺失状态擅自卸载未知策略或删除文件。
         """
-        stem = "veriq-t20-server-12345-2"
+        stem = f"{ci_userns.purpose_spec(purpose)['stem']}-12345-2"
         for residue in ("none", "loaded", "file", "dangling"):
             with self.subTest(residue=residue):
                 with tempfile.TemporaryDirectory(prefix="veriq-no-state-") as directory:
@@ -502,7 +521,10 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                     original = os.path.lexists
 
                     def exists(
-                        path, bound_target=target, bound_residue=residue, bound_exists=original
+                        path,
+                        bound_target=target,
+                        bound_residue=residue,
+                        bound_exists=original,
                     ):
                         """只模拟本目的精确文件或悬空链接的存在，其余路径沿用真实文件系统，不扩大清理可见范围。"""
                         return (
@@ -517,7 +539,7 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                         patch.object(ci_userns, "invoke") as invoke,
                     ):
                         if residue == "none":
-                            ci_userns.cleanup(evidence, stem, "server")
+                            ci_userns.cleanup(evidence, stem, purpose)
                             self.assertEqual(
                                 json.loads((evidence / "userns-cleanup.json").read_bytes())[
                                     "status"
@@ -528,7 +550,7 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                             with self.assertRaisesRegex(
                                 ValueError, "CI_PROFILE_STATE_MISSING_WITH_RESIDUE"
                             ):
-                                ci_userns.cleanup(evidence, stem, "server")
+                                ci_userns.cleanup(evidence, stem, purpose)
                         snapshot.assert_called_once_with(evidence)
                         invoke.assert_not_called()
 
@@ -547,7 +569,10 @@ class CiUsernsBoundaryTests(unittest.TestCase):
             "label": "unconfined",
             "profiles": [],
         }
-        selected = {"shell": {"realpath": "/job/shell"}, "chrome": {"realpath": "/job/chrome"}}
+        selected = {
+            "shell": {"realpath": "/job/shell"},
+            "chrome": {"realpath": "/job/chrome"},
+        }
         for location in ("state", "policy"):
             with self.subTest(location=location):
                 with tempfile.TemporaryDirectory(prefix="veriq-prepare-links-") as directory:
@@ -559,7 +584,10 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                     original = os.path.lexists
 
                     def exists(
-                        path, bound_target=target, bound_location=location, bound_exists=original
+                        path,
+                        bound_target=target,
+                        bound_location=location,
+                        bound_exists=original,
                     ):
                         """只将本目的目标模拟为悬空链接，其它路径保持真实观察，防止替身把其它策略排除在拒绝范围外。"""
                         return (
@@ -590,10 +618,14 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                             ci_userns.prepare(evidence, evidence, stem, "server")
 
     def test_server_prepare_partial_failure_leaves_exact_intent_for_cleanup(self):
-        """服务端第二条策略安装失败时仍须留下第一条的真实准备意图，随后清理通过同一状态回收已加载成员；命令与所有权边界
+        """服务端第二条安装失败后继续依照已保存的完整意图回收第一条策略，新增目的不得改变原有部分失败补偿语义。"""
+        self._check_prepare_partial_failure("server")
+
+    def _check_prepare_partial_failure(self, purpose):
+        """浏览器目的第二条安装失败仍须留下第一条的真实准备意图，随后清理通过同一状态回收已加载成员；命令与所有权边界
         仅操作本测试集合，证明新增目的不会因参数遗失调用桌面角色或触及真实系统策略。
         """
-        stem = "veriq-t20-server-12345-2"
+        stem = f"{ci_userns.purpose_spec(purpose)['stem']}-12345-2"
         baseline = {
             "limits": {
                 "apparmor_restrict_unprivileged_userns": "1",
@@ -605,7 +637,10 @@ class CiUsernsBoundaryTests(unittest.TestCase):
             "profiles": ["unrelated (enforce)"],
         }
         files, loaded = set(), set()
-        selected = {"shell": {"realpath": "/job/shell"}, "chrome": {"realpath": "/job/chrome"}}
+        selected = {
+            "shell": {"realpath": "/job/shell"},
+            "chrome": {"realpath": "/job/chrome"},
+        }
         with tempfile.TemporaryDirectory(prefix="veriq-server-partial-") as directory:
             evidence = Path(directory)
 
@@ -619,7 +654,7 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                 }
 
             def command(_evidence, arguments):
-                """只接受服务端两个固定名字的安装与清理命令，并在第二次安装时模拟失败，所有命令都不越过本机替身边界。"""
+                """只接受当前目的两个固定名字的安装与清理命令，第二次安装模拟失败，所有命令都不越过本机替身边界。"""
                 if arguments == ["/usr/sbin/apparmor_parser", "--help"]:
                     return ci_userns.subprocess.CompletedProcess(arguments, 0, "--skip-cache", "")
                 name = Path(arguments[-1]).name
@@ -645,17 +680,18 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                 patch.object(ci_userns, "owned_file", lambda path, _text: path.name in files),
             ):
                 with self.assertRaisesRegex(RuntimeError, "CONTROLLED_SECOND_INSTALL_FAILURE"):
-                    ci_userns.prepare(evidence, evidence, stem, "server")
-                binaries.assert_called_once_with(evidence, evidence, "server")
+                    ci_userns.prepare(evidence, evidence, stem, purpose)
+                binaries.assert_called_once_with(evidence, evidence, purpose)
                 state = json.loads((evidence / "userns-state.json").read_bytes())
-                self.assertEqual(state["purpose"], "server")
+                self.assertEqual(state["purpose"], purpose)
                 self.assertEqual(state["kinds"], ["shell", "chrome"])
                 self.assertEqual(loaded, {f"{stem}-shell"})
-                ci_userns.cleanup(evidence, stem, "server")
+                ci_userns.cleanup(evidence, stem, purpose)
             self.assertEqual(files, set())
             self.assertEqual(loaded, set())
             self.assertEqual(
-                json.loads((evidence / "userns-cleanup.json").read_bytes())["status"], "REMOVED"
+                json.loads((evidence / "userns-cleanup.json").read_bytes())["status"],
+                "REMOVED",
             )
 
     def test_server_cleanup_rejects_mixed_or_incomplete_policy_state(self):
@@ -677,7 +713,12 @@ class CiUsernsBoundaryTests(unittest.TestCase):
             {"purpose": "desktop"},
             {"kinds": ["shell"]},
             {"binaries": {"shell": {"realpath": "/job/shell"}}},
-            {"binaries": {**state["binaries"], "electron": {"realpath": "/job/electron"}}},
+            {
+                "binaries": {
+                    **state["binaries"],
+                    "electron": {"realpath": "/job/electron"},
+                }
+            },
         ]
         with tempfile.TemporaryDirectory(prefix="veriq-server-state-") as directory:
             evidence = Path(directory)
@@ -689,7 +730,9 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                             ci_userns.cleanup(evidence, stem, "server")
                         observe.assert_not_called()
 
-    def test_server_partial_install_only_cleans_two_owned_roles_and_preserves_failure(self):
+    def test_server_partial_install_only_cleans_two_owned_roles_and_preserves_failure(
+        self,
+    ):
         """服务端部分安装只回收本目的的两条策略，桌面同轮策略始终保留；卸载失败必须继续另一条并明确失败，不能把发送命
         令或删除文件误当成内核已卸载成功，所有命令仍仅更新本测试拥有的集合。
         """
@@ -697,7 +740,9 @@ class CiUsernsBoundaryTests(unittest.TestCase):
             with self.subTest(fail=fail):
                 self._check_partial_cleanup(fail, "server")
 
-    def test_successful_unload_command_cannot_delete_a_still_loaded_server_profile(self):
+    def test_successful_unload_command_cannot_delete_a_still_loaded_server_profile(
+        self,
+    ):
         """卸载命令即使返回成功也必须由实际策略集合证明目标消失，否则保留策略文件供后续补偿并明确失败；本机演练只更新
         自有受控集合，不能把命令回执当作真实内核状态或扩大到其它目的策略。
         """
@@ -709,18 +754,187 @@ class CiUsernsBoundaryTests(unittest.TestCase):
         """
         self._check_partial_cleanup(False, "server", external_mode=True)
 
+    def test_web_context_is_fixed_and_cannot_borrow_another_job_or_host(self):
+        """Web 例外只接受独立完整浏览器作业及官方托管 Ubuntu 上下文，组件和其它目的混用均须在宿主命令前失败。"""
+        environment = {
+            "GITHUB_ACTIONS": "true",
+            "VERIQ_CI_RUNNER_ENVIRONMENT": "github-hosted",
+            "RUNNER_OS": "Linux",
+            "GITHUB_JOB": "web-full",
+            "GITHUB_WORKFLOW": "Interface end-to-end verification",
+            "GITHUB_RUN_ID": "12345",
+            "GITHUB_RUN_ATTEMPT": "2",
+        }
+        release = {"ID": "ubuntu", "VERSION_ID": "24.04"}
+        self.assertEqual(
+            ci_userns.job_identity(environment, release, "web"), "veriq-r02-web-12345-2"
+        )
+        for changes in [
+            {"GITHUB_JOB": "web-components"},
+            {"GITHUB_JOB": "ubuntu-release"},
+            {"GITHUB_WORKFLOW": "Server release verification"},
+            {"GITHUB_WORKFLOW": "Desktop focused verification"},
+            {"VERIQ_CI_RUNNER_ENVIRONMENT": "self-hosted"},
+            {"GITHUB_ACTIONS": "false"},
+            {"RUNNER_OS": "Darwin"},
+            {"GITHUB_RUN_ID": "../other"},
+            {"GITHUB_RUN_ATTEMPT": "0"},
+        ]:
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                ci_userns.job_identity({**environment, **changes}, release, "web")
+        for purpose in ("desktop", "server"):
+            with self.subTest(purpose=purpose), self.assertRaises(ValueError):
+                ci_userns.job_identity(environment, release, purpose)
+        with self.assertRaisesRegex(ValueError, "CI_UBUNTU_2404_REQUIRED"):
+            ci_userns.job_identity(environment, {"ID": "ubuntu", "VERSION_ID": "22.04"}, "web")
+        with (
+            patch.dict(os.environ, environment, clear=True),
+            patch.object(ci_userns.platform, "freedesktop_os_release", return_value=release),
+            patch.object(ci_userns.os, "geteuid", return_value=0),
+            patch.object(ci_userns.sys, "argv", ["ci_userns.py", "prepare", "--purpose", "web"]),
+            patch.object(ci_userns, "invoke") as invoke,
+        ):
+            with self.assertRaisesRegex(ValueError, "CI_UNPRIVILEGED_RUNNER_REQUIRED"):
+                ci_userns.main()
+            invoke.assert_not_called()
+
+    def test_web_source_evidence_and_dispatch_stay_separate_from_other_purposes(self):
+        """Web 准备与清理必须使用当前源码下独有证据目录和两个浏览器名字，错误源码、跨目的及路径链接不能取得授权。"""
+        with tempfile.TemporaryDirectory(prefix="veriq-web-evidence-") as directory:
+            root = Path(directory).resolve()
+            source = "c" * 40
+            evidence = root / f".superpowers/sdd/veriq-1/evidence/t20/web-{source}"
+            evidence.mkdir(parents=True)
+            environment = {
+                "GITHUB_SHA": source,
+                "VERIQ_WEB_USERNS_EVIDENCE": str(evidence),
+            }
+            self.assertEqual(ci_userns.evidence_path(root, environment, "web"), evidence)
+            for changes in [
+                {"GITHUB_SHA": "C" * 40},
+                {"GITHUB_SHA": "c" * 39},
+                {"GITHUB_SHA": "d" * 40},
+                {"VERIQ_WEB_USERNS_EVIDENCE": str(evidence).replace("web-", "server-")},
+                {"VERIQ_WEB_USERNS_EVIDENCE": str(evidence) + "/../" + evidence.name},
+            ]:
+                with self.subTest(changes=changes), self.assertRaises(ValueError):
+                    ci_userns.evidence_path(root, {**environment, **changes}, "web")
+            for purpose in ("desktop", "server"):
+                with self.subTest(purpose=purpose), self.assertRaises(ValueError):
+                    ci_userns.evidence_path(root, environment, purpose)
+            for kind in ("shell", "chrome"):
+                text = ci_userns.profile_text(
+                    f"veriq-r02-web-12345-2-{kind}", f"/job/{kind}", "web"
+                )
+                self.assertIn(f'profile veriq-r02-web-12345-2-{kind} "/job/{kind}"', text)
+            for name in (
+                "veriq-r02-web-12345-2-electron",
+                "veriq-t20-server-12345-2-shell",
+            ):
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    ci_userns.profile_text(name, "/job/browser", "web")
+            for operation in ("prepare", "cleanup"):
+                with (
+                    patch.dict(
+                        os.environ,
+                        {**environment, "GITHUB_WORKSPACE": str(root)},
+                        clear=True,
+                    ),
+                    patch.object(ci_userns, "__file__", str(root / "tests/e2e/ci_userns.py")),
+                    patch.object(ci_userns, "job_identity", return_value="veriq-r02-web-12345-2"),
+                    patch.object(ci_userns.platform, "freedesktop_os_release", return_value={}),
+                    patch.object(ci_userns.os, "geteuid", return_value=1000),
+                    patch.object(
+                        ci_userns.sys,
+                        "argv",
+                        ["ci_userns.py", operation, "--purpose", "web"],
+                    ),
+                    patch.object(ci_userns, operation) as dispatch,
+                    patch.object(ci_userns, "invoke") as invoke,
+                ):
+                    ci_userns.main()
+                    expected = (root, evidence) if operation == "prepare" else (evidence,)
+                    dispatch.assert_called_once_with(*expected, "veriq-r02-web-12345-2", "web")
+                    invoke.assert_not_called()
+            evidence.rmdir()
+            target = root / "redirected"
+            target.mkdir()
+            evidence.symlink_to(target, target_is_directory=True)
+            with self.assertRaises(ValueError):
+                ci_userns.evidence_path(root, environment, "web")
+
+    def test_web_exact_browser_roles_reject_electron_metadata_version_and_redirects(
+        self,
+    ):
+        """Web 使用与服务端一致的锁定浏览器校验且从不读取 Electron，文件身份、版本、权限及所有重定向拒绝仍逐项生效。"""
+        self._check_locked_browser_roles_without_electron("web")
+        self._check_browser_redirects("web")
+
+    def test_web_prepare_partial_failure_retains_exact_two_role_cleanup_intent(self):
+        """Web 第二条安装失败仍保留本目的两角色完整意图，后续清理仅回收实际已装成员并证明其它策略与内核限制未变。"""
+        self._check_prepare_partial_failure("web")
+
+    def test_web_cleanup_keeps_partial_failure_and_unrelated_profiles_visible(self):
+        """Web 部分清理不得吞掉卸载失败或仅凭命令回执删除仍加载的策略，外部策略模式变化也必须保留失败审计结果。"""
+        for fail in (False, True):
+            with self.subTest(fail=fail):
+                self._check_partial_cleanup(fail, "web")
+        self._check_partial_cleanup(False, "web", unconfirmed=True)
+        self._check_partial_cleanup(False, "web", external_mode=True)
+
+    def test_web_missing_state_requires_proven_absence_and_never_deletes_residue(self):
+        """Web 缺少意图状态时仅接受自有成员完全不存在，已载策略、文件及悬空链接均必须拒绝且不执行任何补偿删除。"""
+        self._check_missing_state_cleanup("web")
+
+    def test_web_cleanup_rejects_cross_purpose_extra_or_missing_roles(self):
+        """Web 清理只接受同目的完整二角色意图，桌面或服务端状态、额外 Electron 以及角色缩水均在读取宿主前拒绝。"""
+        stem = "veriq-r02-web-12345-2"
+        state = {
+            "stem": stem,
+            "purpose": "web",
+            "kinds": ["shell", "chrome"],
+            "parser": "/usr/sbin/apparmor_parser",
+            "binaries": {
+                "shell": {"realpath": "/job/shell"},
+                "chrome": {"realpath": "/job/chrome"},
+            },
+        }
+        with tempfile.TemporaryDirectory(prefix="veriq-web-state-") as directory:
+            evidence = Path(directory)
+            for fault in [
+                {"purpose": "desktop"},
+                {"purpose": "server"},
+                {"kinds": ["shell"]},
+                {"binaries": {"shell": {"realpath": "/job/shell"}}},
+                {
+                    "binaries": {
+                        **state["binaries"],
+                        "electron": {"realpath": "/job/electron"},
+                    }
+                },
+            ]:
+                with self.subTest(fault=fault):
+                    (evidence / "userns-state.json").write_text(json.dumps({**state, **fault}))
+                    with patch.object(ci_userns, "snapshot") as observe:
+                        with self.assertRaisesRegex(ValueError, "CI_PROFILE_STATE_MISMATCH"):
+                            ci_userns.cleanup(evidence, stem, "web")
+                        observe.assert_not_called()
+
     def _check_partial_cleanup(
         self, fail, purpose="desktop", unconfirmed=False, external_mode=False
     ):
         """每次演练都创建独立的策略目录和已加载集合，记录该次命令实际选中的目标并核对卸载后的内核视图。"""
-        stem = "veriq-t19-99999999999999-1" if purpose == "desktop" else "veriq-t20-server-12345-2"
+        stem = f"{ci_userns.purpose_spec(purpose)['stem']}-99999999999999-1"
         kinds = ("electron", "shell", "chrome") if purpose == "desktop" else ("shell", "chrome")
         first, second = kinds[:2]
         baseline = {
             "limits": {"restriction": "1"},
             "apparmorEnabled": "Y",
             "label": "unconfined",
-            "profiles": ["unrelated (enforce)", "veriq-t19-12345-2-electron (unconfined)"],
+            "profiles": [
+                "unrelated (enforce)",
+                "veriq-t19-12345-2-electron (unconfined)",
+            ],
         }
         with tempfile.TemporaryDirectory(prefix="veriq-policy-cleanup-") as directory:
             evidence = Path(directory)
@@ -791,10 +1005,12 @@ class CiUsernsBoundaryTests(unittest.TestCase):
             result = json.loads((evidence / "userns-cleanup.json").read_bytes())
             self.assertEqual(result["globalRestrictionsUnchanged"], True)
             self.assertEqual(
-                result["status"], "FAILED" if fail or unconfirmed or external_mode else "REMOVED"
+                result["status"],
+                "FAILED" if fail or unconfirmed or external_mode else "REMOVED",
             )
             self.assertEqual(
-                result["otherProfilesUnchanged"], not (external_mode or fail or unconfirmed)
+                result["otherProfilesUnchanged"],
+                not (external_mode or fail or unconfirmed),
             )
             self.assertNotIn(f"{stem}-{second}", files)
             self.assertEqual(loaded, {f"{stem}-{first}"} if fail or unconfirmed else set())

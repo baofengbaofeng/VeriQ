@@ -26,6 +26,7 @@ import {
     businessArtifactRole,
     visitBusinessArtifacts,
     observeBusinessExit,
+    nativeBusinessFailure,
 } from "../fixtures/business-engine.ts";
 import { createDarwinSource } from "../../src/execution/darwin-source.ts";
 import { ProcessSupervisor, type OwnedProcess } from "../../src/execution/processes.ts";
@@ -77,31 +78,8 @@ function privateJson(bytes: string | Buffer): any {
         throw new Error("PRIVATE_TEST_JSON_INVALID");
     }
 }
-function reportNativeFailure(phase: "OFFLINE_RUN" | "BROWSER_LAUNCH" | "FIXTURE_CLEANUP", error: unknown): void {
-    const value = error instanceof Error ? error.message : "";
-    const codes = new Set([
-        "LOCAL_OWNERSHIP_LOST",
-        "LOCAL_CAPACITY_HELD",
-        "DARWIN_CONTROLLED_START_FAILED",
-        "DARWIN_ATTEMPT_STOPPING",
-        "PROCESS_STOP_UNCONFIRMED",
-        "COMMIT_UNCONFIRMED",
-        "UNSAFE_CONFIGURATION",
-        "UNSAFE_DESTINATION",
-        "BUNDLE_DESTINATION_EXISTS",
-        "INVALID_OFFLINE_RESULT",
-    ]);
-    console.log(
-        JSON.stringify({
-            nativeFailure: {
-                phase,
-                error: true,
-                code: codes.has(value) ? value : "OTHER",
-                moduleMissing: /ERR_MODULE_NOT_FOUND|Cannot find module/.test(value),
-                connectionError: /browserType\.connect|ECONNREFUSED|WebSocket/.test(value),
-            },
-        }),
-    );
+function reportNativeFailure(...args: Parameters<typeof nativeBusinessFailure>): void {
+    console.log(JSON.stringify(nativeBusinessFailure(...args)));
 }
 
 /**
@@ -365,11 +343,15 @@ async function observeBusiness(
         assert.equal(options?.executablePath, chromium.executablePath());
         assert.equal(options?.chromiumSandbox, true);
         if (expectedHeadless !== undefined) assert.equal(options?.headless, expectedHeadless);
-        let server: BrowserServer;
+        const started = performance.now();
+        let server: BrowserServer | undefined;
         try {
             server = await launchServer(options);
         } catch (error) {
-            reportNativeFailure("BROWSER_LAUNCH", error);
+            reportNativeFailure("BROWSER_LAUNCH", error, {
+                elapsedMs: performance.now() - started,
+                publicServerReturned: server !== undefined,
+            });
             throw new Error("NATIVE_BROWSER_LAUNCH_FAILED");
         }
         const argv = server.process().spawnargs;
@@ -875,11 +857,15 @@ async function offlineScenario(
     if (testSignal?.aborted) abort();
     let f: Awaited<ReturnType<typeof fixture>> | undefined;
     chromium.launchServer = async (options) => {
-        let server: BrowserServer;
+        const started = performance.now();
+        let server: BrowserServer | undefined;
         try {
             server = await launch(options);
         } catch (error) {
-            reportNativeFailure("BROWSER_LAUNCH", error);
+            reportNativeFailure("BROWSER_LAUNCH", error, {
+                elapsedMs: performance.now() - started,
+                publicServerReturned: server !== undefined,
+            });
             throw new Error("NATIVE_BROWSER_LAUNCH_FAILED");
         }
         const child = server.process();

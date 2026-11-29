@@ -183,6 +183,9 @@ jobs:
         runs-on: ubuntu-24.04
         timeout-minutes: 60
         env:
+            PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.superpowers/cache/playwright
+            VERIQ_WEB_USERNS_EVIDENCE: >-
+                ${{ github.workspace }}/.superpowers/sdd/veriq-1/evidence/t20/web-${{ github.sha }}
             VERIQ_WEB_EVIDENCE: ${{ github.workspace }}/.superpowers/cache/r02-web-full
             PLAYWRIGHT_JUNIT_OUTPUT_FILE: ${{ github.workspace }}/.superpowers/cache/r02-web-full/junit.xml
         services:
@@ -204,7 +207,7 @@ jobs:
               run: |
                   set -euo pipefail
                   [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] || exit 1
-                  mkdir -p "$VERIQ_WEB_EVIDENCE"
+                  mkdir -p "$VERIQ_WEB_EVIDENCE" "$VERIQ_WEB_USERNS_EVIDENCE"
                   printf '{"source":"%s","run":"%s","attempt":"%s"}\n' \
                       "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$VERIQ_WEB_EVIDENCE/source.json"
             - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
@@ -237,12 +240,14 @@ jobs:
                   pnpm --filter @veriq/web exec playwright install --with-deps chromium \
                       2>&1 | tee "$VERIQ_WEB_EVIDENCE/browser-install.log"
             - name: Record source, lock and actual matched browser identity
+              id: browser_identity
               run: |
                   pnpm --filter @veriq/web exec node --input-type=module <<'JS'
                   import { createHash } from "node:crypto";
-                  import { readFileSync, writeFileSync } from "node:fs";
+                  import { appendFileSync, constants, accessSync, readFileSync, realpathSync,
+                      statSync, writeFileSync } from "node:fs";
                   import { execFileSync } from "node:child_process";
-                  import { join } from "node:path";
+                  import { isAbsolute, join } from "node:path";
                   import { chromium } from "@playwright/test";
                   const root = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
                   const sha256 = (name) => createHash("sha256").update(readFileSync(join(root, name))).digest("hex");
@@ -254,7 +259,15 @@ jobs:
                   if (playwright.devDependencies["@playwright/test"] !== "1.65.0") {
                       throw new Error("PLAYWRIGHT_PIN_MISMATCH");
                   }
-                  const browser = chromium.executablePath();
+                  const browser = realpathSync(chromium.executablePath());
+                  const expected = join(process.env.PLAYWRIGHT_BROWSERS_PATH, "chromium-1254/chrome-linux64/chrome");
+                  if (browser !== expected || !statSync(browser).isFile()) {
+                      throw new Error("WEB_BROWSER_PATH_INVALID");
+                  }
+                  accessSync(browser, constants.X_OK);
+                  const environmentFile = process.env.GITHUB_ENV;
+                  if (!environmentFile || !isAbsolute(environmentFile)) throw new Error("GITHUB_ENV_PATH_REQUIRED");
+                  appendFileSync(environmentFile, `VERIQ_TEST_HEADED_BROWSER=${browser}\n`);
                   const identity = {
                       source: head,
                       run: process.env.GITHUB_RUN_ID,
@@ -269,6 +282,13 @@ jobs:
                   const identityPath = join(process.env.VERIQ_WEB_EVIDENCE, "identity.json");
                   writeFileSync(identityPath, JSON.stringify(identity, null, 4) + "\n");
                   JS
+            - name: Allow user namespaces only for this hosted Web job's exact browsers
+              env:
+                  VERIQ_CI_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+              run: |
+                  set -o pipefail
+                  python tests/e2e/test_ci_userns.py 2>&1 | tee "$VERIQ_WEB_USERNS_EVIDENCE/userns-boundary-tests.log"
+                  python tests/e2e/ci_userns.py prepare --purpose web
             - name: Prepare private synthetic database and test-only engine inventory
               id: ready
               run: |
@@ -316,6 +336,11 @@ jobs:
               run: |
                   set -o pipefail
                   pnpm --filter @veriq/web build 2>&1 | tee "$VERIQ_WEB_EVIDENCE/web-build.log"
+            - name: Always remove only this Web job's exact userns profiles
+              if: ${{ always() && steps.browser_identity.outcome == 'success' }}
+              env:
+                  VERIQ_CI_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+              run: python tests/e2e/ci_userns.py cleanup --purpose web
             - name: Always retain this scope's bounded public test evidence
               if: always()
               uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -328,4 +353,8 @@ jobs:
                       .superpowers/cache/r02-web-full/*.log
                       .superpowers/cache/r02-web-full/*.xml
                       .superpowers/cache/r02-web-full/results/**
+                      .superpowers/sdd/veriq-1/evidence/t20/web-${{ github.sha }}/userns-*.json
+                      .superpowers/sdd/veriq-1/evidence/t20/web-${{ github.sha }}/userns-*.jsonl
+                      .superpowers/sdd/veriq-1/evidence/t20/web-${{ github.sha }}/userns-*.profile
+                      .superpowers/sdd/veriq-1/evidence/t20/web-${{ github.sha }}/userns-*.log
                   if-no-files-found: error

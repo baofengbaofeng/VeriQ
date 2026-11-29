@@ -154,9 +154,16 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     await expect(viewer.locator("dl")).toBeVisible();
     await viewer.getByRole("link", { name: "Workspace settings", exact: true }).click();
     await expect(viewer.getByRole("article")).toContainText("Browser Alpha");
-    await expect(viewer.getByRole("article")).toContainText("Viewer");
+    await expect(viewer.getByRole("article")).toContainText("Your role cannot manage this Workspace or its members.");
     await viewer.getByRole("tab", { name: "Members" }).click();
-    await expect(viewer.getByRole("tabpanel", { name: "Members" })).toContainText("Workspace Viewer");
+    const ownMembership = viewer
+        .getByRole("table", { name: "Members", exact: true })
+        .getByRole("row")
+        .filter({ hasText: "workspace-viewer@example.com" });
+    await expect(ownMembership).toHaveCount(1);
+    await expect(ownMembership).toContainText("Workspace Viewer");
+    await expect(ownMembership.getByRole("cell", { name: "Viewer", exact: true })).toBeVisible();
+    await expect(viewer.getByRole("button", { name: "Edit membership", exact: true })).toHaveCount(0);
     await expect(viewer.getByRole("button", { name: "Create invitation" })).toHaveCount(0);
     await viewer.getByRole("tab", { name: "AI providers" }).click();
     await expect(viewer.getByRole("tabpanel", { name: "AI providers" })).toContainText(

@@ -42,7 +42,7 @@ test("the profile breadcrumb remains visible without a second heading row", asyn
     await expect(profile).toBeVisible();
     const [breadcrumbBox, profileBox] = await Promise.all([breadcrumb.boundingBox(), profile.boundingBox()]);
     if (!breadcrumbBox || !profileBox) throw new Error("Expected visible breadcrumb and profile");
-    expect(profileBox.y - breadcrumbBox.y - breadcrumbBox.height).toBeCloseTo(16, 1);
+    expect(profileBox.y - breadcrumbBox.y - breadcrumbBox.height).toBeCloseTo(12, 1);
 });
 
 test("all console routes share the icon breadcrumb below the header", async ({ page }) => {

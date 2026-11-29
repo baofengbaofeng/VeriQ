@@ -330,6 +330,7 @@ test("filtered dataset row edits retain their original draft positions", async (
     await expect(search).toBeVisible();
     await search.fill("row_12");
     const label = editor.getByRole("textbox", { name: "label", exact: true });
+    await expect(label).toHaveCount(1);
     await expect(label).toHaveValue("Original 12");
     await label.fill("Filtered edit");
     await search.fill("row_11");

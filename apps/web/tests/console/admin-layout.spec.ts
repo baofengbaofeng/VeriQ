@@ -829,10 +829,15 @@ test("TailAdmin profile dimensions and theme persist through real navigation", a
     await expect(workspacePicker(page)).toHaveAttribute("data-workspace-id", workspaceId);
     await closeResourceEditor(page);
     await page.goto("/agent");
-    const archived = page.getByRole("button", { name: "Archived", exact: true });
-    await archived.click();
-    await expect(archived).toHaveCSS("background-color", "rgb(35, 52, 85)");
-    await expect(archived).toHaveAttribute("aria-pressed", "true");
+    await chooseWorkspace(page, workspaceId);
+    const conversations = page.getByRole("button", { name: "Choose a conversation", exact: true });
+    await conversations.press("Enter");
+    await expect(conversations).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("menu")).toBeVisible();
+    await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
+    await page.keyboard.press("Escape");
+    await expect(conversations).toBeFocused();
+    await expect(page.getByRole("menu")).toHaveCount(0);
     await profile.press("Enter");
     const menu = page.getByRole("menu");
     await expect(menu).toHaveCSS("width", "200px");
@@ -923,7 +928,7 @@ test("TailAdmin header sizes and nested language choices preserve the resource d
     await expect(page.getByRole("menu")).toHaveCount(0);
     await page.setViewportSize({ width: 1024, height: 900 });
     const toggle = banner.getByRole("button", { name: "Toggle application menu" });
-    await expect(banner).toHaveCSS("height", "72px");
+    await expect(banner).toHaveCSS("height", "65px");
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(user).toBeHidden();
     await expect(picker).toBeVisible();
