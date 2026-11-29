@@ -267,6 +267,7 @@ async def main():
     try:
         await ended.wait()
     finally:
+        business_release.set()
         server.stop()
         business.stop()
         await server.close_all_connections()
