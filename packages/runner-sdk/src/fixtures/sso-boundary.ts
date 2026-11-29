@@ -69,7 +69,7 @@ export async function guardSsoPage(
     const pendingRejections = new Set<string>();
     const activeResponses = new Map<string, { rejected: boolean }>();
 
-    function responseTag(event: PausedRequest): string | undefined {
+    function responseTag(event: Pick<PausedRequest, "networkId" | "request">): string | undefined {
         if (!event.networkId || event.networkId.length > 256) return;
         return createHmac("sha256", responseKey)
             .update(JSON.stringify([event.networkId, event.request.method, event.request.url]))
@@ -87,6 +87,23 @@ export async function guardSsoPage(
         canceled?: boolean;
         errorText: string;
     }) {
+        if (
+            !failed &&
+            !denying &&
+            !business &&
+            identityTarget &&
+            event.canceled &&
+            event.type === "Document" &&
+            event.errorText === "net::ERR_ABORTED"
+        ) {
+            const canceled = lineage.canceledHandoff(event.requestId, event.timestamp);
+            if (canceled) {
+                if (canceled.kind === "pending") {
+                    if (canceled.id) rejectCanceled(event.requestId, canceled.id, canceled.tag);
+                } else if (awaitingResponse.delete(canceled.id)) lineage.response(canceled.id, false);
+                return;
+            }
+        }
         onTerminal(event);
         if (failed || denying || !event.canceled || event.type !== "Document" || event.errorText !== "net::ERR_ABORTED")
             return;
@@ -97,9 +114,6 @@ export async function guardSsoPage(
             if (match && awaitingResponse.get(match[0]) === match[1]) awaitingResponse.delete(match[0]);
             return;
         }
-        if (!identityTarget) return;
-        const id = lineage.canceledHandoff(event.requestId, event.timestamp);
-        if (id && awaitingResponse.delete(id)) lineage.response(id, false);
     }
 
     function releaseLineage(preserveInFlight = false) {
@@ -118,6 +132,27 @@ export async function guardSsoPage(
         releaseLineage();
         rejectViolation(new Error("SSO_ORIGIN_NOT_ALLOWED"));
         onViolation();
+    }
+
+    /**
+     * 浏览器已证明旧跳取消，迟到暂停仍单次拒绝；只有该拒绝返回明确的已失效拦截标识时允许继续认证。
+     */
+    function rejectCanceled(key: string, id: string, tag: string) {
+        if (!lineage.rejectCanceledHandoff(key, id, tag)) {
+            if (failed) decide(id, false, true);
+            return;
+        }
+        void session.send("Fetch.failRequest", { requestId: id, errorReason: "BlockedByClient" }).catch((error) => {
+            if (
+                !(
+                    error instanceof Error &&
+                    /^(?:cdpSession\.send: )?Protocol error \(Fetch\.failRequest\): Invalid InterceptionId\.?$/.test(
+                        error.message,
+                    )
+                )
+            )
+                markViolation();
+        });
     }
 
     /**
@@ -269,7 +304,12 @@ export async function guardSsoPage(
                     markViolation();
                 return;
             }
+            const tag =
+                event.type === "Document"
+                    ? responseTag({ networkId: event.requestId, request: event.request })
+                    : undefined;
             lineage.network(event.requestId, {
+                ...(tag ? { tag } : {}),
                 loader: event.loaderId,
                 ...(event.timestamp === undefined ? {} : { time: event.timestamp }),
                 type: event.type,
@@ -333,6 +373,19 @@ export async function guardSsoPage(
                     .finally(() => {
                         if (activeResponses.get(id) === ticket) activeResponses.delete(id);
                     });
+                return;
+            }
+            if (event.networkId && lineage.isIdentityHandoff(event.networkId)) {
+                const tag = document ? responseTag(event) : undefined;
+                if (event.frameId !== mainFrameId || !document || event.redirectedRequestId || !tag) {
+                    markViolation();
+                    return decide(id, false, document);
+                }
+                if (lineage.isCanceledHandoff(event.networkId)) rejectCanceled(event.networkId, id, tag);
+                else {
+                    lineage.holdIdentityHandoff(event.networkId, id, tag);
+                    if (failed) decide(id, false, document);
+                }
                 return;
             }
             if (lineage.isContinuing(id)) return markViolation();
@@ -427,6 +480,14 @@ export async function guardSsoPage(
          * 同一浏览器的单次身份导航沿用 Chromium 的证书信任与 Cookie，固定地址的任何重定向均在发出前拒绝。
          */
         prepareIdentity(target: string) {
+            if (identityTarget !== undefined) {
+                if (identityTarget !== target) {
+                    markViolation();
+                    throw new Error("SSO_ORIGIN_NOT_ALLOWED");
+                }
+                return;
+            }
+            lineage.prepareIdentityHandoffs();
             identityTarget = target;
         },
         /**

@@ -327,6 +327,7 @@ it.each(["SUCCESS", "FAILURE", "CANCELLED", "LEASE_LOST", "CLEANUP_FAILED", "BOT
             const cancelled = condition === "CANCELLED" || condition === "LEASE_LOST";
             const wrongURL = {
                 id: "wrongURL",
+                timeoutMs: 100,
                 type: "url",
                 source: "page",
                 operator: "contains",
