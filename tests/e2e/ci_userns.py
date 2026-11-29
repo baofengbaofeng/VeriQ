@@ -211,12 +211,12 @@ def binaries(root: Path, evidence: Path, purpose: str = "desktop") -> dict[str, 
         raise ValueError("CI_BROWSER_ROOT_MISMATCH")
     if Path(os.environ["PLAYWRIGHT_BROWSERS_PATH"]).resolve(strict=True) != browser_root:
         raise ValueError("CI_BROWSER_ROOT_MISMATCH")
-    browsers = {
+    selected = {
         "shell": browser_root
         / "chromium_headless_shell-1254/chrome-headless-shell-linux64/chrome-headless-shell",
         "chrome": browser_root / "chromium-1254/chrome-linux64/chrome",
     }
-    selected = {kind: path for kind, path in browsers.items() if kind in spec["kinds"]}
+    selected = {kind: path for kind, path in selected.items() if kind in spec["kinds"]}
     expected = {
         "chrome": os.environ["VERIQ_TEST_HEADED_BROWSER"],
     }

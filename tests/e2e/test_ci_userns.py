@@ -802,6 +802,10 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                 self.assertIn(f"{stem}-{first}", files)
             self.assertEqual(len(commands), 2 if fail or unconfirmed else 3)
 
+
+class WebCiUsernsBoundaryTests(unittest.TestCase):
+    """使用独立目录核对完整 Web 作业的固定策略身份、浏览器范围与证据路径，保持桌面与服务端验收的原有断言独立。"""
+
     def test_web_purpose_is_bound_to_exact_workflow_job_and_evidence(self):
         """Web 的单浏览器例外只属于独立完整作业，拒绝组件作业、另一工作流、自托管环境及异源证据目录。"""
         environment = {
