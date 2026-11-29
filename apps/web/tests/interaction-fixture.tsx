@@ -1,7 +1,6 @@
 import { HttpDatasetFields, newHttpDataset } from "../src/features/resources/HttpDatasetFields";
 import { Markdown } from "../src/features/agent/Markdown";
 import { EditorChoices, EditorChoiceSelect } from "../src/features/resources/editor-choices";
-import { ResourceForms } from "../src/features/resources/ResourceForms";
 import { ReportWorkspaceView } from "../src/features/reports/ReportPage";
 import { CaseEditor } from "../src/features/cases/CaseEditor";
 import { VersionSelectionScope } from "../src/features/resources/version-selection";
@@ -30,6 +29,7 @@ import { CloudAgentAdapter } from "../src/features/agent/adapters";
 import { CloudAiAdapter } from "../src/features/ai/adapters";
 import { CloudReportAdapter } from "../src/features/reports/adapters";
 import { OperationFeedbackProvider } from "../src/operation-feedback";
+import { ResourceForms, newDocument } from "../src/features/resources/ResourceForms";
 import { DatasetFields, newStaticDataset } from "../src/features/resources/DatasetFields";
 import { CloudResourceAdapter } from "../src/features/resources/adapters";
 import { ChoiceFilter } from "../src/features/workspaces/ChoiceFilter";
@@ -277,7 +277,11 @@ function ResourceDirectoryFixture() {
                         <ResourceDirectory
                             workspace={workspace}
                             adapter={adapter}
-                            fixedKind="DATASET"
+                            fixedKind={
+                                new URLSearchParams(location.search).has("element-catalog")
+                                    ? "ELEMENT_CATALOG"
+                                    : "DATASET"
+                            }
                             webConsole
                             library
                         />
@@ -625,6 +629,26 @@ function InteractionFixture() {
  */
 const container = document.getElementById("root");
 if (!container) throw new Error("INTERACTION_FIXTURE_ROOT_MISSING");
+function CatalogFormFixture() {
+    const content = params.has("legacy-role")
+        ? {
+              kind: "ELEMENT_CATALOG",
+              document: {
+                  schemaVersion: "1.0",
+                  elements: [{ key: "legacy", locator: { by: "role", role: "legacy-role", exact: true } }],
+              },
+          }
+        : newDocument("ELEMENT_CATALOG", "catalog", "Catalog");
+    const form = useForm({ defaultValues: { content } });
+    return (
+        <FormProvider {...form}>
+            <TemporaryTableScope workspaceId="bindings">
+                <ResourceForms kind="ELEMENT_CATALOG" versions={[]} />
+            </TemporaryTableScope>
+            <output aria-label="Catalog JSON">{JSON.stringify(useWatch({ control: form.control }))}</output>
+        </FormProvider>
+    );
+}
 const params = new URLSearchParams(location.search);
 let content = <InteractionFixture />;
 if (params.has("pagination")) content = <PaginationFixture />;
@@ -727,6 +751,7 @@ if (params.has("review-report"))
         </QueryClientProvider>
     );
 if (params.has("binding-race")) content = <BindingFixture />;
+if (params.has("catalog-form")) content = <CatalogFormFixture />;
 if (params.has("resource-directory")) content = <ResourceDirectoryFixture />;
 if (params.has("model-settings") || params.has("agent-appearance")) {
     const appearance = params.get("agent-appearance");

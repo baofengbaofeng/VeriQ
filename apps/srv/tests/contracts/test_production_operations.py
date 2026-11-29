@@ -19,6 +19,7 @@ def expected_security(handler, action, method):
         "live",
         "health",
         "build-info",
+        "oauth-config",
         "enrollment-request",
         "enrollment-poll",
     } or (action, method) == ("setup", "GET"):
@@ -42,6 +43,7 @@ def expected_security(handler, action, method):
     options = [session]
     if action in {"plan-trigger", "ci-report", "ci-junit", "run", "run-cancel"}:
         options.append({"ServiceToken": []})
+    options.append({"EmployeeOAuth": ["veriq:employee"]})
     return options
 
 

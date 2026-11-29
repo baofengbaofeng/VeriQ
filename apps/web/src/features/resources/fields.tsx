@@ -87,6 +87,8 @@ export function Field({
     optional,
     hint,
     check,
+    defaultChecked = false,
+    disabled,
     password,
     choice,
     showUnlistedValue = false,
@@ -98,6 +100,8 @@ export function Field({
     optional?: boolean;
     hint?: string;
     check?: boolean;
+    defaultChecked?: boolean;
+    disabled?: boolean;
     password?: boolean;
     choice?: EditorChoiceField;
     showUnlistedValue?: boolean;
@@ -116,9 +120,10 @@ export function Field({
                         <input
                             id={id}
                             type="checkbox"
+                            disabled={disabled}
                             name={field.name}
                             ref={field.ref}
-                            checked={(field.value as unknown) === true}
+                            checked={field.value === undefined ? defaultChecked : (field.value as unknown) === true}
                             onBlur={field.onBlur}
                             onChange={(e) => field.onChange(e.target.checked)}
                         />
@@ -271,6 +276,7 @@ function DragRow({ id, children }: { id: string; children: ReactNode }) {
 }
 type PrepareRow = (append: (value: unknown) => void) => void;
 type ListProps = {
+    ordered?: boolean;
     name: string;
     title: string;
     disableAdd?: boolean;
@@ -307,12 +313,13 @@ const formRowId = (row: { id: string }) => row.id;
 function FieldArrayList({
     name,
     title,
+    ordered = true,
     create,
     values,
     disableAdd,
     addLabel,
     children,
-}: Pick<ListProps, "name" | "title" | "disableAdd" | "addLabel" | "children"> & {
+}: Pick<ListProps, "ordered" | "name" | "title" | "disableAdd" | "addLabel" | "children"> & {
     create: PrepareRow;
     values: unknown[];
 }) {
@@ -355,6 +362,38 @@ function FieldArrayList({
         useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
         useSensor(KeyboardSensor),
     );
+    const addButton = (
+        <Button
+            tone="secondary"
+            disabled={disableAdd}
+            onClick={() =>
+                create((value) => {
+                    array.append(value as never);
+                    table.view.revealLastPage();
+                })
+            }
+        >
+            {addLabel ?? t("add") + " " + title}
+        </Button>
+    );
+    if (!ordered)
+        return (
+            <Section title={title}>
+                <CollectionControls label={title} view={table.view} busy={table.busy} />
+                <TemporaryTableStatus state={table} />
+                {table.view.rows.map(({ id, index }) => (
+                    <div key={id} className="vq-item vq-unordered-element">
+                        <div className="vq-actions">
+                            <Button tone="danger" onClick={() => array.remove(index)}>
+                                {t("remove")}
+                            </Button>
+                        </div>
+                        <div className="vq-fields">{children(`${name}.${index}`, index, id)}</div>
+                    </div>
+                ))}
+                {addButton}
+            </Section>
+        );
     return (
         <Section title={title}>
             <p>{tx("Use Move up and Move down to reorder rows with the keyboard.")}</p>
@@ -420,18 +459,7 @@ function FieldArrayList({
                     </DragRow>
                 ))}
             </DndContext>
-            <Button
-                tone="secondary"
-                disabled={disableAdd}
-                onClick={() =>
-                    create((value) => {
-                        array.append(value as never);
-                        table.view.revealLastPage();
-                    })
-                }
-            >
-                {addLabel ?? t("add") + " " + title}
-            </Button>
+            {addButton}
         </Section>
     );
 }

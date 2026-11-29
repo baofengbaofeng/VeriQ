@@ -136,3 +136,5 @@ export function assetSourceBytes(snapshot: Record<string, unknown>): Uint8Array 
 export * from "./bindings.js";
 export * from "./compiled.js";
 export { datasetFieldTypes, validateDataset } from "./dataset.js";
+
+export { ariaRoles, isStaticLocatorSelector } from "./locators.js";

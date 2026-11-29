@@ -1,13 +1,4 @@
 {
-    "login": {
-        "path": "/api/v1/auth/login",
-        "method": "POST",
-        "ids": [],
-        "queries": {},
-        "request": "LoginRequest",
-        "idempotency": false,
-        "kind": "json"
-    },
     "session": {
         "path": "/api/v1/auth/session",
         "method": "GET",
@@ -65,12 +56,30 @@
         "idempotency": false,
         "kind": "json"
     },
+    "createWorkspace": {
+        "path": "/api/v1/workspaces",
+        "method": "POST",
+        "ids": [],
+        "queries": {},
+        "request": "WorkspaceWrite",
+        "idempotency": false,
+        "kind": "json"
+    },
     "getWorkspace": {
         "path": "/api/v1/workspaces/{workspaceId}",
         "method": "GET",
         "ids": ["workspaceId"],
         "queries": {},
         "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "renameWorkspace": {
+        "path": "/api/v1/workspaces/{workspaceId}",
+        "method": "PATCH",
+        "ids": ["workspaceId"],
+        "queries": {},
+        "request": "WorkspaceRename",
         "idempotency": false,
         "kind": "json"
     },
@@ -656,6 +665,24 @@
         "idempotency": false,
         "kind": "json"
     },
+    "updateExecutionPlan": {
+        "path": "/api/v1/workspaces/{workspaceId}/execution-plans/{planId}",
+        "method": "PUT",
+        "ids": ["workspaceId", "planId"],
+        "queries": {},
+        "request": "ExecutionPlanWrite",
+        "idempotency": false,
+        "kind": "json"
+    },
+    "deleteExecutionPlan": {
+        "path": "/api/v1/workspaces/{workspaceId}/execution-plans/{planId}",
+        "method": "DELETE",
+        "ids": ["workspaceId", "planId"],
+        "queries": {},
+        "request": "ExecutionPlanArchive",
+        "idempotency": false,
+        "kind": "json"
+    },
     "listProviders": {
         "path": "/api/v1/workspaces/{workspaceId}/ai/providers",
         "method": "GET",
@@ -837,6 +864,15 @@
         "request": null,
         "idempotency": false,
         "kind": "json"
+    },
+    "getCIJUnit": {
+        "path": "/api/v1/workspaces/{workspaceId}/runs/{runId}/junit",
+        "method": "GET",
+        "ids": ["workspaceId", "runId"],
+        "queries": {},
+        "request": null,
+        "idempotency": false,
+        "kind": "binary"
     },
     "getJob": {
         "path": "/api/v1/workspaces/{workspaceId}/jobs/{jobId}",
@@ -1102,15 +1138,6 @@
         "idempotency": false,
         "kind": "json"
     },
-    "getSetup": {
-        "path": "/api/v1/setup",
-        "method": "GET",
-        "ids": [],
-        "queries": {},
-        "request": null,
-        "idempotency": false,
-        "kind": "json"
-    },
     "listNotifications": {
         "path": "/api/v1/notifications",
         "method": "GET",
@@ -1150,6 +1177,24 @@
         "idempotency": false,
         "kind": "json"
     },
+    "acknowledgeNotificationAgentReply": {
+        "path": "/api/v1/notifications/agent-seen",
+        "method": "POST",
+        "ids": [],
+        "queries": {},
+        "request": "NotificationAgentSeenRequest",
+        "idempotency": false,
+        "kind": "json"
+    },
+    "subscribeNotificationInbox": {
+        "path": "/api/v1/notifications/stream",
+        "method": "POST",
+        "ids": [],
+        "queries": {},
+        "request": "Empty",
+        "idempotency": false,
+        "kind": "stream"
+    },
     "getNotification": {
         "path": "/api/v1/notifications/{notificationId}",
         "method": "GET",
@@ -1185,6 +1230,137 @@
         "ids": [],
         "queries": {},
         "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "changePassword": {
+        "path": "/api/v1/account/password",
+        "method": "POST",
+        "ids": [],
+        "queries": {},
+        "request": "ChangePasswordRequest",
+        "idempotency": false,
+        "kind": "json"
+    },
+    "listAccountSessions": {
+        "path": "/api/v1/account/sessions",
+        "method": "GET",
+        "ids": [],
+        "queries": {
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
+            },
+            "size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
+            }
+        },
+        "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "revokeAccountSessions": {
+        "path": "/api/v1/account/sessions/revoke",
+        "method": "POST",
+        "ids": [],
+        "queries": {},
+        "request": "Empty",
+        "idempotency": false,
+        "kind": "json"
+    },
+    "revokeAccountSession": {
+        "path": "/api/v1/account/sessions/{sessionId}",
+        "method": "DELETE",
+        "ids": ["sessionId"],
+        "queries": {},
+        "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "listGlobalUsers": {
+        "path": "/api/v1/admin/users",
+        "method": "GET",
+        "ids": [],
+        "queries": {
+            "disabled": {
+                "type": "boolean"
+            },
+            "systemAdmin": {
+                "type": "boolean"
+            },
+            "workspaceId": {
+                "$ref": "#/components/schemas/Id"
+            },
+            "role": {
+                "type": "string"
+            },
+            "membership": {
+                "type": "string",
+                "enum": ["member", "non-member"]
+            },
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
+            },
+            "size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
+            }
+        },
+        "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "createGlobalUser": {
+        "path": "/api/v1/admin/users",
+        "method": "POST",
+        "ids": [],
+        "queries": {},
+        "request": "CreateUserRequest",
+        "idempotency": false,
+        "kind": "json"
+    },
+    "updateGlobalUser": {
+        "path": "/api/v1/admin/users/{userId}",
+        "method": "PATCH",
+        "ids": ["userId"],
+        "queries": {},
+        "request": "UpdateUserRequest",
+        "idempotency": false,
+        "kind": "json"
+    },
+    "issueUserResetLink": {
+        "path": "/api/v1/admin/users/{userId}/reset-link",
+        "method": "POST",
+        "ids": ["userId"],
+        "queries": {},
+        "request": "Empty",
+        "idempotency": false,
+        "kind": "json"
+    },
+    "revokeUserSessions": {
+        "path": "/api/v1/admin/users/{userId}/sessions/revoke",
+        "method": "POST",
+        "ids": ["userId"],
+        "queries": {},
+        "request": "Empty",
         "idempotency": false,
         "kind": "json"
     },
@@ -1375,6 +1551,15 @@
         "agentForm": true,
         "kind": "json"
     },
+    "auditReconcileAttempt": {
+        "path": "/api/v1/workspaces/{workspaceId}/attempts/{attemptId}/reconcile",
+        "method": "POST",
+        "ids": ["attemptId", "workspaceId"],
+        "queries": {},
+        "request": "AdminReconcileRequest",
+        "idempotency": false,
+        "kind": "json"
+    },
     "getPublishedCompiledSource": {
         "path": "/api/v1/workspaces/{workspaceId}/resources/{resourceId}/versions/{versionId}/compiled-source",
         "method": "GET",
@@ -1469,6 +1654,33 @@
         "path": "/api/v1/workspaces/{workspaceId}/ai/generations/{generationId}/cancel",
         "method": "POST",
         "ids": ["workspaceId", "generationId"],
+        "queries": {},
+        "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "getCIReport": {
+        "path": "/api/v1/workspaces/{workspaceId}/runs/{runId}/ci-report",
+        "method": "GET",
+        "ids": ["workspaceId", "runId"],
+        "queries": {},
+        "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "getWorkspaceOperationsMetrics": {
+        "path": "/api/v1/workspaces/{workspaceId}/operations/metrics",
+        "method": "GET",
+        "ids": ["workspaceId"],
+        "queries": {},
+        "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "getSampleWorkspacePackage": {
+        "path": "/api/v1/examples/sample-workspace",
+        "method": "GET",
+        "ids": [],
         "queries": {},
         "request": null,
         "idempotency": false,

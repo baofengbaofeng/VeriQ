@@ -985,7 +985,7 @@ it("I1 applies suite datasets to catalog, flow parameter and template parameter 
     ).toContain("BINDING_TYPE_MISMATCH");
 });
 
-it.each(["recordKey", "roleName", "ancestor"] as const)(
+it.each(["recordKey", "roleName", "ancestor", "text", "label", "placeholder"] as const)(
     "I2 schedules a UI assertion after extraction when its %s depends on the new value",
     (kind) => {
         const observed: StepV1 = {
@@ -1054,7 +1054,9 @@ it.each(["recordKey", "roleName", "ancestor"] as const)(
                               locator:
                                   kind === "roleName"
                                       ? { by: "role", role: "button", name: "{{vars.id}}" }
-                                      : { by: "veriqId", value: "name" },
+                                      : ["text", "label", "placeholder"].includes(kind)
+                                        ? { by: kind, value: "{{vars.id}}" }
+                                        : { by: "veriqId", value: "name" },
                               ...(kind === "recordKey" ? { recordKey: "{{vars.id}}" } : {}),
                           },
                       ],

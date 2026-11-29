@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
 from .datasets.connection import DatasetConnection
+from .auth.oauth_settings import EmployeeOAuthSettings
 
 
 class Settings(BaseModel):
@@ -33,6 +34,7 @@ class Settings(BaseModel):
     port: int = Field(default=8888, ge=1, le=65535)
     session_hours: int = Field(default=12, ge=1, le=168)
     reset_minutes: int = Field(default=30, ge=1, le=60)
+    employee_oauth: EmployeeOAuthSettings | None = None
 
     bundle_issuer_path: str | None = None
     bundle_lifetime_days: int = Field(default=30, ge=1, le=365)
@@ -103,6 +105,19 @@ class Settings(BaseModel):
             self.key(value)
         if self.environment == "production" and not self.public_url.startswith("https://"):
             raise ValueError("Production requires HTTPS public URL")
+        if (
+            self.environment == "production"
+            and self.employee_oauth
+            and any(
+                not value.startswith("https://")
+                for value in (
+                    self.employee_oauth.issuer,
+                    self.employee_oauth.jwks_url,
+                    self.employee_oauth.introspection_url,
+                )
+            )
+        ):
+            raise ValueError("Production OAuth requires HTTPS endpoints")
         if self.smtp_host:
             sender = self.smtp_from or ""
             if not sender or "@" not in sender or any(c in sender for c in "\r\n"):
@@ -182,6 +197,7 @@ def resolve_settings_values(path: Path, overrides: dict[str, Any] | None = None)
                     "ai_allowed_base_urls",
                     "dataset_connections",
                     "server_compiler_release_dirs",
+                    "employee_oauth",
                 }
                 else value
             )

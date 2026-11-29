@@ -8,6 +8,15 @@ export type RecordingCandidate = {
     locator: PlatformComponents["schemas"]["LocatorV1"];
     matches: number;
 };
+/**
+ * 宿主搜索和渲染器显示使用同一定位器文字，所有已支持的策略都保留实际路径或角色及文本匹配方式。
+ */
+export function locatorLabel(locator: RecordingCandidate["locator"]): string {
+    return locator.by === "role"
+        ? `role: ${locator.role}${locator.name ? ` · ${locator.name}` : ""}${locator.exact ? " (exact)" : ""}`
+        : `${locator.by}: ${locator.value}${"exact" in locator && locator.exact === false ? " (partial)" : ""}`;
+}
+
 export type AnnotationAction = "catalog" | "click" | "fill" | "captureOptions" | "bindColumn" | "extractData";
 export type RecordingOption = { label: string; value: string };
 export type RecordingTable = { columns: string[]; rows: string[][] };

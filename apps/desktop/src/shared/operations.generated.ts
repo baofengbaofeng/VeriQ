@@ -6,10 +6,6 @@ import type { PlatformComponents } from "@veriq/contracts";
 type S = PlatformComponents["schemas"];
 export type CloudOperation =
     | {
-          operation: "login";
-          data: S["LoginRequest"];
-      }
-    | {
           operation: "session";
       }
     | {
@@ -21,10 +17,21 @@ export type CloudOperation =
           query?: Record<string, string | number | boolean>;
       }
     | {
+          operation: "createWorkspace";
+          data: S["WorkspaceWrite"];
+      }
+    | {
           operation: "getWorkspace";
           params: {
               workspaceId: string;
           };
+      }
+    | {
+          operation: "renameWorkspace";
+          params: {
+              workspaceId: string;
+          };
+          data: S["WorkspaceRename"];
       }
     | {
           operation: "archiveWorkspace";
@@ -319,6 +326,22 @@ export type CloudOperation =
           };
       }
     | {
+          operation: "updateExecutionPlan";
+          params: {
+              workspaceId: string;
+              planId: string;
+          };
+          data: S["ExecutionPlanWrite"];
+      }
+    | {
+          operation: "deleteExecutionPlan";
+          params: {
+              workspaceId: string;
+              planId: string;
+          };
+          data: S["ExecutionPlanArchive"];
+      }
+    | {
           operation: "listProviders";
           params: {
               workspaceId: string;
@@ -413,6 +436,13 @@ export type CloudOperation =
       }
     | {
           operation: "getRunReport";
+          params: {
+              workspaceId: string;
+              runId: string;
+          };
+      }
+    | {
+          operation: "getCIJUnit";
           params: {
               workspaceId: string;
               runId: string;
@@ -556,15 +586,20 @@ export type CloudOperation =
           };
       }
     | {
-          operation: "getSetup";
-      }
-    | {
           operation: "listNotifications";
           query?: Record<string, string | number | boolean>;
       }
     | {
           operation: "markAllNotificationsRead";
           data: S["NotificationReadAllRequest"];
+      }
+    | {
+          operation: "acknowledgeNotificationAgentReply";
+          data: S["NotificationAgentSeenRequest"];
+      }
+    | {
+          operation: "subscribeNotificationInbox";
+          data: S["Empty"];
       }
     | {
           operation: "getNotification";
@@ -590,6 +625,53 @@ export type CloudOperation =
       }
     | {
           operation: "getAccount";
+      }
+    | {
+          operation: "changePassword";
+          data: S["ChangePasswordRequest"];
+      }
+    | {
+          operation: "listAccountSessions";
+          query?: Record<string, string | number | boolean>;
+      }
+    | {
+          operation: "revokeAccountSessions";
+          data: S["Empty"];
+      }
+    | {
+          operation: "revokeAccountSession";
+          params: {
+              sessionId: string;
+          };
+      }
+    | {
+          operation: "listGlobalUsers";
+          query?: Record<string, string | number | boolean>;
+      }
+    | {
+          operation: "createGlobalUser";
+          data: S["CreateUserRequest"];
+      }
+    | {
+          operation: "updateGlobalUser";
+          params: {
+              userId: string;
+          };
+          data: S["UpdateUserRequest"];
+      }
+    | {
+          operation: "issueUserResetLink";
+          params: {
+              userId: string;
+          };
+          data: S["Empty"];
+      }
+    | {
+          operation: "revokeUserSessions";
+          params: {
+              userId: string;
+          };
+          data: S["Empty"];
       }
     | {
           operation: "revokeInvitation";
@@ -697,6 +779,14 @@ export type CloudOperation =
           agentFormTurnId?: string;
       }
     | {
+          operation: "auditReconcileAttempt";
+          params: {
+              attemptId: string;
+              workspaceId: string;
+          };
+          data: S["AdminReconcileRequest"];
+      }
+    | {
           operation: "getPublishedCompiledSource";
           params: {
               workspaceId: string;
@@ -758,6 +848,22 @@ export type CloudOperation =
               workspaceId: string;
               generationId: string;
           };
+      }
+    | {
+          operation: "getCIReport";
+          params: {
+              workspaceId: string;
+              runId: string;
+          };
+      }
+    | {
+          operation: "getWorkspaceOperationsMetrics";
+          params: {
+              workspaceId: string;
+          };
+      }
+    | {
+          operation: "getSampleWorkspacePackage";
       }
     | {
           operation: "createTableQuery";

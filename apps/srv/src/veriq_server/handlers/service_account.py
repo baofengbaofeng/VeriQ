@@ -25,15 +25,11 @@ class ServiceAccountAPI(API):
     归属与成员授权，嵌套资源引用不得跨空间隐式放行。
     """
 
-    def prepare(self) -> None:
+    async def prepare(self) -> None:
         """账号及令牌管理只接受员工会话，任何显式 Authorization 都拒绝而不能借用同时携带的 Cookie；集合允许分页和签发，
         禁用与吊销仅允许 POST，普通写入继续要求原有同源和 CSRF 校验。
         """
-        super().prepare()
-        if "Authorization" in self.request.headers:
-            raise Problem(
-                401, "EMPLOYEE_SESSION_REQUIRED", "Account management requires an employee session"
-            )
+        await super().prepare()
         allowed = (
             {"GET", "POST"}
             if self.action in {"service-accounts", "service-token-issue"}

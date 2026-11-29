@@ -635,3 +635,20 @@ async def test_provider_search_column_backfills_only_public_urls(site):
             .all()
         )
         assert set(values) == {urls[0], "[REDACTED]"}
+
+
+@pytest.mark.parametrize("parent", ["0031_employee_oauth", "0032_provider_public_url"])
+async def test_oauth_paging_merge_upgrades_each_published_parent(site, parent):
+    """从共同祖先真实升级到任一已发布分支，再按正常 head 升级补齐另一分支，验证两套存储同时可用。"""
+    _, database = site
+    async with _migration_connection(database) as (connection, change):
+        await change("0030_server_compile_slots", downgrade=True)
+        await change(parent)
+        version = sa.text("SELECT version_num FROM veriq_alembic_version")
+        assert (await connection.execute(version)).scalars().all() == [parent]
+        await change("head")
+        assert (await connection.execute(version)).scalars().all() == ["0033_merge_oauth_paging"]
+        await connection.execute(sa.text("SELECT oauth_revoked_before FROM veriq_users LIMIT 1"))
+        await connection.execute(sa.text("SELECT session_id FROM veriq_oauth_grants LIMIT 1"))
+        await connection.execute(sa.text("SELECT revision FROM veriq_table_queries LIMIT 1"))
+        await connection.execute(sa.text("SELECT public_base_url FROM veriq_ai_providers LIMIT 1"))

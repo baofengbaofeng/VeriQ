@@ -193,9 +193,10 @@ class NotificationAPI(API):  # pylint: disable=abstract-method
     _disconnected = False
 
     def on_finish(self) -> None:
-        """自动铃铛刷新与后台事件连接不改变账号活动时间，用户触发的详情和写操作沿用基类的持久化登记。"""
-        if self.action not in {"notification-list", "notification-stream"}:
-            super().on_finish()
+        """自动刷新不登记账号活动但仍释放基类授权监控，正常关闭的通知连接不能继续访问上游或持有请求状态。"""
+        if self.action in {"notification-list", "notification-stream"}:
+            self._session_activity = None
+        super().on_finish()
 
     async def get(self, notification_id: str = "") -> None:
         """列表以当前用户筛选条件和有界分页读取，允许从离线状态回来时推进一批已经到期但尚未投递的消息。"""
@@ -280,9 +281,11 @@ class NotificationAPI(API):  # pylint: disable=abstract-method
             while not self._disconnected:
                 try:
                     revision = await asyncio.wait_for(
-                        subscriber.pending.get(), timeout=_HEARTBEAT_SECONDS
+                        subscriber.pending.get(),
+                        timeout=5 if self._oauth_identity else _HEARTBEAT_SECONDS,
                     )
                 except TimeoutError:
+                    await self.refresh_oauth()
                     self.write(": keepalive\n\n")
                 else:
                     if self._disconnected:
@@ -291,10 +294,15 @@ class NotificationAPI(API):  # pylint: disable=abstract-method
                         self._write_event("authorization", {"code": "AUTHENTICATION_REQUIRED"})
                         await asyncio.wait_for(self.flush(), timeout=_STREAM_TIMEOUT)
                         break
+                    await self.refresh_oauth()
                     self._write_event("inbox", {"revision": revision})
                 await asyncio.wait_for(self.flush(), timeout=_STREAM_TIMEOUT)
         except (StreamClosedError, TimeoutError):
             return
+        except Problem:
+            if not self._headers_written:
+                raise
+            self.close_oauth_connection()
         finally:
             watcher.unsubscribe(subscriber)
             self._subscriber = None

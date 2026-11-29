@@ -156,9 +156,10 @@ const contract =
     (name: string, frozen = false): Check =>
     (v) =>
         editingValue(contracts[name]!, v, frozen);
-const locator: Check = (v) =>
-    shape({ by: oneOf("veriqId"), value: text })(v) ||
-    shape({ by: oneOf("role"), role: text }, { name: text, exact: bool })(v);
+const currentLocator = contract("LocatorV1", true);
+// 读取旧草稿时保留已停用的角色名称，用户可以在编辑器中改为有效角色，发布时仍按当前公开契约验证。
+const historicalRole = shape({ by: oneOf("role"), role: text }, { name: text, exact: bool });
+const locator: Check = (v) => currentLocator(v) || historicalRole(v);
 const candidates = arrayOf(shape({ locator, matches: (v) => integer(v) && Number(v) >= 0 }));
 const ref = { resourceId: text, revision: integer };
 const step = arrayOf(

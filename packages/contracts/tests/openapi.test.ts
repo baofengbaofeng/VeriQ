@@ -47,7 +47,7 @@ test("validation receipts are retrievable through authorized job results", async
     const operation = api.paths!["/api/v1/workspaces/{workspaceId}/jobs/{jobId}/validation-receipt"]?.get;
     expect(operation).toBeDefined();
     // 当前回执读取只接受员工会话授权，自动化身份尚未实现，契约不得提前声明能够使用服务令牌读取。
-    expect(operation!.security).toEqual([{ WebSession: [] }]);
+    expect(operation!.security).toEqual([{ WebSession: [] }, { EmployeeOAuth: ["veriq:employee"] }]);
     expect(operation!.responses).toHaveProperty("200");
     expect(operation!.responses).toHaveProperty("409");
     expect(operation!.parameters).toEqual(

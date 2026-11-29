@@ -17,6 +17,7 @@ from .log import request_log
 from .delivery import Delivery, ResetDispatcher, SMTPDelivery
 from .settings import Settings
 from .readiness import ReadinessMonitor
+from .auth.oauth import OAuthVerifier
 from .handlers.base import API
 from .handlers.table_query import TABLE_QUERY_BODY_LIMIT, TableQueryAPI
 from .handlers.version_options import ResourceVersionOptionsAPI
@@ -250,7 +251,15 @@ def handler_for(action: str) -> type[API]:
         "accept-invitation",
     }:
         return WorkspaceAPI
-    if action in {"setup", "session", "login", "logout", "reset-request", "reset-confirm"}:
+    if action in {
+        "setup",
+        "session",
+        "login",
+        "logout",
+        "reset-request",
+        "reset-confirm",
+        "oauth-config",
+    }:
         return AuthAPI
     if action in {"account", "sessions", "password", "revoke-own", "revoke-session"}:
         return AccountAPI
@@ -549,6 +558,7 @@ def make_app(settings: Settings, db: Database, delivery: Delivery | None = None)
         ),
         ("/api/v1/setup", "setup", ("GET", "POST")),
         ("/api/v1/auth/login", "login", ("POST",)),
+        ("/api/v1/auth/oauth/config", "oauth-config", ("GET",)),
         ("/api/v1/auth/session", "session", ("GET",)),
         ("/api/v1/auth/logout", "logout", ("POST",)),
         ("/api/v1/auth/password-reset", "reset-request", ("POST",)),
@@ -755,6 +765,9 @@ def make_app(settings: Settings, db: Database, delivery: Delivery | None = None)
         reset_dispatcher=reset_dispatcher,
         notification_watcher=NotificationWatcher(db),
         table_query_sweeper=TableQuerySweeper(db),
+        employee_oauth_verifier=(
+            OAuthVerifier(settings.employee_oauth) if settings.employee_oauth else None
+        ),
         identity_reference_registry=IdentityRegistry(),
         bundle_export_slots=asyncio.Semaphore(2),
         attempt_proof_verifier=DatabaseAttemptProofVerifier(settings),

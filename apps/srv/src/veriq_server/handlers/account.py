@@ -14,6 +14,7 @@ from ..service import (
     now,
     stamp,
     verify,
+    revoke_session,
 )
 from .base import API
 from ..pagination import Page
@@ -145,6 +146,7 @@ class AccountAPI(API):
             )
             if cast(CursorResult[Any], deleted).rowcount != 1:
                 raise Problem(404, "SESSION_NOT_FOUND", "Active session not found")
+            await revoke_session(s, session_id)
             audit(s, "session.revoked", user.id, session_id)
         self.respond({})
 

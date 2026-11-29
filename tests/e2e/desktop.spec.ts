@@ -7,6 +7,7 @@ import { trackFixture, stopFixture } from "./lifecycle";
 import { stopTestAgent } from "./agent-owner";
 import { closeTestDesktop } from "./desktop-close";
 import { selectDesktopWorkspace } from "./desktop-workspace";
+import { signInDesktop } from "./desktop-oauth";
 import { testEngine } from "./engine";
 import { observeHeadedRun, assertHeadedStopped } from "./headed";
 import { terminateRenderer } from "./renderer-fault";
@@ -321,9 +322,7 @@ test("production candidate completes the real connected desktop workflow", async
             .poll(async () => (await page.evaluate(() => window.veriq.state())).agent?.node)
             .toBe(process.versions.node);
         agentPid = (await page.evaluate(() => window.veriq.state())).agent?.pid;
-        await page.getByLabel("邮箱 / Email").fill("desktop-admin@example.com");
-        await page.getByLabel("密码 / Password").fill("Desktop password 123!");
-        await page.getByRole("button", { name: "登录", exact: true }).click();
+        await signInDesktop(electron!, page);
         await expect(
             page.getByLabel("平台工作区 / Platform workspace").locator(`option[value="${workspace.id}"]`),
         ).toHaveCount(1);
@@ -779,9 +778,7 @@ test("connected reports and runs survive UI recovery and preserve stop evidence"
         await page.getByLabel("语言 / Language").selectOption("zh");
         await expect.poll(async () => (await page.evaluate(() => window.veriq.state())).agent?.pid).toBeTruthy();
         agentPid = (await page.evaluate(() => window.veriq.state())).agent!.pid;
-        await page.getByLabel("邮箱 / Email").fill("desktop-admin@example.com");
-        await page.getByLabel("密码 / Password").fill("Desktop password 123!");
-        await page.getByRole("button", { name: "登录", exact: true }).click();
+        await signInDesktop(electron!, page);
         await selectDesktopWorkspace(page, workspaceId);
         const report = (id: string) =>
             page.evaluate(
@@ -972,9 +969,7 @@ test("connected reports and runs survive UI recovery and preserve stop evidence"
             return run;
         };
         const signIn = async () => {
-            await page.getByLabel("邮箱 / Email").fill("desktop-admin@example.com");
-            await page.getByLabel("密码 / Password").fill("Desktop password 123!");
-            await page.getByRole("button", { name: "登录", exact: true }).click();
+            await signInDesktop(electron!, page);
             await selectDesktopWorkspace(page, workspaceId);
         };
         // 故障恢复、退出、取消和有头取证各用独立 Run，释放业务响应后才做后续登录，避免耗尽同一次导航的十秒预算。
@@ -1039,9 +1034,7 @@ test("connected reports and runs survive UI recovery and preserve stop evidence"
         await headedPage.getByLabel("语言 / Language").selectOption("zh");
         await expect.poll(async () => (await headedPage.evaluate(() => window.veriq.state())).agent?.pid).toBeTruthy();
         headedAgentPid = (await headedPage.evaluate(() => window.veriq.state())).agent!.pid;
-        await headedPage.getByLabel("邮箱 / Email").fill("desktop-admin@example.com");
-        await headedPage.getByLabel("密码 / Password").fill("Desktop password 123!");
-        await headedPage.getByRole("button", { name: "登录", exact: true }).click();
+        await signInDesktop(headedElectron!, headedPage);
         await selectDesktopWorkspace(headedPage, workspaceId);
         await headedPage.getByLabel("共享给工作区 / Share with workspace").check();
         await headedPage.getByRole("button", { name: "发起绑定 / Enroll", exact: true }).click();
@@ -1398,9 +1391,7 @@ test("shared cloud editor publishes through the desktop host transport", async (
         await page.getByLabel("语言 / Language").selectOption("zh");
         await expect.poll(async () => (await page.evaluate(() => window.veriq.state())).agent?.pid).toBeTruthy();
         agentPid = (await page.evaluate(() => window.veriq.state())).agent!.pid;
-        await page.getByLabel("邮箱 / Email").fill("desktop-admin@example.com");
-        await page.getByLabel("密码 / Password").fill("Desktop password 123!");
-        await page.getByRole("button", { name: "登录", exact: true }).click();
+        await signInDesktop(electron!, page);
         const workspaceId = (await page.evaluate(() => window.veriq.state())).agent!.device!.workspaceId;
         await expect(
             page.getByLabel("平台工作区 / Platform workspace").locator(`option[value="${workspaceId}"]`),

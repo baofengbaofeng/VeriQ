@@ -111,7 +111,7 @@ VeriQ 采用 **GNU Affero 通用公共许可证第 3 版（AGPL-3.0）**。如�
 
 ### 测试资产与业务断言
 
-以页面、元素及目录组织定位，支持稳定标记、可访问角色、记录键、作用域和版本引用检查。用例支持步骤与 JSON 编辑、变量、公共流程及数据驱动，校验后发布不可变版本，并可比较差异或归档。断言覆盖界面、URL、请求与响应、JSON 字段及 Schema、持久化与最终一致性。复用断言模板时保留其版本及预期依据。[资源文档与 DSL](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E5%AF%B9%E5%A4%96%E6%8E%A5%E5%8F%A3%E4%B8%8E%E9%9B%86%E6%88%90%E5%A5%91%E7%BA%A6/%E5%B9%B3%E5%8F%B0%E5%85%AC%E5%BC%80%E6%8E%A5%E5%8F%A3%E4%B8%8E%E5%85%B1%E4%BA%AB%E6%95%B0%E6%8D%AE%E5%A5%91%E7%BA%A6.md#resource-documents-and-dsl)
+以页面、元素及目录组织定位，支持稳定标记（`veriqId`）、可访问角色、CSS、文本、Label、Placeholder 和 XPath 定位，以及记录键、作用域和版本引用检查。用例支持步骤与 JSON 编辑、变量、公共流程及数据驱动，校验后发布不可变版本，并可比较差异或归档。断言覆盖界面、URL、请求与响应、JSON 字段及 Schema、持久化与最终一致性。复用断言模板时保留其版本及预期依据。[资源文档与 DSL](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E5%AF%B9%E5%A4%96%E6%8E%A5%E5%8F%A3%E4%B8%8E%E9%9B%86%E6%88%90%E5%A5%91%E7%BA%A6/%E5%B9%B3%E5%8F%B0%E5%85%AC%E5%BC%80%E6%8E%A5%E5%8F%A3%E4%B8%8E%E5%85%B1%E4%BA%AB%E6%95%B0%E6%8D%AE%E5%A5%91%E7%BA%A6.md#resource-documents-and-dsl)
 
 ### 环境、业务身份与测试数据
 

@@ -21,12 +21,6 @@ const phases: Record<StepPhase, string> = {
     CANCELLED: "取消后清理 / Cleanup after cancellation",
 };
 
-export function locatorLabel(locator: LocatorV1): string {
-    return locator.by === "veriqId"
-        ? `veriqId: ${locator.value}`
-        : `${locator.role}${locator.name ? ` · ${locator.name}` : ""}`;
-}
-
 interface StepListProps {
     phase: StepPhase;
     steps: DraftStep[];

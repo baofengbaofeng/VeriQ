@@ -151,17 +151,12 @@ export function resolveOperation(value: unknown, workspace: string | undefined):
     const turn = input.agentFormTurnId;
     if (turn !== undefined && (!rule.agentForm || typeof turn !== "string" || turn.length !== 36 || !uuid.test(turn)))
         throw new Error("IPC_PAYLOAD_INVALID");
-    if (
-        ((input.operation === "issueServiceToken" || input.operation === "revokeServiceToken") && turn === undefined) ||
-        (input.operation === "issueServiceToken" && object(input.data).purpose !== "EXECUTION")
-    )
-        throw new Error("IPC_PAYLOAD_INVALID");
     if (rule.idempotency) {
         if (
             typeof input.idempotencyKey !== "string" ||
             !(
                 input.idempotencyKey.length >= 1 &&
-                input.idempotencyKey.length <= 128 &&
+                input.idempotencyKey.length <= 160 &&
                 [...input.idempotencyKey].every(
                     (character) => character.charCodeAt(0) >= 33 && character.charCodeAt(0) <= 126,
                 )

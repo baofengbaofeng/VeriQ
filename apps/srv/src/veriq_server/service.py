@@ -208,7 +208,25 @@ async def invalidate(s: AsyncSession, user_id: str) -> None:
     invalidate 实现于 apps/srv/src/veriq_server/service.py：请按该符号的输入校验、错误码与调用方契约阅读，
     勿假设通用成功默认值。
     """
+    from .db import OAuthGrant
+    from sqlalchemy import update, func
+
+    await s.execute(
+        update(User).where(User.id == user_id).values(oauth_revoked_before=func.utc_timestamp(6))
+    )
+    await s.execute(update(OAuthGrant).where(OAuthGrant.user_id == user_id).values(revoked=True))
     await s.execute(delete(UserSession).where(UserSession.user_id == user_id))
+
+
+async def revoke_session(s: AsyncSession, session_id: str) -> None:
+    """单会话撤销同时保留对应 OAuth 授权墓碑，普通 Cookie 会话仍只按原有主键删除而不影响其他安装。"""
+    from .db import OAuthGrant
+    from sqlalchemy import update
+
+    await s.execute(
+        update(OAuthGrant).where(OAuthGrant.session_id == session_id).values(revoked=True)
+    )
+    await s.execute(delete(UserSession).where(UserSession.id == session_id))
 
 
 async def issue_reset(s: AsyncSession, user: User, minutes: int) -> tuple[str, datetime]:

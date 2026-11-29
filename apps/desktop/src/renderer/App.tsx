@@ -2,6 +2,7 @@ import type { HistoryQuery } from "../shared/local-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+    useOperationFeedback,
     ResourceWorkspaceView,
     useCollectionPage,
     CollectionControls,
@@ -93,8 +94,7 @@ export function App() {
     const [error, setError] = useState(""),
         [busy, setBusy] = useState(false),
         [notice, setNotice] = useState("");
-    const [email, setEmail] = useState(""),
-        [password, setPassword] = useState("");
+    const feedback = useOperationFeedback();
     const [origin, setOrigin] = useState(""),
         [proxy, setProxy] = useState("");
     const [workspace, setWorkspace] = useState<Workspace>();
@@ -200,14 +200,30 @@ export function App() {
     }, []);
 
     /**
-     * 普通登录只经过专用宿主 Session，成功后清空输入框中的密码并加载真实成员工作区；设备登记状态由另一组后台字段显示，
-     * 登录成功不能被用来代替设备令牌的注册流程。
+     * 员工登录由宿主启动系统浏览器，成功后读取共享业务接口的成员工作区；关闭等待弹窗会取消授权，设备登记仍保持独立。
      */
-    async function login() {
-        await bridge.login({ email, password });
-        setPassword("");
-        setNotice(t.connected);
+    async function login(trigger: HTMLElement) {
+        const pending = feedback.showPending(
+            language === "zh" ? "请在系统浏览器中完成登录。" : "Complete sign-in in your system browser.",
+            {
+                trigger,
+                onClose: () => {
+                    void bridge.loginCancel();
+                },
+            },
+        );
+        try {
+            await bridge.login();
+            pending.complete("success", t.connected);
+        } catch (failure) {
+            pending.complete(
+                "failure",
+                language === "zh" ? "登录未完成，请重试。" : "Sign-in did not complete. Try again.",
+            );
+            throw failure;
+        }
     }
+
     /**
      * 云端工作区切换等待宿主完成成员检查后才更新页面，并清空共享查询缓存和旧资源报告选择；已有本机 Run 的持久状态由独
      * 立Agent 保留，清除页面选择不会取消执行。
@@ -350,41 +366,16 @@ export function App() {
                                 普通账户用于编辑和查看资源；设备绑定单独授权后台下载与回传。 / User accounts edit and
                                 view resources; device enrollment separately authorizes Agent downloads and uploads.
                             </p>
-                            <form
-                                onSubmit={(event) => {
-                                    event.preventDefault();
-                                    void action(login);
-                                }}
-                                className="form-grid"
-                            >
-                                <label>
-                                    <span className="field-required" aria-hidden="true">
-                                        *
-                                    </span>
-                                    邮箱 / Email
-                                    <input
-                                        type="email"
-                                        autoComplete="username"
-                                        value={email}
-                                        onChange={(event) => setEmail(event.target.value)}
-                                        required
-                                    />
-                                </label>
-                                <label>
-                                    <span className="field-required" aria-hidden="true">
-                                        *
-                                    </span>
-                                    密码 / Password
-                                    <input
-                                        type="password"
-                                        autoComplete="current-password"
-                                        value={password}
-                                        onChange={(event) => setPassword(event.target.value)}
-                                        required
-                                    />
-                                </label>
-                                <button type="submit" disabled={busy}>
-                                    {t.signIn}
+                            <div className="form-grid">
+                                <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={(event) => {
+                                        const trigger = event.currentTarget;
+                                        void action(() => login(trigger));
+                                    }}
+                                >
+                                    {language === "zh" ? "使用浏览器登录" : "Sign in with browser"}
                                 </button>
                                 {state?.user && (
                                     <button
@@ -401,7 +392,7 @@ export function App() {
                                         {t.signOut}
                                     </button>
                                 )}
-                            </form>
+                            </div>
                             <div className="toolbar">
                                 <button
                                     type="button"

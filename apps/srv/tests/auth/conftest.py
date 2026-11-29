@@ -66,6 +66,7 @@ async def _clear_test_tables(db: Database) -> None:
             "veriq_installation",
             "veriq_users",
             "veriq_user_sessions",
+            "veriq_oauth_grants",
             "veriq_user_tokens",
             "veriq_audit_logs",
             "veriq_alembic_version",
@@ -132,7 +133,6 @@ async def site(request, monkeypatch):
             os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
         ).read_text(encoding="utf-8")
     )
-    http_port = int(os.environ.get("VERIQ_TEST_HTTP_PORT", "18889"))
     model_port = int(os.environ.get("VERIQ_TEST_MODEL_PORT", "18890"))
     assert make_url(env["mysql_dsn"]).database == "veriq_test"
     storage = {}
@@ -162,7 +162,11 @@ async def site(request, monkeypatch):
     settings = Settings(
         **storage,
         database_url=env["mysql_dsn"],
-        public_url=f"http://127.0.0.1:{http_port}",
+        public_url=(
+            f"http://127.0.0.1:{os.environ['VERIQ_TEST_HTTP_PORT']}"
+            if "VERIQ_TEST_HTTP_PORT" in os.environ
+            else env.get("public_url", "http://127.0.0.1:18889")
+        ),
         master_key="a" * 64,
         signing_key="b" * 64,
         environment="development",
@@ -175,11 +179,15 @@ async def site(request, monkeypatch):
     )
     if "dataset_deployment" in request.fixturenames:
         settings.dataset_connections = request.getfixturevalue("dataset_deployment")
+    if "oauth_deployment" in request.fixturenames:
+        settings.employee_oauth = request.getfixturevalue("oauth_deployment").configuration
     db = Database(settings)
     await _clear_test_tables(db)
     await migrate(settings)
     await provision_setup_secret(db, "operator-secret")
-    sockets = bind_sockets(http_port, "127.0.0.1")
+    from urllib.parse import urlsplit
+
+    sockets = bind_sockets(urlsplit(settings.public_url).port, "127.0.0.1")
     application = make_app(settings, db)
     server = HTTPServer(application, max_body_size=MAX_HTTP_BODY_BYTES)
     server.add_sockets(sockets)

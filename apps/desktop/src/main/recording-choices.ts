@@ -1,6 +1,6 @@
 import type { DatasetV1, DatasetV2 } from "@veriq/contracts";
 import { object } from "./policy";
-import type { RecordingCandidate } from "../shared/recording";
+import { locatorLabel, type RecordingCandidate } from "../shared/recording";
 import type { DraftStep } from "../shared/recording-draft";
 import type { ChoiceSelector, RecordingChoiceSource } from "../shared/local-query";
 
@@ -26,12 +26,7 @@ const choices = (items: string[]) => [...new Set(items)].map((id) => ({ id, labe
 function locators(items: RecordingCandidate[]) {
     return items.map(({ locator, matches }, i) => ({
         id: String(i),
-        label:
-            (locator.by === "veriqId"
-                ? "veriqId: " + locator.value
-                : locator.role + (locator.name ? " · " + locator.name : "")) +
-            " · " +
-            matches,
+        label: locatorLabel(locator) + " · " + matches,
         disabled: matches !== 1,
     }));
 }

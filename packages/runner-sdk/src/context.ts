@@ -5,6 +5,8 @@
 import type { Page, Locator } from "@playwright/test";
 import {
     resolveBinding,
+    validateSchema,
+    isStaticLocatorSelector,
     type JsonObject,
     type JsonValue,
     type ElementCatalogV1,
@@ -206,14 +208,39 @@ export function locator(key: string, ctx: StepContext, seen = new Set<string>())
     seen.add(key);
     const e = ctx.catalog.elements.find((x) => x.key === key);
     if (!e) throw new Error("TARGET_NOT_FOUND");
-    const root = e.scope ? locator(e.scope, ctx, seen) : ctx.page;
-    let result =
-        e.locator.by === "veriqId"
-            ? root.locator(`[veriq-id=${JSON.stringify(e.locator.value)}]`)
-            : root.getByRole(e.locator.role as Parameters<Page["getByRole"]>[0], {
-                  ...(e.locator.name === undefined ? {} : { name: stringBinding(e.locator.name, ctx) }),
-                  ...(e.locator.exact === undefined ? {} : { exact: e.locator.exact }),
-              });
+    if (validateSchema("LocatorV1", e.locator).length) throw new Error("INVALID_LOCATOR");
+    const root = ctx.page;
+    const description = e.locator;
+    let result: Locator;
+    switch (description.by) {
+        case "veriqId":
+            result = root.locator(`[veriq-id=${JSON.stringify(description.value)}]`);
+            break;
+        case "role":
+            result = root.getByRole(description.role, {
+                ...(description.name === undefined ? {} : { name: stringBinding(description.name, ctx) }),
+                ...(description.exact === undefined ? {} : { exact: description.exact }),
+            });
+            break;
+        case "text":
+            result = root.getByText(stringBinding(description.value, ctx), { exact: description.exact ?? true });
+            break;
+        case "label":
+            result = root.getByLabel(stringBinding(description.value, ctx), { exact: description.exact ?? true });
+            break;
+        case "placeholder":
+            result = root.getByPlaceholder(stringBinding(description.value, ctx), { exact: description.exact ?? true });
+            break;
+        case "css":
+        case "xpath":
+            if (!isStaticLocatorSelector(description.value)) throw new Error("INVALID_LOCATOR");
+            result = root.locator(`${description.by}=${description.value}`);
+            break;
+        default:
+            throw new Error("INVALID_LOCATOR");
+    }
+    // 子定位和后代约束作为相对链挂到父作用域，既拒绝 XPath 越界，也避免逐层复制祖先表达式造成指数增长。
+    if (e.scope) result = locator(e.scope, ctx, seen).locator(result.and(root.locator("css=*")));
     if (e.recordKey !== undefined)
         result = result.and(ctx.page.locator(`[data-record-key=${JSON.stringify(stringBinding(e.recordKey, ctx))}]`));
     return result;

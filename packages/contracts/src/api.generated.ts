@@ -4,6 +4,22 @@
 import type { JsonValue as ContractJsonValue,
     BindingJsonValue as ContractBindingJsonValue } from "./types.generated.js";
 export interface paths {
+    "/api/v1/auth/oauth/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getEmployeeOAuthConfig"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health/live": {
         parameters: {
             query?: never;
@@ -2531,6 +2547,16 @@ export interface components {
             sha256: components["schemas"]["Sha256"];
             document: components["schemas"]["EnvironmentV1"];
         };
+        EmployeeOAuthConfigDTO: {
+            issuer: string;
+            clientId: string;
+            audience: string;
+            scope: string;
+        };
+        EmployeeOAuthConfigEnvelope: {
+            data: components["schemas"]["EmployeeOAuthConfigDTO"];
+            requestId: string;
+        };
         /**
          * Format: uuid
          * @description Hyphenated 8-4-4-4-12 hexadecimal UUID, case-insensitive; no URN, braces or surrounding
@@ -3624,8 +3650,40 @@ export interface components {
              * @constant
              */
             by: "role";
-            role: string;
+            /**
+             * @enum {unknown}
+             */
+            role: "alert" | "alertdialog" | "application" | "article" | "banner" | "blockquote" | "button" | "caption"
+                | "cell" | "checkbox" | "code" | "columnheader" | "combobox" | "complementary" | "contentinfo"
+                | "definition" | "deletion" | "dialog" | "directory" | "document" | "emphasis" | "feed" | "figure"
+                | "form" | "generic" | "grid" | "gridcell" | "group" | "heading" | "img" | "insertion" | "link"
+                | "list" | "listbox" | "listitem" | "log" | "main" | "marquee" | "math" | "meter" | "menu" | "menubar"
+                | "menuitem" | "menuitemcheckbox" | "menuitemradio" | "navigation" | "none" | "note" | "option"
+                | "paragraph" | "presentation" | "progressbar" | "radio" | "radiogroup" | "region" | "row"
+                | "rowgroup" | "rowheader" | "scrollbar" | "search" | "searchbox" | "separator" | "slider"
+                | "spinbutton" | "status" | "strong" | "subscript" | "superscript" | "switch" | "tab" | "table"
+                | "tablist" | "tabpanel" | "term" | "textbox" | "time" | "timer" | "toolbar" | "tooltip" | "tree"
+                | "treegrid" | "treeitem";
             name?: components["schemas"]["SafeString"];
+            exact?: boolean;
+        } | {
+            /**
+             * @enum {unknown}
+             */
+            by: "css" | "xpath";
+            /**
+             * @description Fixed selector expression. Bindings and cross-engine chains are not supported.
+             */
+            value: string;
+        } | {
+            /**
+             * @enum {unknown}
+             */
+            by: "text" | "label" | "placeholder";
+            value: string & components["schemas"]["SafeString"];
+            /**
+             * @description Defaults to true for new text-based locator kinds.
+             */
             exact?: boolean;
         };
         CatalogElementV1: {
@@ -7274,11 +7332,11 @@ export interface components {
             | "EXECUTION_ERROR" | "EXTRACTION_MISSING" | "EXTRACTION_TYPE_MISMATCH" | "FILE_PROVIDER_REQUIRED"
             | "FIXTURE_CONFLICT" | "FIXTURE_IDENTITY_REQUIRED" | "FIXTURE_INPUT_INVALID" | "FIXTURE_OUTPUT_INVALID"
             | "FIXTURE_PROVIDER_REQUIRED" | "FIXTURE_REQUEST_FAILED" | "FIXTURE_REQUIRED" | "FIXTURE_RESPONSE_INVALID"
-            | "IDENTITY_NOT_ALLOWED" | "INVALID_EXECUTION_CONTEXT" | "INVALID_OBSERVER" | "INVALID_PATH"
-            | "INVALID_REDIRECT" | "LOCAL_CREDENTIAL_REQUIRED" | "NETWORK_TIMEOUT" | "OBSERVER_DISPOSED"
-            | "OBSERVER_WINDOW_REQUIRED" | "ORIGIN_NOT_ALLOWED" | "PAGE_CLEANUP_FAILED" | "PAGE_CLEANUP_UNAVAILABLE"
-            | "PAGE_PREPARE_FAILED" | "PERSISTENCE_CHECKPOINT_FAILED" | "READ_ONLY_QUERY_REQUIRED"
-            | "REDACTION_PROVIDER_REQUIRED" | "REDIRECT_LIMIT" | "REQUEST_COUNT_MISMATCH"
+            | "IDENTITY_NOT_ALLOWED" | "INVALID_LOCATOR" | "INVALID_EXECUTION_CONTEXT" | "INVALID_OBSERVER"
+            | "INVALID_PATH" | "INVALID_REDIRECT" | "LOCAL_CREDENTIAL_REQUIRED" | "NETWORK_TIMEOUT"
+            | "OBSERVER_DISPOSED" | "OBSERVER_WINDOW_REQUIRED" | "ORIGIN_NOT_ALLOWED" | "PAGE_CLEANUP_FAILED"
+            | "PAGE_CLEANUP_UNAVAILABLE" | "PAGE_PREPARE_FAILED" | "PERSISTENCE_CHECKPOINT_FAILED"
+            | "READ_ONLY_QUERY_REQUIRED" | "REDACTION_PROVIDER_REQUIRED" | "REDIRECT_LIMIT" | "REQUEST_COUNT_MISMATCH"
             | "RESPONSE_ASSERTION_FAILED" | "ROLE_NOT_FOUND" | "SECRET_VERSION_MISMATCH" | "SSO_AUTHENTICATION_FAILED"
             | "SSO_CHALLENGE_REQUIRED" | "SSO_FLOW_INVALID" | "SSO_ORIGIN_NOT_ALLOWED" | "SSO_SCOPE_UNAVAILABLE"
             | "SOURCE_UNAVAILABLE" | "TARGET_NOT_FOUND" | "UNEXPECTED_DIALOG" | "UNKNOWN_DATASET_ALIAS"
@@ -7501,6 +7559,37 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    getEmployeeOAuthConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Public native client configuration; no account mappings or secrets.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeOAuthConfigEnvelope"];
+                };
+            };
+            /**
+             * @description Employee OAuth is not configured.
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     liveness: {
         parameters: {
             query?: never;

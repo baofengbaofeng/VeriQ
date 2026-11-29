@@ -115,6 +115,31 @@ test("recording page choices use prior enabled steps and render one binding or l
         ["response:net"],
     );
 });
+test("the draft store round-trips every locator and keeps historical roles editable", async (t) => {
+    const { RecordingDrafts } = await import("../src/main/recording-drafts.ts");
+    const db = new RecordingDrafts(":memory:");
+    t.after(() => db.close());
+    const locators = [
+        { by: "veriqId", value: "save" },
+        { by: "role", role: "button", name: "Save" },
+        { by: "css", value: ".save" },
+        { by: "xpath", value: "//button" },
+        { by: "text", value: "Save", exact: true },
+        { by: "label", value: "Save" },
+        { by: "placeholder", value: "Save", exact: false },
+        { by: "role", role: "legacy-role" },
+    ];
+    const draft = {
+        ...newRecordingDraft(),
+        annotations: [{ id: "targets", candidates: locators.map((locator) => ({ locator, matches: 1 })) }],
+        proposals: locators.map((locator, index) => ({ key: "item" + index, locator })),
+    };
+    db.dispatch("owner", { action: "put", draft });
+    assert.deepEqual(db.dispatch("owner", { action: "get", id: draft.id }), draft);
+    const malformed = { ...draft, proposals: [{ key: "invalid", locator: { by: "css" } }] };
+    assert.throws(() => db.dispatch("owner", { action: "put", draft: malformed }), /INVALID/);
+});
+
 test("draft migration retains newer edits and isolates each owner’s pages and exact reads", async () => {
     const { RecordingDrafts } = await import("../src/main/recording-drafts.ts");
     const db = new RecordingDrafts(":memory:");

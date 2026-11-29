@@ -1,6 +1,7 @@
 /**
  * 使用真实宿主请求解析与会话发送验证资源草稿更新的表单来源标记，普通读取和未关联的请求不会携带轮次标识。
  */
+import { employeeAuthorization } from "./support/employee-authorization";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Session } from "electron";
@@ -28,6 +29,8 @@ test("native DATASET draft writes send only the validated turn identifier on the
             clearStorageData: async () => {},
         } as Pick<Session, "fetch" | "clearStorageData">,
         "https://desktop.invalid",
+        undefined,
+        employeeAuthorization(),
     );
     host.workspace = { id: workspaceId, key: "one", name: "One", role: "EDITOR", archived: false, createdAt: "" };
     await host.cloud({ ...draft, agentFormTurnId: turnId });
@@ -38,7 +41,8 @@ test("native DATASET draft writes send only the validated turn identifier on the
     );
     assert.equal(sent[0]?.headers.get("X-VeriQ-Agent-Form"), turnId);
     assert.equal(sent[1]?.headers.get("X-VeriQ-Agent-Form"), null);
-    assert.equal(sent[0]?.headers.get("Origin"), "https://desktop.invalid");
+    assert.equal(sent[0]?.headers.get("Origin"), null);
+    assert.equal(sent[0]?.headers.get("Authorization"), "Bearer synthetic-access");
 });
 
 test("the Desktop host rejects form receipt references on reads and unrelated commands", () => {

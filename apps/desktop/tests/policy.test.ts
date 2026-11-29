@@ -16,17 +16,15 @@ validator.addSchema(desktopSchema);
  * 正常登录与资源查询必须映射到宿主拥有的固定路径，本组断言同时证明白名单提供实际业务能力，避免全部拒绝的空实现被当成通
  * 过安全验收的实现。
  */
-test("login maps to its fixed ordinary-session route", () => {
-    const result = resolveOperation(
-        { operation: "login", data: { email: "test@example.com", password: "Password 123!" } },
-        undefined,
+test("password login is excluded from the employee OAuth operation catalog", () => {
+    assert.throws(
+        () =>
+            resolveOperation(
+                { operation: "login", data: { email: "test@example.com", password: "synthetic" } },
+                undefined,
+            ),
+        /IPC_OPERATION_DENIED/,
     );
-    assert.deepEqual(result, {
-        path: "/api/v1/auth/login",
-        method: "POST",
-        data: { email: "test@example.com", password: "Password 123!" },
-        kind: "json",
-    });
 });
 
 test("resource reads bind the selected workspace", () => {

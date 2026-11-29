@@ -3,7 +3,8 @@ from contextlib import asynccontextmanager
 from typing import Any
 import hmac
 import re
-from sqlalchemy import and_, select
+from sqlalchemy.dialects.mysql import CHAR
+from sqlalchemy import func, literal, or_, and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth.authorization import Permission, WorkspaceScope
 from ..contracts import canonical_bytes
@@ -55,13 +56,13 @@ class ResourceAPI(API):
     嵌套资源引用不得跨空间隐式放行。
     """
 
-    def prepare(self) -> None:
+    async def prepare(self) -> None:
         """仅为创建和写草稿预留数据集包络的空间，随后依据已验证的正文种类收紧普通资源限额，其他动作保持原约束。"""
         if (self.action, self.request.method) in DATASET_WRITE_ACTIONS:
             self.body_limit = DATASET_WRITE_BODY_LIMIT
         elif self.action in {"resources", "draft", "http-preview"}:
             self.body_limit = _RESOURCE_BODY_LIMIT
-        super().prepare()
+        await super().prepare()
         allowed = {
             "dataset-copies": {"GET", "POST"},
             "http-preview": {"POST"},
@@ -303,9 +304,20 @@ class ResourceAPI(API):
                     query = query.where(Resource.status.in_(selected_status))
                 if excluded_status:
                     query = query.where(Resource.status.not_in(excluded_status))
-            rows, total = await page.rows(
-                s, query.order_by(Resource.key, Resource.id), Resource.name, Resource.key
-            )
+            if page.q:
+                # 同一 Unicode 排序规则处理查询与名称；ASCII 资源键先转换字符集，通配符按字面量匹配。
+                text = page.q.replace("/", "//").replace("%", "/%").replace("_", "/_")
+                collation = "utf8mb4_0900_as_cs"
+                pattern = func.lower(literal(f"%{text}%").collate(collation))
+                query = query.where(
+                    or_(
+                        func.lower(
+                            Resource.key.cast(CHAR(charset="utf8mb4")).collate(collation)
+                        ).like(pattern, escape="/"),
+                        func.lower(Resource.name.collate(collation)).like(pattern, escape="/"),
+                    )
+                )
+            rows, total = await page.rows(s, query.order_by(Resource.key, Resource.id))
             self.respond(
                 page.result(
                     await _resource_list_items(
