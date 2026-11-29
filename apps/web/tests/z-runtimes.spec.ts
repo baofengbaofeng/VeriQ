@@ -4,13 +4,65 @@ import { installed } from "./support/install-console";
 import { randomUUID } from "node:crypto";
 import { test, expect, type Page } from "@playwright/test";
 import type { PlatformComponents } from "@veriq/contracts";
-import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { execFile, spawn } from "node:child_process";
+import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+// 仅记录 CLI 的固定错误码，不把可能包含验证码或注册凭据的进程输出写进报告。
+function runtimeFailureCode(stderr: string) {
+    return /^VeriQ: ([A-Z][A-Z0-9_]{2,99})\. Check doctor, connectivity and current authorization, then retry\.$/m.exec(
+        stderr,
+    )?.[1];
+}
+
+function runtimeExit(status: number | string | null, stderr: string) {
+    const code = runtimeFailureCode(stderr);
+    return code ? `Runtime exited with ${status}: ${code}` : `Runtime exited with ${status}`;
+}
+
+async function attachDoctorChecks(directory: string, origin: string) {
+    const summary = await new Promise<string>((resolve) => {
+        execFile(
+            process.execPath,
+            [
+                "--import",
+                "tsx",
+                "src/cli.ts",
+                "--config-dir",
+                directory,
+                "doctor",
+                "--server",
+                origin,
+                ...(process.env.VERIQ_TEST_CHROMIUM ? ["--browser-executable", process.env.VERIQ_TEST_CHROMIUM] : []),
+            ],
+            { cwd: "../runtime", timeout: 15_000, maxBuffer: 16_384 },
+            (_error, stdout) => {
+                const names = [
+                    "Node",
+                    "OS / architecture",
+                    "@veriq/compiler",
+                    "@veriq/runner-sdk",
+                    "browser executable",
+                    "browser launch",
+                    "control network",
+                ];
+                const lines = stdout.split("\n");
+                const checks = names.flatMap((name) => {
+                    const line = lines.find(
+                        (entry) => entry.startsWith(`PASS ${name}: `) || entry.startsWith(`FAIL ${name}: `),
+                    );
+                    return line ? [`${name} ${line.startsWith("PASS ") ? "PASS" : "FAIL"}`] : [];
+                });
+                resolve(checks.length ? checks.join("\n") : "Runtime doctor diagnostic unavailable");
+            },
+        );
+    });
+    await test.info().attach("Runtime doctor checks", { body: summary, contentType: "text/plain" });
+}
+
 /**
- * 从真实分页响应读取下一游标并通过页面按钮加载已知空间，重复页或游标以及耗尽列表时均在启动命令行前明确失败。
+ * 从真实分页响应读取页码并通过页面按钮加载已知空间，重复项或耗尽列表时均在启动命令行前明确失败。
  */
 async function selectRuntimeWorkspace(page: Page, workspaceId: string) {
     const firstPage = page.waitForResponse((response) => {
@@ -124,7 +176,7 @@ test("real CLI enrollment, owner consent, trust and revocation in Runtime UI", a
     ).data.id;
     await selectRuntimeWorkspace(page, ws);
     await expect(page.getByText("No registered Runtimes in this Workspace.")).toBeVisible();
-    const directory = await mkdtemp(join(tmpdir(), "veriq-browser-device-"));
+    const directory = await mkdtemp(join(await realpath(tmpdir()), "veriq-browser-device-"));
     const child = spawn(
         process.execPath,
         [
@@ -143,20 +195,24 @@ test("real CLI enrollment, owner consent, trust and revocation in Runtime UI", a
         { cwd: "../runtime", stdio: ["ignore", "pipe", "pipe"] },
     );
     let output = "";
+    let stderr = "";
     child.stdout.on("data", (d) => (output += String(d)));
-    child.stderr.on("data", (d) => (output += String(d)));
+    child.stderr.on("data", (d) => {
+        output += String(d);
+        stderr += String(d);
+    });
     const exit = new Promise<number | null>((resolve) => child.on("close", resolve));
+    const approvalCode = () => /Approval code: ([A-Z2-7]{12})/.exec(output)?.[1];
     try {
         await expect
             .poll(() => {
-                if (child.exitCode !== null || child.signalCode !== null)
-                    throw new Error(
-                        `Runtime CLI exited before approval: ${child.exitCode ?? child.signalCode} ${output}`,
-                    );
-                return /Approval code: ([A-Z2-7]{12})/.exec(output)?.[1];
+                if (approvalCode()) return "Approval issued";
+                const status = child.exitCode ?? child.signalCode;
+                return status === null ? "Awaiting approval code" : runtimeExit(status, stderr);
             })
-            .toBeTruthy();
-        const code = /Approval code: ([A-Z2-7]{12})/.exec(output)![1]!;
+            .toBe("Approval issued");
+        const code = approvalCode();
+        if (!code) throw new Error("The approved Runtime code was unavailable");
         await page.getByLabel("Approval code").fill(code);
         await page.getByRole("button", { name: "Inspect device" }).click();
         await expect(page.getByRole("button", { name: "Approve device" }).locator("..")).toContainText(
@@ -166,7 +222,10 @@ test("real CLI enrollment, owner consent, trust and revocation in Runtime UI", a
         await acknowledgeOperation(page, "Device approved");
         expect(await exit).toBe(0);
         const config = JSON.parse(await readFile(join(directory, "device.json"), "utf8"));
-        expect(output).not.toContain(config.deviceToken);
+        expect(
+            typeof config.deviceToken === "string" && !output.includes(config.deviceToken),
+            "Runtime output must not contain device credentials",
+        ).toBe(true);
         const card = page
             .getByRole("article")
             .filter({ has: page.getByRole("heading", { name: "Browser laptop", exact: true }) });
@@ -194,6 +253,18 @@ test("real CLI enrollment, owner consent, trust and revocation in Runtime UI", a
             headers: { Authorization: "Bearer " + config.deviceToken },
         });
         expect(rejected.status()).toBe(401);
+    } catch (error) {
+        if (!approvalCode() && (child.exitCode === null || runtimeFailureCode(stderr) === "DOCTOR_FAILED")) {
+            await attachDoctorChecks(directory, origin);
+            const status = child.exitCode ?? child.signalCode;
+            if (status !== null) {
+                await test.info().attach("Runtime enrollment exit", {
+                    body: runtimeExit(status, stderr),
+                    contentType: "text/plain",
+                });
+            }
+        }
+        throw error;
     } finally {
         if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
         await exit;
@@ -236,18 +307,22 @@ test("deployment account UI registers a real service Runtime through CLI stdin a
     await account.getByRole("button", { name: "Issue enrollment token" }).click();
     const token = await page.getByLabel("One-time enrollment token").inputValue();
     await page.getByRole("button", { name: "Dismiss token" }).click();
-    const directory = await mkdtemp(join(tmpdir(), "veriq-cloud-device-"));
+    const directory = await mkdtemp(join(await realpath(tmpdir()), "veriq-cloud-device-"));
     const run = (args: string[], input = "") =>
-        new Promise<{ status: number | null; output: string }>((resolve) => {
+        new Promise<{ status: number | null; output: string; stderr: string }>((resolve) => {
             const child = spawn(
                 process.execPath,
                 ["--import", "tsx", "src/cli.ts", "--config-dir", directory, ...args],
                 { cwd: "../runtime" },
             );
             let output = "";
+            let stderr = "";
             child.stdout.on("data", (d) => (output += String(d)));
-            child.stderr.on("data", (d) => (output += String(d)));
-            child.on("close", (status) => resolve({ status, output }));
+            child.stderr.on("data", (d) => {
+                output += String(d);
+                stderr += String(d);
+            });
+            child.on("close", (status) => resolve({ status, output, stderr }));
             child.stdin.end(input);
         });
     try {
@@ -263,15 +338,27 @@ test("deployment account UI registers a real service Runtime through CLI stdin a
             ],
             token,
         );
-        expect(enrolled.status, enrolled.output).toBe(0);
-        expect(enrolled.output).not.toContain(token);
+        if (enrolled.status !== 0 && runtimeFailureCode(enrolled.stderr) === "DOCTOR_FAILED") {
+            await attachDoctorChecks(directory, origin);
+        }
+        expect(enrolled.status, runtimeExit(enrolled.status, enrolled.stderr)).toBe(0);
+        expect(
+            typeof token === "string" && !enrolled.output.includes(token),
+            "Runtime CLI output must not contain the enrollment token",
+        ).toBe(true);
         const config = JSON.parse(await readFile(join(directory, "device.json"), "utf8"));
         const status = await run(["status"]);
         expect(status.status).toBe(0);
-        expect(status.output).toContain("OFFLINE");
-        expect(status.output).toContain("USER_REGISTERED");
-        expect(status.output).not.toContain(config.deviceToken);
-        expect((await run(["workspace", "list"])).output).toContain(ws);
+        expect(status.output.includes("OFFLINE"), "Runtime status must report OFFLINE").toBe(true);
+        expect(status.output.includes("USER_REGISTERED"), "Runtime status must report USER_REGISTERED").toBe(true);
+        expect(
+            typeof config.deviceToken === "string" && !status.output.includes(config.deviceToken),
+            "Runtime status output must not contain device credentials",
+        ).toBe(true);
+        expect(
+            (await run(["workspace", "list"])).output.includes(ws),
+            "Runtime workspace list must include the enrolled Workspace",
+        ).toBe(true);
         expect((await run(["workspace", "use", ws])).status).toBe(0);
         expect((await run(["workspace", "use", "00000000-0000-4000-8000-000000000000"])).status).toBe(1);
         await page.getByRole("button", { name: "Refresh devices" }).click();

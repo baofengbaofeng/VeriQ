@@ -308,8 +308,8 @@ class CiUsernsBoundaryTests(unittest.TestCase):
         """服务端持续验证锁定浏览器的文件身份、版本与所有权拒绝路径，避免新增 Web 目的改变原有两角色授权边界。"""
         self._check_locked_browser_roles_without_electron("server")
 
-    def _check_locked_browser_roles_without_electron(self, purpose):
-        """浏览器目的只能授权固定 Playwright 分发的完整浏览器及无界面壳，不读取未使用 Electron；文件摘要、执行权限和
+    def _check_locked_browser_roles_without_electron(self, purpose, roles=("shell", "chrome")):
+        """浏览器目的只授权其固定 Playwright 分发角色，不读取未使用的 Electron；仍核对文件摘要、执行权限和
         所有权继续核对，版本探测只在外部命令边界使用受控输出以避免本机启动浏览器。
         """
         with tempfile.TemporaryDirectory(prefix="veriq-server-binaries-") as directory:
@@ -317,20 +317,22 @@ class CiUsernsBoundaryTests(unittest.TestCase):
             evidence = root / "evidence"
             evidence.mkdir()
             browsers = root / ".superpowers/cache/playwright"
-            chrome = browsers / "chromium-1254/chrome-linux64/chrome"
-            shell = (
-                browsers
-                / "chromium_headless_shell-1254/chrome-headless-shell-linux64/chrome-headless-shell"
-            )
-            for path in (chrome, shell):
+            browsers_by_role = {
+                "chrome": browsers / "chromium-1254/chrome-linux64/chrome",
+                "shell": browsers
+                / "chromium_headless_shell-1254/chrome-headless-shell-linux64/chrome-headless-shell",
+            }
+            for path in browsers_by_role.values():
                 path.parent.mkdir(parents=True)
                 path.write_bytes(path.name.encode())
                 path.chmod(0o755)
             reported = "Chromium 158.0.8127.18"
 
             def version(_evidence, arguments):
-                """版本替身只接受两条已知实际临时浏览器路径，任意 Electron 或其它命令均直接使本测试失败。"""
-                self.assertIn(arguments, [[str(chrome), "--version"], [str(shell), "--version"]])
+                """版本替身只接受此次目的已知角色的临时浏览器路径，其余版本命令均直接使本测试失败。"""
+                self.assertIn(
+                    arguments, [[str(browsers_by_role[role]), "--version"] for role in roles]
+                )
                 return ci_userns.subprocess.CompletedProcess(arguments, 0, reported, "")
 
             with (
@@ -338,7 +340,7 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                     os.environ,
                     {
                         "PLAYWRIGHT_BROWSERS_PATH": str(browsers),
-                        "VERIQ_TEST_HEADED_BROWSER": str(chrome),
+                        "VERIQ_TEST_HEADED_BROWSER": str(browsers_by_role["chrome"]),
                     },
                     clear=True,
                 ),
@@ -350,22 +352,24 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                 patch.object(ci_userns, "invoke", version),
             ):
                 result = ci_userns.binaries(root, evidence, purpose)
-                self.assertEqual(set(result), {"shell", "chrome"})
-                self.assertEqual(result["chrome"]["realpath"], str(chrome))
-                self.assertEqual(result["shell"]["realpath"], str(shell))
+                self.assertEqual(set(result), set(roles))
+                for role in roles:
+                    self.assertEqual(result[role]["realpath"], str(browsers_by_role[role]))
                 self.assertEqual(result["chrome"]["sha256"], hashlib.sha256(b"chrome").hexdigest())
                 reported = "Chromium 159.0.0.0"
                 with self.assertRaisesRegex(ValueError, "CI_BROWSER_VERSION_MISMATCH"):
                     ci_userns.binaries(root, evidence, purpose)
                 reported = "Chromium 158.0.8127.18"
-                with patch.dict(os.environ, {"VERIQ_TEST_HEADED_BROWSER": str(shell)}):
+                with patch.dict(
+                    os.environ, {"VERIQ_TEST_HEADED_BROWSER": str(browsers_by_role["shell"])}
+                ):
                     with self.assertRaisesRegex(ValueError, "CI_BINARY_PATH_MISMATCH"):
                         ci_userns.binaries(root, evidence, purpose)
                 owner = os.getuid()
                 with patch.object(ci_userns.os, "getuid", return_value=owner + 1):
                     with self.assertRaisesRegex(ValueError, "CI_BINARY_METADATA_INVALID"):
                         ci_userns.binaries(root, evidence, purpose)
-                chrome.chmod(0o644)
+                browsers_by_role["chrome"].chmod(0o644)
                 with self.assertRaisesRegex(ValueError, "CI_BINARY_METADATA_INVALID"):
                     ci_userns.binaries(root, evidence, purpose)
 
@@ -422,10 +426,15 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                             ),
                         ),
                     ):
-                        with self.assertRaisesRegex(
-                            ValueError, "CI_(BINARY_PATH|BROWSER_ROOT)_MISMATCH"
-                        ):
-                            ci_userns.binaries(root, evidence, purpose)
+                        if purpose == "web" and role == "shell" and location != "cache":
+                            self.assertEqual(
+                                list(ci_userns.binaries(root, evidence, purpose)), ["chrome"]
+                            )
+                        else:
+                            with self.assertRaisesRegex(
+                                ValueError, "CI_(BINARY_PATH|BROWSER_ROOT)_MISMATCH"
+                            ):
+                                ci_userns.binaries(root, evidence, purpose)
 
     def test_desktop_keeps_fuse_copy_and_rejects_browser_cache_or_shell_redirects(self):
         """桌面正常三角色仍接受独立 fuse 副本而非原包 Electron，浏览器缓存或壳重定向则不能扩展精确路径授权；临时文件和
@@ -505,7 +514,7 @@ class CiUsernsBoundaryTests(unittest.TestCase):
         """服务端缺少状态时仍须真实观察所有自有策略与文件都不存在，不能由一次缺失记录推定清理完成或删除未知成员。"""
         self._check_missing_state_cleanup("server")
 
-    def _check_missing_state_cleanup(self, purpose):
+    def _check_missing_state_cleanup(self, purpose, role="shell"):
         """缺少意图状态不能直接宣布尚未安装，必须先只读核对本目的精确内核名字与文件均不存在；已载成员或悬空链接残留均硬
         失败且保留，不能凭缺失状态擅自卸载未知策略或删除文件。
         """
@@ -514,9 +523,9 @@ class CiUsernsBoundaryTests(unittest.TestCase):
             with self.subTest(residue=residue):
                 with tempfile.TemporaryDirectory(prefix="veriq-no-state-") as directory:
                     evidence = Path(directory)
-                    target = Path("/etc/apparmor.d") / f"{stem}-shell"
+                    target = Path("/etc/apparmor.d") / f"{stem}-{role}"
                     observed = {
-                        "profiles": [f"{stem}-shell (unconfined)"] if residue == "loaded" else []
+                        "profiles": [f"{stem}-{role} (unconfined)"] if residue == "loaded" else []
                     }
                     original = os.path.lexists
 
@@ -621,9 +630,9 @@ class CiUsernsBoundaryTests(unittest.TestCase):
         """服务端第二条安装失败后继续依照已保存的完整意图回收第一条策略，新增目的不得改变原有部分失败补偿语义。"""
         self._check_prepare_partial_failure("server")
 
-    def _check_prepare_partial_failure(self, purpose):
-        """浏览器目的第二条安装失败仍须留下第一条的真实准备意图，随后清理通过同一状态回收已加载成员；命令与所有权边界
-        仅操作本测试集合，证明新增目的不会因参数遗失调用桌面角色或触及真实系统策略。
+    def _check_prepare_partial_failure(self, purpose, kinds=("shell", "chrome")):
+        """服务端第二条安装失败和 Web 单角色加载回执失败都应保留真实准备意图，从而在清理时回收实际加载的成员。
+        受控命令只操作测试集合，不触及真实系统策略或其它验收目的。
         """
         stem = f"{ci_userns.purpose_spec(purpose)['stem']}-12345-2"
         baseline = {
@@ -637,10 +646,8 @@ class CiUsernsBoundaryTests(unittest.TestCase):
             "profiles": ["unrelated (enforce)"],
         }
         files, loaded = set(), set()
-        selected = {
-            "shell": {"realpath": "/job/shell"},
-            "chrome": {"realpath": "/job/chrome"},
-        }
+        selected = {kind: {"realpath": f"/job/{kind}"} for kind in kinds}
+        first = f"{stem}-{kinds[0]}"
         with tempfile.TemporaryDirectory(prefix="veriq-server-partial-") as directory:
             evidence = Path(directory)
 
@@ -654,19 +661,21 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                 }
 
             def command(_evidence, arguments):
-                """只接受当前目的两个固定名字的安装与清理命令，第二次安装模拟失败，所有命令都不越过本机替身边界。"""
+                """只接受当前目的固定名字的安装及清理，模拟服务端第二次安装失败或 Web 加载后返回失败的状态。"""
                 if arguments == ["/usr/sbin/apparmor_parser", "--help"]:
                     return ci_userns.subprocess.CompletedProcess(arguments, 0, "--skip-cache", "")
                 name = Path(arguments[-1]).name
-                self.assertIn(name, {f"{stem}-shell", f"{stem}-chrome"})
+                self.assertIn(name, {f"{stem}-{kind}" for kind in kinds})
                 if arguments[2] == "install":
-                    if name.endswith("-chrome"):
-                        raise RuntimeError("CONTROLLED_SECOND_INSTALL_FAILURE")
+                    if name != first:
+                        raise RuntimeError("CONTROLLED_PREPARE_FAILURE")
                     files.add(name)
                 elif arguments[2] == "rm":
                     files.remove(name)
                 elif "-a" in arguments:
                     loaded.add(name)
+                    if purpose == "web":
+                        raise RuntimeError("CONTROLLED_PREPARE_FAILURE")
                 elif "-R" in arguments:
                     loaded.remove(name)
                 else:
@@ -679,13 +688,15 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                 patch.object(ci_userns, "invoke", command),
                 patch.object(ci_userns, "owned_file", lambda path, _text: path.name in files),
             ):
-                with self.assertRaisesRegex(RuntimeError, "CONTROLLED_SECOND_INSTALL_FAILURE"):
+                with self.assertRaisesRegex(RuntimeError, "CONTROLLED_PREPARE_FAILURE"):
                     ci_userns.prepare(evidence, evidence, stem, purpose)
                 binaries.assert_called_once_with(evidence, evidence, purpose)
                 state = json.loads((evidence / "userns-state.json").read_bytes())
                 self.assertEqual(state["purpose"], purpose)
-                self.assertEqual(state["kinds"], ["shell", "chrome"])
-                self.assertEqual(loaded, {f"{stem}-shell"})
+                self.assertEqual(state["kinds"], list(kinds))
+                self.assertEqual(loaded, {first})
+                if purpose == "web":
+                    self.assertIs(state["owned"][0]["loaded"], False)
                 ci_userns.cleanup(evidence, stem, purpose)
             self.assertEqual(files, set())
             self.assertEqual(loaded, set())
@@ -799,7 +810,7 @@ class CiUsernsBoundaryTests(unittest.TestCase):
             invoke.assert_not_called()
 
     def test_web_source_evidence_and_dispatch_stay_separate_from_other_purposes(self):
-        """Web 准备与清理必须使用当前源码下独有证据目录和两个浏览器名字，错误源码、跨目的及路径链接不能取得授权。"""
+        """Web 准备与清理绑定当前源码的独有证据目录与 Chrome，错误源码、额外浏览器角色及路径链接不能取得授权。"""
         with tempfile.TemporaryDirectory(prefix="veriq-web-evidence-") as directory:
             root = Path(directory).resolve()
             source = "c" * 40
@@ -822,12 +833,11 @@ class CiUsernsBoundaryTests(unittest.TestCase):
             for purpose in ("desktop", "server"):
                 with self.subTest(purpose=purpose), self.assertRaises(ValueError):
                     ci_userns.evidence_path(root, environment, purpose)
-            for kind in ("shell", "chrome"):
-                text = ci_userns.profile_text(
-                    f"veriq-r02-web-12345-2-{kind}", f"/job/{kind}", "web"
-                )
-                self.assertIn(f'profile veriq-r02-web-12345-2-{kind} "/job/{kind}"', text)
+            name = "veriq-r02-web-12345-2-chrome"
+            text = ci_userns.profile_text(name, "/job/chrome", "web")
+            self.assertIn(f'profile {name} "/job/chrome"', text)
             for name in (
+                "veriq-r02-web-12345-2-shell",
                 "veriq-r02-web-12345-2-electron",
                 "veriq-t20-server-12345-2-shell",
             ):
@@ -867,12 +877,12 @@ class CiUsernsBoundaryTests(unittest.TestCase):
         self,
     ):
         """Web 使用与服务端一致的锁定浏览器校验且从不读取 Electron，文件身份、版本、权限及所有重定向拒绝仍逐项生效。"""
-        self._check_locked_browser_roles_without_electron("web")
+        self._check_locked_browser_roles_without_electron("web", ("chrome",))
         self._check_browser_redirects("web")
 
-    def test_web_prepare_partial_failure_retains_exact_two_role_cleanup_intent(self):
-        """Web 第二条安装失败仍保留本目的两角色完整意图，后续清理仅回收实际已装成员并证明其它策略与内核限制未变。"""
-        self._check_prepare_partial_failure("web")
+    def test_web_prepare_failure_retains_exact_chrome_cleanup_intent(self):
+        """Web 加载 Chrome 后命令返回失败仍保留清理意图，卸载根据实际策略状态回收本成员并核对内核限制未变。"""
+        self._check_prepare_partial_failure("web", ("chrome",))
 
     def test_web_cleanup_keeps_partial_failure_and_unrelated_profiles_visible(self):
         """Web 部分清理不得吞掉卸载失败或仅凭命令回执删除仍加载的策略，外部策略模式变化也必须保留失败审计结果。"""
@@ -884,18 +894,17 @@ class CiUsernsBoundaryTests(unittest.TestCase):
 
     def test_web_missing_state_requires_proven_absence_and_never_deletes_residue(self):
         """Web 缺少意图状态时仅接受自有成员完全不存在，已载策略、文件及悬空链接均必须拒绝且不执行任何补偿删除。"""
-        self._check_missing_state_cleanup("web")
+        self._check_missing_state_cleanup("web", "chrome")
 
     def test_web_cleanup_rejects_cross_purpose_extra_or_missing_roles(self):
-        """Web 清理只接受同目的完整二角色意图，桌面或服务端状态、额外 Electron 以及角色缩水均在读取宿主前拒绝。"""
+        """Web 清理只接受本目的单个 Chrome，桌面或服务端状态、额外角色及 Chrome 缺失均在读取宿主之前拒绝。"""
         stem = "veriq-r02-web-12345-2"
         state = {
             "stem": stem,
             "purpose": "web",
-            "kinds": ["shell", "chrome"],
+            "kinds": ["chrome"],
             "parser": "/usr/sbin/apparmor_parser",
             "binaries": {
-                "shell": {"realpath": "/job/shell"},
                 "chrome": {"realpath": "/job/chrome"},
             },
         }
@@ -904,8 +913,10 @@ class CiUsernsBoundaryTests(unittest.TestCase):
             for fault in [
                 {"purpose": "desktop"},
                 {"purpose": "server"},
-                {"kinds": ["shell"]},
-                {"binaries": {"shell": {"realpath": "/job/shell"}}},
+                {"kinds": ["shell", "chrome"]},
+                {"kinds": []},
+                {"binaries": {}},
+                {"binaries": {**state["binaries"], "shell": {"realpath": "/job/shell"}}},
                 {
                     "binaries": {
                         **state["binaries"],
@@ -925,8 +936,12 @@ class CiUsernsBoundaryTests(unittest.TestCase):
     ):
         """每次演练都创建独立的策略目录和已加载集合，记录该次命令实际选中的目标并核对卸载后的内核视图。"""
         stem = f"{ci_userns.purpose_spec(purpose)['stem']}-99999999999999-1"
-        kinds = ("electron", "shell", "chrome") if purpose == "desktop" else ("shell", "chrome")
-        first, second = kinds[:2]
+        kinds = {
+            "desktop": ("electron", "shell", "chrome"),
+            "server": ("shell", "chrome"),
+            "web": ("chrome",),
+        }[purpose]
+        first = f"{stem}-{kinds[0]}"
         baseline = {
             "limits": {"restriction": "1"},
             "apparmorEnabled": "Y",
@@ -938,8 +953,8 @@ class CiUsernsBoundaryTests(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory(prefix="veriq-policy-cleanup-") as directory:
             evidence = Path(directory)
-            loaded = {f"{stem}-{first}"}
-            files = {f"{stem}-{first}", f"{stem}-{second}"}
+            loaded = {first}
+            files = {f"{stem}-{kind}" for kind in kinds[:2]}
             commands = []
             state = {
                 "stem": stem,
@@ -1012,11 +1027,9 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                 result["otherProfilesUnchanged"],
                 not (external_mode or fail or unconfirmed),
             )
-            self.assertNotIn(f"{stem}-{second}", files)
-            self.assertEqual(loaded, {f"{stem}-{first}"} if fail or unconfirmed else set())
-            if fail or unconfirmed:
-                self.assertIn(f"{stem}-{first}", files)
-            self.assertEqual(len(commands), 2 if fail or unconfirmed else 3)
+            self.assertEqual(loaded, {first} if fail or unconfirmed else set())
+            self.assertEqual(files, loaded)
+            self.assertEqual(len(commands), len(kinds[1:2]) + (1 if fail or unconfirmed else 2))
 
 
 if __name__ == "__main__":

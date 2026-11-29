@@ -62,6 +62,14 @@ test(
                 response.writeHead(204).end();
                 return;
             }
+            if (request.method === "GET" && request.url === "/api/v1/auth/session") {
+                response.writeHead(200, { "Content-Type": "application/json" }).end(
+                    JSON.stringify({
+                        data: { user: { id: "receipt-employee" }, csrfToken: "receipt-csrf" },
+                    }),
+                );
+                return;
+            }
             response.writeHead(200, { "Content-Type": "text/html" });
             response.end("<!doctype html><title>Receipt navigation fixture</title>");
         });

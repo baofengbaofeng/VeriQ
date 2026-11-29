@@ -30,7 +30,7 @@ export function useAgentSettings(
     owner: string,
     adapter: CloudAgentAdapter,
     signal: AbortSignal,
-    onWorkspaceReadDenied: (error: unknown) => void = () => {},
+    onWorkspaceReadDenied?: (error: unknown) => void,
 ) {
     const key = ["workspace", workspace.id, "agent", owner, "settings"];
     const settings = useQuery({
@@ -48,7 +48,7 @@ export function useAgentSettings(
      */
     useLayoutEffect(() => {
         if (!signal.aborted && settings.isFetchedAfterMount && agentWorkspaceReadDenied(settings.error))
-            onWorkspaceReadDenied(settings.error);
+            onWorkspaceReadDenied?.(settings.error);
     }, [settings.error, settings.isFetchedAfterMount, signal, onWorkspaceReadDenied]);
     return { key, settings };
 }
@@ -56,27 +56,32 @@ export function useAgentSettings(
 /**
  * 弹窗内的模型设置内容：普通成员看到只读详情，管理成员可编辑默认与专用两个独立选择；保存由服务端验证并写回缓存。
  */
-export function ModelSettings({
-    workspace,
-    owner,
-    adapter,
-    providers,
-    signal,
-    onWorkspaceReadDenied = () => {},
-    onSaved = () => {},
-    settings,
-    settingsKey,
-}: {
+function ModelSettings({ signal: parent, ...props }: ModelSettingsProps) {
+    const signal = useRequestLifetime(parent)?.signal;
+    return signal ? <ModelSettingsForm {...props} signal={signal} /> : null;
+}
+
+type ModelSettingsProps = {
     workspace: Workspace;
     owner: string;
     adapter: CloudAgentAdapter;
     providers: Pick<AiAdapter, "providers" | "provider">;
     signal: AbortSignal;
-    onWorkspaceReadDenied?: (error: unknown) => void;
     onSaved?: () => void;
     settings: UseQueryResult<SettingsDTO>;
     settingsKey: string[];
-}) {
+};
+
+function ModelSettingsForm({
+    workspace,
+    owner,
+    adapter,
+    providers,
+    signal,
+    onSaved = () => {},
+    settings,
+    settingsKey,
+}: ModelSettingsProps) {
     const manage = !workspace.archived && ["OWNER", "ADMIN"].includes(workspace.role);
     const defaultField = useId();
     const conversationField = useId();
@@ -96,7 +101,7 @@ export function ModelSettings({
     };
 
     const available = useSelectedOptions(
-        ["workspace", workspace.id, "agent-providers", owner],
+        ["workspace", workspace.id, "agent", owner, "provider-details"],
         [choice.defaultProviderId ?? "", choice.agentProviderId ?? ""],
         directory.data?.items ?? [],
         (row) => row.id,
@@ -125,23 +130,25 @@ export function ModelSettings({
         setSaving(true);
         try {
             const updated = await adapter.saveSettings(draft, signal);
-            signal.throwIfAborted();
+            const canApply = () => {
+                const state = cache.getQueryState<SettingsDTO>(settingsKey);
+                return !signal.aborted && !!state?.data && !agentWorkspaceReadDenied(state.error);
+            };
+            if (!canApply()) return;
             await cache.cancelQueries({ queryKey: settingsKey, exact: true });
-            signal.throwIfAborted();
+            if (!canApply()) return;
             cache.setQueryData(settingsKey, updated);
             setDraft(undefined);
             onSaved();
             showSuccess(tx("Model settings saved"));
         } catch (failure) {
             if (!signal.aborted) {
-                if (agentErrorCode(failure) === "AUTHENTICATION_REQUIRED") {
-                    onWorkspaceReadDenied(failure);
-                } else {
+                if (agentErrorCode(failure) !== "AUTHENTICATION_REQUIRED") {
                     showFailure(agentOperationError(failure));
-                    // 保存失败可能只失去管理权限；沿用设置读取复核可读权限，原来的保存请求由用户自行处置。
-                    if (agentWorkspaceReadDenied(failure)) {
-                        void settings.refetch();
-                    }
+                }
+                // 写入拒绝不必然撤销读取。宿主认证失败也经过同一授权读取，避免弹窗持有不同的失效边界。
+                if (agentWorkspaceReadDenied(failure)) {
+                    void settings.refetch();
                 }
             }
         } finally {
@@ -248,6 +255,7 @@ export function AgentModelControls({
     const signal = useRequestLifetime(parentSignal)?.signal;
     return signal ? (
         <AgentModelControlsView
+            key={JSON.stringify([owner, workspace.id])}
             workspace={workspace}
             owner={owner}
             adapter={adapter}
@@ -271,9 +279,9 @@ function AgentModelControlsView({
     signal: AbortSignal;
 }) {
     const { key: settingsKey, settings } = useAgentSettings(workspace, owner, adapter, signal);
-    const current = settings.data;
     const [open, setOpen] = useState(false);
     const readDenied = agentWorkspaceReadDenied(settings.error);
+    const current = readDenied ? undefined : settings.data;
     // 共享读取已明确拒绝时关闭当前设置编辑器，正文各自撤销私有状态；恢复继续使用原查询和工作区重试边界。
     useLayoutEffect(() => {
         if (readDenied) setOpen(false);
@@ -292,7 +300,7 @@ function AgentModelControlsView({
                     <use href={`${icons}#settings`} />
                 </svg>
             </button>
-            {current && !readDenied && (
+            {current && (
                 <span className="vq-agent-model-state">
                     <strong className="vq-agent-status" data-status={current.providerStatus}>
                         {tx(labels[current.providerStatus])}
@@ -310,18 +318,25 @@ function AgentModelControlsView({
                                 ×
                             </Dialog.Close>
                         </div>
-                        {open && !readDenied && (
-                            <ModelSettings
-                                workspace={workspace}
-                                owner={owner}
-                                adapter={adapter}
-                                providers={providers}
-                                signal={signal}
-                                onSaved={() => setOpen(false)}
-                                settings={settings}
-                                settingsKey={settingsKey}
-                            />
-                        )}
+                        {open &&
+                            !readDenied &&
+                            (current ? (
+                                <ModelSettings
+                                    workspace={workspace}
+                                    owner={owner}
+                                    adapter={adapter}
+                                    providers={providers}
+                                    signal={signal}
+                                    onSaved={() => setOpen(false)}
+                                    settings={settings}
+                                    settingsKey={settingsKey}
+                                />
+                            ) : (
+                                <div className="vq-agent-dialog-body">
+                                    <AgentError error={settings.error} retry={() => void settings.refetch()} />
+                                    {settings.isPending && <p role="status">{tx("Loading VeriQ…")}</p>}
+                                </div>
+                            ))}
                     </Dialog.Content>
                 </Dialog.Portal>
             </Dialog.Root>

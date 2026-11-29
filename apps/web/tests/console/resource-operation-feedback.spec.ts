@@ -9,7 +9,6 @@ import {
     closeResourceEditor,
     editorScope,
     replaceEditorJson,
-    selectResourceOption,
     resourceCreateForm,
 } from "../editor-fixture";
 import { chooseWorkspace } from "../support/console-controls";
@@ -294,7 +293,7 @@ test("filtered dataset row edits retain their original draft positions", async (
     await installed(page);
     const { workspaceId, headers } = await editorScope(page, `filtered-rows-${randomUUID()}`);
     const base = `/api/v1/workspaces/${workspaceId}/resources`;
-    const rows = Array.from({ length: 12 }, (_, index) => ({
+    const rows = Array.from({ length: 27 }, (_, index) => ({
         key: `row_${index + 1}`,
         values: { label: `Original ${index + 1}` },
     }));
@@ -322,19 +321,49 @@ test("filtered dataset row edits retain their original draft positions", async (
     await page.getByRole("link", { name: "Details for Filterable dataset (filterable_dataset)" }).click();
     const editor = page.getByRole("main");
     const search = editor.getByRole("searchbox", { name: "Search row keys", exact: true });
-    await selectResourceOption(editor.getByRole("combobox", { name: "Dataset rows per page", exact: true }), "10");
+    const secondPage = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+            response.request().method() === "GET" &&
+            url.pathname.startsWith(`/api/v1/workspaces/${workspaceId}/table-queries/`) &&
+            url.searchParams.get("page") === "2" &&
+            url.searchParams.get("size") === "25"
+        );
+    });
     await editor
         .getByRole("navigation", { name: "Dataset row pagination", exact: true })
         .getByRole("button", { name: "Next", exact: true })
         .click();
+    const loaded = await secondPage;
+    expect(loaded.status()).toBe(200);
+    const rowKeys = editor.getByRole("textbox", { name: "Row key", exact: true });
+    await expect(rowKeys.nth(0)).toHaveValue("row_26");
+    await expect(rowKeys.nth(1)).toHaveValue("row_27");
     await expect(search).toBeVisible();
-    await search.fill("row_12");
+    const queryPath = new URL(loaded.url()).pathname;
+    const filterRows = async (key: string) => {
+        const filtered = page.waitForResponse((response) => {
+            const url = new URL(response.url());
+            return (
+                response.request().method() === "GET" &&
+                url.pathname === queryPath &&
+                url.searchParams.get("q") === key &&
+                url.searchParams.get("page") === "1" &&
+                url.searchParams.get("size") === "25"
+            );
+        });
+        await search.fill(key);
+        expect((await filtered).status()).toBe(200);
+        await expect(rowKeys).toHaveCount(1);
+        await expect(rowKeys).toHaveValue(key);
+    };
+    await filterRows("row_27");
     const label = editor.getByRole("textbox", { name: "label", exact: true });
     await expect(label).toHaveCount(1);
-    await expect(label).toHaveValue("Original 12");
+    await expect(label).toHaveValue("Original 27");
     await label.fill("Filtered edit");
-    await search.fill("row_11");
-    await expect(label).toHaveValue("Original 11");
+    await filterRows("row_26");
+    await expect(label).toHaveValue("Original 26");
     await editor.getByRole("button", { name: "Remove row", exact: true }).click();
     await expect(editor.getByText("No matching rows.", { exact: true })).toBeVisible();
     const saved = page.waitForResponse(
@@ -345,8 +374,8 @@ test("filtered dataset row edits retain their original draft positions", async (
     expect(response.status(), await response.text()).toBe(200);
     const { content } = (await response.json()).data;
     expect(content.document.source.rows).toEqual([
-        ...rows.slice(0, 10),
-        { key: "row_12", values: { label: "Filtered edit" } },
+        ...rows.slice(0, 25),
+        { key: "row_27", values: { label: "Filtered edit" } },
     ]);
 });
 
@@ -672,7 +701,12 @@ test("provider save and Agent model settings show completed write results", asyn
     await expect(status).toHaveAccessibleDescription("Disabled");
     await page.keyboard.press("Escape");
     await expect(filter).toBeFocused();
-    await expect(panel.getByText("No matching providers.", { exact: true })).toBeVisible();
+    await expect(
+        panel.getByRole("cell", {
+            name: "No providers configured. Add your own provider to generate drafts.",
+            exact: true,
+        }),
+    ).toBeVisible();
     await filter.press("Enter");
     await status.press("ArrowRight");
     await enabled.press("Enter");

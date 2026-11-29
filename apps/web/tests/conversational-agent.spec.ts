@@ -15,7 +15,7 @@ import { acknowledgeOperation, editorScope, type EditorScope } from "./editor-fi
 type S = PlatformComponents["schemas"];
 const modelPort = Number(process.env.VERIQ_TEST_MODEL_PORT ?? "18890");
 let model: Server;
-let output: unknown;
+let output: { reply: string; proposal?: unknown };
 let modelCalls = 0;
 let hold: { entered: () => void; released: Promise<void> } | undefined;
 
@@ -36,21 +36,28 @@ test.beforeAll(async ({ request }) => {
     model = createServer(async (request, response) => {
         const chunks: Buffer[] = [];
         for await (const chunk of request) chunks.push(Buffer.from(chunk));
-        const body = JSON.parse(Buffer.concat(chunks).toString()) as {
-            stream?: boolean;
-            messages: { role: string }[];
-        };
+        let input: { stream?: boolean; messages: { role: string }[] };
+        try {
+            input = JSON.parse(Buffer.concat(chunks).toString());
+        } catch {
+            response.writeHead(400).end();
+            return;
+        }
         modelCalls++;
         if (hold) {
             hold.entered();
             await hold.released;
         }
-        // 模型夹具跟随当前网关协商真实流式事件，非流式标题仍返回完整响应，不能把错误的协议当作业务验证结果。
-        if (body.stream) {
-            response.setHeader("Content-Type", "text/event-stream");
-            const answer = output as { reply: string; proposal?: unknown };
-            const preview = answer.proposal && body.messages.at(-1)?.role !== "tool";
-            const delta = preview
+        const meta = {
+            id: "conversation-emulator",
+            created: 0,
+            model: "emulator",
+            usage: { prompt_tokens: 40, completion_tokens: 20, total_tokens: 60 },
+        };
+        // 非流式标题仍返回完整响应，当前轮的工具回执返回后才发送流式正文。
+        if (input.stream) {
+            const proposal = output.proposal && input.messages.at(-1)?.role !== "tool";
+            const delta = proposal
                 ? {
                       tool_calls: [
                           {
@@ -59,30 +66,26 @@ test.beforeAll(async ({ request }) => {
                               type: "function",
                               function: {
                                   name: "prepare_execution_action_v1",
-                                  arguments: JSON.stringify({ proposal: answer.proposal }),
+                                  arguments: JSON.stringify({ proposal: output.proposal }),
                               },
                           },
                       ],
                   }
-                : { content: answer.reply };
+                : { content: output.reply };
             const event = {
-                id: "conversation-emulator",
+                ...meta,
                 object: "chat.completion.chunk",
-                created: 0,
-                model: "emulator",
-                choices: [{ index: 0, delta, finish_reason: preview ? "tool_calls" : "stop" }],
-                usage: { prompt_tokens: 40, completion_tokens: 20, total_tokens: 60 },
+                choices: [{ index: 0, delta, finish_reason: proposal ? "tool_calls" : "stop" }],
             };
+            response.writeHead(200, { "Content-Type": "text/event-stream" });
             response.end(`data: ${JSON.stringify(event)}\n\ndata: [DONE]\n\n`);
             return;
         }
-        response.setHeader("Content-Type", "application/json");
+        response.writeHead(200, { "Content-Type": "application/json" });
         response.end(
             JSON.stringify({
-                id: "conversation-emulator",
+                ...meta,
                 object: "chat.completion",
-                created: 0,
-                model: "emulator",
                 choices: [
                     {
                         index: 0,
@@ -90,7 +93,6 @@ test.beforeAll(async ({ request }) => {
                         message: { role: "assistant", content: JSON.stringify(output) },
                     },
                 ],
-                usage: { prompt_tokens: 40, completion_tokens: 20, total_tokens: 60 },
             }),
         );
     });
@@ -129,6 +131,7 @@ async function provider(page: Page, workspaceId: string, headers: Record<string,
  * 复用控制服务的已发布资源和排队设备夹具，通过真实工作区接口验证后续对话写入与报告授权。
  */
 async function agentAssets(workspaceId: string) {
+    const libraryPath = process.env.VERIQ_TEST_DYLD_LIBRARY_PATH;
     const fixture = await promisify(execFile)(
         "uv",
         [
@@ -143,7 +146,11 @@ async function agentAssets(workspaceId: string) {
         ],
         {
             cwd: fileURLToPath(new URL("../../../", import.meta.url)),
-            env: { ...process.env, UV_CACHE_DIR: "/tmp/veriq-t02-uv" },
+            env: {
+                ...process.env,
+                UV_CACHE_DIR: "/tmp/veriq-t02-uv",
+                ...(libraryPath ? { DYLD_LIBRARY_PATH: libraryPath } : {}),
+            },
         },
     );
     return JSON.parse(fixture.stdout) as {
@@ -267,6 +274,8 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
         .getByRole("dialog", { name: "Test Agent", exact: true })
         .getByRole("button", { name: "Full width", exact: true })
         .click();
+    await expect(page.getByText("No model configured yet", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "New conversation", exact: true })).toHaveCount(0);
     const stream = page.waitForRequest((request) => request.url().endsWith("/events/stream"));
     await selectAgentSession(page, "Smoke history");
     await expect(page.getByText("A second client proposes another run.")).toBeVisible();
@@ -322,6 +331,11 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
     await page.getByRole("link", { name: "Open full report" }).click();
     await expect(page.getByRole("region", { name: "Run report" })).toContainText("CANCELLED");
 
+    const configuredAgain = await page.request.put(`${base}/agent/settings`, {
+        headers: scope.headers,
+        data: { defaultProviderId: providerId, agentProviderId: null },
+    });
+    expect(configuredAgain.status()).toBe(200);
     await page.goto(`/execution-plans?workspaceId=${scope.workspaceId}&planId=${saved.id}`);
     const planRow = page
         .getByRole("row")
@@ -433,6 +447,7 @@ test("StrictMode preserves conversation requests and reload retries reuse the sa
     await page.getByRole("button", { name: "Send", exact: true }).click();
     const repeated = await replay;
     expect(repeated.status()).toBe(200);
+    expect(repeated.headers()["content-type"]).toContain("text/event-stream");
     expect(repeated.request().postDataJSON().requestId).toBe(originalId);
     await expect(page.getByText(text, { exact: true })).toHaveCount(1);
     expect(modelCalls).toBe(callsBefore + 1);
@@ -444,6 +459,7 @@ test("StrictMode preserves conversation requests and reload retries reuse the sa
     await page.getByRole("button", { name: "Send", exact: true }).click();
     const fresh = await next;
     expect(fresh.status()).toBe(200);
+    expect(fresh.headers()["content-type"]).toContain("text/event-stream");
     expect(fresh.request().postDataJSON().requestId).not.toBe(originalId);
     await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue("");
     await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeEnabled();
@@ -458,6 +474,27 @@ test("StrictMode preserves conversation requests and reload retries reuse the sa
     ]);
     expect(new Set(turns.map((turn) => turn.id)).size).toBe(2);
 });
+
+async function completedStreamTurn(view: Page, response: BrowserResponse, text: string): Promise<S["AgentTurnDTO"]> {
+    expect(response.status()).toBe(200);
+    expect(response.headers()["content-type"]).toContain("text/event-stream");
+    expect(response.request().postDataJSON()).toMatchObject({ text, requestId: expect.any(String) });
+    const message = view.getByRole("textbox", { name: "Message", exact: true });
+    await expect(message).toHaveValue("");
+    await expect(message).toBeEnabled();
+    // 提案已进入界面后由同一员工读取该新会话的权威历史。DTO 不暴露内部请求标识，该用例中的完整提交文字唯一对应本轮。
+    const history = new URL(response.url());
+    history.pathname = history.pathname.replace(/\/stream$/u, "");
+    history.search = new URLSearchParams({ page: "1", size: "25" }).toString();
+    const listed = await view.request.get(history.href);
+    expect(listed.status(), await listed.text()).toBe(200);
+    const data = (await listed.json()).data as S["AgentTurnDTOPageEnvelope"]["data"];
+    const turns = data.items.filter((turn) => turn.text === text);
+    expect(turns).toHaveLength(1);
+    const [turn] = turns;
+    expect(turn.status).toBe("COMPLETED");
+    return turn;
+}
 
 const memberOrigin = testOrigin;
 
@@ -629,26 +666,13 @@ test("R12 settles a superseded confirmation before the same phrase can confirm t
     const phrase = "confirm run";
 
     // 真实轮次响应同时提供新提议标识和提交正文，对旧窗口只观察网络请求，所有确认都经过人工点击入口。
-    async function send(view: Page, streaming = false) {
-        const target = streaming ? `${endpoint}/stream` : endpoint;
+    async function send(view: Page, transport: "stream" | "confirmation" = "stream") {
+        const path = transport === "stream" ? `${endpoint}/stream` : endpoint;
         const posted = view.waitForResponse(
-            (response) => new URL(response.url()).pathname === target && response.request().method() === "POST",
+            (response) => new URL(response.url()).pathname === path && response.request().method() === "POST",
         );
         await view.getByRole("button", { name: "Send", exact: true }).click();
         return posted;
-    }
-
-    // 流式正文由真实组件消费，待完成后读取同一员工授权的持久历史，避免把 SSE 当成普通 JSON 或依赖浏览器保留响应正文。
-    async function submittedTurn(view: Page, response: BrowserResponse) {
-        expect(response.status()).toBe(200);
-        await expect(view.getByRole("textbox", { name: "Message", exact: true })).toHaveValue("");
-        await expect(view.getByRole("textbox", { name: "Message", exact: true })).toBeEnabled();
-        const history = await view.request.get(endpoint);
-        expect(history.status(), await history.text()).toBe(200);
-        const turns = (await history.json()).data.items as S["AgentTurnDTO"][];
-        const turn = turns.find((item) => item.text === response.request().postDataJSON().text);
-        expect(turn?.status).toBe("COMPLETED");
-        return turn!;
     }
 
     output = {
@@ -664,9 +688,10 @@ test("R12 settles a superseded confirmation before the same phrase can confirm t
         return data.items.some((turn) => turn.text === originalText);
     });
     await page.getByRole("textbox", { name: "Message", exact: true }).fill(originalText);
-    const proposed = await send(page, true);
-    const first = await submittedTurn(page, proposed);
+    const proposed = await send(page);
     await expect(page.getByText("Review the original run proposal.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Confirm run saved plan", exact: true })).toBeVisible();
+    const first = await completedStreamTurn(page, proposed, originalText);
     await cached;
     await page.getByRole("textbox", { name: "Message", exact: true }).fill(phrase);
 
@@ -684,11 +709,13 @@ test("R12 settles a superseded confirmation before the same phrase can confirm t
             reply: "Review the replacement run proposal.",
             proposal: { type: "TRIGGER_PLAN", planId: nextPlan.id, planRevision: nextPlan.revision },
         };
-        await second.getByRole("textbox", { name: "Message", exact: true }).fill("Propose the replacement saved plan");
-        const superseding = await send(second, true);
-        const newer = await submittedTurn(second, superseding);
-        expect(newer.id).not.toBe(first.id);
+        const replacementText = "Propose the replacement saved plan";
+        await second.getByRole("textbox", { name: "Message", exact: true }).fill(replacementText);
+        const superseding = await send(second);
         await expect(second.getByText("Review the replacement run proposal.")).toBeVisible();
+        await expect(second.getByRole("button", { name: "Confirm run saved plan", exact: true })).toBeVisible();
+        const newer = await completedStreamTurn(second, superseding, replacementText);
+        expect(newer.id).not.toBe(first.id);
         await expect(page.getByText("Review the replacement run proposal.")).toHaveCount(0);
 
         const firstRefresh = Promise.withResolvers<void>();
@@ -720,7 +747,7 @@ test("R12 settles a superseded confirmation before the same phrase can confirm t
             },
         );
         const calls = modelCalls;
-        const rejected = await send(page);
+        const rejected = await send(page, "confirmation");
         const original = rejected.request().postDataJSON() as S["AgentTurnSubmit"];
         expect(original).toMatchObject({ text: phrase, expectedProposalId: first.id });
         expect(rejected.status(), await rejected.text()).toBe(409);
@@ -759,7 +786,7 @@ test("R12 settles a superseded confirmation before the same phrase can confirm t
         expect((await beforeRuns.json()).data.items).toHaveLength(0);
         await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(phrase);
 
-        const accepted = await send(page);
+        const accepted = await send(page, "confirmation");
         const attempted = accepted.request().postDataJSON() as S["AgentTurnSubmit"];
         await test.info().attach("confirmation-transport", {
             contentType: "application/json",
@@ -868,6 +895,15 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         const sessionId = await newAgentSession(view, title);
         const detailPath = `${workspace}/agent/sessions/${sessionId}`;
         const historyPath = `${detailPath}/turns`;
+        const historyRead = (response: BrowserResponse) => {
+            const url = new URL(response.url());
+            return (
+                response.request().method() === "GET" &&
+                url.pathname === historyPath &&
+                url.searchParams.get("page") === "1" &&
+                url.searchParams.get("size") === "25"
+            );
+        };
         const message = view.getByRole("textbox", { name: "Message", exact: true });
         const send = view.getByRole("button", { name: "Send", exact: true });
         const refresh = view.getByRole("button", { name: "Refresh conversation", exact: true });
@@ -911,11 +947,10 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         const afterWriteDetail = view.waitForResponse(
             (response) => response.url().endsWith(detailPath) && response.request().method() === "GET",
         );
-        const afterWriteHistory = view.waitForResponse(
-            (response) => new URL(response.url()).pathname === historyPath && response.request().method() === "GET",
-        );
+        const afterWriteHistory = view.waitForResponse(historyRead);
         const forbiddenWrite = view.waitForResponse(
-            (response) => response.url().endsWith(`${historyPath}/stream`) && response.request().method() === "POST",
+            (response) =>
+                new URL(response.url()).pathname === `${historyPath}/stream` && response.request().method() === "POST",
         );
         await message.fill("This member can still read but cannot write");
         await send.click();
@@ -989,9 +1024,7 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         expect(streamAborts).not.toContain(activeStream);
         // 暂停浏览器正在消费的真实报告流，使本轮明确由历史读取交付拒绝，流只能经视图取消信号解除门控。
         await view.evaluate(() => window.dispatchEvent(new Event("pauseAgentReportRead")));
-        const denied = view.waitForResponse(
-            (response) => new URL(response.url()).pathname === historyPath && response.status() === 403,
-        );
+        const denied = view.waitForResponse((response) => historyRead(response) && response.status() === 403);
         await membership("EDITOR", "DISABLED");
         releaseHistory.resolve();
         const refusal = await denied;
@@ -1052,9 +1085,7 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
             await releaseNewDetail.promise;
             await route.fulfill({ response });
         });
-        const newHistory = view.waitForResponse(
-            (response) => new URL(response.url()).pathname === historyPath && response.request().method() === "GET",
-        );
+        const newHistory = view.waitForResponse(historyRead);
         await selectAgentSession(view, title);
         try {
             await newDetailReady.promise;
@@ -1204,7 +1235,7 @@ test("R15 fix1 keeps a private session retry within its original filter", async 
         await expect(view.getByText(retainedReply, { exact: true })).toBeVisible();
         await expect(listEntry(removed)).toHaveCount(0);
 
-        // 恢复探针只确认两类会话仍可读，不得把未筛选结果写入当前列表；旧探针完成后仍须按当前筛选重新取页。
+        // 原恢复只更新原筛选，不能将未筛选数据送入当前结果，也不能取消或重复请求已在途的新筛选。
         const activeList = Promise.withResolvers<void>();
         const archiveList = Promise.withResolvers<void>();
         const activeReleased = Promise.withResolvers<void>();
@@ -1214,25 +1245,24 @@ test("R15 fix1 keeps a private session retry within its original filter", async 
         await view.route(
             (url) => url.pathname === `${workspace}/agent/sessions`,
             async (route) => {
-                const query = new URL(route.request().url()).searchParams;
-                const isArchive = query.get("archived") === "true";
+                const params = new URL(route.request().url()).searchParams;
+                expect(params.get("page")).toBe("1");
+                expect(params.get("size")).toBe("25");
                 const response = await route.fetch();
                 expect(response.status(), await response.text()).toBe(200);
-                if (isArchive) {
-                    expect(
-                        (await response.json()).data.items.map((item: S["AgentSessionDTO"]) => item.title),
-                    ).toContain(archived);
-                    if (query.get("q") === archived) {
-                        filteredArchiveReads++;
-                        archiveList.resolve();
-                        await releaseArchive.promise;
-                    }
-                } else {
+                if (params.get("archived") === "true" && params.get("q") === archived) {
+                    expect((await response.json()).data.items.map((item: S["AgentSessionDTO"]) => item.title)).toEqual([
+                        archived,
+                    ]);
+                    filteredArchiveReads++;
+                    archiveList.resolve();
+                    await releaseArchive.promise;
+                } else if (params.get("archived") === "false" && params.get("q") === null) {
                     activeList.resolve();
                     await releaseActive.promise;
                 }
                 await route.fulfill({ response });
-                if (!isArchive && !query.get("q")) activeReleased.resolve();
+                if (params.get("archived") === "false" && params.get("q") === null) activeReleased.resolve();
             },
         );
         try {
@@ -1243,7 +1273,9 @@ test("R15 fix1 keeps a private session retry within its original filter", async 
             const beforeRecovery = filteredArchiveReads;
             releaseActive.resolve();
             await activeReleased.promise;
-            await expect.poll(() => filteredArchiveReads).toBeGreaterThan(beforeRecovery);
+            await expect(view.getByRole("alert")).toHaveCount(0);
+            expect(beforeRecovery).toBe(1);
+            expect(filteredArchiveReads).toBe(beforeRecovery);
             await expect(listEntry(retained)).toHaveCount(0);
             await expect(listEntry(removed)).toHaveCount(0);
             await expect(listEntry(archived)).toHaveCount(0);
@@ -1251,6 +1283,7 @@ test("R15 fix1 keeps a private session retry within its original filter", async 
             await expect(listEntry(archived)).toBeVisible();
             await expect(view.getByRole("alert")).toHaveCount(0);
             await expect(view.getByRole("searchbox", { name: "Search conversations" })).toHaveValue(archived);
+            expect(filteredArchiveReads).toBe(beforeRecovery);
             await expect(listEntry(retained)).toHaveCount(0);
             await expect(listEntry(removed)).toHaveCount(0);
         } finally {
@@ -1406,10 +1439,9 @@ for (const status of ["ACTIVE", "DISABLED"] as const) {
                 )
                 .toBe(true);
             if (status === "ACTIVE") {
-                await view
-                    .getByRole("dialog", { name: "Model settings", exact: true })
-                    .getByRole("button", { name: "Close", exact: true })
-                    .click();
+                const settings = view.getByRole("dialog", { name: "Model settings", exact: true });
+                await settings.getByRole("button", { name: "Close", exact: true }).click();
+                await expect(settings).toBeHidden();
                 await expect(view.getByText(reply)).toBeVisible();
                 await expect(sessionEntry(view, title)).toBeVisible();
             } else {
@@ -1451,3 +1483,98 @@ for (const status of ["ACTIVE", "DISABLED"] as const) {
         }
     });
 }
+
+/**
+ * 已提交成功的旧模型设置回执迟到时，以独立的实际读取拒绝为准，不能重新发布已撤下的私密界面。
+ */
+test("R15 ignores a successful settings save delivered after a real read denial", async ({ page, browser }) => {
+    const member = await browser.newContext({ baseURL: memberOrigin });
+    const stored = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const writeEnded = Promise.withResolvers<void>();
+    let cancelled = false;
+    try {
+        const { scope, workspace, membership } = await agentMember(page, member, "r15-settings-late-save", "ADMIN");
+        const view = await member.newPage();
+        const settingsPath = `${workspace}/agent/settings`;
+        await view.exposeFunction("recordSettingsWriteAbort", () => {
+            cancelled = true;
+        });
+        await view.addInitScript((path) => {
+            const observeAbort = (window as Window & { recordSettingsWriteAbort: () => void }).recordSettingsWriteAbort;
+            const fetch = window.fetch.bind(window);
+            window.fetch = (input, options) => {
+                if (typeof input !== "string" || !input.endsWith(path) || options?.method !== "PUT") {
+                    return fetch(input, options);
+                }
+                options.signal?.addEventListener("abort", observeAbort, { once: true });
+                // 网络仍能交付已提交的应答，应用须丢弃已失效代次的结果。
+                return fetch(input, { ...options, signal: undefined });
+            };
+        }, settingsPath);
+        await view.goto(`/tests/agent-strict-fixture.html?workspaceId=${scope.workspaceId}`);
+        const title = "Conversation before revoking settings";
+        await newAgentSession(view, title);
+        const reply = "Private reply before the delayed settings write.";
+        output = { reply };
+        await view.getByRole("textbox", { name: "Message", exact: true }).fill("Read before changing the model");
+        await view.getByRole("button", { name: "Send", exact: true }).click();
+        await expect(view.getByText(reply, { exact: true })).toBeVisible();
+        await view.getByRole("button", { name: "Model settings", exact: true }).click();
+        const settings = view.getByRole("dialog", { name: "Model settings", exact: true });
+        const provider = settings.getByRole("combobox", { name: "Workspace default provider", exact: true });
+        await provider.click();
+        await view.getByRole("option", { name: "No default provider", exact: true }).click();
+        const save = settings.getByRole("button", { name: "Save model settings", exact: true });
+        await view.route(
+            (url) => url.pathname === settingsPath,
+            async (route) => {
+                if (route.request().method() !== "PUT") return route.continue();
+                try {
+                    const response = await route.fetch();
+                    expect(response.status()).toBe(200);
+                    expect((await response.json()).data.providerStatus).toBe("UNCONFIGURED");
+                    stored.resolve();
+                    await release.promise;
+                    await route.fulfill({ response });
+                } finally {
+                    writeEnded.resolve();
+                }
+            },
+        );
+        await save.click();
+        await stored.promise;
+        await membership("ADMIN", "DISABLED");
+        const denied = view.waitForResponse(
+            (response) => new URL(response.url()).pathname === settingsPath && response.request().method() === "GET",
+        );
+        // React Query 使用当前页面可见性事件重新读取；保留同一挂载和原在途保存。
+        await view.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+        const denial = await denied;
+        expect(denial.status()).toBe(403);
+        expect((await denial.json()).code).toBe("WORKSPACE_FORBIDDEN");
+        await expect(settings).toBeHidden();
+        await expect(view.getByRole("button", { name: "Model settings", exact: true })).toBeDisabled();
+        await expect(view.getByRole("alert")).toHaveText("WORKSPACE_FORBIDDEN");
+        await expect(view.getByText(reply, { exact: true })).toHaveCount(0);
+        await expect(sessionEntry(view, title)).toHaveCount(0);
+        await expect(save).toHaveCount(0);
+
+        const delivered = view.waitForResponse(
+            (response) => new URL(response.url()).pathname === settingsPath && response.request().method() === "PUT",
+        );
+        release.resolve();
+        await writeEnded.promise;
+        expect((await delivered).status()).toBe(200);
+        await expect.poll(() => cancelled).toBe(true);
+        await expect(settings).toBeHidden();
+        await expect(view.getByRole("button", { name: "Model settings", exact: true })).toBeDisabled();
+        await expect(view.getByRole("alert")).toHaveText("WORKSPACE_FORBIDDEN");
+        await expect(view.getByRole("dialog", { name: "Operation succeeded", exact: true })).toHaveCount(0);
+        await expect(view.getByText(reply, { exact: true })).toHaveCount(0);
+        await expect(save).toHaveCount(0);
+    } finally {
+        release.resolve();
+        await member.close();
+    }
+});

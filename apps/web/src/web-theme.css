@@ -532,7 +532,9 @@
 [data-theme="dark"] :is(.vq-primary, .vq-btn-primary):not(:disabled):hover {
     background: #3641f5;
 }
-/* 深色账户菜单中的注销项沿用危险操作的红色悬停底色，限定实际指针模式以免覆盖方向键导航的统一焦点填色。 */
+/*
+ * 深色账户菜单中的注销项沿用危险操作的红色悬停底色，限定实际指针模式以免覆盖方向键导航的统一焦点填色。
+ */
 [data-theme="dark"] :is(.vq-danger, .vq-btn-danger, [role="alert"]),
 :root[data-theme="dark"][data-vq-pointer-menu]
     .vq-profile-menu

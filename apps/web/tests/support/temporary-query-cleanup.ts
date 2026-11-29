@@ -1,75 +1,224 @@
 /**
- * 临时查询清理只跟踪当前页面在同一测试源创建的真实回执，页面销毁前释放自己的标识，不扫描或删除其它窗口的工作副本。
+ * 临时查询只登记本页同源的真实创建回执，独立读取完整正文后原样交付，导航取消不能丢掉服务端已经提交的标识。
  */
-import { expect, type Page, type Response, type Route } from "@playwright/test";
+import type { APIResponse, Page, Response, Route } from "@playwright/test";
 import { withCleanup } from "./case-profile-cleanup.js";
 
+const uuid = "[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}";
+const identifier = new RegExp(`^${uuid}$`);
+const creation = new RegExp(`^/api/v1/workspaces/${uuid}/table-queries$`);
+const detail = new RegExp(`^/api/v1/workspaces/${uuid}/table-queries/${uuid}$`);
+const closedStatuses = [204, 404, 410];
+type Identity = { user?: { id?: string }; csrfToken?: string };
+
 /**
- * 创建回执由独立的真实 HTTP 响应读取完整字节后登记，再原样交给浏览器，避免导航清除浏览器响应正文后丢失已经提交的查询。
+ * Playwright 的请求错误可包含认证头，JSON 解析异常也可能引用正文；清理仅发布固定阶段和状态，不保留原始异常链。
  */
-export async function installTemporaryQueryCleanup(page: Page, origin: string) {
-    const contexts = new Map<string, Record<string, string>>();
+async function safe<T>(operation: () => Promise<T>, message: string): Promise<T> {
+    try {
+        return await operation();
+    } catch {
+        throw new Error(message);
+    }
+}
+async function data<T>(response: { json(): Promise<unknown> }): Promise<T | undefined> {
+    return (
+        await safe(async () => (await response.json()) as { data?: T } | null, "Temporary query response is unreadable")
+    )?.data;
+}
+
+export async function installTemporaryQueryCleanup(page: Page, origin: string, timeout = 20_000) {
+    const contexts = new Map<string, { owner: string; token: string }>();
+    const owners = new Map<string, string>();
+    const releases: { url: string; token: string }[] = [];
     const pending = new Set<Promise<void>>();
     const failures: unknown[] = [];
-    const uuid = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
-    const creation = new RegExp(`^/api/v1/workspaces/${uuid}/table-queries$`);
+    let closed = false;
+    let closing: Promise<void> | undefined;
     const matches = (url: URL) => url.origin === origin && creation.test(url.pathname);
+    const tracked = (operation: Promise<void>) => {
+        const settled = operation
+            .catch((failure) => {
+                failures.push(failure);
+            })
+            .finally(() => pending.delete(settled));
+        pending.add(settled);
+        return settled;
+    };
     const observed = (response: Response) => {
-        if (response.request().method() === "DELETE" && response.ok()) contexts.delete(response.url());
+        const request = response.request();
+        const url = new URL(request.url());
+        if (url.origin !== origin) return;
+        if (request.method() === "DELETE" && detail.test(url.pathname) && closedStatuses.includes(response.status())) {
+            void tracked(
+                (async () => {
+                    const token = await safe(
+                        () => request.headerValue("x-csrf-token"),
+                        "Temporary query release identity is unreadable",
+                    );
+                    if (token) releases.push({ url: url.origin + url.pathname, token });
+                })(),
+            );
+        } else if (
+            response.ok() &&
+            ((request.method() === "GET" && url.pathname === "/api/v1/auth/session") ||
+                (request.method() === "POST" && url.pathname === "/api/v1/auth/login"))
+        ) {
+            void tracked(
+                (async () => {
+                    const identity = await data<Identity>(response);
+                    if (typeof identity?.user?.id === "string" && typeof identity.csrfToken === "string")
+                        owners.set(identity.csrfToken, identity.user.id);
+                })(),
+            );
+        }
     };
     const handler = async (route: Route) => {
         const outgoing = route.request();
         if (outgoing.method() !== "POST") return route.fallback();
-        const task = (async () => {
-            const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
-            await withCleanup(
-                async () => {
-                    const body = await response.body();
-                    if (response.ok()) {
-                        const receipt = JSON.parse(body.toString("utf8"));
-                        expect(receipt.data.id).toEqual(expect.any(String));
-                        expect(receipt.data.id).toMatch(new RegExp(`^${uuid}$`));
-                        contexts.set(outgoing.url() + "/" + encodeURIComponent(receipt.data.id), {
-                            Origin: origin,
-                            "X-CSRF-Token": outgoing.headers()["x-csrf-token"] ?? "",
-                        });
+        if (closed) return route.abort();
+        await tracked(
+            (async () => {
+                // 手动安装可发生在登录之后；用创建请求自己的 Cookie 复核员工，不能借当前另一个会话推断创建归属。
+                const token = await safe(
+                    () => outgoing.headerValue("x-csrf-token"),
+                    "Temporary query creation identity is unreadable",
+                );
+                let owner = token ? owners.get(token) : undefined;
+                if (!owner && token) {
+                    const cookie = await safe(
+                        () => outgoing.headerValue("cookie"),
+                        "Temporary query creation identity is unreadable",
+                    );
+                    if (cookie) {
+                        const identity = await safe(
+                            () =>
+                                page.request.get(origin + "/api/v1/auth/session", {
+                                    headers: { Cookie: cookie },
+                                    timeout,
+                                }),
+                            "Temporary query creating employee could not be verified",
+                        );
+                        if (identity.ok()) owner = (await data<Identity>(identity))?.user?.id;
+                        if (typeof owner === "string") owners.set(token, owner);
                     }
-                    if (!outgoing.failure()) await route.fulfill({ response, body });
-                },
-                async () => response.dispose(),
-            );
-        })();
-        pending.add(task);
-        try {
-            await task;
-        } catch (failure) {
-            failures.push(failure);
-            throw failure;
-        } finally {
-            pending.delete(task);
-        }
+                }
+                const response = await safe(
+                    () => route.fetch({ maxRedirects: 0, maxRetries: 0, timeout }),
+                    "Temporary query creation request failed",
+                );
+                await withCleanup(
+                    async () => {
+                        const body = await safe(() => response.body(), "Temporary query creation body is unreadable");
+                        if (response.status() === 201) {
+                            const receipt = await data<{ id?: unknown }>({
+                                json: async () => JSON.parse(body.toString("utf8")),
+                            });
+                            if (typeof receipt?.id !== "string" || !identifier.test(receipt.id) || !token || !owner)
+                                throw new Error("Temporary query creation has no confirmed employee or context");
+                            const url = new URL(outgoing.url());
+                            contexts.set(`${url.origin}${url.pathname}/${receipt.id}`, { owner, token });
+                        }
+                        if (!outgoing.failure() && !page.isClosed())
+                            await safe(
+                                () => route.fulfill({ response, body }),
+                                "Temporary query receipt delivery failed",
+                            );
+                    },
+                    () => safe(() => response.dispose(), "Temporary query response disposal failed"),
+                );
+            })().catch(async (failure) => {
+                if (!outgoing.failure() && !page.isClosed())
+                    await safe(() => route.abort(), "Temporary query failed response could not be closed");
+                throw failure;
+            }),
+        );
     };
     await page.route(matches, handler);
     page.on("response", observed);
-    let closing: Promise<void> | undefined;
     const close = async () => {
-        while (pending.size) {
-            const outcomes = await Promise.allSettled(pending);
-            for (const outcome of outcomes)
-                if (outcome.status === "rejected" && !failures.includes(outcome.reason)) failures.push(outcome.reason);
-        }
-        await page.unroute(matches, handler);
-        page.off("response", observed);
-        for (const [url, headers] of contexts) {
+        closed = true;
+        const deadline = performance.now() + timeout;
+        const within = async <T>(phase: string, operation: (milliseconds: number) => Promise<T>): Promise<T> => {
+            const remaining = Math.floor(deadline - performance.now());
+            if (remaining <= 0) throw new Error(`Temporary query cleanup budget exhausted before ${phase}`);
+            let timer: ReturnType<typeof setTimeout> | undefined;
             try {
-                const closed = await page.request.delete(url, { headers });
-                expect([204, 404, 410], await closed.text()).toContain(closed.status());
-            } catch (failure) {
-                failures.push(failure);
+                return await Promise.race([
+                    safe(() => operation(remaining), `Temporary query cleanup ${phase} failed`),
+                    new Promise<never>((_, reject) => {
+                        timer = setTimeout(
+                            () => reject(new Error(`Temporary query cleanup budget exhausted during ${phase}`)),
+                            remaining,
+                        );
+                    }),
+                ]);
+            } finally {
+                clearTimeout(timer);
             }
+        };
+        try {
+            if (!page.isClosed())
+                await within("creation guard", () =>
+                    page.route(matches, (route) =>
+                        route.request().method() === "POST" ? route.abort() : route.fallback(),
+                    ),
+                );
+            while (pending.size)
+                await within("existing responses", async () => {
+                    await Promise.all([...pending]);
+                });
+        } catch (failure) {
+            failures.push(failure);
+        }
+        page.off("response", observed);
+        try {
+            if (!page.isClosed()) await within("route removal", () => page.unroute(matches, handler));
+        } catch (failure) {
+            failures.push(failure);
+        }
+        const remaining = [...contexts].filter(
+            ([url, context]) =>
+                !releases.some((release) => release.url === url && owners.get(release.token) === context.owner),
+        );
+        let confirmed = 0;
+        try {
+            if (remaining.length) {
+                const response = await within("session request", (timeout) =>
+                    page.request.get(origin + "/api/v1/auth/session", { timeout }),
+                );
+                if (!response.ok())
+                    throw new Error(`Temporary query cleanup session returned HTTP ${response.status()}`);
+                const identity = await within("session body", () => data<Identity>(response));
+                for (const [url, context] of remaining) {
+                    try {
+                        if (identity?.user?.id !== context.owner || typeof identity.csrfToken !== "string")
+                            throw new Error("Temporary query cleanup no longer has the creating employee's session");
+                        const token = identity.csrfToken;
+                        const response: APIResponse = await within("release request", (timeout) =>
+                            page.request.delete(url, { headers: { Origin: origin, "X-CSRF-Token": token }, timeout }),
+                        );
+                        if (!closedStatuses.includes(response.status()))
+                            throw new Error(
+                                `Temporary query cleanup returned HTTP ${response.status()}` +
+                                    (response.status() === 403 ? " FORBIDDEN" : ""),
+                            );
+                        confirmed++;
+                    } catch (failure) {
+                        failures.push(failure);
+                        if (performance.now() >= deadline) break;
+                    }
+                }
+            }
+        } catch (failure) {
+            failures.push(failure);
         }
         if (failures.length)
-            throw new AggregateError(failures, "Temporary query receipt or cleanup failed", { cause: failures[0] });
+            throw new AggregateError(
+                failures,
+                `Temporary query receipt or cleanup failed. ${remaining.length - confirmed} confirmed contexts remain.`,
+                { cause: failures[0] },
+            );
     };
     return () => (closing ??= close());
 }
