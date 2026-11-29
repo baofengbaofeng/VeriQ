@@ -200,25 +200,22 @@ test("live CLI cancellation authorizes before SIGINT and rejects stale identitie
 
 /**
  * 超时只终结管理观察而不会伪造 exit，Promise 回调在真实 exit 事件前检查独立等待器仍挂起；随后实际退出仍保留粘滞故障且
- * 借入 FD 一直由测试拥有。
+ * 借入 FD 一直由测试拥有。超时覆盖启动期，因此不等待可能永远无法到达的主体屏障。
  */
 test("timeout rejection is not actual exit and late exit cannot clear fault", async () => {
     await fixture(async ({ owner, start, commandFd, cliFd }) => {
-        await barrier(async (port, ready) => {
-            const command = start("npm", waiting, 300, { ...process.env, TEST_PORT: String(port) });
-            await ready;
-            let exited = false;
-            void command.exited.then(() => {
-                exited = true;
-            });
-            await assert.rejects(command.result, /CONTROLLED_COMMAND_TIMEOUT/);
-            assert.equal(exited, false);
-            assert.doesNotThrow(() => fstatSync(commandFd));
-            assert.doesNotThrow(() => fstatSync(cliFd));
-            assert.throws(() => owner.seal(), /CONTROLLED_COMMAND/);
-            assert.equal((await command.exited).signal, "SIGKILL");
-            assert.throws(() => owner.seal(), /CONTROLLED_COMMAND/);
+        const command = start("npm", "setInterval(()=>{},1000)", 300);
+        let exited = false;
+        void command.exited.then(() => {
+            exited = true;
         });
+        await assert.rejects(command.result, /CONTROLLED_COMMAND_TIMEOUT/);
+        assert.equal(exited, false);
+        assert.doesNotThrow(() => fstatSync(commandFd));
+        assert.doesNotThrow(() => fstatSync(cliFd));
+        assert.throws(() => owner.seal(), /CONTROLLED_COMMAND/);
+        assert.equal((await command.exited).signal, "SIGKILL");
+        assert.throws(() => owner.seal(), /CONTROLLED_COMMAND/);
     });
 });
 

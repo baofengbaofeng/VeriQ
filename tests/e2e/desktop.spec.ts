@@ -183,7 +183,7 @@ test("bundled desktop opens offline with strict renderer and independent Node24"
         }
         await page.getByRole("button", { name: "报告与历史", exact: true }).click();
         await page.getByRole("button", { name: "本机报告 / Local reports", exact: true }).click();
-        await expect(page.getByText("尚无本机执行记录", { exact: true })).toBeVisible();
+        await expect(page.getByText("此空间没有运行记录。", { exact: true })).toBeVisible();
         await page.getByLabel("语言 / Language").selectOption("en");
         await expect(page.getByRole("heading", { name: "Reports & history", exact: true })).toBeVisible();
         await page.screenshot({
@@ -1318,7 +1318,7 @@ test("retained historical compatibility reports remain read-only while disconnec
                     source: "explicit historical compatibility fixture",
                     runId: historical.runId,
                     assets,
-                    gate: local.reports[0].gateNow,
+                    gate: local.gateNow,
                 },
                 null,
                 4,
@@ -1566,7 +1566,7 @@ test("shared cloud editor publishes through the desktop host transport", async (
         const publicationReceipt = article.getByText(/^v1 · [0-9a-f-]{36} · [0-9a-f]{64}$/);
         await expect(publicationReceipt).toBeVisible();
         const publication = await publicationReceipt.innerText();
-        await article.getByLabel("Retained file", { exact: true }).click();
+        await article.getByRole("combobox", { name: "Retained file", exact: true }).click();
         await page
             .getByRole("listbox")
             .getByRole("option", { name: /\.ts · / })

@@ -6,14 +6,8 @@ import {
 } from "../../../runtime/src/diagnostics.ts";
 import { join, basename, dirname } from "node:path";
 import { unlink } from "node:fs/promises";
-import { acquireDesktopProfileOwner } from "../../../runtime/src/credentials/ownership.ts";
-import { AttemptBroker } from "../../../runtime/src/execution/broker.ts";
-import { privateDirectory, readPrivate, updatePrivate, removePrivate } from "../../../runtime/src/offline/config.ts";
-import { assertRuntimeRole } from "../../../runtime/src/distribution.ts";
-import { DesktopAgent, type AgentConfiguration } from "./service";
+import type { AgentConfiguration } from "./service";
 import { isIndependentNode24 } from "../../../runtime/src/node-version.ts";
-import { loadDesktopRuntime } from "../installation/release";
-import { installedCredentials } from "../../../runtime/src/credentials/host.ts";
 
 const logger = getLogger("desktop.agent");
 installDiagnosticConsole("desktop.agent.console");
@@ -24,6 +18,26 @@ installDiagnosticConsole("desktop.agent.console");
  */
 async function main() {
     if (!isIndependentNode24(process.versions)) throw new Error("INDEPENDENT_NODE24_REQUIRED");
+    const root = process.argv[2];
+    if (!root) throw new Error("AGENT_PROFILE_REQUIRED");
+    // 兼容条件和必需参数先于执行模块加载完成，拒绝入口不必初始化浏览器、凭据提供者或解析整个运行时依赖图。
+    const [
+        { acquireDesktopProfileOwner },
+        { AttemptBroker },
+        { privateDirectory, readPrivate, updatePrivate, removePrivate },
+        { assertRuntimeRole },
+        { DesktopAgent },
+        { loadDesktopRuntime },
+        { installedCredentials },
+    ] = await Promise.all([
+        import("../../../runtime/src/credentials/ownership.ts"),
+        import("../../../runtime/src/execution/broker.ts"),
+        import("../../../runtime/src/offline/config.ts"),
+        import("../../../runtime/src/distribution.ts"),
+        import("./service"),
+        import("../installation/release"),
+        import("../../../runtime/src/credentials/host.ts"),
+    ]);
     process.title = "veriq_agent";
     /**
      * 安装根从真实 Agent 角色可执行文件的固定发行布局取得，在任何档案访问前完成库存和原生能力绑定；开发 Node 入口保持
@@ -34,8 +48,6 @@ async function main() {
         : undefined;
     if (installed) assertRuntimeRole(installed, "agent");
     const credentials = installed ? installedCredentials(installed) : undefined;
-    const root = process.argv[2];
-    if (!root) throw new Error("AGENT_PROFILE_REQUIRED");
     await privateDirectory(root);
     const ownership = await acquireDesktopProfileOwner(root);
     const release = ownership.release;
