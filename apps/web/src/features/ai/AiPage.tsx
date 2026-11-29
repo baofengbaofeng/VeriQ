@@ -1,3 +1,4 @@
+import { useCollectionPage, useSelectedOptions, CollectionControls } from "../../collection-page";
 /**
  * AI 页在当前工作区预览上下文、发起生成并审核输出，历史共享筛选与分页，刷新后可取消仍在进行的本地调用。
  */
@@ -5,7 +6,7 @@
 import { tx, useAppLocale } from "../../locale";
 import { useCallback, useContext, useEffect, useId, useMemo, useState } from "react";
 import { Navigate } from "react-router-dom";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useTranslation } from "react-i18next";
 import { validateSchema, type PlatformComponents } from "@veriq/contracts";
@@ -13,7 +14,7 @@ import { ApiError, type Workspace } from "../../api";
 import { Auth } from "../../auth-context";
 import { Button, Field, Select, SelectItem } from "../../components";
 import { useOperationFeedback } from "../../operation-feedback";
-import { canExportWorkspaceTable, collectTablePages, DataTable, useTableView } from "../../table-view";
+import { canExportWorkspaceTable, DataTable } from "../../table-view";
 import { Panel } from "../../ui";
 import { ChoiceFilter } from "../workspaces/ChoiceFilter";
 import { useWorkspaceDirectory, WorkspaceStatus } from "../workspaces/WorkspaceDirectory";
@@ -33,8 +34,6 @@ const contextReferences = [
     ["resourceId", "resource", "resourceHint"],
     ["runId", "run", "runHint"],
 ] as const;
-const matchesCall = (call: Generation, term: string) =>
-    [call.purpose, call.status, call.createdAt].some((value) => value.toLowerCase().includes(term));
 /**
  * 按照顶部目录选中的工作区建立模型与资源适配器，切换空间时替换表单并停止原空间的异步任务。
  */
@@ -142,28 +141,29 @@ export function AiWorkspaceView({
     const historyLabel = useId();
     const requestField = useId();
     const [callStatus, setCallStatus] = useState("");
-    const history = useQuery({
-        queryKey: ["workspace", workspace.id, "ai", "history"],
-        // 搜索和状态筛选覆盖整个工作区历史，连续查询取得完整范围后才渲染，以免把未读取的记录当作无匹配。
-        queryFn: ({ signal: querySignal }) =>
-            collectTablePages(
-                (cursor, request) => adapter.history(cursor, request),
-                AbortSignal.any([signal, querySignal]),
+    const history = useCollectionPage({
+        queryKey: ["workspace", workspace.id, "ai", "history", callStatus],
+        queryFn: ({ pageParam, signal: request }) =>
+            adapter.history(
+                { ...pageParam, status: (callStatus || undefined) as Generation["status"] | undefined },
+                AbortSignal.any([signal, request]),
             ),
     });
-    const sources = useInfiniteQuery({
+    const sources = useCollectionPage({
         queryKey: ["workspace", workspace.id, "ai", "sources"],
-        queryFn: ({ pageParam }) => resources.list(undefined, pageParam, signal),
-        initialPageParam: undefined as string | undefined,
-        getNextPageParam: (p) => p.nextCursor ?? undefined,
+        queryFn: ({ pageParam }) => resources.list({ ...pageParam, excludeKind: "ENVIRONMENT,SUITE" }, signal),
     });
     const historyDenied = history.error instanceof ApiError && [401, 403, 404].includes(history.error.status);
-    const calls = useMemo(
-        () => (historyDenied ? [] : (history.data ?? []).filter((call) => !callStatus || call.status === callStatus)),
-        [history.data, historyDenied, callStatus],
+    const calls = historyDenied ? [] : (history.data?.items ?? []);
+    const callView = { ...history.view, rows: calls };
+    const choices = useSelectedOptions(
+        ["workspace", workspace.id, "ai-provider"],
+        [providerId],
+        rows,
+        (row) => row.id,
+        (id, qs) => adapter.provider(id, AbortSignal.any([qs, signal])),
     );
-    const callView = useTableView(calls, { matches: matchesCall, scope: workspace.id });
-    const provider = rows.find((p) => p.id === providerId);
+    const provider = choices.find((p) => p.id === providerId);
     const setProvider = useCallback((id: string) => changeInput("providerId", id), [changeInput]);
     const firstProviderId = rows[0]?.id;
     useEffect(() => {
@@ -206,6 +206,7 @@ export function AiWorkspaceView({
                 </p>
             )}
             {providers.isPending && <p role="status">{t("loading")}</p>}
+            <CollectionControls label={t("provider")} view={providers.view} busy={providers.isFetching} />
             {!providers.isPending && !rows.length && <p>{t("empty")}</p>}
             <div className="vq-ai-request-options">
                 <Field label={t("provider")} htmlFor={requestField + "-provider"} hint={t("providerHint")} required>
@@ -213,12 +214,12 @@ export function AiWorkspaceView({
                         id={requestField + "-provider"}
                         appearance="default-dropdown"
                         placeholder="—"
-                        disabled={busy || generating || !rows.length}
+                        disabled={busy || generating || !choices.length}
                         required
                         value={providerId}
                         onValueChange={setProvider}
                     >
-                        {rows.map((p) => (
+                        {choices.map((p) => (
                             <SelectItem key={p.id} value={p.id}>
                                 {p.name} · {p.enabled ? t("enabled") : t("disabled")}
                             </SelectItem>
@@ -290,49 +291,38 @@ export function AiWorkspaceView({
                 </Field>
                 <details className="vq-ai-wide-field">
                     <summary>{t("selected")}</summary>
-                    {sources.data?.pages
-                        .flatMap((p) => p.items)
-                        .filter((r) => !["ENVIRONMENT", "SUITE"].includes(r.kind))
-                        .map((r) => (
-                            <div key={r.id} className="vq-ai-actions">
-                                <span>
-                                    {r.name} · {r.kind}
-                                </span>
-                                {r.latestVersionId && (
-                                    <Button
-                                        size="compact"
-                                        tone="secondary"
-                                        onClick={() =>
-                                            changeInput(
-                                                "versions",
-                                                [
-                                                    ...new Set([
-                                                        ...versions.split(",").filter(Boolean),
-                                                        r.latestVersionId!,
-                                                    ]),
-                                                ].join(","),
-                                            )
-                                        }
-                                    >
-                                        {t("use")}
-                                    </Button>
-                                )}
-                                {r.kind === "CASE" && (
-                                    <Button
-                                        size="compact"
-                                        tone="secondary"
-                                        onClick={() => changeInput("resourceId", r.id)}
-                                    >
-                                        {t("target")}
-                                    </Button>
-                                )}
-                            </div>
-                        ))}
-                    {sources.hasNextPage && (
-                        <Button size="compact" tone="secondary" onClick={() => void sources.fetchNextPage()}>
-                            {t("more")}
-                        </Button>
-                    )}
+                    {sources.data?.items.map((r) => (
+                        <div key={r.id} className="vq-ai-actions">
+                            <span>
+                                {r.name} · {r.kind}
+                            </span>
+                            {r.latestVersionId && (
+                                <Button
+                                    size="compact"
+                                    tone="secondary"
+                                    onClick={() =>
+                                        changeInput(
+                                            "versions",
+                                            [
+                                                ...new Set([
+                                                    ...versions.split(",").filter(Boolean),
+                                                    r.latestVersionId!,
+                                                ]),
+                                            ].join(","),
+                                        )
+                                    }
+                                >
+                                    {t("use")}
+                                </Button>
+                            )}
+                            {r.kind === "CASE" && (
+                                <Button size="compact" tone="secondary" onClick={() => changeInput("resourceId", r.id)}>
+                                    {t("target")}
+                                </Button>
+                            )}
+                        </div>
+                    ))}
+                    <CollectionControls label={t("more")} view={sources.view} busy={sources.isFetching} />
                 </details>
                 <Button
                     size="regular"
@@ -472,7 +462,7 @@ export function AiWorkspaceView({
                     }
                 >
                     {history.isPending && <p role="status">{t("loading")}</p>}
-                    {(history.isSuccess || callView.filteredCount > 0) && (
+                    {!history.isError && (
                         <div className="table-scroll">
                             <table className="vq-user-table" aria-labelledby={historyLabel}>
                                 <thead>
@@ -490,7 +480,7 @@ export function AiWorkspaceView({
                                     {callView.filteredCount === 0 && (
                                         <tr>
                                             <td className="vq-table-empty" colSpan={7}>
-                                                {t(history.data?.length ? "noMatchingCalls" : "noHistory")}
+                                                {t(callView.search || callStatus ? "noMatchingCalls" : "noHistory")}
                                             </td>
                                         </tr>
                                     )}

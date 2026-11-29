@@ -57,40 +57,26 @@ class BundleAPI(API):
         get 必须坚持 Workspace 归属与成员授权，嵌套资源引用不得跨空间隐式放行。
         """
         scope = WorkspaceScope(workspace_id)
-        async with self.db.sessions.begin() as session:
+        async with self.db.page_sessions.begin() as session:
             await lock_installation(session)
             user, _ = await self.identity(session)
             service = BundleService(session, user, self.config)
             await service.authorize(scope)
             if not bundle_id:
-                page = Page.read(
-                    self,
-                    {"list": "bundles", "workspaceId": workspace_id, "actor": user.id},
-                    self.config.signing_key.get_secret_value(),
-                )
+                page = Page.read(self)
                 query = select(Bundle).where(Bundle.workspace_id == workspace_id)
                 _, membership = await WorkspaceRepository(session, scope).authorize(user)
                 # 仅 OWNER/ADMIN/EDITOR 可枚举含草稿内容的 Bundle，其他角色查询时追加过滤条件，避免列表泄露未发布资产。
                 if membership.role not in {"OWNER", "ADMIN", "EDITOR"}:
                     query = query.where(Bundle.contains_draft.is_(False))
-                if page.last:
-                    query = query.where(Bundle.id > page.last[1])
-                rows = (
-                    (await session.execute(query.order_by(Bundle.id).limit(page.limit + 1)))
-                    .scalars()
-                    .all()
+                rows, total = await page.rows(
+                    session,
+                    query.order_by(Bundle.id),
+                    Bundle.id,
+                    Bundle.validation_status,
+                    Bundle.manifest_hash,
                 )
-                shown = rows[: page.limit]
-                self.respond(
-                    {
-                        "items": [bundle_dto(row) for row in shown],
-                        "nextCursor": (
-                            page.next((shown[-1].id, shown[-1].id), len(rows) > page.limit)
-                            if shown
-                            else None
-                        ),
-                    }
-                )
+                self.respond(page.result([bundle_dto(row) for (row,) in rows], total))
                 return
             row = await service.get(scope, bundle_id)
             if self.action == "bundle":

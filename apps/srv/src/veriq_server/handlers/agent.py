@@ -6,7 +6,7 @@ from typing import Any
 from tornado.iostream import StreamClosedError
 
 from ..auth.authorization import Permission, WorkspaceScope
-from ..pagination import Page, boolean_filter
+from ..pagination import Page, boolean_filter, enums, identifier_filter
 from ..service import Problem
 from ..services.agent_attachments import AGENT_TURN_BODY_LIMIT
 from ..services.agent_capabilities import workspace_form_card
@@ -25,6 +25,7 @@ class AgentAPI(API):
         "agent-sessions": {"GET", "POST"},
         "agent-session": {"GET", "PATCH", "DELETE"},
         "agent-turns": {"GET", "POST"},
+        "agent-turn": {"GET"},
         "agent-turn-stream": {"POST"},
         "agent-confirm": {"POST"},
         "agent-tasks": {"GET", "POST"},
@@ -32,29 +33,17 @@ class AgentAPI(API):
         "agent-workspace-form": {"GET"},
     }
 
-    def prepare(self) -> None:
-        """拒绝未声明的动词和显式 Bearer 认证，浏览器写入继续遵循统一 CSRF 校验及操作正文长度限制。"""
+    async def prepare(self) -> None:
+        """拒绝未声明的动词并复用员工 Cookie/OAuth 鉴权，浏览器写入继续检查 CSRF，所有调用都服从正文长度限制。"""
         if self.request.method == "POST" and self.action in {"agent-turns", "agent-turn-stream"}:
             self.body_limit = AGENT_TURN_BODY_LIMIT
-        super().prepare()
-        if "Authorization" in self.request.headers:
-            raise Problem(
-                401, "EMPLOYEE_SESSION_REQUIRED", "Conversation requires an employee session"
-            )
+        await super().prepare()
         if self.request.method not in self._methods[self.action]:
             raise Problem(405, "METHOD_NOT_ALLOWED", "Method not allowed")
 
     def _sessions(self) -> ConversationalAgent:
         """将当前请求的员工身份解析器传给存储服务，使更新和模型调用后的处理可重新查询有效登录状态。"""
-        return ConversationalAgent(self.db, self.config, self.identity)
-
-    def _page(self, scope: WorkspaceScope, user_id: str, **filters: Any) -> Page:
-        """分页签名统一绑定员工、工作区和列表类别，有归档筛选或具体会话的列表还要绑定各自的参数。"""
-        return Page.read(
-            self,
-            {"list": self.action, "workspaceId": scope.workspace_id, "actor": user_id, **filters},
-            self.config.signing_key.get_secret_value(),
-        )
+        return ConversationalAgent(self.db, self.config, self.identity, self.refresh_oauth)
 
     def on_connection_close(self) -> None:
         """SSE 流断开时置位 disconnected，让 emit 停止向已关闭套接字写入；模型调用仍继续到结算落库，避免半份回复。"""
@@ -70,6 +59,8 @@ class AgentAPI(API):
         req = self.body("AgentTurnSubmit")
 
         async def emit(event: str, data: dict[str, Any]) -> None:
+            async with service.transaction(scope, Permission.EDIT):
+                pass
             if self.disconnected:
                 return
             try:
@@ -105,17 +96,22 @@ class AgentAPI(API):
     ) -> None:
         """设置仅返回选择和解析状态，列表仅返回本人会话，读取单个会话或其轮次都必须先校验当前成员与归属。
 
-        列表游标在此时才解析，避免通过一个游标的错误区分无权读取的会话。默认归档筛选与显式传入 false 共用游标；
+        先校验成员及具体会话归属，再读取页码使未授权的历史不能被枚举。默认归档筛选等价于显式传入 false；
         存储服务只接收已经验证的布尔值。
         """
         scope = WorkspaceScope(workspace_id)
         service = self._sessions()
-        async with service.transaction(scope, lock=self.action == "agent-turns") as (session, user):
+        async with service.transaction(
+            scope, lock=self.action in {"agent-turns", "agent-turn"}, snapshot=True
+        ) as (
+            session,
+            user,
+        ):
             if self.action == "agent-settings":
                 data = await service.read_settings(session, scope)
             elif session_id is None:
                 archived = bool(boolean_filter(self, "archived"))
-                page = self._page(scope, user.id, archived=archived)
+                page = Page.read(self)
                 data = await service.list_sessions(session, scope, user, page, archived=archived)
             else:
                 owned = await service.require_owned_session(
@@ -123,8 +119,28 @@ class AgentAPI(API):
                 )
                 if self.action == "agent-session":
                     data = session_dto(owned)
+                elif self.action == "agent-turn":
+                    assert turn_id is not None
+                    await service.expire(session, owned)
+                    turn = await service.require_owned_turn(session, owned, turn_id)
+                    data = await service.visible_turn(
+                        session, scope, user, turn, archived=owned.archived
+                    )
                 elif self.action == "agent-tasks":
-                    data = {"items": await list_tasks(session, owned, user, self.config)}
+                    statuses = enums(
+                        self,
+                        "status",
+                        {"QUEUED", "FOLLOWING", "COMPLETED", "STOPPED", "FAILED", "ANALYZING"},
+                    )
+                    data = await list_tasks(
+                        session,
+                        owned,
+                        user,
+                        self.config,
+                        Page.read(self),
+                        statuses,
+                        identifier_filter(self, "runId"),
+                    )
                 elif self.action == "agent-workspace-form":
                     if turn_id is None:
                         raise Problem(404, "AGENT_TURN_NOT_FOUND", "Conversation turn not found")
@@ -136,7 +152,7 @@ class AgentAPI(API):
                     )
                 else:
                     await service.expire(session, owned)
-                    page = self._page(scope, user.id, sessionId=owned.id)
+                    page = Page.read(self)
                     data = await service.list_turns(session, owned, user, page)
         self.respond(data)
 

@@ -1,6 +1,18 @@
-import { useOperationFeedback, validateRecordingCase } from "@veriq/web/desktop";
+import { RecordingVersionScope } from "./RecordingVersionScope";
+import { RecordingChoiceContext, useChoiceSource, useSourcePage, SourceControls } from "./source-choices";
+import { ChoiceControls, useWorkingChoices } from "./working-choices";
+import { localTables } from "../local-query";
+import { VersionPicker, usePinnedVersion } from "./VersionPicker";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+    TemporaryTableScope,
+    CollectionControls,
+    useCollectionPage,
+    useOperationFeedback,
+    validateRecordingCase,
+} from "@veriq/web/desktop";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { LocatorV1, PlatformComponents, ResourceDocumentV1 } from "@veriq/contracts";
+import type { LocatorV1, PlatformComponents } from "@veriq/contracts";
 import type { AnnotationAction, RecordingEvent, RecordingMode, RecordingNotice } from "../../shared/recording";
 import { desktopErrorMessage } from "../../shared/desktop-errors";
 import { createRecordingServices } from "./services";
@@ -10,16 +22,17 @@ import {
     applyRecordingEvent,
     buildCaseDraft,
     copyRecordingDraft,
-    listRecordingDrafts,
+    migrateRecordingDrafts,
     newRecordingDraft,
     parseDraftObject,
     stepPhases,
-    storeRecordingDraft,
     type DraftReference,
     type RecordingDraft,
 } from "./draft-model";
-import { locatorLabel, RecordingStepList } from "./RecordingStepList";
-import { datasetColumns, listPublishedVersions, staticRowKeys, type PublishedVersion } from "./workspace-data";
+import { LocatorEditor, validLocator } from "./LocatorEditor";
+import { locatorLabel } from "../../shared/recording";
+import { PagedRecordingStepList } from "./RecordingStepList";
+import { staticRowKeys, type PublishedVersion } from "./workspace-data";
 
 type S = PlatformComponents["schemas"];
 type DraftUpdate = (previous: RecordingDraft) => RecordingDraft;
@@ -70,7 +83,6 @@ const modeLabels: Record<RecordingMode, string> = {
     paused: "暂停 / Pause",
 };
 const defaultBrowser = "chromium";
-const versionLabel = (version: PublishedVersion) => `${version.name} · v${version.versionNo}`;
 const refOf = ({ resourceId, revision }: S["DraftDTO"]): DraftReference => ({ resourceId, revision });
 
 function executionVariables(value: string | undefined): S["ExecutionPlanWrite"]["variables"] {
@@ -87,15 +99,71 @@ interface Props {
     resourceTools?: ReactNode;
 }
 
-export function RecordingWorkspace({ workspaceId, owner, language, openReport, resourceTools }: Props) {
+export function RecordingWorkspace(props: Props) {
+    const transport = useMemo(() => localTables(props.workspaceId), [props.workspaceId, props.owner]);
+    return (
+        <TemporaryTableScope workspaceId={props.workspaceId} transport={transport}>
+            <RecordingEditor {...props} />
+        </TemporaryTableScope>
+    );
+}
+function RecordingEditor({ workspaceId, owner, language, openReport, resourceTools }: Props) {
     const bridge = window.veriq;
     const { showPending } = useOperationFeedback();
     const services = useMemo(() => createRecordingServices(workspaceId), [workspaceId]);
     const [draft, setDraft] = useState(newRecordingDraft);
     const draftRef = useRef(draft);
-    const [savedDrafts, setSavedDrafts] = useState(() => listRecordingDrafts(localStorage, owner));
-    const [versions, setVersions] = useState<PublishedVersion[]>([]);
-    const [runtimes, setRuntimes] = useState<S["RuntimeDTO"][]>([]);
+    const [draftSaved, setDraftSaved] = useState(false);
+    const queries = useQueryClient();
+    const runtimePage = useCollectionPage({
+        queryKey: ["workspace", workspaceId, "recording-runtimes"],
+        queryFn: ({ pageParam, signal }) => services.runtimes(pageParam, signal),
+    });
+    const runtimeSelection = useQuery({
+        queryKey: ["workspace", workspaceId, "recording-runtime", draft.runtimeId],
+        enabled: !!draft.runtimeId,
+        queryFn: ({ signal }) => services.runtime(draft.runtimeId!, signal),
+    });
+    const runtimes = runtimePage.data?.items ?? [];
+    const recordingVersions = useMemo(
+        () => ({
+            versionOption: services.resources.versionOption,
+            versionOptions: (query: Parameters<typeof services.resources.versionOptions>[0], signal?: AbortSignal) =>
+                services.resources.versionOptions({ ...query, excludeArchived: true }, signal),
+        }),
+        [services],
+    );
+    const migration = useQuery({
+        queryKey: ["workspace", workspaceId, "recording-draft-migration", owner],
+        staleTime: Infinity,
+        queryFn: async ({ signal }) => {
+            try {
+                return await migrateRecordingDrafts(
+                    localStorage,
+                    owner,
+                    (command) => bridge.recordingDraft({ workspaceId, owner, ...command }),
+                    signal,
+                );
+            } catch (error) {
+                if (!signal.aborted)
+                    await queries.invalidateQueries({
+                        queryKey: ["workspace", workspaceId, "recording-drafts", owner],
+                    });
+                throw error;
+            }
+        },
+    });
+    const draftChoices = useCollectionPage({
+        queryKey: ["workspace", workspaceId, "recording-drafts", owner, migration.data],
+        queryFn: async ({ pageParam }) =>
+            (await bridge.recordingDraft({ workspaceId, owner, action: "page", query: pageParam })) as {
+                items: { id: string; label: string }[];
+                page: number;
+                size: number;
+                total: number;
+                totalPages: number;
+            },
+    });
     const [session, setSession] = useState("");
     const sessionRef = useRef("");
     const lifetime = useRef<AbortController>();
@@ -141,9 +209,12 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
         setProposalKey("");
     }, []);
 
-    const environment = versions.find((version) => version.id === draft.environmentVersionId);
-    const roles = environment?.content.kind === "ENVIRONMENT" ? environment.content.document.roles : [];
-    const selectedCatalog = versions.find((version) => version.id === draft.catalogVersionId);
+    const environment = usePinnedVersion(services.resources, workspaceId, draft.environmentVersionId).data;
+    const roles = useMemo(
+        () => (environment?.content.kind === "ENVIRONMENT" ? environment.content.document.roles : []),
+        [environment],
+    );
+    const selectedCatalog = usePinnedVersion(services.resources, workspaceId, draft.catalogVersionId).data;
     const catalog = useMemo(
         () =>
             selectedCatalog?.content.kind === "ELEMENT_CATALOG"
@@ -151,10 +222,18 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
                 : undefined,
         [selectedCatalog],
     );
-    const selectedDataset = versions.find((version) => version.id === draft.datasetVersionId);
+    const selectedDataset = usePinnedVersion(services.resources, workspaceId, draft.datasetVersionId).data;
     const dataset = selectedDataset?.content.kind === "DATASET" ? selectedDataset.content.document : undefined;
-    const rowKeys = staticRowKeys(dataset);
-    const runtimeId = runtimes.find(({ id, status }) => id === draft.runtimeId && status !== "REVOKED")?.id;
+    const rowKeys = useMemo(() => staticRowKeys(dataset), [dataset]);
+    const rowChoices = useWorkingChoices(
+        useMemo(() => rowKeys.map((id) => ({ id, label: id })), [rowKeys]),
+        rowKeys.length > 0,
+    );
+    const roleChoices = useWorkingChoices(
+        useMemo(() => roles.map(({ roleKey: id }) => ({ id, label: id })), [roles]),
+        roles.length > 0,
+    );
+    const runtimeId = runtimeSelection.data?.status !== "REVOKED" ? runtimeSelection.data?.id : undefined;
     const readyForRun = !!environment && !!runtimeId && roles.some(({ roleKey }) => roleKey === draft.roleKey);
     const build = useMemo(() => buildCaseDraft(draft, catalog, validateRecordingCase), [draft, catalog]);
     const publicationCurrent =
@@ -172,27 +251,29 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
         (update: DraftUpdate) => {
             const next = update(draftRef.current);
             if (next === draftRef.current) return;
+            if (draftRef.current.id !== next.id) setDraftSaved(false);
             draftRef.current = next;
             setDraft(next);
-            try {
-                storeRecordingDraft(localStorage, owner, next);
-                setSavedDrafts((items) => [next, ...items.filter(({ id }) => id !== next.id)]);
-            } catch {
-                setError("无法写入本机草稿 / Local draft could not be saved");
-            }
+            void bridge
+                .recordingDraft({ workspaceId, owner, action: "put", draft: next })
+                .then(() => {
+                    if (draftRef.current.id === next.id) setDraftSaved(true);
+                    return queries.invalidateQueries({
+                        queryKey: ["workspace", workspaceId, "recording-drafts", owner],
+                    });
+                })
+                .catch(() => setError("无法写入本机草稿 / Local draft could not be saved"));
         },
-        [owner],
+        [owner, workspaceId, queries, bridge],
     );
 
     const refreshVersions = useCallback(
         async (signal: AbortSignal) => {
-            const result = await listPublishedVersions(services, signal);
             signal.throwIfAborted();
-            setVersions(result);
+            await queries.invalidateQueries({ queryKey: ["workspace", workspaceId] });
         },
-        [services],
+        [queries, workspaceId],
     );
-
     useEffect(() => {
         const controller = new AbortController();
         lifetime.current = controller;
@@ -229,7 +310,15 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
                     change((item) => applyRecordingEvent(item, { ...event, candidates, type: "annotation" }));
                     const locator = candidates.find(({ matches }) => matches === 1)?.locator;
                     setProposal(locator ?? { by: "veriqId", value: "" });
-                    setProposalKey(locator ? (locator.by === "veriqId" ? locator.value : locator.role) : "");
+                    setProposalKey(
+                        locator
+                            ? locator.by === "role"
+                                ? locator.role
+                                : locator.by === "veriqId"
+                                  ? locator.value
+                                  : "element"
+                            : "",
+                    );
                     setTab("catalog");
                     requestAnimationFrame(() => proposalInput.current?.focus());
                 } else if (event.action === "click" || event.action === "fill") {
@@ -249,17 +338,6 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
                 change((previous) => applyRecordingEvent(previous, event));
             }
         });
-        void refreshVersions(signal).catch((failure) => {
-            if (!signal.aborted) setError(desktopErrorMessage(failure, languageRef.current));
-        });
-        void services
-            .runtimes(signal)
-            .then((items) => {
-                if (!signal.aborted) setRuntimes(items);
-            })
-            .catch((failure) => {
-                if (!signal.aborted) setError(desktopErrorMessage(failure, languageRef.current));
-            });
         return () => {
             controller.abort();
             unsubscribe();
@@ -475,11 +553,13 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
 
     function saveOptions(name: string, clientDraftId: string, trigger: HTMLButtonElement) {
         if (!annotation || !name) return;
-        const { options, table, id } = annotation;
-        if (!table?.rows.length && !options?.length) return;
+        const { id } = annotation;
+        if (!annotation.preview?.count) return;
         void action(async (signal) => {
             const pending = showPending("正在保存数据集草稿 / Saving dataset draft", { trigger, onClose: () => {} });
             try {
+                const { options, table } = await bridge.recordingCapture(annotation.sessionId, id);
+                signal.throwIfAborted();
                 const saved = await services.saveDraft(
                     {
                         clientDraftId,
@@ -531,17 +611,7 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
         if (!saved) return;
         setStatus("正在发布元素目录 / Publishing element catalog");
         const published = await services.publishDraft(saved.resourceId, saved.revision, signal);
-        setVersions((items) => [
-            ...items.filter(({ id }) => id !== published.id),
-            {
-                id: published.id,
-                resourceId: published.resourceId,
-                versionNo: published.versionNo,
-                content: published.content as ResourceDocumentV1,
-                kind: "ELEMENT_CATALOG",
-                name: `${current.title || "Recorded"} catalog`,
-            },
-        ]);
+        await refreshVersions(signal);
         change((item) => {
             const { catalogDraft: _published, catalogClientId: _id, ...rest } = item;
             return { ...rest, catalogVersionId: published.id, proposals: [] };
@@ -670,14 +740,36 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
 
     const [bindAlias, setBindAlias] = useState("");
     const [bindDataset, setBindDataset] = useState("");
-    const availableDatasets = versions.filter(({ kind }) => kind === "DATASET");
-    const availableBindings = [
-        ...datasetColumns(dataset).map((column) => `{{data.${column}}}`),
-        ...Object.keys(parseDraftObject(draft.initialVariables) ?? {}).map((variable) => `{{vars.${variable}}}`),
-    ];
+    const workspaceSource = useMemo(
+        () => ({
+            type: "workspace" as const,
+            ...(dataset ? { document: dataset } : {}),
+            ...(draft.initialVariables ? { variables: draft.initialVariables } : {}),
+            phases: {
+                prepare: draft.prepare,
+                steps: draft.steps,
+                SUCCESS: draft.SUCCESS,
+                FAILURE: draft.FAILURE,
+                CANCELLED: draft.CANCELLED,
+            },
+            candidates: selected?.candidates ?? [],
+        }),
+        [
+            dataset,
+            draft.initialVariables,
+            draft.prepare,
+            draft.steps,
+            draft.SUCCESS,
+            draft.FAILURE,
+            draft.CANCELLED,
+            selected,
+        ],
+    );
+    const choiceSource = useChoiceSource(workspaceId, workspaceSource);
+    const locatorPage = useSourcePage({ field: "locators" }, choiceSource.reader, !!selected);
     const validProposal =
         /^[A-Za-z_][A-Za-z0-9_.-]{0,159}$/.test(proposalKey) &&
-        !(proposal.by === "veriqId" ? !/^[A-Za-z_][A-Za-z0-9_.-]{0,159}$/.test(proposal.value) : !proposal.role) &&
+        validLocator(proposal) &&
         ![...(catalog?.document.elements ?? []), ...draft.proposals].some(({ key }) => key === proposalKey);
     const versionControl = (
         kind: PublishedVersion["kind"],
@@ -686,29 +778,69 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
         changeValue: (value: string) => void,
         testid?: string,
     ) => (
-        <label>
-            {label}
-            <select value={value} data-testid={testid} onChange={(event) => changeValue(event.target.value)}>
-                <option value="">选择版本 / Choose version</option>
-                {versions
-                    .filter((version) => version.kind === kind)
-                    .map((version) => (
-                        <option key={version.id} value={version.id}>
-                            {versionLabel(version)}
-                        </option>
-                    ))}
-                {value && !versions.some(({ id }) => id === value) && (
-                    <option value={value}>版本不可用 / Version unavailable</option>
-                )}
-            </select>
-        </label>
+        <VersionPicker
+            adapter={services.resources}
+            workspaceId={workspaceId}
+            kind={kind}
+            value={value}
+            label={label}
+            onChange={changeValue}
+            testid={testid}
+        />
     );
     const propose = (locator: LocatorV1) => {
         setProposal(locator);
-        setProposalKey(locator.by === "veriqId" ? locator.value : locator.role);
+        setProposalKey(locator.by === "role" ? locator.role : locator.by === "veriqId" ? locator.value : "element");
         setTab("catalog");
     };
 
+    const checkpoints = useWorkingChoices(
+        useMemo(
+            () =>
+                draft.steps.map(({ step, note, disabled }, index) => ({
+                    id: step.id,
+                    label: [index + 1, step.action, note].filter(Boolean).join(" · "),
+                    disabled: !!disabled,
+                })),
+            [draft.steps],
+        ),
+        draft.kind === "WRITE",
+    );
+    const annotationRows = useWorkingChoices(
+        useMemo(
+            () =>
+                draft.annotations.map((entry) => ({
+                    id: entry.id,
+                    label: entry.candidates.map((item) => locatorLabel(item.locator)).join(" "),
+                })),
+            [draft.annotations],
+        ),
+        draft.annotations.length > 0,
+    );
+    const proposalRows = useWorkingChoices(
+        useMemo(
+            () => draft.proposals.map((entry) => ({ id: entry.key, label: locatorLabel(entry.locator) })),
+            [draft.proposals],
+        ),
+        draft.proposals.length > 0,
+    );
+    const bindingEntries = useMemo(() => Object.entries(draft.datasetBindings), [draft.datasetBindings]);
+    const bindingRows = useWorkingChoices(
+        useMemo(() => bindingEntries.map(([id, label]) => ({ id, label })), [bindingEntries]),
+        bindingEntries.length > 0,
+    );
+    const messages = useMemo(
+        () => [
+            ...new Set(
+                build.diagnostics.map(({ code, stepId, detail }) => [code, stepId, detail].filter(Boolean).join(" · ")),
+            ),
+        ],
+        [build.diagnostics],
+    );
+    const diagnosticRows = useWorkingChoices(
+        useMemo(() => messages.map((label, index) => ({ id: String(index), label })), [messages]),
+        messages.length > 0,
+    );
     const panels: Record<WorkbenchTab, ReactNode> = {
         settings: (
             <section className="panel recording-settings">
@@ -717,15 +849,22 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
                         本机草稿 / Local draft
                         <select
                             data-testid="recording-draft-select"
-                            value={savedDrafts.some(({ id }) => draft.id === id) ? draft.id : ""}
+                            value={draftSaved ? draft.id : ""}
                             disabled={busy}
                             onChange={(event) => {
                                 const id = event.target.value;
                                 void action(async () => {
-                                    const restored = savedDrafts.find((item) => item.id === id);
+                                    const restored = (await bridge.recordingDraft({
+                                        workspaceId,
+                                        owner,
+                                        action: "get",
+                                        id,
+                                    })) as RecordingDraft;
                                     if (restored) {
                                         await closeBrowser();
-                                        change(() => restored);
+                                        draftRef.current = restored;
+                                        setDraft(restored);
+                                        setDraftSaved(true);
                                         setStatus("已恢复本机草稿 / Local draft restored");
                                     }
                                 });
@@ -734,13 +873,38 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
                             <option value="" disabled>
                                 选择草稿 / Choose draft
                             </option>
-                            {savedDrafts.map((item) => (
+                            {draftSaved && !(draftChoices.data?.items ?? []).some((item) => item.id === draft.id) && (
+                                <option value={draft.id}>{draft.title || draft.id}</option>
+                            )}
+                            {(draftChoices.data?.items ?? []).map((item) => (
                                 <option key={item.id} value={item.id}>
-                                    {item.title || "未命名 / Untitled"} · {item.id.slice(0, 8)}
+                                    {item.label || "未命名 / Untitled"} · {item.id.slice(0, 8)}
                                 </option>
                             ))}
                         </select>
                     </label>
+                    <CollectionControls
+                        view={draftChoices.view}
+                        label="本机草稿 / Local drafts"
+                        busy={draftChoices.isFetching}
+                    />
+                    {!!migration.data?.unreadable && (
+                        <p role="status">
+                            未能恢复的旧草稿 / Unreadable legacy drafts · {migration.data.unreadable}
+                            。本机保留了原件 / Originals retained on this device.
+                        </p>
+                    )}
+                    {(migration.error || draftChoices.error) && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                void migration.refetch();
+                                void draftChoices.refetch();
+                            }}
+                        >
+                            重试读取草稿 / Retry local drafts
+                        </button>
+                    )}
                     <button
                         type="button"
                         disabled={busy}
@@ -756,7 +920,7 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
                     </button>
                     <button
                         type="button"
-                        disabled={busy || !savedDrafts.some(({ id }) => id === draft.id)}
+                        disabled={busy || !draftSaved}
                         onClick={() =>
                             void action(async () => {
                                 await closeBrowser();
@@ -817,7 +981,10 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
                             onChange={(event) => change((item) => ({ ...item, roleKey: event.target.value }))}
                         >
                             <option value="">选择角色 / Choose role</option>
-                            {roles.map(({ roleKey }) => (
+                            {draft.roleKey && !roleChoices.view.rows.some((row) => row.id === draft.roleKey) && (
+                                <option value={draft.roleKey}>{draft.roleKey}</option>
+                            )}
+                            {roleChoices.view.rows.map(({ id: roleKey }) => (
                                 <option key={roleKey} value={roleKey}>
                                     {roleKey}
                                 </option>
@@ -828,6 +995,7 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
                             role.
                         </small>
                     </label>
+                    {roles.length > 0 && <ChoiceControls state={roleChoices} label="业务角色 / Business roles" />}
                     {versionControl(
                         "ELEMENT_CATALOG",
                         draft.catalogVersionId,
@@ -871,17 +1039,23 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
                                 }
                             >
                                 <option value="">选择步骤 / Choose action</option>
-                                {draft.steps
-                                    .filter(({ disabled }) => !disabled)
-                                    .map(({ step, note }, index) => (
-                                        <option key={step.id} value={step.id}>
-                                            {index + 1}. {step.action}
-                                            {note ? ` · ${note}` : ""}
+                                {draft.persistenceCheckpointStepId &&
+                                    !checkpoints.view.rows.some(
+                                        (row) => row.id === draft.persistenceCheckpointStepId,
+                                    ) && (
+                                        <option value={draft.persistenceCheckpointStepId}>
+                                            {draft.persistenceCheckpointStepId}
                                         </option>
-                                    ))}
+                                    )}
+                                {checkpoints.view.rows.map((row) => (
+                                    <option key={row.id} value={row.id}>
+                                        {row.label}
+                                    </option>
+                                ))}
                             </select>
                         </label>
                     )}
+                    {draft.kind === "WRITE" && <ChoiceControls state={checkpoints} label="持久化检查点 / Checkpoint" />}
                 </fieldset>
             </section>
         ),
@@ -910,17 +1084,18 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
                                     <option value="">
                                         {language === "zh" ? "自动匹配唯一定位" : "Match unique locator"}
                                     </option>
-                                    {selected.candidates.map(({ locator, matches }, index) => (
-                                        <option
-                                            key={locatorLabel(locator)}
-                                            value={String(index)}
-                                            disabled={matches !== 1}
-                                        >
-                                            {locatorLabel(locator)} · {matches}
+                                    {locatorIndex &&
+                                        !(locatorPage.data?.items ?? []).some((row) => row.id === locatorIndex) && (
+                                            <option value={locatorIndex}>{locatorIndex}</option>
+                                        )}
+                                    {(locatorPage.data?.items ?? []).map((row) => (
+                                        <option key={row.id} value={row.id} disabled={row.disabled}>
+                                            {row.label}
                                         </option>
                                     ))}
                                 </select>
                             </label>
+                            <SourceControls page={locatorPage} label="定位候选 / Locator choices" />
                             <div className="recording-context-actions">
                                 {selected.actions.map((command) => (
                                     <button
@@ -963,7 +1138,8 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
                     <AnnotationDataPanel
                         key={annotation.id}
                         event={annotation}
-                        versions={versions}
+                        workspaceId={workspaceId}
+                        adapter={services.resources}
                         matrixId={draft.datasetVersionId}
                         busy={busy}
                         saveOptions={saveOptions}
@@ -984,29 +1160,39 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
         catalog: (
             <section className="panel">
                 <h2>元素目录草稿 / Element catalog draft</h2>
-                {draft.annotations.map(({ id, candidates }) => (
-                    <p key={id}>
-                        {candidates.length
-                            ? candidates.map(({ locator, matches }) => (
-                                  <span key={locatorLabel(locator)}>
-                                      {locatorLabel(locator)} · {matches} matches{" "}
-                                      <button
-                                          type="button"
-                                          disabled={busy || matches !== 1}
-                                          onClick={() => propose(locator)}
-                                      >
-                                          采用 / Use locator
-                                      </button>{" "}
-                                  </span>
-                              ))
-                            : "无可用定位 / No usable locator"}
-                    </p>
-                ))}
+                {annotationRows.view.rows.map(({ id }) => {
+                    const candidates = draft.annotations.find((row) => row.id === id)?.candidates ?? [];
+                    return (
+                        <p key={id}>
+                            {candidates.length
+                                ? candidates.map(({ locator, matches }) => (
+                                      <span key={locatorLabel(locator)}>
+                                          {locatorLabel(locator)} · {matches} matches{" "}
+                                          <button
+                                              type="button"
+                                              disabled={busy || matches !== 1}
+                                              onClick={() => propose(locator)}
+                                          >
+                                              采用 / Use locator
+                                          </button>{" "}
+                                      </span>
+                                  ))
+                                : "无可用定位 / No usable locator"}
+                        </p>
+                    );
+                })}
+                {draft.annotations.length > 0 && (
+                    <ChoiceControls state={annotationRows} label="已标注元素 / Annotations" />
+                )}
                 <fieldset disabled={busy}>
                     <legend>定位配置 / Locator configuration</legend>
                     <label>
+                        <span className="vq-field-required" aria-hidden="true">
+                            *
+                        </span>
                         元素键 / Element key
                         <input
+                            required
                             ref={proposalInput}
                             data-testid="recording-proposal-key"
                             value={proposalKey}
@@ -1014,62 +1200,7 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
                             onChange={(event) => setProposalKey(event.target.value)}
                         />
                     </label>
-                    <label>
-                        定位方式 / Locator type
-                        <select
-                            value={proposal.by}
-                            onChange={(event) =>
-                                setProposal(
-                                    event.target.value === "role"
-                                        ? { by: "role", role: "button", exact: true }
-                                        : { by: "veriqId", value: "" },
-                                )
-                            }
-                        >
-                            <option value="veriqId">veriqId</option>
-                            <option value="role">role</option>
-                        </select>
-                    </label>
-                    {proposal.by === "veriqId" ? (
-                        <label>
-                            veriqId{" "}
-                            <input
-                                value={proposal.value}
-                                maxLength={160}
-                                onChange={(event) => setProposal({ by: "veriqId", value: event.target.value })}
-                            />
-                        </label>
-                    ) : (
-                        <>
-                            <label>
-                                Role{" "}
-                                <input
-                                    value={proposal.role}
-                                    maxLength={100}
-                                    onChange={(event) => setProposal({ ...proposal, role: event.target.value })}
-                                />
-                            </label>
-                            <label>
-                                可访问名称 / Accessible name
-                                <input
-                                    value={proposal.name ?? ""}
-                                    maxLength={160}
-                                    onChange={(event) => {
-                                        const { name: _previous, ...role } = proposal;
-                                        setProposal(event.target.value ? { ...role, name: event.target.value } : role);
-                                    }}
-                                />
-                            </label>
-                            <label>
-                                <input
-                                    type="checkbox"
-                                    checked={proposal.exact ?? false}
-                                    onChange={(event) => setProposal({ ...proposal, exact: event.target.checked })}
-                                />
-                                精确名称 / Exact name
-                            </label>
-                        </>
-                    )}
+                    <LocatorEditor locator={proposal} change={setProposal} />
                     <button
                         type="button"
                         data-testid="recording-proposal-add"
@@ -1085,9 +1216,9 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
                     >
                         添加定位 / Add locator
                     </button>
-                    {draft.proposals.map(({ key, locator }) => (
+                    {proposalRows.view.rows.map(({ id: key, label }) => (
                         <p key={key}>
-                            {key} · {locatorLabel(locator)}{" "}
+                            {key} · {label}{" "}
                             <button
                                 type="button"
                                 onClick={() =>
@@ -1101,6 +1232,9 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
                             </button>
                         </p>
                     ))}
+                    {draft.proposals.length > 0 && (
+                        <ChoiceControls state={proposalRows} label="目录草稿 / Catalog entries" />
+                    )}
                     <button
                         type="button"
                         data-testid="recording-catalog-save"
@@ -1152,7 +1286,7 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
                         <fieldset data-testid="recording-data-rows">
                             <legend>试跑行 / Trial rows</legend>
                             <p>未选中时使用全部已冻结行。 / An empty selection uses all frozen rows.</p>
-                            {rowKeys.map((key) => (
+                            {rowChoices.view.rows.map(({ id: key }) => (
                                 <label className="recording-inline" key={key}>
                                     <input
                                         type="checkbox"
@@ -1169,11 +1303,12 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
                                     {key}
                                 </label>
                             ))}
+                            <ChoiceControls state={rowChoices} label="试跑行 / Trial rows" />
                         </fieldset>
                     )}
-                    {Object.entries(draft.datasetBindings).map(([alias, id]) => (
+                    {bindingRows.view.rows.map(({ id: alias, label: id }) => (
                         <p key={alias}>
-                            {alias} · {availableDatasets.find((v) => v.id === id)?.name ?? "Unavailable"}{" "}
+                            {alias} · {id}{" "}
                             <button
                                 type="button"
                                 onClick={() =>
@@ -1189,6 +1324,9 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
                             </button>
                         </p>
                     ))}
+                    {bindingEntries.length > 0 && (
+                        <ChoiceControls state={bindingRows} label="命名数据集 / Dataset bindings" />
+                    )}
                     <label>
                         命名数据集别名 / Dataset alias
                         <input
@@ -1225,14 +1363,12 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
                 <fieldset disabled={busy}>
                     <legend>执行顺序 / Execution order</legend>
                     {stepPhases.map((phase) => (
-                        <RecordingStepList
+                        <PagedRecordingStepList
                             key={`${draft.id}:${phase}`}
                             phase={phase}
                             steps={draft[phase]}
-                            preceding={phase === "steps" ? draft.prepare : []}
                             catalog={catalog}
-                            versions={versions}
-                            bindings={availableBindings}
+                            versions={[]}
                             revealStepId={phase === "steps" ? revealStepId : ""}
                             propose={propose}
                             update={(items) => change((previous) => ({ ...previous, [phase]: items }))}
@@ -1274,18 +1410,19 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
                             }
                         >
                             <option value="">选择 Runtime / Choose Runtime</option>
-                            {runtimes
-                                .filter(({ status }) => status !== "REVOKED")
-                                .map(({ id, name, status }) => (
-                                    <option key={id} value={id}>
-                                        {name} · {status}
-                                    </option>
-                                ))}
+                            {runtimes.map(({ id, name, status }) => (
+                                <option key={id} value={id}>
+                                    {name} · {status}
+                                </option>
+                            ))}
                             {draft.runtimeId && !runtimes.some(({ id }) => id === draft.runtimeId) && (
-                                <option value={draft.runtimeId}>Runtime unavailable</option>
+                                <option value={draft.runtimeId}>
+                                    {runtimeSelection.data?.name ?? draft.runtimeId}
+                                </option>
                             )}
                         </select>
                     </label>
+                    <CollectionControls label="Runtime" view={runtimePage.view} busy={runtimePage.isFetching} />
                     <label>
                         计划并发策略 / Plan overlap policy
                         <select
@@ -1366,18 +1503,12 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
                 </fieldset>
                 {build.diagnostics.length > 0 && (
                     <ul className="recording-diagnostics">
-                        {Array.from(
-                            new Set(
-                                build.diagnostics.map(({ code, stepId, detail }) =>
-                                    [code, stepId, detail].filter(Boolean).join(" · "),
-                                ),
-                            ),
-                            (message) => (
-                                <li key={message}>{message}</li>
-                            ),
-                        )}
+                        {diagnosticRows.view.rows.map((row) => (
+                            <li key={row.id}>{row.label}</li>
+                        ))}
                     </ul>
                 )}
+                {messages.length > 0 && <ChoiceControls state={diagnosticRows} label="诊断 / Diagnostics" />}
                 {draft.casePublication && <p>已发布用例版本 / Published case version · {draft.casePublication.id}</p>}
                 {draft.suitePublication && (
                     <p data-testid="recording-suite-version">
@@ -1434,150 +1565,160 @@ export function RecordingWorkspace({ workspaceId, owner, language, openReport, r
         ),
         resources: resourceTools,
     };
+
     return (
-        <section className="recording-workspace" data-testid="recording-workspace">
-            <aside
-                className="recording-toolbox"
-                data-testid="recording-toolbox"
-                aria-label={language === "zh" ? "测试设计工具" : "Test design tools"}
-            >
-                <nav className="recording-tabs" aria-label={language === "zh" ? "设计面板" : "Design panels"}>
-                    {(Object.keys(workbenchTabs) as WorkbenchTab[])
-                        .filter((key) => key !== "resources" || resourceTools)
-                        .map((key) => (
-                            <button
-                                type="button"
-                                key={key}
-                                aria-current={tab === key ? "page" : undefined}
-                                data-testid={`recording-tab-${key}`}
-                                onClick={() => setTab(key)}
-                            >
-                                {workbenchTabs[key][language === "zh" ? 0 : 1]}
-                            </button>
-                        ))}
-                </nav>
-                {(Object.keys(workbenchTabs) as WorkbenchTab[])
-                    .filter((key) => openedTabs.includes(key))
-                    .map((key) => (
-                        <div
-                            className="recording-tool-content"
-                            hidden={key !== tab}
-                            key={key}
-                            data-testid={`recording-panel-${key}`}
-                        >
-                            {panels[key]}
-                        </div>
-                    ))}
-                {(status || error) && (
-                    <div className="recording-feedback">
-                        {status && (
-                            <p data-testid="recording-status" role="status">
-                                {status}
-                            </p>
-                        )}
-                        {error && (
-                            <p data-testid="recording-error" role="alert">
-                                {error}
-                            </p>
-                        )}
-                    </div>
-                )}
-            </aside>
-            <section className="panel recording-browser">
-                <h2>录制浏览器 / Recording browser</h2>
-                <div className="header-actions">
-                    <label>
-                        目标准备路径 / Target path
-                        <input
-                            value={target}
-                            placeholder="/"
-                            maxLength={2048}
-                            disabled={busy}
-                            onChange={(event) => setTarget(event.target.value)}
-                        />
-                    </label>
-                    {session ? (
-                        <>
-                            <button
-                                type="button"
-                                disabled={busy || !target}
-                                onClick={() =>
-                                    void action(async () => {
-                                        await bridge.recordingNavigate(session, target);
-                                    })
-                                }
-                            >
-                                前往 / Go
-                            </button>
-                            <button
-                                type="button"
-                                data-testid="recording-browser-close"
-                                disabled={busy}
-                                onClick={() => void action(closeBrowser)}
-                            >
-                                关闭浏览器 / Close browser
-                            </button>
-                        </>
-                    ) : (
-                        <button
-                            type="button"
-                            data-testid="recording-browser-open"
-                            disabled={busy || !environment}
-                            onClick={() => void action(openBrowser)}
-                        >
-                            打开录制浏览器 / Open recording browser
-                        </button>
-                    )}
-                </div>
-                {session && (
-                    <>
-                        <fieldset className="recording-mode">
-                            <legend>录制模式 / Recording mode</legend>
-                            {(Object.keys(modeLabels) as RecordingMode[]).map((value) => (
-                                <button
-                                    key={value}
-                                    type="button"
-                                    data-testid={`recording-mode-${value}`}
-                                    aria-pressed={mode === value}
-                                    disabled={busy}
-                                    onClick={() =>
-                                        void action(async () => {
-                                            const current = await bridge.recordingMode(session, value);
-                                            clearSelection();
-                                            setMode(value);
-                                            const initialPath = current.path;
-                                            if (value === "record" && initialPath) {
-                                                change((item) =>
-                                                    item.steps.length
-                                                        ? item
-                                                        : applyRecordingEvent(item, {
-                                                              sessionId: session,
-                                                              id: crypto.randomUUID(),
-                                                              type: "navigation",
-                                                              cause: "initial",
-                                                              navigation: 0,
-                                                              path: initialPath,
-                                                          }),
-                                                );
-                                            }
-                                        })
-                                    }
+        <RecordingChoiceContext.Provider value={choiceSource.reader}>
+            {choiceSource.error && (
+                <button type="button" onClick={choiceSource.retry}>
+                    重试候选查询 / Retry choices
+                </button>
+            )}
+            <RecordingVersionScope owner={owner} workspaceId={workspaceId} adapter={recordingVersions}>
+                <section className="recording-workspace" data-testid="recording-workspace">
+                    <aside
+                        className="recording-toolbox"
+                        data-testid="recording-toolbox"
+                        aria-label={language === "zh" ? "测试设计工具" : "Test design tools"}
+                    >
+                        <nav className="recording-tabs" aria-label={language === "zh" ? "设计面板" : "Design panels"}>
+                            {(Object.keys(workbenchTabs) as WorkbenchTab[])
+                                .filter((key) => key !== "resources" || resourceTools)
+                                .map((key) => (
+                                    <button
+                                        type="button"
+                                        key={key}
+                                        aria-current={tab === key ? "page" : undefined}
+                                        data-testid={`recording-tab-${key}`}
+                                        onClick={() => setTab(key)}
+                                    >
+                                        {workbenchTabs[key][language === "zh" ? 0 : 1]}
+                                    </button>
+                                ))}
+                        </nav>
+                        {(Object.keys(workbenchTabs) as WorkbenchTab[])
+                            .filter((key) => openedTabs.includes(key))
+                            .map((key) => (
+                                <div
+                                    className="recording-tool-content"
+                                    hidden={key !== tab}
+                                    key={key}
+                                    data-testid={`recording-panel-${key}`}
                                 >
-                                    {modeLabels[value]}
-                                </button>
+                                    {panels[key]}
+                                </div>
                             ))}
-                        </fieldset>
-                        {path && <p data-testid="recording-current-path">{path}</p>}
-                        <section
-                            className="recording-viewport"
-                            data-testid="recording-viewport"
-                            aria-label="被测页面 / Target page"
-                            ref={nativeView}
-                        />
-                    </>
-                )}
-                {browserNotice && <p role="status">{browserNotice}</p>}
-            </section>
-        </section>
+                        {(status || error) && (
+                            <div className="recording-feedback">
+                                {status && (
+                                    <p data-testid="recording-status" role="status">
+                                        {status}
+                                    </p>
+                                )}
+                                {error && (
+                                    <p data-testid="recording-error" role="alert">
+                                        {error}
+                                    </p>
+                                )}
+                            </div>
+                        )}
+                    </aside>
+                    <section className="panel recording-browser">
+                        <h2>录制浏览器 / Recording browser</h2>
+                        <div className="header-actions">
+                            <label>
+                                目标准备路径 / Target path
+                                <input
+                                    value={target}
+                                    placeholder="/"
+                                    maxLength={2048}
+                                    disabled={busy}
+                                    onChange={(event) => setTarget(event.target.value)}
+                                />
+                            </label>
+                            {session ? (
+                                <>
+                                    <button
+                                        type="button"
+                                        disabled={busy || !target}
+                                        onClick={() =>
+                                            void action(async () => {
+                                                await bridge.recordingNavigate(session, target);
+                                            })
+                                        }
+                                    >
+                                        前往 / Go
+                                    </button>
+                                    <button
+                                        type="button"
+                                        data-testid="recording-browser-close"
+                                        disabled={busy}
+                                        onClick={() => void action(closeBrowser)}
+                                    >
+                                        关闭浏览器 / Close browser
+                                    </button>
+                                </>
+                            ) : (
+                                <button
+                                    type="button"
+                                    data-testid="recording-browser-open"
+                                    disabled={busy || !environment}
+                                    onClick={() => void action(openBrowser)}
+                                >
+                                    打开录制浏览器 / Open recording browser
+                                </button>
+                            )}
+                        </div>
+                        {session && (
+                            <>
+                                <fieldset className="recording-mode">
+                                    <legend>录制模式 / Recording mode</legend>
+                                    {(Object.keys(modeLabels) as RecordingMode[]).map((value) => (
+                                        <button
+                                            key={value}
+                                            type="button"
+                                            data-testid={`recording-mode-${value}`}
+                                            aria-pressed={mode === value}
+                                            disabled={busy}
+                                            onClick={() =>
+                                                void action(async () => {
+                                                    const current = await bridge.recordingMode(session, value);
+                                                    clearSelection();
+                                                    setMode(value);
+                                                    const initialPath = current.path;
+                                                    if (value === "record" && initialPath) {
+                                                        change((item) =>
+                                                            item.steps.length
+                                                                ? item
+                                                                : applyRecordingEvent(item, {
+                                                                      sessionId: session,
+                                                                      id: crypto.randomUUID(),
+                                                                      type: "navigation",
+                                                                      cause: "initial",
+                                                                      navigation: 0,
+                                                                      path: initialPath,
+                                                                  }),
+                                                        );
+                                                    }
+                                                })
+                                            }
+                                        >
+                                            {modeLabels[value]}
+                                        </button>
+                                    ))}
+                                </fieldset>
+                                {path && <p data-testid="recording-current-path">{path}</p>}
+                                <section
+                                    className="recording-viewport"
+                                    data-testid="recording-viewport"
+                                    aria-label="被测页面 / Target page"
+                                    ref={nativeView}
+                                />
+                            </>
+                        )}
+                        {browserNotice && <p role="status">{browserNotice}</p>}
+                    </section>
+                </section>
+            </RecordingVersionScope>
+        </RecordingChoiceContext.Provider>
     );
 }

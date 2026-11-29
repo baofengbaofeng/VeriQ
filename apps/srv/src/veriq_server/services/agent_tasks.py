@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth.authorization import Permission, WorkspaceScope
 from ..db import AgentSession, AgentTask, AiGeneration, AiProvider, Database, Run, User
+from ..pagination import Page
 from ..service import Problem, audit
 from ..settings import Settings
 from .agent_task_analysis import analyze_task, require_report_metadata
@@ -40,20 +41,31 @@ def task_dto(task: AgentTask, run: Run) -> dict[str, Any]:
 
 
 async def list_tasks(
-    s: AsyncSession, owned: AgentSession, user: User, settings: Settings
-) -> list[dict[str, Any]]:
+    s: AsyncSession,
+    owned: AgentSession,
+    user: User,
+    settings: Settings,
+    page: Page,
+    statuses: list[str],
+    run_id: str | None = None,
+) -> dict[str, Any]:
     """按会话和工作区读取关联，优先返回活动任务，防止古老终态回执把仍可继续的后台工作挤出集合。"""
     query = (
         select(AgentTask, Run)
         .join(Run, Run.id == AgentTask.run_id)
         .where(AgentTask.session_id == owned.id, Run.workspace_id == owned.workspace_id)
         .order_by(AgentTask.state.in_(_ACTIVE).desc(), AgentTask.created_at.desc(), AgentTask.id)
-        .limit(100)
     )
-    return [
-        await _visible_task(s, owned, user, settings, task, run)
-        for task, run in await s.execute(query)
-    ]
+    if run_id is not None:
+        query = query.where(AgentTask.run_id == run_id.lower())
+    if statuses:
+        query = query.where(AgentTask.state.in_(statuses))
+    rows, total = await page.rows(
+        s, query, AgentTask.id, AgentTask.run_id, AgentTask.state, AgentTask.mode
+    )
+    return page.result(
+        [await _visible_task(s, owned, user, settings, task, run) for task, run in rows], total
+    )
 
 
 async def _visible_task(

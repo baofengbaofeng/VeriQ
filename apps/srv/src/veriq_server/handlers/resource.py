@@ -1,14 +1,19 @@
-from collections.abc import Sequence
+from collections.abc import Sequence, AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
+import hmac
 import re
-from sqlalchemy import and_, or_, select
+from sqlalchemy.dialects.mysql import CHAR
+from sqlalchemy import func, literal, or_, and_, select
+from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth.authorization import Permission, WorkspaceScope
+from ..contracts import canonical_bytes
+from ..services.table_query import TableQueryService
 from ..datasets.bindings import authorize_dataset
 from ..datasets.policy import DatasetBinding
 from ..datasets.request import fetch_rows, masked_preview, verify_signature
-from ..db import Resource, ResourceVersion, ResourceDependency, ValidationReceipt, Attempt
-from ..contracts import validate_schema
-from ..pagination import Page
+from ..db import Resource, ResourceVersion, ResourceDependency, ValidationReceipt, Attempt, User
+from ..pagination import Page, enums, identifier_filter, text_filter
 from ..repositories.resource import ResourceRepository
 from ..service import Problem, audit, lock_installation
 from ..services.agent_form_receipts import FORM_ORIGIN_HEADER
@@ -51,13 +56,13 @@ class ResourceAPI(API):
     嵌套资源引用不得跨空间隐式放行。
     """
 
-    def prepare(self) -> None:
+    async def prepare(self) -> None:
         """仅为创建和写草稿预留数据集包络的空间，随后依据已验证的正文种类收紧普通资源限额，其他动作保持原约束。"""
         if (self.action, self.request.method) in DATASET_WRITE_ACTIONS:
             self.body_limit = DATASET_WRITE_BODY_LIMIT
         elif self.action in {"resources", "draft", "http-preview"}:
             self.body_limit = _RESOURCE_BODY_LIMIT
-        super().prepare()
+        await super().prepare()
         allowed = {
             "dataset-copies": {"GET", "POST"},
             "http-preview": {"POST"},
@@ -73,6 +78,7 @@ class ResourceAPI(API):
             "job": {"GET"},
             "validation-receipt": {"GET"},
             "compiled-source": {"GET"},
+            "compiled-files": {"GET"},
         }
         if self.request.method not in allowed[self.action]:
             raise Problem(405, "METHOD_NOT_ALLOWED", "Method not allowed")
@@ -114,23 +120,14 @@ class ResourceAPI(API):
         嵌套资源引用不得跨空间隐式放行。
         """
         scope = WorkspaceScope(workspace_id)
-        async with self.db.sessions() as s:
+        async with self.db.page_sessions() as s:
             user, _ = await self.identity(s)
             if self.action == "dataset-copies":
-                source = self.get_query_argument("sourceWorkspaceId")
-                if validate_schema("Id", source):
-                    raise Problem(400, "INVALID_FILTER", "Invalid source workspace ID")
+                source = identifier_filter(self, "sourceWorkspaceId")
+                if source is None:
+                    raise Problem(400, "INVALID_FILTER", "sourceWorkspaceId is required")
                 repo = await self.service(s, user).dataset_copy_source(scope, source)
-                page = Page.read(
-                    self,
-                    {
-                        "list": self.action,
-                        "actor": user.id,
-                        "workspaceId": workspace_id,
-                        "source": source,
-                    },
-                    self.config.signing_key.get_secret_value(),
-                )
+                page = Page.read(self)
                 self.respond(await repo.dataset_versions(page))
                 return
             await WorkspaceRepository(s, scope).authorize(user)
@@ -184,17 +181,42 @@ class ResourceAPI(API):
                     )
                 self.respond(receipt_dto(receipt))
                 return
-            if self.action == "compiled-source":
+            if self.action in {"compiled-source", "compiled-files"}:
                 from ..services.resource_source import compiled_source
 
                 assert resource_id and version_id
                 metadata, content = await compiled_source(
-                    repo, resource_id, version_id, self.get_query_argument("path", None)
+                    repo,
+                    resource_id,
+                    version_id,
+                    self.get_query_argument("path", None)
+                    if self.action == "compiled-source"
+                    else None,
                 )
                 self.set_header("Cache-Control", "private, no-store")
                 self.set_header("X-Content-Type-Options", "nosniff")
                 self.set_header("Content-Security-Policy", "default-src 'none'; sandbox")
-                if content is None:
+                if self.action == "compiled-files":
+                    # 清单是已校验的不可变制品；仅在该制品内筛选许可路径，原文件内容仍须另行按路径选择。
+                    page = Page.read(self)
+                    exact = text_filter(self, "exactPath", maximum=512)
+                    matches = sorted(
+                        (
+                            file
+                            for file in metadata["files"]
+                            if (exact is None or file["path"] == exact)
+                            and page.q.lower() in file["path"].lower()
+                        ),
+                        key=lambda file: file["path"],
+                    )
+                    offset = (page.page - 1) * page.size
+                    self.respond(
+                        {
+                            **page.result(matches[offset : offset + page.size], len(matches)),
+                            "descriptorSha256": metadata["descriptorSha256"],
+                        }
+                    )
+                elif content is None:
                     self.respond(metadata)
                 else:
                     self.set_header("Content-Type", "text/plain; charset=utf-8")
@@ -220,71 +242,30 @@ class ResourceAPI(API):
                     raise Problem(404, "VERSION_NOT_FOUND", "Version not found")
                 self.respond(version_dto(version))
                 return
-            filters: dict[str, Any] = {}
-            if self.action == "resources":
-                kind, status = (
-                    self.get_query_argument("kind", None),
-                    self.get_query_argument("status", None),
-                )
-                if (
-                    kind is not None
-                    and kind
-                    not in {
-                        "CASE",
-                        "ELEMENT_CATALOG",
-                        "ASSERTION_TEMPLATE",
-                        "DATASET",
-                        "FLOW",
-                        "FIXTURE",
-                        "SUITE",
-                        "ENVIRONMENT",
-                    }
-                    or status is not None
-                    and status not in {"DRAFT", "PUBLISHED", "ARCHIVED"}
-                ):
-                    raise Problem(400, "INVALID_FILTER", "Invalid resource filter")
-                filters = {"kind": kind, "status": status}
-            page = Page.read(
-                self,
-                {
-                    "list": self.action,
-                    "actor": user.id,
-                    "workspaceId": workspace_id,
-                    "resourceId": resource_id,
-                    **filters,
-                },
-                self.config.signing_key.get_secret_value(),
-            )
+            kinds = {
+                "CASE",
+                "ELEMENT_CATALOG",
+                "ASSERTION_TEMPLATE",
+                "DATASET",
+                "FLOW",
+                "FIXTURE",
+                "SUITE",
+                "ENVIRONMENT",
+            }
+            statuses = {"DRAFT", "PUBLISHED", "ARCHIVED"}
+            page = Page.read(self)
             if self.action == "versions":
                 query_v = select(ResourceVersion).where(
                     ResourceVersion.workspace_id == workspace_id,
                     ResourceVersion.resource_id == resource_id,
                 )
-                if page.last:
-                    query_v = query_v.where(ResourceVersion.version_no > int(page.last[0]))
-                rows_v = (
-                    (
-                        await s.execute(
-                            query_v.order_by(ResourceVersion.version_no).limit(page.limit + 1)
-                        )
-                    )
-                    .scalars()
-                    .all()
+                versions, total = await page.rows(
+                    s,
+                    query_v.order_by(ResourceVersion.version_no),
+                    ResourceVersion.id,
+                    ResourceVersion.version_no,
                 )
-                shown_v = rows_v[: page.limit]
-                self.respond(
-                    {
-                        "items": [version_dto(v) for v in shown_v],
-                        "nextCursor": (
-                            page.next(
-                                (str(shown_v[-1].version_no), shown_v[-1].id),
-                                len(rows_v) > page.limit,
-                            )
-                            if shown_v
-                            else None
-                        ),
-                    }
-                )
+                self.respond(page.result([version_dto(v) for (v,) in versions], total))
                 return
             query = select(Resource).where(Resource.workspace_id == workspace_id)
             if self.action == "dependents":
@@ -307,38 +288,49 @@ class ResourceAPI(API):
                     )
                 )
                 query = query.where(Resource.id.in_(dependents))
-            for key, value in filters.items():
-                if value is not None:
-                    query = query.where(getattr(Resource, key) == value)
-            if page.last:
+            selected_kinds: list[str] = []
+            if self.action == "resources":
+                if (key := text_filter(self, "key", key=True)) is not None:
+                    query = query.where(Resource.key == key)
+                selected_kinds = enums(self, "kind", kinds)
+                selected_status = enums(self, "status", statuses)
+                excluded_kinds = enums(self, "excludeKind", kinds, multiple=True)
+                excluded_status = enums(self, "excludeStatus", statuses)
+                if selected_kinds:
+                    query = query.where(Resource.kind.in_(selected_kinds))
+                if excluded_kinds:
+                    query = query.where(Resource.kind.not_in(excluded_kinds))
+                if selected_status:
+                    query = query.where(Resource.status.in_(selected_status))
+                if excluded_status:
+                    query = query.where(Resource.status.not_in(excluded_status))
+            if page.q:
+                # 同一 Unicode 排序规则处理查询与名称；ASCII 资源键先转换字符集，通配符按字面量匹配。
+                text = page.q.replace("/", "//").replace("%", "/%").replace("_", "/_")
+                collation = "utf8mb4_0900_as_cs"
+                pattern = func.lower(literal(f"%{text}%").collate(collation))
                 query = query.where(
                     or_(
-                        Resource.key > page.last[0],
-                        and_(Resource.key == page.last[0], Resource.id > page.last[1]),
+                        func.lower(
+                            Resource.key.cast(CHAR(charset="utf8mb4")).collate(collation)
+                        ).like(pattern, escape="/"),
+                        func.lower(Resource.name.collate(collation)).like(pattern, escape="/"),
                     )
                 )
-            rows = (
-                (await s.execute(query.order_by(Resource.key, Resource.id).limit(page.limit + 1)))
-                .scalars()
-                .all()
-            )
-            shown = rows[: page.limit]
+            rows, total = await page.rows(s, query.order_by(Resource.key, Resource.id))
             self.respond(
-                {
-                    "items": await _resource_list_items(
+                page.result(
+                    await _resource_list_items(
                         repo,
-                        shown,
+                        [row for (row,) in rows],
                         dataset_summary=self.action == "resources"
-                        and filters.get("kind") == "DATASET",
+                        and selected_kinds == ["DATASET"],
                     ),
-                    "nextCursor": (
-                        page.next((shown[-1].key, shown[-1].id), len(rows) > page.limit)
-                        if shown
-                        else None
-                    ),
-                }
+                    total,
+                )
             )
 
+    @asynccontextmanager
     async def _preview_binding(
         self,
         scope: WorkspaceScope,
@@ -347,7 +339,8 @@ class ResourceAPI(API):
         *,
         resolve: bool = False,
         delivered: bool = False,
-    ) -> DatasetBinding:
+    ) -> AsyncIterator[tuple[AsyncSession, User, DatasetBinding]]:
+        """在一次事务内验证资源编辑权和部署凭证绑定并读写样本，出站调用只在已经退出该事务后执行。"""
         async with self.db.sessions.begin() as session:
             user, _ = await self.identity(session)
             resource = await self.service(session, user).editable(scope, resource_id)
@@ -370,7 +363,7 @@ class ResourceAPI(API):
                     resource_id,
                     workspace_id=scope.workspace_id,
                 )
-            return result
+            yield session, user, result
 
     async def post(self, workspace_id: str, resource_id: str | None = None) -> None:
         """POST 创建资源、异步启动校验（202）或在校验回执通过后发布不可变版本；validate 返回 202 表示作业已入队，
@@ -394,7 +387,33 @@ class ResourceAPI(API):
         if self.action == "http-preview":
             assert resource_id
             doc = data["document"]
-            config, secret = await self._preview_binding(scope, resource_id, doc, resolve=True)
+            sample = data.get("samplePage")
+            binding = hmac.digest(
+                self.config.signing_key.get_secret_value().encode(),
+                canonical_bytes([resource_id, doc, data["arguments"]]),
+                "sha256",
+            ).hex()
+            if sample is not None and "id" in sample:
+                async with self._preview_binding(scope, resource_id, doc) as (
+                    session,
+                    user,
+                    _binding,
+                ):
+                    page = Page(
+                        sample.get("page", 1), sample.get("size", 25), sample.get("q", "").strip()
+                    )
+                    output = await TableQueryService(session, user, scope).query(
+                        sample["id"], sample["revision"], page, sample_binding=binding
+                    )
+                self.set_header("Cache-Control", "no-store")
+                self.respond(output)
+                return
+            async with self._preview_binding(scope, resource_id, doc, resolve=True) as (
+                _session,
+                _actor,
+                authorized,
+            ):
+                config, secret = authorized
             if "verifySignature" in data:
                 output = verify_signature(
                     config, data["arguments"], secret, data["verifySignature"]
@@ -402,12 +421,25 @@ class ResourceAPI(API):
             else:
 
                 async def recheck() -> None:
-                    await self._preview_binding(scope, resource_id, doc)
+                    async with self._preview_binding(scope, resource_id, doc):
+                        pass
 
                 output = masked_preview(
                     await fetch_rows(config, data["arguments"], secret, recheck=recheck)
                 )
-            await self._preview_binding(scope, resource_id, doc, delivered=True)
+            async with self._preview_binding(scope, resource_id, doc, delivered=True) as (
+                session,
+                user,
+                _binding,
+            ):
+                if sample is not None:
+                    assert isinstance(output["sample"], list)
+                    context = await TableQueryService(session, user, scope).register_sample(
+                        binding, output["sample"]
+                    )
+                    output = {"rowCount": output["rowCount"], "context": context}
+            if sample is not None:
+                self.application.settings["table_query_sweeper"].start()
             self.set_header("Cache-Control", "no-store")
             self.respond(output)
             return

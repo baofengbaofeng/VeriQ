@@ -1,3 +1,4 @@
+import { ariaRoles, isStaticLocatorSelector, type LocatorV1 } from "@veriq/contracts";
 import { randomUUID } from "node:crypto";
 import { maxRecordingOptions, maxRecordingOptionLength } from "../shared/recording.ts";
 import type {
@@ -47,21 +48,7 @@ function object(input: unknown): Record<string, unknown> | undefined {
         : undefined;
 }
 
-const commonRoles = new Set([
-    "button",
-    "checkbox",
-    "combobox",
-    "link",
-    "listbox",
-    "menuitem",
-    "radio",
-    "searchbox",
-    "switch",
-    "table",
-    "list",
-    "tab",
-    "textbox",
-]);
+const commonRoles: ReadonlySet<string> = new Set(ariaRoles);
 
 function candidate(input: unknown): RecordingCandidate | undefined {
     const item = object(input);
@@ -70,14 +57,17 @@ function candidate(input: unknown): RecordingCandidate | undefined {
         !item ||
         !locator ||
         Object.keys(item).length !== 2 ||
-        Object.keys(locator).length !== 2 ||
         typeof item.matches !== "number" ||
         !Number.isInteger(item.matches) ||
         item.matches < 0 ||
         item.matches > 10001
     )
-        return undefined;
+        return;
     const { matches } = item;
+    const keys = Object.keys(locator);
+    const text = locator.by === "text" || locator.by === "label" || locator.by === "placeholder";
+    if (keys.length !== (text && Object.hasOwn(locator, "exact") ? 3 : 2)) return;
+    if (text && Object.hasOwn(locator, "exact") && typeof locator.exact !== "boolean") return;
     if (
         locator.by === "veriqId" &&
         typeof locator.value === "string" &&
@@ -86,8 +76,20 @@ function candidate(input: unknown): RecordingCandidate | undefined {
     )
         return { locator: { by: "veriqId", value: locator.value }, matches };
     if (locator.by === "role" && typeof locator.role === "string" && commonRoles.has(locator.role))
-        return { locator: { by: "role", role: locator.role }, matches };
-    return undefined;
+        return { locator: { by: "role", role: locator.role as Extract<LocatorV1, { by: "role" }>["role"] }, matches };
+    if (typeof locator.value !== "string" || !locator.value.trim() || locator.value.length > 4096) return;
+    if (text && locator.value.includes("{{")) return;
+    if (text)
+        return {
+            locator: {
+                by: locator.by as "text" | "label" | "placeholder",
+                value: locator.value,
+                ...(typeof locator.exact === "boolean" ? { exact: locator.exact } : {}),
+            },
+            matches,
+        };
+    if ((locator.by === "css" || locator.by === "xpath") && isStaticLocatorSelector(locator.value))
+        return { locator: { by: locator.by, value: locator.value }, matches };
 }
 
 function validatedOptions(input: unknown): RecordingOption[] | undefined {
@@ -289,7 +291,7 @@ export class RecordingSession {
             this.capture = undefined;
             return { ...result, action, table };
         }
-        if (!Array.isArray(event.candidates) || event.candidates.length > 2) return;
+        if (!Array.isArray(event.candidates) || event.candidates.length > 7) return;
         const candidates: RecordingCandidate[] = [];
         for (const raw of event.candidates) {
             const value = candidate(raw);

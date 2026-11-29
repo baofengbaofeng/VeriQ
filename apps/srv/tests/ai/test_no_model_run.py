@@ -161,7 +161,7 @@ async def test_disabled_and_exhausted_provider_do_not_affect_actual_run(site, tm
             profile = tmp_path / "profile"
             profile.mkdir(mode=0o700)
             (profile / "device.json").write_text(
-                json.dumps({"server": "http://127.0.0.1:18889", **d})
+                json.dumps({"server": str(c.base_url).rstrip("/"), **d})
             )
             os.chmod(profile / "device.json", 0o600)
             await server_compile_once(db, release)

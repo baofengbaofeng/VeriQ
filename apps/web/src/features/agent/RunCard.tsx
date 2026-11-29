@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../api";
 import { tx } from "../../locale";
-import type { ReportAdapter, RunReport } from "../reports/adapters";
+import type { ReportAdapter, ReportHeader } from "../reports/adapters";
 import { agentErrorCode, agentWorkspaceReadDenied, observeAgentRead, type AgentSchemas } from "./adapters";
 import { AgentError } from "./feedback";
 
@@ -24,7 +24,7 @@ export interface RunReference {
  */
 export type ReportNavigation = (runId: string) => React.ReactNode;
 
-const matching = (workspaceId: string, runId: string, report: RunReport) => {
+const matching = (workspaceId: string, runId: string, report: ReportHeader) => {
     if (report.run.id !== runId || report.run.workspaceId !== workspaceId) throw new Error("REPORT_CONTEXT_MISMATCH");
     return report;
 };
@@ -60,7 +60,7 @@ export function RunCard({
     workspaceId: string;
     owner: string;
     run: RunReference;
-    reports: Pick<ReportAdapter, "report" | "subscribe">;
+    reports: Pick<ReportAdapter, "header" | "subscribeHeader">;
     signal: AbortSignal;
     onWorkspaceReadDenied: (error: unknown) => void;
     focused: boolean;
@@ -81,10 +81,10 @@ export function RunCard({
         queryFn: async ({ signal: request }) => {
             const version = generation.current;
             const active = AbortSignal.any([signal, request]);
-            const value = await observeAgentRead(reports.report(id, active), active, onWorkspaceReadDenied);
+            const value = await observeAgentRead(reports.header(id, active), active, onWorkspaceReadDenied);
             const snapshot = matching(workspaceId, id, value);
             // 拥有本次读请求时记录的代际用于阻止慢 GET 覆盖已到达的较新 SSE 帧，显式刷新则停止旧流后重新读取。
-            if (version !== generation.current) return cache.getQueryData<RunReport>(key) ?? snapshot;
+            if (version !== generation.current) return cache.getQueryData<ReportHeader>(key) ?? snapshot;
             return snapshot;
         },
         refetchInterval: (snapshot) =>
@@ -101,7 +101,7 @@ export function RunCard({
         setStreamError(undefined);
         // 订阅只在首份授权快照到达后启动，避免较慢的初始读取覆盖已接收的更新；终态主体由同一报告源提供。
         void reports
-            .subscribe(
+            .subscribeHeader(
                 id,
                 (next) => {
                     if (active.aborted) return;
@@ -125,7 +125,7 @@ export function RunCard({
                 // 桌面开流可能仅从状态推导错误代号，缺少授权码的帧也只说明流受限；以当前报告读取复核工作区。
                 if (workspaceDenied || agentErrorCode(error) === "REPORT_ACCESS_CHANGED") {
                     try {
-                        await observeAgentRead(reports.report(id, active), active, onWorkspaceReadDenied);
+                        await observeAgentRead(reports.header(id, active), active, onWorkspaceReadDenied);
                     } catch (failure) {
                         // 报告读取若明确拒绝，只更新卡片的受限原因；临时传输中断仍保留已经观察到的首次订阅限制。
                         if (!active.aborted && accessDenied(failure)) {
@@ -151,7 +151,7 @@ export function RunCard({
     const problem = report.error ?? streamError;
     const inaccessible = accessDenied(report.error) || accessDenied(streamError);
     const value = inaccessible ? undefined : report.data;
-    const finished = value?.cases.filter((item) => item.state === "FINISHED").length;
+    const finished = value?.finishedCaseCount;
     return (
         <section className="vq-agent-card vq-agent-run" aria-label={tx("Run status")}>
             <h4>{tx("Run status")}</h4>

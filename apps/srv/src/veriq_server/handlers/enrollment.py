@@ -1,10 +1,11 @@
+from datetime import timedelta
 from typing import Any
-from sqlalchemy import false, or_, select
+from sqlalchemy import case, false, or_, select
 
 from ..db import Runtime, RuntimeBinding, RuntimeGrant
 from ..auth.authorization import Permission, WorkspaceScope
-from ..pagination import Page
-from ..service import Problem, audit, lock_installation
+from ..pagination import Page, enums
+from ..service import Problem, audit, lock_installation, now
 from ..services.agent_form_receipts import FORM_ORIGIN_HEADER, record_form_receipt
 from ..services.runtime import RuntimeService
 from ..services.workspace import WorkspaceRepository
@@ -26,7 +27,7 @@ class DeviceAPI(API):
         """
         pass
 
-    def prepare(self) -> None:
+    async def prepare(self) -> None:
         """设置请求号与正文上限；仅当显式携带 Origin 时才强制与 public_url 一致；无 Origin 的原生请求放行，有 Origin
         则必须同源。
         prepare 实现于 apps/srv/src/veriq_server/handlers/enrollment.py：请按该符号的输入校验、错误码与调用方契约阅读，
@@ -175,13 +176,13 @@ class RuntimeAPI(API):
     嵌套资源引用不得跨空间隐式放行。
     """
 
-    def prepare(self) -> None:
+    async def prepare(self) -> None:
         """按 action 固定允许的单一 HTTP 动词，防止用错误方法触发信任态变更；每个 action 只允许一种方法，
         读写路径清晰分离。
         prepare 实现于 apps/srv/src/veriq_server/handlers/enrollment.py：请按该符号的输入校验、错误码与调用方契约阅读，
         勿假设通用成功默认值。
         """
-        super().prepare()
+        await super().prepare()
         allowed = {
             "runtimes": "GET",
             "runtime": "GET",
@@ -201,7 +202,7 @@ class RuntimeAPI(API):
         """
         if self.action not in {"runtimes", "runtime"}:
             raise Problem(405, "METHOD_NOT_ALLOWED", "Method not allowed")
-        async with self.db.sessions() as session:
+        async with self.db.page_sessions() as session:
             user, _ = await self.identity(session)
             service = RuntimeService(session)
             await WorkspaceRepository(session, WorkspaceScope(workspace_id)).authorize(user)
@@ -209,11 +210,7 @@ class RuntimeAPI(API):
                 runtime, binding = await service.require_access(user, workspace_id, runtime_id)
                 self.respond(await service.dto(runtime, binding, user))
                 return
-            page = Page.read(
-                self,
-                {"list": "runtimes", "workspaceId": workspace_id, "actor": user.id},
-                self.config.signing_key.get_secret_value(),
-            )
+            page = Page.read(self)
             grant = select(RuntimeGrant.runtime_id).where(
                 RuntimeGrant.workspace_id == workspace_id, RuntimeGrant.user_id == user.id
             )
@@ -239,19 +236,27 @@ class RuntimeAPI(API):
                     ),
                 )
             )
-            if page.last:
-                query = query.where(Runtime.id > page.last[1])
-            rows = (await session.execute(query.order_by(Runtime.id).limit(page.limit + 1))).all()
-            shown = rows[: page.limit]
+            observed = now()
+            excluded = enums(self, "excludeStatus", {"PENDING", "ONLINE", "OFFLINE", "REVOKED"})
+            if excluded:
+                status = case(
+                    (Runtime.trust_status == "REVOKED", "REVOKED"),
+                    (Runtime.last_seen_at > observed - timedelta(seconds=60), "ONLINE"),
+                    else_="OFFLINE",
+                )
+                query = query.where(status.not_in(excluded))
+            rows, total = await page.rows(
+                session,
+                query.order_by(Runtime.id),
+                Runtime.id,
+                Runtime.name,
+                Runtime.location,
+                Runtime.trust_status,
+            )
             self.respond(
-                {
-                    "items": [await service.dto(r, b, user) for r, b in shown],
-                    "nextCursor": (
-                        page.next((shown[-1][0].id, shown[-1][0].id), len(rows) > page.limit)
-                        if shown
-                        else None
-                    ),
-                }
+                page.result(
+                    [await service.dto(r, b, user, observed=observed) for r, b in rows], total
+                )
             )
 
     async def put(self, workspace_id: str, runtime_id: str) -> None:

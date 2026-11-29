@@ -755,6 +755,11 @@ class ConversationalAgent(AgentSessionService):
         """结算已发出的上游调用与公开模型回复分开判断，即使成员权限、供应商修订或会话状态改变也能记录已发生的费用。"""
         denied = None
         owned = None
+        if self.refresh_identity:
+            try:
+                await self.refresh_identity()
+            except Problem as problem:
+                denied = problem
         async with self.db.sessions.begin() as s:
             await lock_installation(s)
             turn = await s.get(AgentTurn, reserved.id)
@@ -765,6 +770,8 @@ class ConversationalAgent(AgentSessionService):
             self.ai.settle_usage(usage, reply, data, config)
             usage.data = data
             try:
+                if denied:
+                    raise denied
                 user, _ = await self.identity(s)
                 await WorkspaceRepository(s, scope).authorize(user, Permission.EDIT, write=True)
                 owned = await self.require_owned_session(

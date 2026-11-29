@@ -1,15 +1,18 @@
-import { DataTable, useTableView } from "@veriq/web/desktop";
+import { expiredChoiceSource, SourceControls, useSourcePage, useChoiceSource } from "./source-choices";
+import { VersionPicker, usePinnedVersion } from "./VersionPicker";
+import { DataTable, useCollectionPage, type ResourceAdapter } from "@veriq/web/desktop";
 import { Button } from "@veriq/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { RecordingEvent } from "../../shared/recording";
-import { selectableColumns, tableColumnKeys } from "./annotation-data";
+import { tableColumnKeys } from "./annotation-data";
 import type { PublishedVersion } from "./workspace-data";
 
 export type AnnotationActionEvent = Extract<RecordingEvent, { type: "annotation-action" }>;
 
 interface Props {
     event: AnnotationActionEvent;
-    versions: PublishedVersion[];
+    workspaceId: string;
+    adapter: ResourceAdapter;
     matrixId: string;
     busy: boolean;
     saveOptions(name: string, clientDraftId: string, trigger: HTMLButtonElement): void;
@@ -25,26 +28,24 @@ const required = (
 
 function CapturePreview({ event }: { event: AnnotationActionEvent }) {
     const headers = useMemo(() => {
-        if (!event.table)
+        if (!event.preview?.columns)
             return [
                 { key: "label", name: "标签 / Label" },
                 { key: "value", name: "值 / Value" },
             ];
-        const { columns } = event.table;
+        const { columns } = event.preview;
         return tableColumnKeys(columns).map((key, index) => ({ key, name: columns[index] ?? key }));
-    }, [event.table]);
-    const rows = useMemo(() => {
-        const values = event.table?.rows ?? event.options?.map(({ label, value }) => [label, value]) ?? [];
-        return values.map((cells, index) => ({ key: `row_${index + 1}`, cells }));
-    }, [event]);
-    const view = useTableView(rows, {
-        scope: event.id,
-        pageSize: 5,
-        matches: (row, term) => row.cells.some((cell) => cell.toLowerCase().includes(term)),
+    }, [event.preview]);
+    const page = useCollectionPage({
+        queryKey: ["recording-preview", event.sessionId, event.id],
+        gcTime: 0,
+        queryFn: ({ pageParam }) => window.veriq.recordingPreview(event.sessionId, event.id, pageParam),
     });
+    const view = { ...page.view, rows: page.data?.items ?? [] };
     return (
         <details data-testid="recording-options-preview" open>
-            <summary>数据预览 / Preview · {rows.length}</summary>
+            <summary>数据预览 / Preview · {event.preview?.count ?? 0}</summary>
+            {page.error && <p role="alert">{page.error.message}</p>}
             <DataTable label="采集预览 / Capture preview" searchLabel="搜索数据 / Search rows" view={view}>
                 <div className="recording-capture-scroll">
                     <table>
@@ -53,7 +54,7 @@ function CapturePreview({ event }: { event: AnnotationActionEvent }) {
                                 {headers.map(({ key, name }) => (
                                     <th key={key} scope="col">
                                         {name}
-                                        {event.table && ` · ${key}`}
+                                        {event.preview?.columns && ` · ${key}`}
                                     </th>
                                 ))}
                             </tr>
@@ -79,33 +80,63 @@ function CapturePreview({ event }: { event: AnnotationActionEvent }) {
     );
 }
 
-export function AnnotationDataPanel({ event, versions, matrixId, busy, saveOptions, bindColumn, cancel }: Props) {
-    const available = useMemo(() => {
-        if (event.action !== "bindColumn") return [];
-        return versions.flatMap((version) => {
-            if (version.content.kind !== "DATASET") return [];
-            const columns = selectableColumns(version.content.document);
-            return columns.length ? [{ version, columns }] : [];
-        });
-    }, [event.action, versions]);
-    const [versionId, setVersionId] = useState(
-        available.some(({ version }) => version.id === matrixId) ? matrixId : "",
+export function AnnotationDataPanel({
+    event,
+    workspaceId,
+    adapter,
+    matrixId,
+    busy,
+    saveOptions,
+    bindColumn,
+    cancel,
+}: Props) {
+    const [versionId, setVersionId] = useState(matrixId);
+    const detail = usePinnedVersion(adapter, workspaceId, event.action === "bindColumn" ? versionId : "");
+    const version = detail.data;
+    const source = useMemo(
+        () =>
+            version?.content.kind === "DATASET" && version.id === versionId
+                ? { type: "columns" as const, versionId, document: version.content.document }
+                : undefined,
+        [version, versionId],
     );
-    const selected = available.find(({ version }) => version.id === versionId);
+    const context = useChoiceSource(workspaceId, source);
+    const choices = useSourcePage(undefined, context.reader);
+    const [selectionError, setSelectionError] = useState("");
+    const [expiredReader, setExpiredReader] = useState<string>();
+    const [checkingColumn, setCheckingColumn] = useState(false);
     const [column, setColumn] = useState("");
     const [name, setName] = useState("");
     const [createId] = useState(() => crypto.randomUUID());
     const [submitted, setSubmitted] = useState(false);
     const nameInput = useRef<HTMLInputElement>(null);
-    const versionInput = useRef<HTMLSelectElement>(null);
+
     useEffect(() => {
-        (nameInput.current ?? versionInput.current)?.focus();
+        nameInput.current?.focus();
     }, []);
-    const count = event.table?.rows.length ?? event.options?.length ?? 0;
+    const count = event.preview?.count ?? 0;
+    async function applyColumn() {
+        const reader = context.reader;
+        if (!reader || !version || !column || checkingColumn || reader.key === expiredReader) return;
+        setCheckingColumn(true);
+        setSelectionError("");
+        try {
+            await reader.select(version.id, column);
+            setExpiredReader(undefined);
+            bindColumn(version, column);
+        } catch (error) {
+            if (expiredChoiceSource(error) && reader.renew) {
+                setExpiredReader(reader.key);
+                reader.renew();
+            } else setSelectionError(String(error));
+        } finally {
+            setCheckingColumn(false);
+        }
+    }
 
     return (
         <section className="panel">
-            <fieldset disabled={busy}>
+            <fieldset disabled={busy || checkingColumn}>
                 {event.action !== "bindColumn" ? (
                     <>
                         <legend>保存为数据集 / Save as dataset</legend>
@@ -141,56 +172,65 @@ export function AnnotationDataPanel({ event, versions, matrixId, busy, saveOptio
                 ) : (
                     <>
                         <legend>用数据列选择下拉选项 / Select an option from a data column</legend>
-                        <label>
-                            {required}已发布的静态数据集 / Published static dataset
-                            <select
-                                ref={versionInput}
-                                data-testid="recording-bind-version"
-                                required
-                                value={versionId}
-                                onChange={(e) => {
-                                    setVersionId(e.target.value);
-                                    setColumn("");
-                                }}
-                            >
-                                <option value="">选择版本 / Choose version</option>
-                                {available.map(({ version }) => (
-                                    <option key={version.id} value={version.id}>
-                                        {version.name} · v{version.versionNo}
-                                    </option>
-                                ))}
-                            </select>
-                        </label>
-                        {available.length === 0 && (
-                            <p role="status">
-                                请先发布包含文本列的静态数据集，再刷新已发布版本。 / Publish a static dataset with a
-                                text column and refresh published versions.
-                            </p>
+                        <VersionPicker
+                            adapter={adapter}
+                            workspaceId={workspaceId}
+                            kind="DATASET"
+                            value={versionId}
+                            label="已发布的数据集 / Published dataset"
+                            testid="recording-bind-version"
+                            onChange={(id) => {
+                                setExpiredReader(undefined);
+                                setSelectionError("");
+                                setVersionId(id);
+                                setColumn("");
+                            }}
+                        />
+                        {source && choices.data?.total === 0 && (
+                            <p role="status">请选含文本列的静态数据集 / Choose a static dataset with a text column.</p>
                         )}
                         <label>
                             {required}选项值列 / Option value column
                             <select
                                 data-testid="recording-bind-column"
                                 required
-                                disabled={!selected}
+                                disabled={!context.reader}
                                 value={column}
-                                onChange={(e) => setColumn(e.target.value)}
+                                onChange={(e) => {
+                                    setColumn(e.target.value);
+                                    setSelectionError("");
+                                }}
                             >
                                 <option value="">选择列 / Choose column</option>
-                                {selected?.columns.map((key) => (
+                                {column && !(choices.data?.items ?? []).some((row) => row.id === column) && (
+                                    <option value={column}>{column}</option>
+                                )}
+                                {(choices.data?.items ?? []).map(({ id: key }) => (
                                     <option key={key} value={key}>
                                         {key}
                                     </option>
                                 ))}
                             </select>
                         </label>
+                        {source && <SourceControls page={choices} label="选项值列 / Option value column" />}
+                        {context.error && (
+                            <button type="button" onClick={context.retry}>
+                                重试列查询 / Retry columns
+                            </button>
+                        )}
+                        {expiredReader && (
+                            <p role="status">
+                                {context.reader && context.reader.key !== expiredReader
+                                    ? "列已重新载入，请再次添加 / Column choices reloaded. Add the selection again."
+                                    : "列选择已过期，正在重新载入 / Column choices expired. Reloading."}
+                            </p>
+                        )}
+                        {selectionError && <p role="alert">{selectionError}</p>}
                         <div className="header-actions">
                             <Button
                                 data-testid="recording-bind-apply"
-                                disabled={!selected?.columns.includes(column)}
-                                onClick={() => {
-                                    if (selected) bindColumn(selected.version, column);
-                                }}
+                                disabled={!context.reader || !column || context.reader.key === expiredReader}
+                                onClick={() => void applyColumn()}
                             >
                                 添加选择步骤 / Add selection step
                             </Button>

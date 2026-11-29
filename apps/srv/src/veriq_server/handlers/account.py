@@ -1,7 +1,8 @@
-from datetime import datetime
 from typing import Any, cast
 from sqlalchemy.engine import CursorResult
-from sqlalchemy import delete, select, and_, or_
+from sqlalchemy import and_, case, func
+from sqlalchemy.sql.elements import ColumnElement
+from sqlalchemy import delete, select
 from ..db import UserSession, UserToken
 from ..service import (
     Problem,
@@ -13,9 +14,46 @@ from ..service import (
     now,
     stamp,
     verify,
+    revoke_session,
 )
 from .base import API
 from ..pagination import Page
+
+
+def _session_device_label(other_browser: str, other_system: str) -> ColumnElement[str]:
+    """按界面语言拼接浏览器、分隔符和系统名称，搜索投影与界面设备名一致，两项均缺失的历史记录只展示一个占位符。"""
+    # 两种语言均返回连接字符集中的展示文本，避免混用数据库枚举的 ASCII 校对规则与中文占位名称。
+    browser = case(
+        {
+            "CHROME": "Chrome",
+            "CHROMIUM": "Chromium",
+            "EDGE": "Microsoft Edge",
+            "FIREFOX": "Firefox",
+            "SAFARI": "Safari",
+            "OPERA": "Opera",
+            "ELECTRON": "Electron",
+            "OTHER": other_browser,
+        },
+        value=UserSession.browser,
+        else_="—",
+    )
+    system = case(
+        {
+            "WINDOWS": "Windows",
+            "MACOS": "macOS",
+            "LINUX": "Linux",
+            "IOS": "iOS",
+            "ANDROID": "Android",
+            "CHROMEOS": "ChromeOS",
+            "OTHER": other_system,
+        },
+        value=UserSession.operating_system,
+        else_="—",
+    )
+    return case(
+        (and_(UserSession.browser.is_(None), UserSession.operating_system.is_(None)), "—"),
+        else_=func.concat(browser, " / ", system),
+    )
 
 
 def _session_summary(session: UserSession, current_id: str) -> dict[str, Any]:
@@ -43,67 +81,43 @@ class AccountAPI(API):
     """
 
     async def get(self, user_id: str | None = None) -> None:
-        """GET 分发 account 档案或 sessions 游标分页；会话游标时间戳非法时映射 INVALID_CURSOR。
+        """读取当前员工账号档案或本人有效会话，列表在已认证范围内按创建时间和唯一标识稳定排序后计数取页。
         get 实现于 apps/srv/src/veriq_server/handlers/account.py：请按该符号的输入校验、错误码与调用方契约阅读，
         勿假设通用成功默认值。
         """
-        async with self.db.sessions() as s:
+        async with self.db.page_sessions() as s:
             if self.action == "account":
                 user, _ = await self.identity(s)
                 self.respond(admin_dto(user))
             elif self.action == "sessions":
                 user, current = await self.identity(s)
-                page = Page.read(
-                    self,
-                    {"list": "sessions", "actor": user.id},
-                    self.config.signing_key.get_secret_value(),
-                )
+                page = Page.read(self)
                 statement = select(UserSession).where(
                     UserSession.user_id == user.id, UserSession.expires_at > now()
                 )
-                if page.last:
-                    try:
-                        created = datetime.fromisoformat(page.last[0])
-                        if created.tzinfo is not None:
-                            raise ValueError
-                    except ValueError:
-                        raise Problem(
-                            400, "INVALID_CURSOR", "Session cursor timestamp is invalid"
-                        ) from None
-                    statement = statement.where(
-                        or_(
-                            UserSession.created_at > created,
-                            and_(UserSession.created_at == created, UserSession.id > page.last[1]),
-                        )
+                times = [
+                    func.date_format(func.convert_tz(column, "+00:00", "+08:00"), fmt)
+                    for column in (
+                        UserSession.created_at,
+                        UserSession.expires_at,
+                        UserSession.last_active_at,
                     )
-                rows = (
-                    (
-                        await s.execute(
-                            statement.order_by(UserSession.created_at, UserSession.id).limit(
-                                page.limit + 1
-                            )
-                        )
-                    )
-                    .scalars()
-                    .all()
-                )
-                sessions = rows[: page.limit]
-                cursor = (
-                    page.next(
-                        (
-                            sessions[-1].created_at.isoformat(timespec="microseconds"),
-                            sessions[-1].id,
-                        ),
-                        len(rows) > page.limit,
-                    )
-                    if sessions
-                    else None
+                    for fmt in ("%Y/%c/%e %H:%i:%s", "%c/%e/%y, %l:%i:%s %p", "%Y-%m-%d %H:%i:%s")
+                ]
+                rows, total = await page.rows(
+                    s,
+                    statement.order_by(UserSession.created_at, UserSession.id),
+                    _session_device_label("Other browser", "Other operating system"),
+                    _session_device_label("其他浏览器", "其他操作系统"),
+                    case((UserSession.last_active_at.is_(None), "—")),
+                    case(
+                        (UserSession.id == current.id, "当前会话 This session"),
+                        else_="其他会话 Other session",
+                    ),
+                    *times,
                 )
                 self.respond(
-                    {
-                        "items": [_session_summary(item, current.id) for item in sessions],
-                        "nextCursor": cursor,
-                    }
+                    page.result([_session_summary(item, current.id) for (item,) in rows], total)
                 )
             else:
                 raise Problem(404, "NOT_FOUND", "API endpoint not found")
@@ -132,6 +146,7 @@ class AccountAPI(API):
             )
             if cast(CursorResult[Any], deleted).rowcount != 1:
                 raise Problem(404, "SESSION_NOT_FOUND", "Active session not found")
+            await revoke_session(s, session_id)
             audit(s, "session.revoked", user.id, session_id)
         self.respond({})
 

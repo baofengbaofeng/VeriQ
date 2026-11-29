@@ -6,7 +6,7 @@ store 以内容寻址写入 INLINE。外部后端未过期对象在钉死内联�
 
 from hashlib import sha256
 from typing import Any, Protocol, cast
-from sqlalchemy import and_, func, select, tuple_
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth.authorization import WorkspaceScope
 from ..db import (
@@ -172,27 +172,21 @@ class ResourceRepository:
                 Resource.kind == "DATASET",
             )
         )
-        if page.last:
-            query = query.where(
-                tuple_(Resource.key, ResourceVersion.version_no) > (page.last[0], int(page.last[1]))
-            )
-        rows = (
-            await self.session.execute(
-                query.order_by(Resource.key, ResourceVersion.version_no).limit(page.limit + 1)
-            )
-        ).all()
-        items = [
-            {"resourceId": rid, "key": key, "name": name, "versionId": vid, "versionNo": number}
-            for rid, key, name, vid, number in rows[: page.limit]
-        ]
-        return {
-            "items": items,
-            "nextCursor": (
-                page.next((items[-1]["key"], str(items[-1]["versionNo"])), len(rows) > page.limit)
-                if items
-                else None
-            ),
-        }
+        rows, total = await page.rows(
+            self.session,
+            query.order_by(Resource.key, ResourceVersion.version_no),
+            Resource.key,
+            Resource.name,
+            ResourceVersion.id,
+            ResourceVersion.version_no,
+        )
+        return page.result(
+            [
+                {"resourceId": rid, "key": key, "name": name, "versionId": vid, "versionNo": number}
+                for rid, key, name, vid, number in rows
+            ],
+            total,
+        )
 
     async def version(self, version_id: str) -> ResourceVersion:
         """读取不可变版本，必须属当前 Workspace，否则 VERSION_NOT_FOUND，ResourceRepository.version 路径必须遵守

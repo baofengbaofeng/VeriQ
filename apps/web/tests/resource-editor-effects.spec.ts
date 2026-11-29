@@ -94,24 +94,23 @@ test("resources restore workspace focus on selection and retain unsaved values a
      * 实际分页按钮载入两个已知空间，再选择自有空间进行断言。
      */
     await openWorkspaceMenu(page);
-    const cursors = new Set<string>();
-    while ((await workspaceOption(page, alpha).count()) === 0 || (await workspaceOption(page, beta).count()) === 0) {
-        const more = page.getByRole("menuitem", { name: "More Workspaces", exact: true });
+    const seenIds = new Set<string>(firstPage.items.map((row: { id: string }) => row.id));
+    while (!seenIds.has(alpha) || !seenIds.has(beta)) {
+        const more = page
+            .getByRole("navigation", { name: "Select Workspace" })
+            .getByRole("button", { name: "Next", exact: true });
         await expect(more).toBeVisible();
         const nextPage = page.waitForResponse(
             (response) =>
                 response.request().method() === "GET" &&
                 new URL(response.url()).pathname === "/api/v1/workspaces" &&
-                new URL(response.url()).searchParams.has("cursor"),
+                Number(new URL(response.url()).searchParams.get("page")) > 1,
         );
         await more.click();
         const response = await nextPage;
         expect(response.status()).toBe(200);
-        const cursor = new URL(response.url()).searchParams.get("cursor");
-        if (cursor === null) throw new Error("Workspace pagination cursor is missing");
-        expect(cursors.has(cursor)).toBe(false);
-        cursors.add(cursor);
         const items = (await response.json()).data.items;
+        for (const item of items) seenIds.add(item.id);
         expect(items.length).toBeGreaterThan(0);
         lastLoadedId = items.at(-1).id;
         await expect(workspaceOption(page, lastLoadedId)).toHaveCount(1);
@@ -160,7 +159,12 @@ test("resources restore workspace focus on selection and retain unsaved values a
     });
     let held = false;
     const barrier = async (route: import("@playwright/test").Route) => {
-        if (held || route.request().method() !== "GET" || route.request().url() !== path) return route.continue();
+        if (
+            held ||
+            route.request().method() !== "GET" ||
+            new URL(route.request().url()).pathname !== new URL(path).pathname
+        )
+            return route.continue();
         held = true;
         let response: import("@playwright/test").APIResponse | undefined;
         try {

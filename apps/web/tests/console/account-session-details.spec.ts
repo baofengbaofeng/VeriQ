@@ -68,12 +68,22 @@ test("account sessions expose safe summaries and revoke only the confirmed other
                 json: { code: "SERVICE_UNAVAILABLE", message: "Session list unavailable." },
             });
         }
-        const empty = { items: [], nextCursor: null };
+        const q = new URL(request.url()).searchParams.get("q")?.toLowerCase() ?? "";
+        const matches = sessions.filter((row) =>
+            Object.values(row).some((value) => String(value).toLowerCase().includes(q)),
+        );
+        const empty = { items: [], page: 1, size: 25, total: 0, totalPages: 0 };
         const data: Record<string, unknown> = {
             "/api/v1/setup": { initialized: true },
             "/api/v1/auth/session": { user, csrfToken: "synthetic" },
             "/api/v1/account": user,
-            "/api/v1/account/sessions": { items: sessions, nextCursor: null },
+            "/api/v1/account/sessions": {
+                items: matches,
+                page: 1,
+                size: 25,
+                total: matches.length,
+                totalPages: matches.length ? 1 : 0,
+            },
         };
         return route.fulfill({ json: { code: "OK", data: data[pathname] ?? empty } });
     });
@@ -144,9 +154,9 @@ test("account sessions expose safe summaries and revoke only the confirmed other
     await expect(otherRow).toHaveCount(0);
     await expect(search).toHaveValue("Linux");
     await expect(page.getByText("Sessions could not be loaded.", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Retry sessions", exact: true }).click();
     await search.clear();
     await expect(currentRow).toBeVisible();
-    await page.getByRole("button", { name: "Retry sessions", exact: true }).click();
     await expect(page.getByText("Sessions could not be loaded.", { exact: true })).toHaveCount(0);
     await legacyRow.getByRole("button", { name: "Revoke session", exact: true }).click();
     await confirmButton.click();

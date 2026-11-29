@@ -1,5 +1,5 @@
 /**
- * 用户管理页由当前系统管理员身份拥有，列表保存已提交筛选和服务端游标，写入仅在服务端确认后显示操作结果。
+ * 用户管理页由当前系统管理员身份拥有，列表保存已提交筛选和当前页码，写入仅在服务端确认后显示操作结果。
  * 一次性重置链接留在当前页面的组件状态，退出、失去管理员权限或关闭后不再保留。
  */
 
@@ -14,9 +14,9 @@ import { DataTable } from "../table-view";
 import { Notice, Panel, useAction, values } from "../ui";
 import "./account-management.css";
 
-const firstUserPage = { number: 1, cursors: [undefined] as (string | undefined)[] };
+const firstUserPage = { number: 1, total: 0, pageCount: 1 };
 const userPageSizes = [1, 5, 10, 20, 25, 50, 100];
-type ListFailure = { message: string; number: number; cursor?: string };
+type ListFailure = { message: string; number: number };
 
 /**
  * 导出和账户访问徽标使用相同的本地化状态，避免把内部标识或会话操作凭证写入用户目录文件。
@@ -53,7 +53,7 @@ function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Pro
     const [failure, setFailure] = useState<ListFailure>();
     const [link, setLink] = useState<ResetLink>();
     const [createOpen, setCreateOpen] = useState(false);
-    const [filters, setFilters] = useState<UserListQuery>({ limit: 25 });
+    const [filters, setFilters] = useState<UserListQuery>({ size: 25 });
     const [query, setQuery] = useState("");
     const [disabled, setDisabled] = useState("");
     const [systemAdmin, setSystemAdmin] = useState("");
@@ -81,10 +81,10 @@ function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Pro
     }, [key]);
 
     /**
-     * 按服务端签发的游标读取对应页，并仅保留与返回游标一致的下一页。失败留在列表区域，并重试同一页。
+     * 按指定页码读取并展示服务端返回的当前用户列表，失败状态保留在列表区域并重试原查询，旧身份的迟到响应不能覆盖结果。
      */
     const load = useCallback(
-        async (number = 1, cursor?: string): Promise<void> => {
+        async (number = 1): Promise<void> => {
             const active = owner.current;
             const signal = active.controller.signal;
             if (signal.aborted || active.key !== key) return;
@@ -93,22 +93,15 @@ function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Pro
             setListing(true);
             setFailure(undefined);
             try {
-                const page = await api.users({ ...filters, cursor }, signal);
+                const page = await api.users({ ...filters, page: number }, signal);
                 if (!current()) return;
                 setUsers(page.items);
-                setPagination((previous) => {
-                    const next = page.nextCursor ?? undefined;
-                    if (next === previous.cursors[number]) return { ...previous, number };
-                    const cursors = previous.cursors.slice(0, number);
-                    if (next) cursors.push(next);
-                    return { number, cursors };
-                });
+                setPagination({ number, total: page.total, pageCount: Math.max(1, page.totalPages) });
             } catch (error) {
                 if (current())
                     setFailure({
                         message: error instanceof ApiError ? error.message : "Unable to reach VeriQ. Please try again.",
                         number,
-                        cursor,
                     });
             } finally {
                 if (current()) setListing(false);
@@ -193,12 +186,11 @@ function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Pro
                 q: query,
                 disabled: disabled === "" ? undefined : disabled === "true",
                 systemAdmin: systemAdmin === "" ? undefined : systemAdmin === "true",
-                limit: filters.limit,
+                size: filters.size,
             });
     }
 
-    const pageSize = filters.limit ?? 25;
-    const hasMore = pagination.number < pagination.cursors.length;
+    const pageSize = filters.size ?? 25;
 
     return (
         <Panel
@@ -293,14 +285,13 @@ function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Pro
                         setSearch: setQuery,
                         pageSize,
                         setPageSize: (limit) => {
-                            if (!locked && limit !== pageSize) setFilters({ ...filters, limit });
+                            if (!locked && limit !== pageSize) setFilters({ ...filters, size: limit });
                         },
                         page: pagination.number,
-                        pageCount: pagination.cursors.length,
-                        filteredCount:
-                            users && !hasMore ? (pagination.number - 1) * pageSize + users.length : undefined,
+                        pageCount: pagination.pageCount,
+                        filteredCount: users ? pagination.total : undefined,
                         setPage: (page) => {
-                            if (page !== pagination.number) void load(page, pagination.cursors[page - 1]);
+                            if (page !== pagination.number) void load(page);
                         },
                     }}
                     exportColumns={[
@@ -342,7 +333,7 @@ function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Pro
                             <Button
                                 size="compact"
                                 tone="secondary"
-                                onClick={() => void load(failure.number, failure.cursor)}
+                                onClick={() => void load(failure.number)}
                                 disabled={listing}
                             >
                                 {tx("Retry users")}

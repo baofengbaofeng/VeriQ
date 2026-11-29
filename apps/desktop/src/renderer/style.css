@@ -536,3 +536,14 @@ main {
         margin-block-start: 0;
     }
 }
+
+/*
+ * 录制定位表单包含完整角色集合，菜单高度受视口约束并由内部 viewport 滚动，确保所有选项可激活。
+ */
+.recording-locator-menu,
+.recording-locator-menu [data-radix-select-viewport] {
+    max-height: min(360px, var(--radix-select-content-available-height, 360px));
+}
+.recording-locator-menu {
+    overflow: hidden;
+}

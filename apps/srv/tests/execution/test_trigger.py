@@ -597,3 +597,26 @@ async def test_token_management_rejects_explicit_bearer_with_valid_employee_cook
         assert (await c.post(path, json=body)).status_code == 403
     finally:
         c.headers["X-CSRF-Token"] = csrf
+
+
+async def test_resolve_plan_matches_configuration_beyond_first_page(site):
+    """同名计划超过第一页时仍须精确复用配置，第二次解析不同配置应独立创建并保留原有全部计划。"""
+    c, _, ws, _, initial = await plan_fixture(site)
+    path = f"/api/v1/workspaces/{ws}/execution-plans"
+    selection = {
+        k: v for k, v in initial.items() if k not in {"id", "workspaceId", "archived", "revision"}
+    }
+    for number in range(26):
+        response = await c.post(path, json={**selection, "variables": {"number": number}})
+        assert response.status_code == 201
+    chosen = {**selection, "variables": {"number": 25}}
+    existing = await c.post(path + "/resolve", json=chosen)
+    assert (
+        existing.status_code == 200
+        and existing.json()["data"]["id"] == response.json()["data"]["id"]
+    )
+    fresh = {**selection, "variables": {"number": 27}}
+    created = await c.post(path + "/resolve", json=fresh)
+    assert created.status_code == 200 and created.json()["data"]["id"] != initial["id"]
+    repeated = await c.post(path + "/resolve", json=fresh)
+    assert repeated.json()["data"]["id"] == created.json()["data"]["id"]

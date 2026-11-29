@@ -19,6 +19,7 @@ def expected_security(handler, action, method):
         "live",
         "health",
         "build-info",
+        "oauth-config",
         "enrollment-request",
         "enrollment-poll",
     } or (action, method) == ("setup", "GET"):
@@ -42,6 +43,7 @@ def expected_security(handler, action, method):
     options = [session]
     if action in {"plan-trigger", "ci-report", "ci-junit", "run", "run-cancel"}:
         options.append({"ServiceToken": []})
+    options.append({"EmployeeOAuth": ["veriq:employee"]})
     return options
 
 
@@ -82,4 +84,5 @@ async def test_openapi_matches_registered_production_methods_and_authentication(
         assert matched == set(routes)
     finally:
         await app.settings["notification_watcher"].close()
+        await app.settings["table_query_sweeper"].close()
         await db.close()

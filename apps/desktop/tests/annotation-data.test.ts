@@ -1,12 +1,8 @@
+import { selectableColumns } from "../src/main/recording-choices";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { resolveBinding, validateDataset } from "@veriq/contracts";
-import {
-    bindSelectColumn,
-    optionDataset,
-    selectableColumns,
-    tableDataset,
-} from "../src/renderer/recording/annotation-data";
+import { bindSelectColumn, optionDataset, tableDataset } from "../src/renderer/recording/annotation-data";
 import { newRecordingDraft } from "../src/renderer/recording/draft-model";
 import type { PublishedVersion } from "../src/renderer/recording/workspace-data";
 
@@ -64,7 +60,7 @@ test("select binds the fixed matrix version and resolves the chosen column for e
     assert.deepEqual(bound.steps[0]!.recording?.candidates, event.candidates);
     assert.equal(bindSelectColumn(bound, event, version, "city"), bound);
     assert.throws(() => bindSelectColumn({ ...draft, datasetVersionId: "another" }, event, version, "city"));
-    assert.throws(() => bindSelectColumn(draft, event, version, "unknown"));
+    assert.throws(() => bindSelectColumn(draft, event, version, "not-valid!"));
 });
 
 test("only columns that resolve to a string on every frozen row are selectable", () => {

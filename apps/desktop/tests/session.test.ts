@@ -1,3 +1,4 @@
+import { employeeAuthorization } from "./support/employee-authorization";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Session } from "electron";
@@ -21,7 +22,7 @@ function fixture() {
         fetch: () => new Promise<Response>((resolve) => pending.push(resolve)),
         clearStorageData: async () => {},
     } as Pick<Session, "fetch" | "clearStorageData">;
-    const host = new HostSession(session, "https://platform.example");
+    const host = new HostSession(session, "https://platform.example", undefined, employeeAuthorization());
     host.workspace = { id: workspaceId, key: "unit", name: "Unit", role: "OWNER", archived: false };
     return { host, pending };
 }
@@ -33,14 +34,15 @@ function fixture() {
 test("pending report streams reserve the same four-slot budget", async () => {
     const { host, pending } = fixture();
     const opened = Array.from({ length: 4 }, () => host.openStream(operation));
-    const fifth = host.openStream(operation);
-    const rejected = assert.rejects(fifth, /STREAM_OPERATION_DENIED/);
+    const rejected = assert.rejects(host.openStream(operation), /STREAM_OPERATION_DENIED/);
+    await new Promise<void>((resolve) => setImmediate(resolve));
     for (const resolve of pending) resolve(new Response("data: report\n\n"));
     await rejected;
     const ids = await Promise.all(opened);
     assert.equal(pending.length, 4);
     await host.closeStream(ids[0]!);
     const replacement = host.openStream(operation);
+    await new Promise<void>((resolve) => setImmediate(resolve));
     pending.at(-1)!(new Response("data: replacement\n\n"));
     await host.closeStream(await replacement);
     for (const id of ids.slice(1)) await host.closeStream(id);
@@ -54,8 +56,10 @@ test("a late stream response cannot survive session invalidation", async () => {
     const { host, pending } = fixture();
     let cancelled = false;
     const stream = host.openStream(operation);
+    await new Promise<void>((resolve) => setImmediate(resolve));
     const rejected = assert.rejects(stream, /STREAM_SESSION_CHANGED/);
     host.invalidate();
+    await new Promise<void>((resolve) => setImmediate(resolve));
     pending[0]!(
         new Response(
             new ReadableStream({
@@ -72,6 +76,7 @@ test("a late stream response cannot survive session invalidation", async () => {
 test("a late JSON authentication failure cannot invalidate the newly signed-in workspace", async () => {
     const { host, pending } = fixture();
     const old = host.cloud({ operation: "getAccount" });
+    await new Promise<void>((resolve) => setImmediate(resolve));
     const rejected = assert.rejects(old, /HOST_SESSION_CHANGED/);
     const workspace = host.workspace;
     host.invalidate();
@@ -81,6 +86,7 @@ test("a late JSON authentication failure cannot invalidate the newly signed-in w
     };
     host.user = newUser;
     host.workspace = workspace;
+    await new Promise<void>((resolve) => setImmediate(resolve));
     pending[0]!(Response.json({ code: "AUTHENTICATION_REQUIRED" }, { status: 401 }));
     await rejected;
     assert.equal(host.user, newUser);
@@ -90,8 +96,10 @@ test("a late JSON authentication failure cannot invalidate the newly signed-in w
 test("a late successful JSON response is withheld after a workspace change", async () => {
     const { host, pending } = fixture();
     const list = host.cloud({ operation: "listProviders", params: { workspaceId } });
+    await new Promise<void>((resolve) => setImmediate(resolve));
     const rejected = assert.rejects(list, /HOST_SESSION_CHANGED/);
     host.invalidate(false);
+    await new Promise<void>((resolve) => setImmediate(resolve));
     pending[0]!(Response.json({ data: { items: [{ id: runId }] } }));
     await rejected;
 });
@@ -104,12 +112,12 @@ test("successful account replacement retires outstanding workspace requests", as
     };
     host.user = previous;
     const old = host.cloud({ operation: "listProviders", params: { workspaceId } });
+    await new Promise<void>((resolve) => setImmediate(resolve));
     const rejected = assert.rejects(old, /HOST_SESSION_CHANGED/);
-    const next = host.login({ email: "next@example.com", password: "Valid test password 123!" });
+    const next = host.login();
     await new Promise<void>((resolve) => setImmediate(resolve));
-    pending[1]!(Response.json({ data: { csrfToken: "setup" } }));
     await new Promise<void>((resolve) => setImmediate(resolve));
-    pending[2]!(
+    pending[1]!(
         Response.json({
             data: {
                 user: { id: runId, email: "next@example.com", displayName: "Next", disabled: false },
@@ -119,6 +127,7 @@ test("successful account replacement retires outstanding workspace requests", as
         }),
     );
     assert.equal((await next).user.id, runId);
+    await new Promise<void>((resolve) => setImmediate(resolve));
     pending[0]!(Response.json({ data: { items: [] } }));
     await rejected;
     assert.equal(host.workspace, undefined);
@@ -128,15 +137,15 @@ test("a signed-in replacement starts only after the older logout has cleared coo
     const { host, pending } = fixture();
     const logout = host.logout();
     await new Promise<void>((resolve) => setImmediate(resolve));
-    const login = host.login({ email: "next@example.com", password: "Valid test password 123!" });
+    const login = host.login();
     await new Promise<void>((resolve) => setImmediate(resolve));
     assert.equal(pending.length, 1);
+    await new Promise<void>((resolve) => setImmediate(resolve));
     pending[0]!(Response.json({ data: {} }));
     await logout;
     await new Promise<void>((resolve) => setImmediate(resolve));
-    pending[1]!(Response.json({ data: { csrfToken: "setup" } }));
     await new Promise<void>((resolve) => setImmediate(resolve));
-    pending[2]!(
+    pending[1]!(
         Response.json({
             data: {
                 user: { id: runId, email: "next@example.com", displayName: "Next", disabled: false },
@@ -153,7 +162,9 @@ test("archive keeps the workspace selected and publishes its committed read-only
     const { host, pending } = fixture();
     const before = host.workspace;
     const archive = host.cloud({ operation: "archiveWorkspace", params: { workspaceId } });
+    await new Promise<void>((resolve) => setImmediate(resolve));
     assert.equal(host.workspace?.archived, false);
+    await new Promise<void>((resolve) => setImmediate(resolve));
     pending[0]!(Response.json({ data: {} }));
     assert.deepEqual(await archive, {});
     assert.deepEqual(host.workspace, { ...before, archived: true });
@@ -165,6 +176,7 @@ test("replacing the control origin drains old authentication and refuses new req
     await new Promise<void>((resolve) => setImmediate(resolve));
     const retired = host.retire();
     const lateLogout = assert.rejects(host.logout(), /HOST_SESSION_CHANGED/);
+    await new Promise<void>((resolve) => setImmediate(resolve));
     pending[0]!(Response.json({ data: {} }));
     await Promise.all([logout, retired, lateLogout]);
     assert.equal(pending.length, 1);
@@ -183,6 +195,8 @@ test("enrollment rejection preserves ordinary authentication but session rejecti
     };
     const original = host.user;
     const first = host.cloud({ operation: "getAccount" });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    await new Promise<void>((resolve) => setImmediate(resolve));
     pending[0]!(Response.json({ code: "ENROLLMENT_INVALID" }, { status: 401 }));
     await assert.rejects(first, (error) => {
         assert.ok(error instanceof HostHttpError);
@@ -193,6 +207,8 @@ test("enrollment rejection preserves ordinary authentication but session rejecti
     assert.equal(host.user, original);
     assert.equal(host.workspace?.id, workspaceId);
     const second = host.cloud({ operation: "getAccount" });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    await new Promise<void>((resolve) => setImmediate(resolve));
     pending[1]!(Response.json({ code: "SESSION_EXPIRED" }, { status: 401 }));
     await assert.rejects(second, /SESSION_EXPIRED/);
     assert.equal(host.user, undefined);
@@ -221,6 +237,8 @@ test("logout sends canonical empty JSON and always clears the ordinary session",
             },
         },
         "https://platform.example",
+        undefined,
+        employeeAuthorization(),
     );
     await host.logout();
     assert.equal(requests, 1);
@@ -238,14 +256,16 @@ test("employee cloud transport reads conversation history only through the selec
     const { host, pending } = fixture();
     const request = { operation: "listAgentTurns" as const, params: { workspaceId, sessionId: runId } };
     const read = host.cloud(request);
+    await new Promise<void>((resolve) => setImmediate(resolve));
     const rejected = assert.rejects(
         host.cloud({ ...request, params: { ...request.params, workspaceId: runId } }),
         /WORKSPACE_SCOPE_MISMATCH/,
     );
     try {
         assert.equal(pending.length, 1);
-        pending[0]!(Response.json({ data: { items: [], nextCursor: null } }));
-        assert.deepEqual(await read, { items: [], nextCursor: null });
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        pending[0]!(Response.json({ data: { items: [], page: 1, size: 25, total: 0, totalPages: 0 } }));
+        assert.deepEqual(await read, { items: [], page: 1, size: 25, total: 0, totalPages: 0 });
         await rejected;
     } finally {
         // 在白名单尚未接入的 RED 路径上消费对原始请求的拒绝，保持测试失败归因于预期的宿主策略。
@@ -266,6 +286,7 @@ test("opening reports preserves access-loss status without exposing response con
         const { host, pending } = fixture();
         let cancelled = false;
         const error = assert.rejects(host.openStream(operation), { message: code });
+        await new Promise<void>((resolve) => setImmediate(resolve));
         pending[0]!(
             new Response(
                 new ReadableStream({
@@ -281,3 +302,411 @@ test("opening reports preserves access-loss status without exposing response con
         assert.equal(host.workspace?.id, status === 401 ? undefined : workspaceId);
     }
 });
+
+test("only an issued temporary create survives workspace changes for host-owned cleanup", async () => {
+    const requests: { url: string; init: RequestInit; reply: (res: Response) => void }[] = [];
+    const transport = {
+        fetch: (url: string, init: RequestInit) =>
+            new Promise<Response>((reply) => requests.push({ url, init, reply })),
+        clearStorageData: async () => {},
+    } as Pick<Session, "fetch" | "clearStorageData">;
+    const host = new HostSession(transport, "https://platform.example", undefined, employeeAuthorization());
+    const ws = {
+        id: workspaceId,
+        key: "unit",
+        name: "Unit",
+        role: "OWNER" as const,
+        archived: false,
+        createdAt: "2026-01-01T00:00:00Z",
+    };
+    host.workspace = ws;
+    const create = {
+        operation: "createTableQuery" as const,
+        params: { workspaceId },
+        data: { kind: "MESSAGE_TABLE" as const, rows: [] },
+    };
+    const old = assert.rejects(host.cloud(create), /HOST_SESSION_CHANGED/);
+    const alternate = host.select(runId);
+    await turn();
+    requests[1]!.reply(Response.json({ data: { ...ws, id: runId } }));
+    await alternate;
+    assert.equal(requests[0]!.init.signal?.aborted, false);
+    const id = "33333333-3333-4333-8333-333333333333";
+    await assert.rejects(
+        host.cloud({ operation: "closeTableQuery", params: { workspaceId, queryId: id } }),
+        /WORKSPACE_SCOPE_MISMATCH/,
+    );
+    const again = host.select(workspaceId);
+    await turn();
+    requests[2]!.reply(Response.json({ data: ws }));
+    await again;
+    requests[0]!.reply(Response.json({ data: { id, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } }));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(requests[3]?.init.method, "DELETE");
+    assert.equal(
+        requests[3]?.url,
+        "https://platform.example/api/v1/workspaces/" + workspaceId + "/table-queries/" + id,
+    );
+    requests[3]!.reply(new Response(null, { status: 204 }));
+    await old;
+    const previous = assert.rejects(host.cloud(create), /HOST_SESSION_CHANGED/);
+    await turn();
+    host.invalidate();
+    host.workspace = ws;
+    assert.equal(requests[4]!.init.signal?.aborted, true);
+    requests[4]!.reply(Response.json({ data: { id, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } }));
+    await previous;
+    assert.equal(requests.length, 5);
+    const retired = assert.rejects(host.cloud(create), /HOST_SESSION_CHANGED/);
+    await turn();
+    await host.retire();
+    assert.equal(requests[5]!.init.signal?.aborted, true);
+    requests[5]!.reply(Response.json({ data: { id, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } }));
+    await retired;
+    assert.equal(requests.length, 6);
+});
+
+const tableOrigin = "https://platform.example";
+const tableWorkspace = (id: string) => ({
+    id,
+    key: "unit",
+    name: "Unit",
+    role: "OWNER" as const,
+    archived: false,
+    createdAt: "2026-01-01T00:00:00Z",
+});
+const receipt = (id: string, revision = 1) =>
+    Response.json({
+        data: { id, revision, expiresAt: new Date(Date.now() + 30 * 60_000).toISOString() },
+    });
+const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+const createTable = {
+    operation: "createTableQuery" as const,
+    params: { workspaceId },
+    data: { kind: "MESSAGE_TABLE" as const, rows: [] },
+};
+const tableParams = (queryId: string) => ({ workspaceId, queryId });
+
+/**
+ * 夹具仅接管 Electron 传输，按发送顺序发放标准响应，因此可以分别控制签发和选区回执的到达次序。
+ * 关闭请求默认返回无正文的 204，特殊状态和未决响应由具体测试单独指定。
+ */
+function tableFixture() {
+    const requests: { url: string; init: RequestInit }[] = [];
+    const replies: Promise<Response>[] = [];
+    const host = new HostSession(
+        {
+            async fetch(url, init) {
+                requests.push({ url: String(url), init: init! });
+                const queued = replies.shift();
+                if (queued) return queued;
+                if (init?.method === "DELETE") return new Response(null, { status: 204 });
+                throw new Error("UNEXPECTED_TABLE_REQUEST");
+            },
+            async clearStorageData() {},
+        },
+        tableOrigin,
+        undefined,
+        employeeAuthorization(),
+    );
+    host.workspace = tableWorkspace(workspaceId);
+    const answer = (res: Response | Promise<Response>) => replies.push(Promise.resolve(res));
+    const issue = async (id: string) => {
+        answer(receipt(id));
+        await host.cloud(createTable);
+    };
+    const select = (id: string) => {
+        answer(Response.json({ data: tableWorkspace(id) }));
+        return host.select(id);
+    };
+    const deleted = () => requests.filter(({ init }) => init.method === "DELETE").map(({ url }) => url);
+    return { host, requests, answer, issue, select, deleted };
+}
+
+for (const timing of ["before selection", "during selection"]) {
+    test("host closes an issued table " + timing + " and preserves the next generation", async () => {
+        const f = tableFixture();
+        const id = crypto.randomUUID();
+        const next = crypto.randomUUID();
+        const reply = Promise.withResolvers<Response>();
+        f.answer(reply.promise);
+        const creating = f.host.cloud(createTable);
+        const selected = Promise.withResolvers<Response>();
+        f.answer(selected.promise);
+        if (timing === "before selection") {
+            reply.resolve(receipt(id));
+            await creating;
+        }
+        const selecting = f.host.select(runId);
+        if (timing === "during selection") {
+            reply.resolve(receipt(id));
+            await creating;
+        }
+        assert.deepEqual(f.deleted(), []);
+        selected.resolve(Response.json({ data: tableWorkspace(runId) }));
+        await selecting;
+        await turn();
+        const prefix = tableOrigin + "/api/v1/workspaces/" + workspaceId + "/table-queries/";
+        assert.deepEqual(f.deleted(), [prefix + id]);
+        await assert.rejects(
+            f.host.cloud({ operation: "closeTableQuery", params: tableParams(next) }),
+            /WORKSPACE_SCOPE_MISMATCH/,
+        );
+        await f.select(workspaceId);
+        await f.issue(next);
+        f.answer(Response.json({ data: { revision: 1, items: [] } }));
+        assert.deepEqual(
+            await f.host.cloud({ operation: "queryTableRows", params: tableParams(next), query: { revision: 1 } }),
+            { revision: 1, items: [] },
+        );
+        await f.host.cloud({ operation: "closeTableQuery", params: tableParams(next) });
+        await f.select(runId);
+        assert.deepEqual(f.deleted(), [prefix + id, prefix + next]);
+        for (const { init } of f.requests.filter(({ init }) => init.method === "DELETE")) {
+            assert.equal(init.redirect, "error");
+            assert.equal(init.credentials, "omit");
+            const headers = new Headers(init.headers);
+            assert.equal(headers.get("Authorization"), "Bearer synthetic-access");
+            assert.equal(headers.get("Origin"), null);
+            assert.equal(headers.get("X-CSRF-Token"), null);
+        }
+    });
+}
+
+for (const status of [204, 404, 410, 503]) {
+    test("a pending renderer close settles across selection with status " + status, async () => {
+        const f = tableFixture();
+        const id = crypto.randomUUID();
+        await f.issue(id);
+        const reply = Promise.withResolvers<Response>();
+        f.answer(reply.promise);
+        const closing = assert.rejects(
+            f.host.cloud({ operation: "closeTableQuery", params: tableParams(id) }),
+            /HOST_SESSION_CHANGED/,
+        );
+        await f.select(runId);
+        assert.equal(f.deleted().length, 1);
+        assert.equal(f.requests[1]!.init.signal?.aborted, false);
+        const codes: Record<number, string> = {
+            404: "TABLE_QUERY_NOT_FOUND",
+            410: "TABLE_QUERY_EXPIRED",
+            503: "UNAVAILABLE",
+        };
+        reply.resolve(
+            status === 204 ? new Response(null, { status }) : Response.json({ code: codes[status] }, { status }),
+        );
+        await closing;
+        await turn();
+        assert.equal(f.deleted().length, status === 503 ? 2 : 1);
+        assert.ok(f.deleted().every((url) => url.endsWith("/" + id)));
+    });
+}
+
+test("table ownership follows activity and releases expired, absent and closed receipts", async (t) => {
+    let now = Date.now();
+    t.mock.method(Date, "now", () => now);
+    const f = tableFixture();
+    const read = crypto.randomUUID();
+    const write = crypto.randomUUID();
+    const idle = crypto.randomUUID();
+    const absent = crypto.randomUUID();
+    const closed = crypto.randomUUID();
+    for (const id of [read, write, idle, absent, closed]) await f.issue(id);
+    await f.host.cloud({ operation: "closeTableQuery", params: tableParams(closed) });
+    f.answer(Response.json({ code: "TABLE_QUERY_NOT_FOUND" }, { status: 404 }));
+    await assert.rejects(
+        f.host.cloud({ operation: "queryTableRows", params: tableParams(absent), query: { revision: 1 } }),
+        /TABLE_QUERY_NOT_FOUND/,
+    );
+    now += 25 * 60_000;
+    f.answer(Response.json({ data: { revision: 1, items: [] } }));
+    await f.host.cloud({ operation: "queryTableRows", params: tableParams(read), query: { revision: 1 } });
+    f.answer(receipt(write, 2));
+    await f.host.cloud({
+        operation: "replaceTableQuery",
+        params: tableParams(write),
+        data: { revision: 1, rows: [] },
+    });
+    now += 10 * 60_000;
+    await f.select(runId);
+    await turn();
+    assert.deepEqual(
+        f
+            .deleted()
+            .map((url) => url.split("/").at(-1))
+            .sort(),
+        [closed, read, write].sort(),
+    );
+});
+
+test("table admission bounds pending creates and releases expired slots", async (t) => {
+    let now = Date.now();
+    t.mock.method(Date, "now", () => now);
+    const f = tableFixture();
+    const replies = Array.from({ length: 32 }, () => Promise.withResolvers<Response>());
+    const pending = replies.map((reply) => {
+        f.answer(reply.promise);
+        return f.host.cloud(createTable);
+    });
+    try {
+        await assert.rejects(f.host.cloud(createTable), /TABLE_QUERY_LIMIT/);
+        assert.equal(f.requests.length, 32);
+    } finally {
+        replies.forEach((reply) => reply.resolve(receipt(crypto.randomUUID())));
+        await Promise.all(pending);
+    }
+    await assert.rejects(f.host.cloud(createTable), /TABLE_QUERY_LIMIT/);
+    now += 31 * 60_000;
+    await f.issue(crypto.randomUUID());
+    await f.select(runId);
+    assert.equal(f.deleted().length, 1);
+});
+
+test("failed selection keeps issued receipts and identity revocation releases them", async () => {
+    for (const revoke of ["invalidate", "retire"] as const) {
+        const f = tableFixture();
+        await f.issue(crypto.randomUUID());
+        f.answer(Response.json({ code: "WORKSPACE_FORBIDDEN" }, { status: 403 }));
+        await assert.rejects(f.host.select(runId), /WORKSPACE_FORBIDDEN/);
+        assert.equal(f.host.workspace?.id, workspaceId);
+        assert.deepEqual(f.deleted(), []);
+        await f.host[revoke]();
+        if (revoke === "invalidate") await f.select(runId);
+        assert.deepEqual(f.deleted(), []);
+    }
+});
+
+test("unverified receipts and renderer-supplied ids never register cleanup authority", async () => {
+    const f = tableFixture();
+    const foreign = crypto.randomUUID();
+    f.answer(Response.json({ data: { id: foreign } }));
+    await assert.rejects(f.host.cloud(createTable), /INVALID_HOST_RESPONSE/);
+    f.answer(Response.json({ data: { items: [], revision: 1, page: 1, size: 25, total: 0, totalPages: 0 } }));
+    await f.host.cloud({ operation: "queryTableRows", params: tableParams(foreign), query: { revision: 1 } });
+    f.answer(receipt(foreign, 2));
+    await f.host.cloud({
+        operation: "replaceTableQuery",
+        params: tableParams(foreign),
+        data: { revision: 1, rows: [] },
+    });
+    await f.select(runId);
+    assert.deepEqual(f.deleted(), []);
+});
+
+test("retiring an identity aborts its pending cleanup without retrying on another identity", async () => {
+    for (const revoke of ["invalidate", "retire"] as const) {
+        const f = tableFixture();
+        await f.issue(crypto.randomUUID());
+        const reply = Promise.withResolvers<Response>();
+        const selection = f.select(runId);
+        f.answer(reply.promise);
+        await selection;
+        const signal = f.requests.at(-1)!.init.signal;
+        assert.equal(f.deleted().length, 1);
+        await f.host[revoke]();
+        assert.equal(signal?.aborted, true);
+        reply.resolve(Response.json({ code: "UNAVAILABLE" }, { status: 503 }));
+        await turn();
+        if (revoke === "invalidate") await f.select(workspaceId);
+        assert.equal(f.deleted().length, 1);
+    }
+});
+
+test("failed compensation releases its slot and does not retry on later selections", async () => {
+    const f = tableFixture();
+    const old = crypto.randomUUID();
+    await f.issue(old);
+    const selection = f.select(runId);
+    f.answer(Response.json({ code: "UNAVAILABLE" }, { status: 503 }));
+    await selection;
+    await turn();
+    await f.select(workspaceId);
+    for (let i = 0; i < 32; i++) await f.issue(crypto.randomUUID());
+    await f.select(runId);
+    assert.equal(f.deleted().filter((url) => url.endsWith("/" + old)).length, 1);
+    assert.equal(f.deleted().length, 33);
+});
+
+const sampleRequest: Parameters<HostSession["cloud"]>[0] = {
+    operation: "previewHttpDataset",
+    params: { workspaceId, resourceId: runId },
+    data: {
+        document: {
+            schemaVersion: "2.0",
+            shape: "TABLE",
+            fields: { label: { type: "string", nullable: false, required: true } },
+            source: {
+                kind: "HTTP",
+                connectionRef: workspaceId,
+                environmentVersionId: runId,
+                method: "GET",
+                path: "/items",
+                query: [],
+                headers: {},
+                parameters: {},
+                body: null,
+                auth: { kind: "NONE" },
+                mapping: { rows: "/items", key: "/id", values: { label: "/label" } },
+            },
+        },
+        arguments: {},
+        samplePage: {},
+    },
+};
+
+test("sample issuance retains the late receipt and selection closes it without another preview", async () => {
+    const f = tableFixture();
+    const id = crypto.randomUUID();
+    const reply = Promise.withResolvers<Response>();
+    f.answer(reply.promise);
+    const pending = assert.rejects(f.host.cloud(sampleRequest), /HOST_SESSION_CHANGED/);
+    await f.select(runId);
+    assert.equal(f.requests[0]?.init.signal?.aborted, false);
+    reply.resolve(
+        Response.json({ data: { rowCount: 12, context: { id, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } } }),
+    );
+    await pending;
+    assert.deepEqual(f.deleted(), [tableOrigin + "/api/v1/workspaces/" + workspaceId + "/table-queries/" + id]);
+    assert.equal(f.requests.filter(({ url }) => url.endsWith("/http-preview")).length, 1);
+});
+
+for (const operation of [createTable, sampleRequest]) {
+    test(
+        operation.operation + " sends no creation after the requesting workspace changed during token refresh",
+        async () => {
+            const selection = Promise.withResolvers<Response>();
+            const pendingToken = Promise.withResolvers<string>();
+            const sent: string[] = [];
+            let tokenReads = 0;
+            const auth = employeeAuthorization();
+            auth.accessToken = async () => (++tokenReads === 1 ? "selection-token" : pendingToken.promise);
+            const host = new HostSession(
+                {
+                    async fetch(_url, init) {
+                        const method = init?.method ?? "GET";
+                        sent.push(method);
+                        if (method === "GET") return selection.promise;
+                        if (method === "DELETE") return new Response(null, { status: 204 });
+                        const context = { id: runId, revision: 1, expiresAt: "2099-01-01T00:00:00Z" };
+                        return Response.json({ data: operation === createTable ? context : { rowCount: 0, context } });
+                    },
+                    async clearStorageData() {},
+                },
+                tableOrigin,
+                undefined,
+                auth,
+            );
+            host.workspace = tableWorkspace(workspaceId);
+            const switching = host.select(runId);
+            await turn();
+            const abandoned = assert.rejects(host.cloud(operation), /HOST_SESSION_CHANGED/);
+            assert.equal(tokenReads, 2);
+            selection.resolve(Response.json({ data: tableWorkspace(runId) }));
+            await switching;
+            pendingToken.resolve("creation-token");
+            await abandoned;
+            assert.equal(host.workspace?.id, runId);
+            assert.deepEqual(sent, ["GET"]);
+        },
+    );
+}

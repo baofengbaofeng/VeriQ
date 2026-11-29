@@ -75,7 +75,8 @@ function queryValue(value: unknown, schema: Record<string, unknown>): string {
         if (typeof value !== "boolean") throw new Error("IPC_PAYLOAD_INVALID");
     } else if (
         typeof value !== "string" ||
-        value.length > 4096 ||
+        value.length > Number(schema.maxLength ?? 4096) ||
+        (typeof schema.pattern === "string" && !new RegExp(schema.pattern, "u").test(value)) ||
         [...value].some((character) => character.charCodeAt(0) < 32)
     ) {
         throw new Error("IPC_PAYLOAD_INVALID");
@@ -106,7 +107,8 @@ export function resolveOperation(value: unknown, workspace: string | undefined):
     }
     const query = input.query === undefined ? {} : object(input.query, Object.keys(rule.queries));
     const search = new URLSearchParams();
-    for (const [key, item] of Object.entries(query)) search.set(key, queryValue(item, rule.queries[key]!));
+    for (const [key, item] of Object.entries(query))
+        if (item !== undefined) search.set(key, queryValue(item, rule.queries[key]!));
     if (search.size) path += "?" + search.toString();
 
     // 只有两条对话提交入口可以携带编码附件，先按服务端字节限额拒绝超大正文，避免契约校验扫描无界文本。
@@ -143,21 +145,18 @@ export function resolveOperation(value: unknown, workspace: string | undefined):
             Buffer.byteLength(JSON.stringify(body.content)) > limit
         )
             throw new Error("IPC_PAYLOAD_LIMIT");
+    } else if (["createTableQuery", "replaceTableQuery", "previewTableImport"].includes(String(input.operation))) {
+        if (Buffer.byteLength(JSON.stringify(input)) > 64 * 1024 * 1024 + 4096) throw new Error("IPC_PAYLOAD_LIMIT");
     } else if (!agentTurn && JSON.stringify(input).length > 1024 * 1024) throw new Error("IPC_PAYLOAD_LIMIT");
     const turn = input.agentFormTurnId;
     if (turn !== undefined && (!rule.agentForm || typeof turn !== "string" || turn.length !== 36 || !uuid.test(turn)))
-        throw new Error("IPC_PAYLOAD_INVALID");
-    if (
-        ((input.operation === "issueServiceToken" || input.operation === "revokeServiceToken") && turn === undefined) ||
-        (input.operation === "issueServiceToken" && object(input.data).purpose !== "EXECUTION")
-    )
         throw new Error("IPC_PAYLOAD_INVALID");
     if (rule.idempotency) {
         if (
             typeof input.idempotencyKey !== "string" ||
             !(
                 input.idempotencyKey.length >= 1 &&
-                input.idempotencyKey.length <= 128 &&
+                input.idempotencyKey.length <= 160 &&
                 [...input.idempotencyKey].every(
                     (character) => character.charCodeAt(0) >= 33 && character.charCodeAt(0) <= 126,
                 )

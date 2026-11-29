@@ -1,3 +1,4 @@
+from sqlalchemy import case
 from sqlalchemy import select
 from ..auth.authorization import WorkspaceScope
 from ..db import Run
@@ -43,7 +44,7 @@ class RunAPI(ScopedExecutionAPI):
         """单个运行读取允许员工或受限计划主体并由服务重新核对当前授权，空间列表仅允许员工成员枚举；即使 Bearer
         同时携带有效 Cookie，也不能回退会话身份获得全部运行的列表权限。
         """
-        async with self.db.sessions.begin() as session:
+        async with self.db.page_sessions.begin() as session:
             await lock_installation(session)
             user = await self.principal(session)
             if run_id:
@@ -55,30 +56,49 @@ class RunAPI(ScopedExecutionAPI):
                     raise Problem(
                         403, "PLAN_REQUIRED", "Service token cannot enumerate Workspace Runs"
                     )
-                # 运行列表先校验当前用户在目标 Workspace 的成员身份，再解析分页游标与查询数据，防止跨空间枚举运行标识。
+                # 运行列表先校验当前用户在目标 Workspace 的成员身份，再解析页码和筛选条件，防止跨空间枚举运行标识。
                 await WorkspaceRepository(session, WorkspaceScope(workspace_id)).authorize(user)
-                page = Page.read(
-                    self,
-                    {"list": "runs", "workspaceId": workspace_id, "actor": user.id},
-                    self.config.signing_key.get_secret_value(),
-                )
+                page = Page.read(self)
                 query = select(Run).where(Run.workspace_id == workspace_id)
-                if page.last:
-                    query = query.where(Run.id > page.last[1])
-                rows = (
-                    (await session.execute(query.order_by(Run.id).limit(page.limit + 1)))
-                    .scalars()
-                    .all()
-                )
-                shown = rows[: page.limit]
-                result = {
-                    "items": [run_dto(r) for r in shown],
-                    "nextCursor": (
-                        page.next((shown[-1].id, shown[-1].id), len(rows) > page.limit)
-                        if shown
-                        else None
+                rows, total = await page.rows(
+                    session,
+                    query.order_by(Run.id),
+                    Run.id,
+                    Run.source,
+                    Run.state,
+                    Run.outcome,
+                    case(
+                        {
+                            "MANAGED_CLOUD": "受管云端 Managed cloud",
+                            "CONNECTED_LOCAL": "联网本地 Connected local",
+                            "OFFLINE_IMPORT": "离线导入 Offline import",
+                        },
+                        value=Run.source,
                     ),
-                }
+                    case(
+                        {
+                            "QUEUED": "排队中",
+                            "RUNNING": "运行中",
+                            "CANCEL_REQUESTED": "已请求取消 Cancellation requested",
+                            "FINISHED": "已结束",
+                        },
+                        value=Run.state,
+                    ),
+                    case(
+                        {
+                            "PASSED": "通过",
+                            "FAILED": "失败",
+                            "ERROR": "错误",
+                            "UNSTABLE": "不稳定",
+                            "CANCELLED": "已取消",
+                            "INCOMPLETE": "未完成",
+                            "SKIPPED": "已跳过",
+                        },
+                        value=Run.outcome,
+                        else_="待定 Pending",
+                    ),
+                )
+                result = page.result([run_dto(r) for (r,) in rows], total)
         self.respond(result)
 
 

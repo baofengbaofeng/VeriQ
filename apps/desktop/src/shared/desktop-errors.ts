@@ -1,13 +1,34 @@
 import { credentialGuidance } from "./credential-status";
 
 const guidance: Record<string, readonly [string, string]> = {
+    INVALID_RECORDING_DRAFT: [
+        "这份本机草稿的数据不完整。原记录已保留，可以打开其他草稿。",
+        "This local draft contains incomplete data. Its original record is retained. You can open another draft.",
+    ],
     INSTALLED_RUNTIME_REQUIRED: [
         "此功能需要已安装的本机 Runtime。",
         "This feature requires an installed local Runtime.",
     ],
     SOURCE_WORKBENCH_LOCAL_ONLY: [
-        "源码工作台使用本机 5173 端口直连。",
-        "The source workbench connects directly to the local platform on port 5173.",
+        "源码工作台只能直连开发启动器指定的本机平台。",
+        "The source workbench connects only to the local platform selected by its launcher.",
+    ],
+    OAUTH_NOT_CONFIGURED: [
+        "平台尚未配置桌面 OAuth 登录，请联系管理员。",
+        "Desktop OAuth is not configured. Contact your administrator.",
+    ],
+    OAUTH_SIGN_IN_REQUIRED: [
+        "员工授权已结束，请使用浏览器重新登录。",
+        "Employee authorization has ended. Sign in with your browser.",
+    ],
+    OAUTH_CANCELLED: ["已取消浏览器登录。", "Browser sign-in was cancelled."],
+    OAUTH_AUTHORIZATION_FAILED: [
+        "浏览器授权未完成，请重试或联系管理员。",
+        "Browser authorization did not complete. Retry or contact your administrator.",
+    ],
+    OAUTH_REVOCATION_UNCONFIRMED: [
+        "本机登录已清理，上游撤销尚未确认。",
+        "Local sign-in was cleared; upstream revocation is unconfirmed.",
     ],
     USER_CANCELLED: ["已取消，尚未发送需要确认的操作。", "Cancelled before the protected request was sent."],
     AGENT_BUSY: [

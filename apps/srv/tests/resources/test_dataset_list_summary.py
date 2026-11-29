@@ -102,12 +102,10 @@ async def test_dataset_summary_preserves_pages_legacy_shape_and_workspace_access
         assert (
             await viewer.get(url.replace(ws, foreign), params={"kind": "DATASET"})
         ).status_code == 403
-        params = {"kind": "DATASET", "limit": 2}
+        params = {"kind": "DATASET", "size": 2}
         first = (await viewer.get(url, params=params)).json()["data"]
-        second = (await viewer.get(url, params={**params, "cursor": first["nextCursor"]})).json()[
-            "data"
-        ]
-        assert second["nextCursor"] is None
+        second = (await viewer.get(url, params={**params, "page": 2})).json()["data"]
+        assert second["total"] == 4 and second["totalPages"] == 2
         items = first["items"] + second["items"]
         assert [item["key"] for item in items] == ["legacy", "remote-table", "remote-tree", "tree"]
         assert all(item["workspaceId"] == ws for item in items)

@@ -1,7 +1,13 @@
+import type { HistoryQuery } from "../shared/local-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+    useOperationFeedback,
     ResourceWorkspaceView,
+    useCollectionPage,
+    CollectionControls,
+    DataTable,
+    type Page,
     ReportWorkspaceView,
     AiWorkspaceView,
     appI18n,
@@ -10,7 +16,7 @@ import {
     type Workspace,
 } from "@veriq/web/desktop";
 import type { PlatformComponents } from "@veriq/contracts";
-import type { DesktopState } from "../shared/bridge";
+import type { HistoryRow, DesktopState } from "../shared/bridge";
 import { DesktopAgentForms } from "./AgentForms";
 import { RetentionPanel } from "./RetentionPanel";
 import { RecordingResources } from "./recording/RecordingResources";
@@ -88,12 +94,10 @@ export function App() {
     const [error, setError] = useState(""),
         [busy, setBusy] = useState(false),
         [notice, setNotice] = useState("");
-    const [email, setEmail] = useState(""),
-        [password, setPassword] = useState("");
+    const feedback = useOperationFeedback();
     const [origin, setOrigin] = useState(""),
         [proxy, setProxy] = useState("");
-    const [workspaces, setWorkspaces] = useState<Workspace[]>([]),
-        [workspace, setWorkspace] = useState<Workspace>();
+    const [workspace, setWorkspace] = useState<Workspace>();
     const [localWorkspace, setLocalWorkspace] = useState("");
     const [runId, setRun] = useState(""),
         [reportLocal, setReportLocal] = useState(false);
@@ -123,6 +127,28 @@ export function App() {
     const agent = state?.agent;
     const installedRuntimeRequired = state?.sourceWorkbench === true;
 
+    const workspacePage = useCollectionPage({
+        queryKey: ["desktop-workspaces", conversationOwner],
+        enabled: !!userId,
+        queryFn: ({ pageParam }) => bridge.workspaces(pageParam),
+    });
+    const [historyState, setHistoryState] = useState<HistoryQuery["state"]>();
+    const [uploadState, setUploadState] = useState<HistoryQuery["uploadState"]>();
+    const historyPage = useCollectionPage({
+        queryKey: ["desktop-history", localWorkspace, historyState, uploadState],
+        enabled: !!localWorkspace && tab === "reports" && reportLocal && !installedRuntimeRequired,
+        refetchInterval: 2000,
+        queryFn: ({ pageParam }) =>
+            bridge.local({
+                operation: "historyPage",
+                workspaceId: localWorkspace,
+                query: {
+                    ...pageParam,
+                    ...(historyState ? { state: historyState } : {}),
+                    ...(uploadState ? { uploadState } : {}),
+                },
+            }) as Promise<Page<HistoryRow>>,
+    });
     const refresh = useCallback(async () => {
         const value = await bridge.state();
         setState(value);
@@ -174,15 +200,30 @@ export function App() {
     }, []);
 
     /**
-     * 普通登录只经过专用宿主 Session，成功后清空输入框中的密码并加载真实成员工作区；设备登记状态由另一组后台字段显示，
-     * 登录成功不能被用来代替设备令牌的注册流程。
+     * 员工登录由宿主启动系统浏览器，成功后读取共享业务接口的成员工作区；关闭等待弹窗会取消授权，设备登记仍保持独立。
      */
-    async function login() {
-        await bridge.login({ email, password });
-        setPassword("");
-        setWorkspaces((await bridge.workspaces()).items);
-        setNotice(t.connected);
+    async function login(trigger: HTMLElement) {
+        const pending = feedback.showPending(
+            language === "zh" ? "请在系统浏览器中完成登录。" : "Complete sign-in in your system browser.",
+            {
+                trigger,
+                onClose: () => {
+                    void bridge.loginCancel();
+                },
+            },
+        );
+        try {
+            await bridge.login();
+            pending.complete("success", t.connected);
+        } catch (failure) {
+            pending.complete(
+                "failure",
+                language === "zh" ? "登录未完成，请重试。" : "Sign-in did not complete. Try again.",
+            );
+            throw failure;
+        }
     }
+
     /**
      * 云端工作区切换等待宿主完成成员检查后才更新页面，并清空共享查询缓存和旧资源报告选择；已有本机 Run 的持久状态由独
      * 立Agent 保留，清除页面选择不会取消执行。
@@ -325,41 +366,16 @@ export function App() {
                                 普通账户用于编辑和查看资源；设备绑定单独授权后台下载与回传。 / User accounts edit and
                                 view resources; device enrollment separately authorizes Agent downloads and uploads.
                             </p>
-                            <form
-                                onSubmit={(event) => {
-                                    event.preventDefault();
-                                    void action(login);
-                                }}
-                                className="form-grid"
-                            >
-                                <label>
-                                    <span className="field-required" aria-hidden="true">
-                                        *
-                                    </span>
-                                    邮箱 / Email
-                                    <input
-                                        type="email"
-                                        autoComplete="username"
-                                        value={email}
-                                        onChange={(event) => setEmail(event.target.value)}
-                                        required
-                                    />
-                                </label>
-                                <label>
-                                    <span className="field-required" aria-hidden="true">
-                                        *
-                                    </span>
-                                    密码 / Password
-                                    <input
-                                        type="password"
-                                        autoComplete="current-password"
-                                        value={password}
-                                        onChange={(event) => setPassword(event.target.value)}
-                                        required
-                                    />
-                                </label>
-                                <button type="submit" disabled={busy}>
-                                    {t.signIn}
+                            <div className="form-grid">
+                                <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={(event) => {
+                                        const trigger = event.currentTarget;
+                                        void action(() => login(trigger));
+                                    }}
+                                >
+                                    {language === "zh" ? "使用浏览器登录" : "Sign in with browser"}
                                 </button>
                                 {state?.user && (
                                     <button
@@ -369,7 +385,6 @@ export function App() {
                                                 await bridge.logout();
                                                 setWorkspace(undefined);
                                                 setCloudRun(undefined);
-                                                setWorkspaces([]);
                                                 queries.clear();
                                             })
                                         }
@@ -377,12 +392,12 @@ export function App() {
                                         {t.signOut}
                                     </button>
                                 )}
-                            </form>
+                            </div>
                             <div className="toolbar">
                                 <button
                                     type="button"
                                     onClick={() =>
-                                        void action(async () => setWorkspaces((await bridge.workspaces()).items))
+                                        void action(async () => workspacePage.refetch({ throwOnError: true }))
                                     }
                                 >
                                     读取工作区 / Load workspaces
@@ -395,13 +410,25 @@ export function App() {
                                         onChange={(event) => void action(() => selectWorkspace(event.target.value))}
                                     >
                                         <option value="">选择工作区 / Choose workspace</option>
-                                        {workspaces.map((item) => (
+                                        {workspace &&
+                                            !workspacePage.data?.items.some((row) => row.id === workspace.id) && (
+                                                <option value={workspace.id}>
+                                                    {workspace.name} · {workspace.role}
+                                                </option>
+                                            )}
+                                        {(workspacePage.data?.items ?? []).map((item) => (
                                             <option key={item.id} value={item.id}>
                                                 {item.name} · {item.role}
                                             </option>
                                         ))}
                                     </select>
                                 </label>
+                                <CollectionControls
+                                    view={workspacePage.view}
+                                    label={t.workspace}
+                                    busy={workspacePage.isFetching}
+                                />
+                                {workspacePage.error && <p role="alert">{workspacePage.error.message}</p>}
                             </div>
                             {workspace && (
                                 <p className="muted">
@@ -426,7 +453,7 @@ export function App() {
                             <div className="summary-grid">
                                 <section className="panel">
                                     <span className="eyebrow">LOCAL RUNS</span>
-                                    <strong className="metric">{agent?.history.length ?? 0}</strong>
+                                    <strong className="metric">{agent?.historyCount ?? 0}</strong>
                                     <p>本机持久历史 / Durable history</p>
                                 </section>
                             </div>
@@ -642,40 +669,118 @@ export function App() {
                                 {reportLocal && (
                                     <>
                                         <h2>历史记录 / Historical runs</h2>
-                                        {!agent?.history.length && <p>{t.empty}</p>}
-                                        <ul className="run-list">
-                                            {agent?.history.map((item) => (
-                                                <li key={item.id}>
-                                                    <button type="button" onClick={() => setRun(item.id)}>
-                                                        {item.id}
-                                                    </button>
-                                                    <span>
-                                                        {desktopStateLabel(item.state)} ·{" "}
-                                                        {desktopStateLabel(item.uploadState)}
-                                                    </span>
-                                                    {item.uploadError && (
-                                                        <strong>
-                                                            {desktopErrorMessage(item.uploadError, language)}
-                                                        </strong>
-                                                    )}
-                                                    {item.state === "RUNNING" && (
-                                                        <button
-                                                            type="button"
-                                                            onClick={() =>
-                                                                void action(() =>
-                                                                    bridge.local({
-                                                                        operation: "cancel",
-                                                                        runId: item.id,
-                                                                    }),
+                                        <DataTable
+                                            label={t.reports}
+                                            searchLabel={language === "zh" ? "搜索历史记录" : "Search history"}
+                                            view={{ ...historyPage.view, rows: historyPage.data?.items ?? [] }}
+                                            busy={historyPage.isFetching}
+                                            beforeDownload={
+                                                <details>
+                                                    <summary>{language === "zh" ? "筛选" : "Filter"}</summary>
+                                                    <label>
+                                                        {language === "zh" ? "运行状态" : "Run state"}
+                                                        <select
+                                                            value={historyState ?? ""}
+                                                            onChange={(e) =>
+                                                                setHistoryState(
+                                                                    (e.target.value as HistoryQuery["state"]) ||
+                                                                        undefined,
                                                                 )
                                                             }
                                                         >
-                                                            {t.cancel}
-                                                        </button>
+                                                            <option value="">
+                                                                {language === "zh" ? "全部" : "All"}
+                                                            </option>
+                                                            {(["RUNNING", "FINISHED", "QUARANTINED"] as const).map(
+                                                                (value) => (
+                                                                    <option key={value} value={value}>
+                                                                        {desktopStateLabel(value)}
+                                                                    </option>
+                                                                ),
+                                                            )}
+                                                        </select>
+                                                    </label>
+                                                    <label>
+                                                        {language === "zh" ? "回传状态" : "Upload state"}
+                                                        <select
+                                                            value={uploadState ?? ""}
+                                                            onChange={(e) =>
+                                                                setUploadState(
+                                                                    (e.target.value as HistoryQuery["uploadState"]) ||
+                                                                        undefined,
+                                                                )
+                                                            }
+                                                        >
+                                                            <option value="">
+                                                                {language === "zh" ? "全部" : "All"}
+                                                            </option>
+                                                            {(["PENDING", "COMPLETE"] as const).map((value) => (
+                                                                <option key={value} value={value}>
+                                                                    {desktopStateLabel(value)}
+                                                                </option>
+                                                            ))}
+                                                        </select>
+                                                    </label>
+                                                </details>
+                                            }
+                                        >
+                                            <table>
+                                                <thead>
+                                                    <tr>
+                                                        <th>Run</th>
+                                                        <th>{language === "zh" ? "运行状态" : "Run state"}</th>
+                                                        <th>{language === "zh" ? "回传状态" : "Upload state"}</th>
+                                                        <th>{language === "zh" ? "操作" : "Actions"}</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    {historyPage.data?.items.map((item) => (
+                                                        <tr key={item.id}>
+                                                            <td>
+                                                                <button type="button" onClick={() => setRun(item.id)}>
+                                                                    {item.id}
+                                                                </button>
+                                                            </td>
+                                                            <td>{desktopStateLabel(item.state)}</td>
+                                                            <td>
+                                                                {desktopStateLabel(item.uploadState)}
+                                                                {item.uploadError && (
+                                                                    <strong>
+                                                                        {desktopErrorMessage(
+                                                                            item.uploadError,
+                                                                            language,
+                                                                        )}
+                                                                    </strong>
+                                                                )}
+                                                            </td>
+                                                            <td>
+                                                                {item.state === "RUNNING" && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() =>
+                                                                            void action(() =>
+                                                                                bridge.local({
+                                                                                    operation: "cancel",
+                                                                                    runId: item.id,
+                                                                                }),
+                                                                            )
+                                                                        }
+                                                                    >
+                                                                        {t.cancel}
+                                                                    </button>
+                                                                )}
+                                                            </td>
+                                                        </tr>
+                                                    ))}
+                                                    {historyPage.data && !historyPage.data.items.length && (
+                                                        <tr>
+                                                            <td colSpan={4}>{t.empty}</td>
+                                                        </tr>
                                                     )}
-                                                </li>
-                                            ))}
-                                        </ul>
+                                                </tbody>
+                                            </table>
+                                        </DataTable>
+                                        {historyPage.error && <p role="alert">{historyPage.error.message}</p>}
                                     </>
                                 )}
                             </section>

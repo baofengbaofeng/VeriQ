@@ -1267,6 +1267,9 @@ tbody tr:hover td {
          */
         row-gap: 7px;
     }
+    .vq-header:has(> .vq-header-more[aria-expanded="true"]) {
+        padding-block: 0;
+    }
     .vq-header > .vq-header-tools {
         flex-basis: 100%;
         margin-inline-start: 0;

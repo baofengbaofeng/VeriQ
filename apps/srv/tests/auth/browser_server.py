@@ -15,7 +15,11 @@ from veriq_server.settings import Settings
 
 
 async def main():
-    env = json.loads(Path(".superpowers/sdd/veriq-1/test-env.json").read_text())
+    env = json.loads(
+        Path(
+            os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
+        ).read_text()
+    )
     model_port = int(os.environ.get("VERIQ_TEST_MODEL_PORT", "18890"))
     assert make_url(env["mysql_dsn"]).database == "veriq_test"
     # 浏览器夹具复用缓存中的签发密钥，缺少密钥文件时才初始化签发器，并单独写出公钥供测试调用方读取。
@@ -28,7 +32,7 @@ async def main():
     )
     settings = Settings(
         database_url=env["mysql_dsn"],
-        public_url="http://127.0.0.1:5173",
+        public_url=f"http://127.0.0.1:{os.environ.get('VERIQ_TEST_WEB_PORT', '5173')}",
         master_key="a" * 64,
         signing_key="b" * 64,
         environment="development",
@@ -45,6 +49,8 @@ async def main():
     install(settings)
     db = Database(settings)
     owned = {
+        "veriq_table_query_rows",
+        "veriq_table_queries",
         "veriq_execution_plans",
         "veriq_offline_imports",
         "veriq_offline_import_keys",
@@ -111,13 +117,14 @@ async def main():
     await provision_setup_secret(db, "browser-operator-secret")
     application = make_app(settings, db)
     server = HTTPServer(application, max_body_size=3 * 1024 * 1024)
-    server.listen(8888, "127.0.0.1")
+    server.listen(int(os.environ.get("VERIQ_TEST_API_PORT", "8888")), "127.0.0.1")
     try:
         await asyncio.Event().wait()
     finally:
         server.stop()
         await server.close_all_connections()
         await application.settings["notification_watcher"].close()
+        await application.settings["table_query_sweeper"].close()
         await db.close()
 
 

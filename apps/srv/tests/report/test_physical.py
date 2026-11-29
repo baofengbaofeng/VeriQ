@@ -68,7 +68,7 @@ async def test_real_agent_report_compiler_diagnostics_credentials_and_trust(site
             await c.put(runtime + "/credential-delivery", json={"allowCredentialDelivery": True})
         ).status_code == 200
         (profile / "device.json").write_text(
-            json.dumps({"server": "http://127.0.0.1:18889", **credential})
+            json.dumps({"server": str(c.base_url).rstrip("/"), **credential})
         )
         os.chmod(profile / "device.json", 0o600)
 

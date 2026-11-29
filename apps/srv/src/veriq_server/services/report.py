@@ -10,7 +10,8 @@ import json
 from hashlib import sha256
 from typing import Any
 from urllib.parse import quote
-from sqlalchemy import select
+from sqlalchemy import Select, case as sql_case, distinct, func, select
+from sqlalchemy.orm import load_only
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth.authorization import WorkspaceScope
 from ..credentials.crypto import EncryptedValue
@@ -30,6 +31,7 @@ from ..db import (
     OfflineAttempt,
     OfflineImportUpload,
 )
+from ..pagination import Page
 from ..service import Problem, stamp
 from ..contracts import canonical_bytes, validate_schema
 from cryptography.exceptions import InvalidTag
@@ -38,7 +40,6 @@ from .workspace import WorkspaceRepository
 from .execution_principal import ServicePrincipal
 from .runs import run_dto
 from .gate import ReportAuthorities, gate, current_gate, report_authorities
-from .artifact import listed_offline_artifact
 
 SENSITIVE = {
     "authorization",
@@ -96,6 +97,16 @@ def redact(value: Any, secrets: set[str], *, dynamic_keys: bool = True) -> Any:
     return visit(value)
 
 
+def _combined_gate(run: Run, gates: list[dict[str, Any]]) -> dict[str, Any]:
+    """完整报告与交互报告头按同一规则合并尝试门禁，使无执行记录与运行未通过时的原因在两处一致。"""
+    reasons = sorted({reason for item in gates for reason in item["reasons"]})
+    if run.outcome != "PASSED":
+        reasons.append("RUN_NOT_PASSED")
+    if not gates:
+        reasons.append("NO_EXECUTION")
+    return {"passed": not reasons, "reasons": reasons}
+
+
 class ReportService:
     """组装报告 DTO、事件流、产物列表与审计页，强制 Workspace 边界，ReportService 遵守本文件边界。ReportService
     处理报告或证据访问：原始制品与结构化报告权限需分开校验，避免越权下载
@@ -137,7 +148,9 @@ class ReportService:
         """
         return await self._attempts(await self.run(scope, run_id))
 
-    async def _attempts(self, run: Run) -> list[Attempt | OfflineAttempt]:
+    async def _attempts(
+        self, run: Run, case_ids: list[str] | None = None
+    ) -> list[Attempt | OfflineAttempt]:
         """按照已授权运行的来源读取在线或离线尝试，使用稳定标识排序以保持事件游标与报告内的尝试对应。"""
         if run.source == "OFFLINE_IMPORT":
             return list(
@@ -148,6 +161,11 @@ class ReportService:
                         .where(
                             OfflineAttempt.workspace_id == run.workspace_id,
                             OfflineImport.run_id == run.id,
+                            *(
+                                [OfflineAttempt.case_execution_id.in_(case_ids)]
+                                if case_ids is not None
+                                else []
+                            ),
                         )
                         .order_by(OfflineAttempt.id)
                         .limit(2001)
@@ -163,6 +181,7 @@ class ReportService:
                         Job.workspace_id == run.workspace_id,
                         Job.run_id == run.id,
                         Job.kind == "TEST",
+                        *([Job.case_execution_id.in_(case_ids)] if case_ids is not None else []),
                     )
                     .order_by(Attempt.id)
                     .limit(2001)
@@ -170,17 +189,160 @@ class ReportService:
             ).scalars()
         )
 
+    async def _checked_report_queries(
+        self, scope: WorkspaceScope, run: Run
+    ) -> tuple[Select[Any], Select[Any]]:
+        """全部报告入口在同一快照检查运行的保留期限和行数上限，任何页外记录到期也关闭读取。"""
+        run_id = run.id
+        cases = select(CaseExecution).where(
+            CaseExecution.workspace_id == scope.workspace_id, CaseExecution.run_id == run_id
+        )
+        attempts: Select[Any]
+        if run.source == "OFFLINE_IMPORT":
+            attempts = (
+                select(OfflineAttempt)
+                .join(OfflineImport, OfflineImport.id == OfflineAttempt.import_id)
+                .where(
+                    OfflineAttempt.workspace_id == scope.workspace_id,
+                    OfflineImport.run_id == run_id,
+                )
+            )
+            facts = OfflineAttempt.facts
+        else:
+            attempts = (
+                select(Attempt)
+                .join(Job, Job.id == Attempt.job_id)
+                .where(
+                    Job.workspace_id == scope.workspace_id, Job.run_id == run_id, Job.kind == "TEST"
+                )
+            )
+            facts = Attempt.facts
+        for query, metadata, bound in (
+            (cases, CaseExecution.provenance, 1000),
+            (attempts, facts, 2000),
+        ):
+            expired = metadata["metadataExpiredAt"].as_string()
+            if await self.session.scalar(
+                query.with_only_columns(func.count()).where(
+                    expired.is_not(None), expired.not_in(["", "null"])
+                )
+            ):
+                raise Problem(410, "REPORT_EXPIRED", "Report metadata retention has expired")
+            if (
+                await self.session.scalar(select(func.count()).select_from(query.subquery())) or 0
+            ) > bound:
+                raise Problem(409, "REPORT_LIMIT", "Run exceeds the admitted report bound")
+        return cases, attempts
+
+    async def header(
+        self, scope: WorkspaceScope, run_id: str, authorities: ReportAuthorities | None = None
+    ) -> dict[str, Any]:
+        """统计在 SQL 内汇总；门禁仅投影尝试结果、资格与请求主体，避免构建未选择用例的事实、补偿和证据树。"""
+        run = await self.run(scope, run_id)
+        cases, attempts = await self._checked_report_queries(scope, run)
+        count, finished = (
+            await self.session.execute(
+                cases.with_only_columns(
+                    func.count(CaseExecution.id),
+                    func.count(sql_case((CaseExecution.state == "FINISHED", 1))),
+                )
+            )
+        ).one()
+        offline = run.source == "OFFLINE_IMPORT"
+        model = OfflineAttempt if offline else Attempt
+        case_id = OfflineAttempt.case_execution_id if offline else Job.case_execution_id
+        first_pass, retry_pass, errors = (
+            await self.session.execute(
+                attempts.with_only_columns(
+                    func.count(
+                        distinct(
+                            sql_case(
+                                ((model.attempt_no == 1) & (model.outcome == "PASSED"), case_id)
+                            )
+                        )
+                    ),
+                    func.count(
+                        distinct(
+                            sql_case(
+                                ((model.attempt_no == 2) & (model.outcome == "PASSED"), case_id)
+                            )
+                        )
+                    ),
+                    func.count(sql_case((model.outcome == "ERROR", 1))),
+                )
+            )
+        ).one()
+        if offline:
+            execution = current = {
+                "passed": False,
+                "reasons": ["OFFLINE_IMPORT", "RESULT_AUTHENTICITY_UNVERIFIED"],
+            }
+        else:
+            # 保留 ORM 的资格计算函数，仅装载其所需字段，历史正文和 Attempt facts 留在详情接口。
+            records = (
+                await self.session.execute(
+                    attempts.add_columns(Job.created_by, Job.requester_service_token_id).options(
+                        load_only(
+                            Attempt.job_id,
+                            Attempt.runtime_id,
+                            Attempt.outcome,
+                            Attempt.execution_provenance,
+                        )
+                    )
+                )
+            ).all()
+            if authorities is None:
+                authorities = await report_authorities(
+                    self.session,
+                    scope.workspace_id,
+                    {(a.job_id, a.runtime_id): (actor, token) for a, actor, token in records},
+                )
+            execution = _combined_gate(
+                run, [gate(a.outcome, a.execution_provenance) for a, _, _ in records]
+            )
+            current = _combined_gate(
+                run, [current_gate(a, authorities[(a.job_id, a.runtime_id)]) for a, _, _ in records]
+            )
+        return {
+            "run": run_dto(run),
+            "gateAtExecution": execution,
+            "gateNow": current,
+            "finishedCaseCount": finished,
+            "statistics": {
+                "caseCount": count,
+                "firstPassCount": first_pass,
+                "retryPassCount": retry_pass,
+                "infrastructureErrorCount": errors,
+            },
+        }
+
+    async def case_page(self, scope: WorkspaceScope, run_id: str, page: Page) -> dict[str, Any]:
+        """查询当前页用例及其尝试之前先检查整次运行，页外记录过期或超过准入上限时同样拒绝结果。"""
+        run = await self.run(scope, run_id)
+        cases, _ = await self._checked_report_queries(scope, run)
+        rows, total = await page.rows(
+            self.session,
+            cases.order_by(CaseExecution.id),
+            CaseExecution.id,
+            CaseExecution.case_version_id,
+            CaseExecution.state,
+            CaseExecution.outcome,
+        )
+        report = await self.get(scope, run_id, case_ids=[case.id for (case,) in rows])
+        return page.result(report["cases"], total)
+
     async def get(
         self,
         scope: WorkspaceScope,
         run_id: str,
         *,
         authorities: ReportAuthorities | None = None,
+        case_ids: list[str] | None = None,
     ) -> dict[str, Any]:
         """重新核验当前主体对运行的访问权，流订阅可复用本轮一致读验证的设备门禁来组装同一份报告。"""
         run = await self.run(scope, run_id)
         if run.source == "OFFLINE_IMPORT":
-            return await self.offline_report(scope, run)
+            return await self.offline_report(scope, run, case_ids=case_ids)
         cases = list(
             (
                 await self.session.execute(
@@ -188,13 +350,14 @@ class ReportService:
                     .where(
                         CaseExecution.workspace_id == scope.workspace_id,
                         CaseExecution.run_id == run_id,
+                        *([CaseExecution.id.in_(case_ids)] if case_ids is not None else []),
                     )
                     .order_by(CaseExecution.id)
                     .limit(1001)
                 )
             ).scalars()
         )
-        attempts = [a for a in await self._attempts(run) if isinstance(a, Attempt)]
+        attempts = [a for a in await self._attempts(run, case_ids) if isinstance(a, Attempt)]
         if any(case.provenance.get("metadataExpiredAt") for case in cases) or any(
             attempt.facts.get("metadataExpiredAt") for attempt in attempts
         ):
@@ -204,7 +367,11 @@ class ReportService:
         jobs = list(
             (
                 await self.session.execute(
-                    select(Job).where(Job.workspace_id == scope.workspace_id, Job.run_id == run_id)
+                    select(Job).where(
+                        Job.workspace_id == scope.workspace_id,
+                        Job.run_id == run_id,
+                        *([Job.case_execution_id.in_(case_ids)] if case_ids is not None else []),
+                    )
                 )
             ).scalars()
         )
@@ -282,14 +449,6 @@ class ReportService:
                 }
             )
 
-        def combined(gates: list[dict[str, Any]]) -> dict[str, Any]:
-            reasons = sorted({reason for item in gates for reason in item["reasons"]})
-            if run.outcome != "PASSED":
-                reasons.append("RUN_NOT_PASSED")
-            if not gates:
-                reasons.append("NO_EXECUTION")
-            return {"passed": not reasons, "reasons": reasons}
-
         return {
             "run": run_dto(run),
             "cases": [
@@ -303,8 +462,8 @@ class ReportService:
                 }
                 for case in cases
             ],
-            "gateAtExecution": combined(execution_gates),
-            "gateNow": combined(current_gates),
+            "gateAtExecution": _combined_gate(run, execution_gates),
+            "gateNow": _combined_gate(run, current_gates),
             "statistics": {
                 "caseCount": len(cases),
                 "firstPassCount": sum(
@@ -501,94 +660,126 @@ class ReportService:
             "hasMore": len(rows) > len(items),
         }
 
-    async def artifacts(self, scope: WorkspaceScope, attempt_id: str) -> list[dict[str, Any]]:
-        """列出产物元数据；敏感下载另走更强授权路径，ReportService.artifacts 遵守本文件边界，失败返回稳定 Problem。
-        artifacts 处理报告或证据访问：原始制品与结构化报告权限需分开校验，
-
-        避免越权下载 Trace。
-        """
-        offline = await self.session.get(OfflineAttempt, attempt_id)
-        if offline and offline.workspace_id == scope.workspace_id:
+    async def artifacts(self, scope: WorkspaceScope, attempt_id: str, page: Page) -> dict[str, Any]:
+        """按尝试与不可变清单限定授权的证据，先在数据库过滤可列举内容，再读取计数和当前页。"""
+        offline = await self.session.scalar(
+            select(OfflineAttempt.id).where(
+                OfflineAttempt.workspace_id == scope.workspace_id, OfflineAttempt.id == attempt_id
+            )
+        )
+        if offline is not None:
             await WorkspaceRepository(self.session, scope).authorize(self.employee())
-            if offline.facts.get("metadataExpiredAt"):
-                raise Problem(410, "REPORT_EXPIRED", "Report metadata retention has expired")
-            imported = await self.session.get(OfflineImport, offline.import_id)
-            assert imported is not None
-            offline_rows = (
-                await self.session.execute(
-                    select(OfflineImportUpload, Artifact)
-                    .join(
-                        Artifact,
-                        (Artifact.workspace_id == OfflineImportUpload.workspace_id)
-                        & (Artifact.sha256 == OfflineImportUpload.sha256),
-                    )
-                    .where(
-                        OfflineImportUpload.workspace_id == scope.workspace_id,
-                        OfflineImportUpload.bundle_id == imported.bundle_id,
-                        OfflineImportUpload.local_run_id == imported.local_run_id,
-                        OfflineImportUpload.local_attempt_id == offline.local_attempt_id,
-                        OfflineImportUpload.state == "COMPLETE",
-                    )
-                    .limit(1000)
+            expired = await self.session.scalar(
+                select(OfflineAttempt.facts["metadataExpiredAt"].as_string()).where(
+                    OfflineAttempt.id == attempt_id
                 )
-            ).all()
-            return [
-                {
-                    "id": u.id,
-                    "attemptId": attempt_id,
-                    "sha256": u.sha256,
-                    "sizeBytes": u.size_bytes,
-                    "kind": u.kind,
-                    "sensitivity": "CREDENTIAL_RESTRICTED",
-                    "state": "EXPIRED" if u.expired_at or a.expired_at else "AVAILABLE",
-                }
-                for u, a in offline_rows
-                if listed_offline_artifact(offline.document, u)
-            ]
-        await self.attempt(scope, attempt_id)
-        rows = (
-            await self.session.execute(
-                select(AttemptUpload, Artifact)
+            )
+            if expired is not None:
+                raise Problem(410, "REPORT_EXPIRED", "Report metadata retention has expired")
+            upload = OfflineImportUpload
+            kind = upload.kind
+            # JSON_CONTAINS 对同一个数组元素验证路径、摘要、长度和种类，排除提交后上传的其他文件。
+            declared = func.json_object(
+                "path",
+                upload.path,
+                "sha256",
+                upload.sha256,
+                "sizeBytes",
+                upload.size_bytes,
+                "kind",
+                upload.kind,
+            )
+            query = (
+                select(
+                    upload.id,
+                    upload.sha256,
+                    upload.size_bytes,
+                    kind,
+                    upload.expired_at,
+                    Artifact.expired_at,
+                )
+                .join(
+                    Artifact,
+                    (Artifact.workspace_id == upload.workspace_id)
+                    & (Artifact.sha256 == upload.sha256),
+                )
+                .join(
+                    OfflineImport,
+                    (OfflineImport.workspace_id == upload.workspace_id)
+                    & (OfflineImport.bundle_id == upload.bundle_id)
+                    & (OfflineImport.local_run_id == upload.local_run_id),
+                )
+                .join(
+                    OfflineAttempt,
+                    (OfflineAttempt.import_id == OfflineImport.id)
+                    & (OfflineAttempt.local_attempt_id == upload.local_attempt_id),
+                )
+                .where(
+                    OfflineAttempt.id == attempt_id,
+                    upload.workspace_id == scope.workspace_id,
+                    upload.state == "COMPLETE",
+                    func.json_contains(OfflineAttempt.document, declared, "$.artifacts"),
+                )
+            )
+            ordered = query.order_by(upload.id)
+            searchable = (upload.id, upload.sha256, kind)
+        else:
+            await self.attempt(scope, attempt_id)
+            online_kind = AttemptUpload.metadata_json["kind"].as_string()
+            ordered = (
+                select(
+                    AttemptUpload.id,
+                    AttemptUpload.sha256,
+                    AttemptUpload.size_bytes,
+                    online_kind,
+                    AttemptUpload.expired_at,
+                    Artifact.expired_at,
+                )
                 .join(
                     Artifact,
                     (Artifact.workspace_id == AttemptUpload.workspace_id)
                     & (Artifact.sha256 == AttemptUpload.sha256),
                 )
-                .where(AttemptUpload.attempt_id == attempt_id, AttemptUpload.complete.is_(True))
+                .where(
+                    AttemptUpload.workspace_id == scope.workspace_id,
+                    AttemptUpload.attempt_id == attempt_id,
+                    AttemptUpload.complete.is_(True),
+                )
                 .order_by(AttemptUpload.id)
-                .limit(1000)
             )
-        ).all()
-        return [
-            {
-                "id": upload.id,
-                "attemptId": attempt_id,
-                "sha256": upload.sha256,
-                "sizeBytes": upload.size_bytes,
-                "kind": upload.metadata_json["kind"],
-                "sensitivity": "CREDENTIAL_RESTRICTED",
-                "state": "EXPIRED" if upload.expired_at or artifact.expired_at else "AVAILABLE",
-            }
-            for upload, artifact in rows
-        ]
+            searchable = (AttemptUpload.id, AttemptUpload.sha256, online_kind)
+        rows, total = await page.rows(self.session, ordered, *searchable)
+        return page.result(
+            [
+                {
+                    "id": uid,
+                    "attemptId": attempt_id,
+                    "sha256": sha,
+                    "sizeBytes": size,
+                    "kind": kind_value,
+                    "sensitivity": "CREDENTIAL_RESTRICTED",
+                    "state": "EXPIRED" if upload_expiry or artifact_expiry else "AVAILABLE",
+                }
+                for uid, sha, size, kind_value, upload_expiry, artifact_expiry in rows
+            ],
+            total,
+        )
 
-    async def audit(self, scope: WorkspaceScope, after: str = "") -> dict[str, Any]:
-        """读取 Workspace 审计日志页，支持 after 游标翻页，ReportService.audit 遵守本文件边界。audit
+    async def audit(self, scope: WorkspaceScope, page: Page) -> dict[str, Any]:
+        """读取 Workspace 审计日志页，支持搜索与直接定位指定页，ReportService.audit 遵守本文件边界。audit
         处理报告或证据访问：原始制品与结构化报告权限需分开校验，避免越权下载 Trace。
         """
         await WorkspaceRepository(self.session, scope).authorize(self.employee())
-        rows = list(
-            (
-                await self.session.execute(
-                    select(AuditLog)
-                    .where(AuditLog.workspace_id == scope.workspace_id, AuditLog.id > after)
-                    .order_by(AuditLog.id)
-                    .limit(101)
-                )
-            ).scalars()
+        query = (
+            select(AuditLog)
+            .where(AuditLog.workspace_id == scope.workspace_id)
+            .order_by(AuditLog.id)
         )
-        return {
-            "items": [
+        rows, total = await page.rows(
+            self.session, query, AuditLog.action, AuditLog.actor_id, AuditLog.target_id
+        )
+        return page.result(
+            [
                 {
                     "id": r.id,
                     "actorId": r.actor_id,
@@ -596,10 +787,10 @@ class ReportService:
                     "action": r.action,
                     "createdAt": stamp(r.created_at),
                 }
-                for r in rows[:100]
+                for (r,) in rows
             ],
-            "nextCursor": rows[99].id if len(rows) > 100 else None,
-        }
+            total,
+        )
 
     async def display(self, scope: WorkspaceScope, run_id: str, attempt_id: str) -> dict[str, Any]:
         """构建单 Attempt 展示载荷，含归约后的步骤断言树，ReportService.display 遵守本文件边界，失败返回稳定 Problem。
@@ -702,7 +893,9 @@ class ReportService:
             return {**result, "metadataStatus": "REDACTED"}
         return {**result, "display": projected, "metadataStatus": "AVAILABLE"}
 
-    async def offline_report(self, scope: WorkspaceScope, run: Run) -> dict[str, Any]:
+    async def offline_report(
+        self, scope: WorkspaceScope, run: Run, *, case_ids: list[str] | None = None
+    ) -> dict[str, Any]:
         """为离线导入 Run 生成保守门禁下的只读报告，ReportService.offline_report 遵守本文件边界。offline_report
         处理报告或证据访问：原始制品与结构化报告权限需分开校验，
 
@@ -718,10 +911,13 @@ class ReportService:
         cases = list(
             (
                 await self.session.execute(
-                    select(CaseExecution).where(
+                    select(CaseExecution)
+                    .where(
                         CaseExecution.workspace_id == scope.workspace_id,
                         CaseExecution.run_id == run.id,
+                        *([CaseExecution.id.in_(case_ids)] if case_ids is not None else []),
                     )
+                    .order_by(CaseExecution.id)
                 )
             ).scalars()
         )
@@ -731,6 +927,11 @@ class ReportService:
                     select(OfflineAttempt).where(
                         OfflineAttempt.workspace_id == scope.workspace_id,
                         OfflineAttempt.import_id == imported.id,
+                        *(
+                            [OfflineAttempt.case_execution_id.in_(case_ids)]
+                            if case_ids is not None
+                            else []
+                        ),
                     )
                 )
             ).scalars()

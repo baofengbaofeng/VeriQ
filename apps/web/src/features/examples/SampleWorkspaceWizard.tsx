@@ -1,3 +1,4 @@
+import { useCollectionPage, useSelectedOptions, CollectionControls } from "../../collection-page";
 import { useContext, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -6,7 +7,7 @@ import { Auth } from "../../auth-context";
 import { Field } from "../../components";
 import { useOperationFeedback } from "../../operation-feedback";
 import {
-    allItems,
+    readCollection,
     importFingerprint,
     importSample,
     loadSamplePackage,
@@ -69,6 +70,40 @@ function failureDetails(failure: unknown): FailureDetails {
  * 不进入Query缓存或恢复文件。账号或Workspace变化时终止旧请求并清空秘密，旧响应不能写入新空间。局部取消不等于远端Job取
  * 消，UI明确提示可按相同参数恢复。
  */
+/**
+ * 两种身份的凭据各自拥有独立的页码和选择范围，已选版本离开当前页时单独核对对应的授权摘要。
+ */
+function useCredentialOptions(
+    workspaceId: string,
+    identityId: string,
+    selected: string,
+    reload: number,
+    enabled: boolean,
+) {
+    const path = "/workspaces/" + workspaceId + "/credentials";
+    const query = useCollectionPage({
+        queryKey: ["workspace", workspaceId, "sample-credentials", identityId, reload],
+        queryFn: ({ pageParam, signal }) =>
+            readCollection<Schemas["CredentialDTO"]>(path, { ...pageParam, identityId, revoked: false }, signal),
+        enabled: enabled && !!identityId,
+    });
+    const rows = useSelectedOptions(
+        ["workspace", workspaceId, "sample-credential", identityId],
+        [selected],
+        query.data?.items ?? [],
+        (row) => row.versionId,
+        async (versionId, signal) =>
+            (
+                await readCollection<Schemas["CredentialDTO"]>(
+                    path,
+                    { versionId, identityId, revoked: false, size: 1 },
+                    signal,
+                )
+            ).items[0],
+    );
+    return { ...query, rows };
+}
+
 function SampleWorkspaceWizardSession({
     workspaceId,
     onWorkspaceCreated,
@@ -84,9 +119,6 @@ function SampleWorkspaceWizardSession({
     const [workspaceName, setWorkspaceName] = useState("VeriQ employee example");
     const [form, setForm] = useState<PublicForm>(initialForm);
     const [secrets, setSecrets] = useState<ImportSecrets>(noSecrets);
-    const [credentials, setCredentials] = useState<Schemas["CredentialDTO"][]>([]);
-    const [adapters, setAdapters] = useState<Schemas["AuthAdapterDTO"][]>([]);
-    const [runtimes, setRuntimes] = useState<Schemas["RuntimeDTO"][]>([]);
     const [events, setEvents] = useState<ImportEvent[]>([]);
     const [error, setError] = useState<FailureDetails | null>(null);
     const [running, setRunning] = useState(false);
@@ -131,31 +163,61 @@ function SampleWorkspaceWizardSession({
             });
         return () => controller.abort();
     }, [user]);
-    useEffect(() => {
-        if (!user || !currentWorkspace) return;
-        const controller = new AbortController();
-        const base = `/workspaces/${currentWorkspace}`;
-        setCredentials([]);
-        setAdapters([]);
-        setRuntimes([]);
-        void Promise.all([
-            allItems<Schemas["CredentialDTO"]>(base + "/credentials", controller.signal),
-            allItems<Schemas["AuthAdapterDTO"]>(base + "/auth-adapters", controller.signal),
-            allItems<Schemas["RuntimeDTO"]>(base + "/runtimes", controller.signal),
-        ])
-            .then(([nextCredentials, nextAdapters, nextRuntimes]) => {
-                if (controller.signal.aborted) return;
-                setCredentials(nextCredentials);
-                setAdapters(nextAdapters);
-                setRuntimes(nextRuntimes);
-            })
-            .catch((failure: unknown) => {
-                if (!controller.signal.aborted) setError(failureDetails(failure));
-            });
-        // reload 是手动刷新元数据的触发计数，清理时写入中止原因以区分按钮重取与空间切换的中止代次。
-        return () => controller.abort(new Error(`metadata reload ${reload}`));
-    }, [currentWorkspace, user, reload]);
-
+    const base = "/workspaces/" + currentWorkspace;
+    const enabled = !!user && !!currentWorkspace;
+    const business = useCredentialOptions(
+        currentWorkspace,
+        form.businessIdentity,
+        secrets.businessVersion ?? "",
+        reload,
+        enabled,
+    );
+    const fixture = useCredentialOptions(
+        currentWorkspace,
+        form.fixtureIdentity,
+        secrets.fixtureVersion ?? "",
+        reload,
+        enabled,
+    );
+    const adapters = useCollectionPage({
+        queryKey: ["workspace", currentWorkspace, "sample-adapters", reload],
+        queryFn: ({ pageParam, signal }) =>
+            readCollection<Schemas["AuthAdapterDTO"]>(
+                base + "/auth-adapters",
+                { ...pageParam, revoked: false, kind: "HTTP_BEARER" },
+                signal,
+            ),
+        enabled,
+    });
+    const runtimes = useCollectionPage({
+        queryKey: ["workspace", currentWorkspace, "sample-runtimes", reload],
+        queryFn: ({ pageParam, signal }) =>
+            readCollection<Schemas["RuntimeDTO"]>(base + "/runtimes", pageParam, signal),
+        enabled,
+    });
+    const adapterChoices = useSelectedOptions(
+        ["workspace", currentWorkspace, "sample-adapter"],
+        [secrets.adapterVersion ?? ""],
+        adapters.data?.items ?? [],
+        (row) => row.versionId,
+        async (versionId, signal) =>
+            (
+                await readCollection<Schemas["AuthAdapterDTO"]>(
+                    base + "/auth-adapters",
+                    { versionId, kind: "HTTP_BEARER", revoked: false, size: 1 },
+                    signal,
+                )
+            ).items[0],
+    );
+    const runtimeChoices = useSelectedOptions(
+        ["workspace", currentWorkspace, "sample-runtime"],
+        [form.runtimeId],
+        runtimes.data?.items ?? [],
+        (row) => row.id,
+        (id, signal) =>
+            request<Schemas["RuntimeDTO"]>(base + "/runtimes/" + encodeURIComponent(id), "GET", undefined, signal),
+    );
+    const metadataError = adapters.error ?? runtimes.error ?? business.error ?? fixture.error;
     async function createWorkspace() {
         if (running) return;
         const controller = new AbortController();
@@ -163,9 +225,9 @@ function SampleWorkspaceWizardSession({
         setRunning(true);
         setError(null);
         try {
-            const existing = (await allItems<Schemas["WorkspaceDTO"]>("/workspaces", controller.signal)).find(
-                (item) => item.key === workspaceKey,
-            );
+            const existing = (
+                await readCollection<Schemas["WorkspaceDTO"]>("/workspaces", { key: workspaceKey }, controller.signal)
+            ).items.find((item) => item.key === workspaceKey);
             const workspace =
                 existing ??
                 (await request<Schemas["WorkspaceDTO"]>(
@@ -301,28 +363,30 @@ function SampleWorkspaceWizardSession({
     const credentialSelector = (kind: "business" | "fixture") => {
         const version = kind === "business" ? "businessVersion" : "fixtureVersion";
         const reference = kind === "business" ? "businessRef" : "fixtureRef";
-        const identity = kind === "business" ? form.businessIdentity : form.fixtureIdentity;
+        const query = kind === "business" ? business : fixture;
+        const credentials = query.rows;
         return (
-            <label>
-                {t(version)}
-                <select
-                    value={secrets[version]}
-                    onChange={(event) => {
-                        const selected = credentials.find((item) => item.versionId === event.target.value);
-                        setSecrets((value) => ({ ...value, [version]: event.target.value }));
-                        if (selected) setForm((value) => ({ ...value, [reference]: selected.secretRef }));
-                    }}
-                >
-                    <option value="">{t("newCredential")}</option>
-                    {credentials
-                        .filter((item) => !item.revoked && item.allowedIdentityIds.includes(identity))
-                        .map((item, index) => (
+            <>
+                <label>
+                    {t(version)}
+                    <select
+                        value={secrets[version]}
+                        onChange={(event) => {
+                            const selected = credentials.find((item) => item.versionId === event.target.value);
+                            setSecrets((value) => ({ ...value, [version]: event.target.value }));
+                            if (selected) setForm((value) => ({ ...value, [reference]: selected.secretRef }));
+                        }}
+                    >
+                        <option value="">{t("newCredential")}</option>
+                        {credentials.map((item, index) => (
                             <option key={item.versionId} value={item.versionId}>
                                 {item.secretRef} ({index + 1})
                             </option>
                         ))}
-                </select>
-            </label>
+                    </select>
+                </label>
+                <CollectionControls label={t(version)} view={query.view} />
+            </>
         );
     };
     if (!user) return null;
@@ -338,6 +402,7 @@ function SampleWorkspaceWizardSession({
                     {t("source")}: {Object.keys(sample.sourceInventory).length}
                 </p>
             )}
+            {metadataError && <div role="alert">{failureContent(failureDetails(metadataError))}</div>}
             {error && <div role="alert">{failureContent(error)}</div>}
             {storageWarning && <p role="status">{t("errors.STORAGE_UNAVAILABLE")}</p>}
             <button
@@ -406,15 +471,14 @@ function SampleWorkspaceWizardSession({
                             }
                         >
                             <option value="">{t("newAdapter")}</option>
-                            {adapters
-                                .filter((item) => !item.revoked && item.configuration.kind === "HTTP_BEARER")
-                                .map((item, index) => (
-                                    <option key={item.versionId} value={item.versionId}>
-                                        HTTP_BEARER ({index + 1})
-                                    </option>
-                                ))}
+                            {adapterChoices.map((item, index) => (
+                                <option key={item.versionId} value={item.versionId}>
+                                    HTTP_BEARER ({index + 1})
+                                </option>
+                            ))}
                         </select>
                     </label>
+                    <CollectionControls label={t("adapter")} view={adapters.view} />
                     {field("businessRef", "businessRef")}
                     {credentialSelector("business")}
                     <label>
@@ -447,6 +511,7 @@ function SampleWorkspaceWizardSession({
                             }
                         />
                     </label>
+                    <CollectionControls label={t("runtime")} view={runtimes.view} />
                     <Field label={t("runtime")} hint={t("runtimeHelp")} required>
                         <select
                             required
@@ -454,7 +519,7 @@ function SampleWorkspaceWizardSession({
                             onChange={(event) => setForm((value) => ({ ...value, runtimeId: event.target.value }))}
                         >
                             <option value="">{t("selectRuntime")}</option>
-                            {runtimes.map((item) => (
+                            {runtimeChoices.map((item) => (
                                 <option
                                     key={item.id}
                                     value={item.id}

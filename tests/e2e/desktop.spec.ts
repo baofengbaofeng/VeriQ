@@ -8,6 +8,7 @@ import { stopTestAgent } from "./agent-owner";
 import { recoveryTest } from "./owned-recovery";
 import { closeTestDesktop } from "./desktop-close";
 import { selectDesktopWorkspace } from "./desktop-workspace";
+import { signInDesktop } from "./desktop-oauth";
 import { testEngine } from "./engine";
 import { observeHeadedRun, assertHeadedStopped } from "./headed";
 import { terminateRenderer, reconnectRenderer } from "./renderer-fault";
@@ -322,9 +323,7 @@ test("production candidate completes the real connected desktop workflow", async
             .poll(async () => (await page.evaluate(() => window.veriq.state())).agent?.node)
             .toBe(process.versions.node);
         agentPid = (await page.evaluate(() => window.veriq.state())).agent?.pid;
-        await page.getByLabel("邮箱 / Email").fill("desktop-admin@example.com");
-        await page.getByLabel("密码 / Password").fill("Desktop password 123!");
-        await page.getByRole("button", { name: "登录", exact: true }).click();
+        await signInDesktop(electron!, page);
         await expect(
             page.getByLabel("平台工作区 / Platform workspace").locator(`option[value="${workspace.id}"]`),
         ).toHaveCount(1);
@@ -785,9 +784,7 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
         const agentPid = (await page.evaluate(() => window.veriq.state())).agent?.pid;
         if (!agentPid) throw new Error("TEST_AGENT_IDENTITY_MISMATCH");
         await owned.verifyAgent(profile, agentPid);
-        await page.getByLabel("邮箱 / Email").fill("desktop-admin@example.com");
-        await page.getByLabel("密码 / Password").fill("Desktop password 123!");
-        await page.getByRole("button", { name: "登录", exact: true }).click();
+        await signInDesktop(electron!, page);
         await selectDesktopWorkspace(page, workspaceId);
         const report = (id: string) =>
             page.evaluate(
@@ -981,9 +978,7 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
             return run;
         };
         const signIn = async () => {
-            await page.getByLabel("邮箱 / Email").fill("desktop-admin@example.com");
-            await page.getByLabel("密码 / Password").fill("Desktop password 123!");
-            await page.getByRole("button", { name: "登录", exact: true }).click();
+            await signInDesktop(electron!, page);
             await selectDesktopWorkspace(page, workspaceId);
         };
         // 故障恢复、退出、取消和有头取证各用独立 Run，释放业务响应后才做后续登录，避免耗尽同一次导航的十秒预算。
@@ -1086,9 +1081,7 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
         const headedAgentPid = (await headedPage.evaluate(() => window.veriq.state())).agent?.pid;
         if (!headedAgentPid) throw new Error("TEST_AGENT_IDENTITY_MISMATCH");
         await owned.verifyAgent(headedProfile, headedAgentPid);
-        await headedPage.getByLabel("邮箱 / Email").fill("desktop-admin@example.com");
-        await headedPage.getByLabel("密码 / Password").fill("Desktop password 123!");
-        await headedPage.getByRole("button", { name: "登录", exact: true }).click();
+        await signInDesktop(headedElectron!, headedPage);
         await selectDesktopWorkspace(headedPage, workspaceId);
         await headedPage.getByLabel("共享给工作区 / Share with workspace").check();
         await headedPage.getByRole("button", { name: "发起绑定 / Enroll", exact: true }).click();
@@ -1264,20 +1257,25 @@ test("retained historical compatibility reports remain read-only while disconnec
         await expect.poll(async () => (await page.evaluate(() => window.veriq.state())).agent?.pid).toBeTruthy();
         const state = await page.evaluate(() => window.veriq.state());
         agentPid = state.agent!.pid;
-        expect(state.agent!.history.map((item) => item.id)).toContain(historical.runId);
-        expect(state.agent!.history.map((item) => item.id)).not.toContain(historical.foreignRunId);
-        const local = (await page.evaluate(
-            (id) => window.veriq.local({ operation: "report", runId: id }),
-            historical.runId,
-        )) as any;
-        expect(local.reports[0].run.source).toBe("OFFLINE_IMPORT");
-        expect(local.reports[0].gateNow).toEqual({
+        expect(state.agent!.workspaceId).toBe(workspaceId);
+        const history = (await page.evaluate(
+            (workspaceId) =>
+                window.veriq.local({ operation: "historyPage", workspaceId, query: { page: 1, size: 25 } }),
+            workspaceId,
+        )) as { items: { id: string }[] };
+        expect(history.items.map((item) => item.id)).toContain(historical.runId);
+        expect(history.items.map((item) => item.id)).not.toContain(historical.foreignRunId);
+        const header = ({ runId, workspaceId }: { runId: string; workspaceId: string }) =>
+            window.veriq.local({ operation: "reportHeader", workspaceId, runId });
+        const local = (await page.evaluate(header, { workspaceId, runId: historical.runId })) as any;
+        expect(local.run.source).toBe("OFFLINE_IMPORT");
+        expect(local.gateNow).toEqual({
             passed: false,
             reasons: ["OFFLINE_IMPORT", "REVOCATION_UNKNOWN", "RESULT_AUTHENTICITY_UNVERIFIED"],
         });
-        await expect(
-            page.evaluate((id) => window.veriq.local({ operation: "report", runId: id }), historical.foreignRunId),
-        ).rejects.toThrow("LOCAL_RUN_NOT_FOUND");
+        await expect(page.evaluate(header, { workspaceId, runId: historical.foreignRunId })).rejects.toThrow(
+            "LOCAL_RUN_NOT_FOUND",
+        );
         await expect(
             page.evaluate(
                 (workspaceId) => window.veriq.local({ operation: "select", workspaceId }),
@@ -1292,7 +1290,9 @@ test("retained historical compatibility reports remain read-only while disconnec
         await expect(
             page.evaluate(() => Reflect.apply(window.veriq.cloud, undefined, [{ operation: "createBundle" }])),
         ).rejects.toThrow("IPC_OPERATION_DENIED");
-        expect((await page.evaluate(() => window.veriq.state())).agent!.history).toEqual(state.agent!.history);
+        expect((await page.evaluate(() => window.veriq.state())).agent!.historyCount).toEqual(
+            state.agent!.historyCount,
+        );
         await page.getByRole("button", { name: "报告与历史", exact: true }).click();
         await page.getByRole("button", { name: "本机报告 / Local reports", exact: true }).click();
         await page.getByRole("button", { name: historical.runId, exact: true }).first().click();
@@ -1423,9 +1423,7 @@ test("shared cloud editor publishes through the desktop host transport", async (
         await page.getByLabel("语言 / Language").selectOption("zh");
         await expect.poll(async () => (await page.evaluate(() => window.veriq.state())).agent?.pid).toBeTruthy();
         agentPid = (await page.evaluate(() => window.veriq.state())).agent!.pid;
-        await page.getByLabel("邮箱 / Email").fill("desktop-admin@example.com");
-        await page.getByLabel("密码 / Password").fill("Desktop password 123!");
-        await page.getByRole("button", { name: "登录", exact: true }).click();
+        await signInDesktop(electron!, page);
         const workspaceId = (await page.evaluate(() => window.veriq.state())).agent!.device!.workspaceId;
         await expect(
             page.getByLabel("平台工作区 / Platform workspace").locator(`option[value="${workspaceId}"]`),

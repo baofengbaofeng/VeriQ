@@ -156,3 +156,8 @@
 .vq-data-table-footer .vq-pagination button:not(.vq-page) {
     border: 1px solid var(--vq-border);
 }
+
+.vq-pagination input[type="number"] {
+    width: 5.5rem;
+    min-width: 0;
+}

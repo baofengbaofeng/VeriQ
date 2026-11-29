@@ -23,8 +23,9 @@ import { AdminUsers } from "./pages/users";
 import { WorkspaceProvider } from "./features/workspaces/WorkspaceContext";
 import { WorkspacePage, AcceptInvitation } from "./features/workspaces/WorkspacePage";
 import { RuntimePage } from "./features/runtimes/RuntimePage";
-import { DatasetDetailPage, ResourcePage } from "./features/resources/ResourcePage";
+import { CatalogDetailPage, DatasetDetailPage, ResourcePage } from "./features/resources/ResourcePage";
 import { isScopedFormPath } from "./features/agent/workspace-forms";
+import { catalogDetailRoute } from "./features/resources/catalog-routes";
 import { datasetDetailRoute, datasetListPath } from "./features/resources/dataset-routes";
 import { EnvironmentPage } from "./features/environments/EnvironmentPage";
 import { AccessibilityNavigation, AppLocaleProvider, LanguageDropdown } from "./locale-ui";
@@ -184,6 +185,7 @@ function App() {
                 <Route path="/workspaces" element={<WorkspacePage />} />
                 <Route path="/runtimes" element={<RuntimePage />} />
                 <Route path="/resources/element-catalogs" element={<ResourcePage fixedKind="ELEMENT_CATALOG" />} />
+                <Route path={catalogDetailRoute} element={<CatalogDetailPage />} />
                 <Route path={datasetListPath} element={<ResourcePage fixedKind="DATASET" />} />
                 <Route path={datasetDetailRoute} element={<DatasetDetailPage />} />
                 <Route path="/resources/fixtures" element={<ResourcePage fixedKind="FIXTURE" />} />

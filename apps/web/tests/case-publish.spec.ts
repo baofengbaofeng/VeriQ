@@ -1,3 +1,4 @@
+import { origin as testOrigin } from "./editor-fixture";
 import {
     chooseLanguage,
     chooseWorkspace,
@@ -31,7 +32,7 @@ test.beforeEach(async ({ page }) => {
             (
                 await page.request.post("/api/v1/setup", {
                     headers: {
-                        Origin: "http://127.0.0.1:5173",
+                        Origin: testOrigin,
                         "X-CSRF-Token": state.csrfToken,
                     },
                     data: {
@@ -73,7 +74,7 @@ test("resource forms save a canonical case and publish only after server-side va
     page,
 }, testInfo) => {
     test.setTimeout(180_000);
-    const origin = "http://127.0.0.1:5173";
+    const origin = testOrigin;
     const setup = (await (await page.request.get("/api/v1/setup")).json()).data;
     if (!setup.initialized) {
         const initialized = await page.request.post("/api/v1/setup", {
@@ -545,16 +546,16 @@ test("credential rotation lists distinct current Workspace references across all
     expect(peerCredential.status()).toBe(201);
     const firstPage = (await (await page.request.get(path)).json()).data;
     expect(firstPage.items).toHaveLength(25);
-    expect(firstPage.nextCursor).toBeTruthy();
+    expect(firstPage.totalPages).toBe(2);
 
     const credentialsRequests: boolean[] = [];
     page.on("request", (request) => {
         const url = new URL(request.url());
         if (request.method() === "GET" && url.pathname === path)
-            credentialsRequests.push(url.searchParams.has("cursor"));
+            credentialsRequests.push(url.searchParams.get("distinctRef") === "true");
     });
     await page.route(
-        (url) => url.pathname === path && url.searchParams.has("cursor"),
+        (url) => url.pathname === path && url.searchParams.get("distinctRef") === "true",
         (route) => route.abort(),
         { times: 1 },
     );
@@ -575,7 +576,7 @@ test("credential rotation lists distinct current Workspace references across all
     await expect(existingRef).toBeDisabled();
     await expect(panel.getByRole("button", { name: "Save credential version" })).toBeDisabled();
     await retry.click();
-    await expect(table.getByRole("row")).toHaveCount(11);
+    await expect(table.getByRole("row")).toHaveCount(26);
     const search = panel.getByRole("searchbox", { name: "Search credential versions" });
     await search.fill(longIdentity);
     await expect(table.getByRole("cell", { name: longIdentity, exact: true })).toHaveCSS("white-space", "nowrap");
@@ -588,11 +589,12 @@ test("credential rotation lists distinct current Workspace references across all
     await expect(revoke).toBeInViewport();
     expect(await scrollArea.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
     await existingRef.click();
-    await expect(choices).toHaveCount(26);
+    await expect(choices).toHaveCount(25);
     await expect(choices.filter({ hasText: /^test_ref_1$/ })).toHaveCount(1);
     await expect(choices.filter({ hasText: "peer_only_ref" })).toHaveCount(0);
     await choices.filter({ hasText: /^test_ref_1$/ }).click();
-    expect(credentialsRequests).toEqual([false, true, false, true]);
+    expect(credentialsRequests.filter(Boolean)).toHaveLength(2);
+    expect(credentialsRequests).toContain(false);
     await page.goto(`/workspaces?tab=auth-credentials&workspaceId=${peerId}`);
     await credentialTab.click();
     await chooseCredentialOperation(page, "New version");
@@ -690,8 +692,8 @@ test("authentication adapter table search includes every server page", async ({ 
     expect(firstResponse.status()).toBe(200);
     const firstPage = (await firstResponse.json()).data;
     expect(firstPage.items).toHaveLength(25);
-    expect(firstPage.nextCursor).toBeTruthy();
-    const finalResponse = await page.request.get(`${path}?cursor=${encodeURIComponent(firstPage.nextCursor)}`);
+    expect(firstPage.totalPages).toBe(2);
+    const finalResponse = await page.request.get(`${path}?page=2&size=25`);
     expect(finalResponse.status()).toBe(200);
     const finalPage = (await finalResponse.json()).data;
     expect(finalPage.items).toHaveLength(1);
@@ -699,7 +701,7 @@ test("authentication adapter table search includes every server page", async ({ 
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(`/workspaces?tab=auth-credentials&workspaceId=${workspaceId}`);
     const table = page.getByRole("table", { name: "Authentication adapter versions" });
-    await expect(table.getByRole("row")).toHaveCount(11);
+    await expect(table.getByRole("row")).toHaveCount(26);
     await expect(table.getByRole("cell", { name: versionId, exact: true })).toHaveCount(0);
     await page.getByRole("searchbox", { name: "Search adapter versions" }).fill(versionId);
     await expect(table.getByRole("row")).toHaveCount(2);
@@ -858,7 +860,7 @@ test("all eight kinds expose usable typed controls and preserve literal business
     const session = (await (await page.request.get("/api/v1/auth/session")).json()).data;
     const workspaceResponse = await page.request.post("/api/v1/workspaces", {
         headers: {
-            Origin: "http://127.0.0.1:5173",
+            Origin: testOrigin,
             "X-CSRF-Token": session.csrfToken,
         },
         data: { key: "editor-types", name: "Typed editor" },
@@ -1071,7 +1073,7 @@ test("JSON Apply is lossless, blocks unapplied writes, and revision recovery ret
     const scopeSession = (await (await page.request.get("/api/v1/auth/session")).json()).data;
     const ownWorkspaceResponse = await page.request.post("/api/v1/workspaces", {
         headers: {
-            Origin: "http://127.0.0.1:5173",
+            Origin: testOrigin,
             "X-CSRF-Token": scopeSession.csrfToken,
         },
         data: { key: "editor-json", name: "JSON editor" },
@@ -1140,7 +1142,7 @@ test("JSON Apply is lossless, blocks unapplied writes, and revision recovery ret
     const base = `/api/v1/workspaces/${resource.workspaceId}/resources/${resource.id}`;
     const changed = await page.request.put(base + "/draft", {
         headers: {
-            Origin: "http://127.0.0.1:5173",
+            Origin: testOrigin,
             "X-CSRF-Token": session.csrfToken,
         },
         data: {
@@ -1175,7 +1177,7 @@ test("JSON Apply is lossless, blocks unapplied writes, and revision recovery ret
     page.off("request", record);
     const second = await page.request.post("/api/v1/workspaces", {
         headers: {
-            Origin: "http://127.0.0.1:5173",
+            Origin: testOrigin,
             "X-CSRF-Token": session.csrfToken,
         },
         data: { key: "editor-isolation", name: "Editor isolation" },
@@ -1207,7 +1209,7 @@ test("fixture binding picker exposes declared initial variables without future o
     const session = (await (await page.request.get("/api/v1/auth/session")).json()).data;
     const response = await page.request.post("/api/v1/workspaces", {
         headers: {
-            Origin: "http://127.0.0.1:5173",
+            Origin: testOrigin,
             "X-CSRF-Token": session.csrfToken,
         },
         data: { key: "editor-bindings", name: "Binding editor" },
@@ -1550,7 +1552,7 @@ test("T11-R4 delayed real J1 receipt cannot validate a saved candidate or queued
             receipts = await holdValidationReceipt(
                 page,
                 (url) =>
-                    url.origin === "http://127.0.0.1:5173" &&
+                    url.origin === testOrigin &&
                     url.pathname === `/api/v1/workspaces/${scope.workspaceId}/jobs/${heldJob}/validation-receipt`,
             );
             await createResource(page, "ELEMENT_CATALOG", "receipt-catalog");

@@ -681,6 +681,7 @@ async def reconcile_on_peer(c, db, path, facts, headers):
         server.stop()
         await server.close_all_connections()
         await peer_app.settings["notification_watcher"].close()
+        await peer_app.settings["table_query_sweeper"].close()
         await peer_db.close()
 
 

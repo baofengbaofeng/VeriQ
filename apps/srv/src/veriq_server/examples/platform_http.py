@@ -115,16 +115,14 @@ class Platform:
         return self.request("POST", "/api/v1/auth/login", {"email": email, "password": password})
 
     def items(self, path: str) -> Iterator[dict[str, Any]]:
-        """完整读取受服务端游标限制的列表，并将游标作为不透明参数编码后回传；不可只检查第一页后就把已有空间或资源误判成
-        不存在并创建重复对象。
-        """
+        """命令行示例按服务端返回的总页数逐页读取公开清单，保留原始查询条件，支持从指定页继续而不推算本地过滤结果。"""
+        parts = urllib.parse.urlsplit(path)
+        query = dict(urllib.parse.parse_qsl(parts.query))
+        number = int(query.get("page", "1"))
         while True:
-            page = self.request("GET", path)
+            query["page"] = str(number)
+            page = self.request("GET", parts.path + "?" + urllib.parse.urlencode(query))
             yield from page["items"]
-            cursor = page.get("nextCursor")
-            if not cursor:
+            if number >= page["totalPages"]:
                 return
-            parts = urllib.parse.urlsplit(path)
-            query = dict(urllib.parse.parse_qsl(parts.query))
-            query["cursor"] = cursor
-            path = parts.path + "?" + urllib.parse.urlencode(query)
+            number += 1

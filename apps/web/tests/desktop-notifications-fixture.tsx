@@ -82,10 +82,10 @@ const adapter = new LocalReportAdapter({
         },
     ],
 });
-const getReport = adapter.report;
-adapter.report = async (id) => {
+adapter.header = async (id) => {
     await window.inboxTestCall("REPORT", id);
-    return getReport(id);
+    const { cases, ...header } = await adapter.report(id);
+    return { ...header, finishedCaseCount: cases.length };
 };
 const root = createRoot(container);
 root.render(

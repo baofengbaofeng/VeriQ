@@ -1,15 +1,15 @@
+import { useCollectionPage } from "../../collection-page";
 /**
  * 工作区成员管理使用已授权的成员记录，用户选择的角色与成员状态同时提交，涉及所有者的变更由服务器再次核验。
  */
 import { useId, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import * as Dialog from "@radix-ui/react-dialog";
 import type { PlatformComponents } from "@veriq/contracts";
 import { api, type Workspace } from "../../api";
 import { Button, Select, SelectItem } from "../../components";
 import { tx } from "../../locale";
 import { ConfirmDialog } from "../../locale-ui";
-import { canExportWorkspaceTable, collectTablePages, DataTable, useTableView } from "../../table-view";
+import { canExportWorkspaceTable, DataTable } from "../../table-view";
 import { useAction } from "../../ui";
 import { useWorkspace } from "./WorkspaceContext";
 
@@ -152,18 +152,12 @@ export function MemberActions({ ws, member, refresh }: Management & { member: Ac
  */
 export function MemberRoster({ ws, refresh }: Management) {
     const { signal } = useWorkspace();
-    const members = useQuery({
+    const members = useCollectionPage({
         queryKey: ["workspace-members", ws.id],
-        queryFn: ({ signal: request }) =>
-            collectTablePages(
-                (cursor, active) => api.members(ws.id, cursor, active),
-                signal ? AbortSignal.any([signal, request]) : request,
-            ),
+        queryFn: ({ pageParam, signal: request }) =>
+            api.members(ws.id, pageParam, signal ? AbortSignal.any([signal, request]) : request),
     });
-    const view = useTableView(members.isSuccess ? members.data : [], {
-        matches: (member, term) =>
-            [member.email, member.displayName, tx(member.role)].some((value) => value.toLowerCase().includes(term)),
-    });
+    const view = { ...members.view, rows: members.isSuccess ? members.data.items : [] };
     const manage = !ws.archived && (ws.role === "OWNER" || ws.role === "ADMIN");
     return (
         <DataTable

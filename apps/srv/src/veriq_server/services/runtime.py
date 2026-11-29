@@ -8,7 +8,7 @@ approve_enrollment 建立绑定并记录批准，poll 校验设备轮询密钥�
 
 import base64
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -547,12 +547,18 @@ class RuntimeService:
         )
 
     async def dto(
-        self, runtime: Runtime, binding: RuntimeBinding, actor: User | None = None
+        self,
+        runtime: Runtime,
+        binding: RuntimeBinding,
+        actor: User | None = None,
+        *,
+        observed: datetime | None = None,
     ) -> dict[str, Any]:
         """导出 Runtime 对外 DTO，含在线状态与能力，不含令牌，RuntimeService.dto 遵守本文件边界，失败返回稳定 Problem。
         dto 实现于 apps/srv/src/veriq_server/services/runtime.py：请按该符号的输入校验、错误码与调用方契约阅读，
         勿假设通用成功默认值。
         """
+        observed = observed or now()
         users = (
             (
                 await self.session.execute(
@@ -580,7 +586,8 @@ class RuntimeService:
                 if runtime.trust_status == "REVOKED"
                 else (
                     "ONLINE"
-                    if runtime.last_seen_at and runtime.last_seen_at > now() - timedelta(seconds=60)
+                    if runtime.last_seen_at
+                    and runtime.last_seen_at > observed - timedelta(seconds=60)
                     else "OFFLINE"
                 )
             ),

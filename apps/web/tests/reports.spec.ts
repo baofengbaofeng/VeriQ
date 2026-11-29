@@ -1,3 +1,4 @@
+import { origin as testOrigin } from "./editor-fixture";
 import { chooseLanguage, chooseWorkspace, openWorkspaceMenu, workspacePicker } from "./support/console-controls";
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
@@ -9,7 +10,7 @@ test("reports show real Workspace history and clear scope on switch", async ({ p
             (
                 await page.request.post("/api/v1/setup", {
                     headers: {
-                        Origin: "http://127.0.0.1:5173",
+                        Origin: testOrigin,
                         "X-CSRF-Token": state.csrfToken,
                     },
                     data: {
@@ -28,7 +29,7 @@ test("reports show real Workspace history and clear scope on switch", async ({ p
     await expect(page.locator("dl")).toBeVisible();
     const session = (await (await page.request.get("/api/v1/auth/session")).json()).data;
     const headers = {
-        Origin: "http://127.0.0.1:5173",
+        Origin: testOrigin,
         "X-CSRF-Token": session.csrfToken,
     };
     const a = await page.request.post("/api/v1/workspaces", {
@@ -52,14 +53,14 @@ test("reports show real Workspace history and clear scope on switch", async ({ p
 });
 
 /**
- * 工作区选择回归只创建真实账户空间并读取真实游标分页，不构造 Run、Attempt 或报告数据；因此它能覆盖 URL 与手动选择，却
+ * 工作区选择回归只创建真实账户空间并读取真实服务端分页，不构造 Run、Attempt 或报告数据；因此它能覆盖 URL 与手动选择，却
  * 不能代替受管理引擎产生的订阅和历史验收。
  */
 async function reportSession(page: Page) {
     const setup = (await (await page.request.get("/api/v1/setup")).json()).data;
     if (!setup.initialized) {
         const response = await page.request.post("/api/v1/setup", {
-            headers: { Origin: "http://127.0.0.1:5173", "X-CSRF-Token": setup.csrfToken },
+            headers: { Origin: testOrigin, "X-CSRF-Token": setup.csrfToken },
             data: {
                 installationSecret: "browser-operator-secret",
                 email: "browser-admin@example.com",
@@ -75,7 +76,7 @@ async function reportSession(page: Page) {
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.locator("dl")).toBeVisible();
     const session = (await (await page.request.get("/api/v1/auth/session")).json()).data;
-    return { Origin: "http://127.0.0.1:5173", "X-CSRF-Token": session.csrfToken };
+    return { Origin: testOrigin, "X-CSRF-Token": session.csrfToken };
 }
 
 test("reports discover URL workspace on a later genuine page and retain manual choice", async ({ page }) => {
@@ -92,9 +93,9 @@ test("reports discover URL workspace on a later genuine page and retain manual c
     const firstResponse = await page.request.get("/api/v1/workspaces");
     expect(firstResponse.status()).toBe(200);
     const first: WorkspacePage = (await firstResponse.json()).data;
-    if (!first.nextCursor || !first.items.length) throw new Error("Expected genuine workspace pagination");
+    if (first.totalPages < 2 || !first.items.length) throw new Error("Expected genuine workspace pagination");
     const secondResponse = await page.request.get("/api/v1/workspaces", {
-        params: { cursor: first.nextCursor },
+        params: { page: 2 },
     });
     expect(secondResponse.status()).toBe(200);
     const second: WorkspacePage = (await secondResponse.json()).data;
@@ -107,7 +108,7 @@ test("reports discover URL workspace on a later genuine page and retain manual c
     const runPath = `/workspaces/${target.id}/runs/${missingRun}`;
     const lookup = page.waitForResponse(
         (response) =>
-            response.url().endsWith(runPath + "/report") || response.url().endsWith(runPath + "/events/stream"),
+            response.url().endsWith(runPath + "/report/header") || response.url().endsWith(runPath + "/events/stream"),
     );
     await page.goto(`/reports?workspaceId=${target.id}&runId=${missingRun}`);
     await expect(selector).toHaveAttribute("data-workspace-id", target.id);
@@ -115,7 +116,10 @@ test("reports discover URL workspace on a later genuine page and retain manual c
     await page.goto(`/reports?workspaceId=${target.id}`);
     await expect(selector).toHaveAttribute("data-workspace-id", fallback.id);
     await openWorkspaceMenu(page);
-    await page.getByRole("menuitem", { name: "More Workspaces", exact: true }).click();
+    await page
+        .getByRole("navigation", { name: "Select Workspace" })
+        .getByRole("button", { name: "Next", exact: true })
+        .click();
     await expect(selector).toHaveAttribute("data-workspace-id", target.id);
     await chooseWorkspace(page, fallback.id);
     await chooseLanguage(page, "en");
@@ -181,14 +185,16 @@ for (const initialResponse of ["stale report", "authentication error"]) {
             gateNow: gate,
             statistics: { caseCount: 1, firstPassCount: 1, retryPassCount: 0, infrastructureErrorCount: 0 },
         };
+        const { cases, ...summary } = report;
+        const header = { ...summary, finishedCaseCount: cases.length };
         const root = `**/api/v1/workspaces/${ws}`;
         const path = `${root}/runs/${runId}`;
         const envelope = (data: unknown) => ({ json: { data, requestId: randomUUID() } });
         const delayed = Promise.withResolvers<void>();
-        await page.route(`${path}/report`, async (route) => {
+        await page.route(`${path}/report/header`, async (route) => {
             await delayed.promise;
             if (initialResponse === "stale report") {
-                await route.fulfill(envelope({ ...report, run: { ...run, state: "RUNNING" }, cases: [] }));
+                await route.fulfill(envelope({ ...header, run: { ...run, state: "RUNNING" }, finishedCaseCount: 0 }));
             } else {
                 await route.fulfill({
                     status: 401,
@@ -196,6 +202,9 @@ for (const initialResponse of ["stale report", "authentication error"]) {
                 });
             }
         });
+        await page.route(path + "/report/cases?*", (route) =>
+            route.fulfill(envelope({ items: report.cases, page: 1, size: 25, total: 1, totalPages: 1 })),
+        );
         let first = true;
         let revoked = false;
         await page.route(`${path}/events/stream`, (route) => {
@@ -204,9 +213,7 @@ for (const initialResponse of ["stale report", "authentication error"]) {
                     contentType: "text/event-stream",
                     body: 'event: authorization\ndata: {"code":"WORKSPACE_FORBIDDEN"}\n\n',
                 });
-            const body = first
-                ? `event: report\ndata: ${JSON.stringify({ report, events: [] })}\n\n`
-                : ": keepalive\n\n";
+            const body = first ? `event: header\ndata: ${JSON.stringify(header)}\n\n` : ": keepalive\n\n";
             first = false;
             return route.fulfill({ contentType: "text/event-stream", body });
         });
@@ -216,9 +223,13 @@ for (const initialResponse of ["stale report", "authentication error"]) {
         await page.route(`${root}/attempts/${attemptId}/history*`, (route) =>
             route.fulfill(envelope({ items: [], nextSequence: 0, hasMore: false })),
         );
-        await page.route(`${root}/attempts/${attemptId}/artifacts`, (route) =>
+        await page.route(`${root}/attempts/${attemptId}/artifacts?*`, (route) =>
             route.fulfill(
                 envelope({
+                    page: 1,
+                    size: 25,
+                    total: 1,
+                    totalPages: 1,
                     items: [
                         {
                             id: randomUUID(),
@@ -236,7 +247,7 @@ for (const initialResponse of ["stale report", "authentication error"]) {
         const completed = Promise.withResolvers<void>();
         for (const event of ["requestfinished", "requestfailed"] as const) {
             page.on(event, (request) => {
-                if (request.url().endsWith(`/runs/${runId}/report`)) completed.resolve();
+                if (request.url().endsWith(`/runs/${runId}/report/header`)) completed.resolve();
             });
         }
         await page.goto(`/reports?workspaceId=${ws}&runId=${runId}`);
@@ -260,7 +271,7 @@ for (const initialResponse of ["stale report", "authentication error"]) {
     });
 }
 
-test("workspace audit reads on demand and follows its own cursor", async ({ page }) => {
+test("workspace audit reads on demand and requests the selected page", async ({ page }) => {
     const headers = await reportSession(page);
     const created = await page.request.post("/api/v1/workspaces", {
         headers,
@@ -272,16 +283,16 @@ test("workspace audit reads on demand and follows its own cursor", async ({ page
         last = randomUUID();
     const requests: (string | null)[] = [];
     await page.route(`**/api/v1/workspaces/${workspace}/audit*`, async (route) => {
-        const after = new URL(route.request().url()).searchParams.get("after");
+        const after = new URL(route.request().url()).searchParams.get("page");
         requests.push(after);
-        if (after === last) {
+        if (after === "3") {
             await route.fulfill({
                 status: 403,
                 json: { code: "WORKSPACE_FORBIDDEN", message: "Workspace access revoked", requestId: randomUUID() },
             });
             return;
         }
-        const id = after ? last : first;
+        const id = after === "2" ? last : first;
         await route.fulfill({
             json: {
                 requestId: randomUUID(),
@@ -291,11 +302,14 @@ test("workspace audit reads on demand and follows its own cursor", async ({ page
                             id,
                             actorId: null,
                             targetId: id,
-                            action: after ? "service_account.disabled" : "service_account.created",
+                            action: after === "2" ? "service_account.disabled" : "service_account.created",
                             createdAt: "2026-01-02T00:00:00Z",
                         },
                     ],
-                    nextCursor: id,
+                    page: Number(after),
+                    size: 25,
+                    total: 51,
+                    totalPages: 3,
                 },
             },
         });
@@ -306,13 +320,15 @@ test("workspace audit reads on demand and follows its own cursor", async ({ page
     expect(requests).toEqual([]);
     await page.getByText("Workspace audit", { exact: true }).click();
     await expect(page.getByText(/service_account\.created/)).toBeVisible();
-    await page.getByRole("button", { name: "More audit entries" }).click();
+    await page.getByRole("navigation", { name: "More audit entries" }).getByRole("button", { name: "Next" }).click();
     await expect(page.getByText(/service_account\.disabled/)).toBeVisible();
-    await expect(page.getByText(/service_account\.created/)).toBeVisible();
-    await page.getByRole("button", { name: "More audit entries" }).click();
+    await expect(page.getByText(/service_account\.created/)).toHaveCount(0);
+    await page.getByRole("navigation", { name: "More audit entries" }).getByRole("button", { name: "Next" }).click();
     await expect(page.getByRole("alert").filter({ hasText: "Workspace access revoked" })).toBeVisible();
     await expect(page.getByText(/service_account\.created/)).toHaveCount(0);
     await expect(page.getByText(/service_account\.disabled/)).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "More audit entries" })).toHaveCount(0);
-    expect(requests).toEqual([null, first, last]);
+    await expect(
+        page.getByRole("navigation", { name: "More audit entries" }).getByRole("button", { name: "Next" }),
+    ).toHaveCount(0);
+    expect(requests).toEqual(["1", "2", "3"]);
 });

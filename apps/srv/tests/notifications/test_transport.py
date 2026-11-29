@@ -39,6 +39,7 @@ async def _node(settings):
         server.stop()
         await server.close_all_connections()
         await application.settings["notification_watcher"].close()
+        await application.settings["table_query_sweeper"].close()
         await database.close()
 
 

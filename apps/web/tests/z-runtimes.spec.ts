@@ -18,7 +18,7 @@ async function selectRuntimeWorkspace(page: Page, workspaceId: string) {
         return (
             response.request().method() === "GET" &&
             url.pathname === "/api/v1/workspaces" &&
-            !url.searchParams.has("cursor")
+            url.searchParams.get("page") === "1"
         );
     });
     await page.goto("/runtimes");
@@ -27,12 +27,12 @@ async function selectRuntimeWorkspace(page: Page, workspaceId: string) {
     await openWorkspaceMenu(page);
     const target = workspaceOption(page, workspaceId);
     const seenIds = new Set<string>();
-    const seenCursors = new Set<string>();
+
     let response = await firstPage;
     for (let pageNumber = 0; pageNumber < 100; pageNumber++) {
         expect(response.status()).toBe(200);
         const body: PlatformComponents["schemas"]["WorkspaceDTOPageEnvelope"] = await response.json();
-        const { items, nextCursor } = body.data;
+        const { items, page: currentPage, totalPages } = body.data;
         const last = items.at(-1);
         if (!last) throw new Error("Workspace pages must contain new options");
         for (const item of items) {
@@ -45,18 +45,18 @@ async function selectRuntimeWorkspace(page: Page, workspaceId: string) {
             await expect(picker).toHaveAttribute("data-workspace-id", workspaceId);
             return;
         }
-        if (!nextCursor) throw new Error("Known Runtime Workspace was absent from the complete list");
-        if (seenCursors.has(nextCursor)) throw new Error("Workspace pagination repeated a cursor");
-        seenCursors.add(nextCursor);
+        if (currentPage >= totalPages) throw new Error("Known Runtime Workspace was absent from the complete list");
         if (pageNumber === 99) break;
-        const more = page.getByRole("menuitem", { name: "More Workspaces", exact: true });
+        const more = page
+            .getByRole("navigation", { name: "Select Workspace" })
+            .getByRole("button", { name: "Next", exact: true });
         await expect(more).toBeEnabled();
         const nextPage = page.waitForResponse((candidate) => {
             const url = new URL(candidate.url());
             return (
                 candidate.request().method() === "GET" &&
                 url.pathname === "/api/v1/workspaces" &&
-                url.searchParams.get("cursor") === nextCursor
+                url.searchParams.get("page") === String(currentPage + 1)
             );
         });
         await more.click();

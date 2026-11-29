@@ -1,3 +1,6 @@
+import { scopedLocalCommand } from "./local-selection";
+import { RecordingDrafts } from "./recording-drafts";
+import { LocalTables } from "./local-tables";
 import { runtimeBrowserMode } from "../../../runtime/src/browser-policy.ts";
 import {
     diagnosticCode,
@@ -32,6 +35,8 @@ import { stageDesktopUpdate } from "./update";
 import { isNode24Version } from "../../../runtime/src/node-version.ts";
 import { DesktopAgentClient } from "../agent/client";
 import { HostHttpError, HostSession, controlOrigin } from "./session";
+import { NativeOAuth } from "./oauth";
+import { protectedOAuthStore, transientOAuthStore } from "./oauth-store";
 import { requireCookieProtection } from "./cookie-protection";
 import { prepareCookieStorage } from "./cookie-migration";
 import { object, parseSchema, resolveOperation } from "./policy";
@@ -50,7 +55,9 @@ import { privateDirectory, readPrivate, updatePrivate } from "../../../runtime/s
 
 declare const __VERIQ_SOURCE_WORKBENCH__: boolean;
 const sourceWorkbench = __VERIQ_SOURCE_WORKBENCH__;
-const sourceOrigin = "http://127.0.0.1:5173";
+const sourceOrigin = controlOrigin(process.env.VERIQ_SOURCE_CONTROL_ORIGIN ?? "http://127.0.0.1:5173");
+if (sourceWorkbench && !["127.0.0.1", "localhost", "[::1]"].includes(new URL(sourceOrigin).hostname))
+    throw new Error("SOURCE_WORKBENCH_LOCAL_ONLY");
 if (sourceWorkbench && app.isPackaged) throw new Error("SOURCE_WORKBENCH_REQUIRES_UNPACKAGED_APP");
 
 const logger = getLogger("desktop.main");
@@ -100,7 +107,11 @@ function watchRecording(id: string, expiresAt: number): void {
     check();
 }
 app.setName(sourceWorkbench ? "VeriQ Source Workbench" : "VeriQ");
-if (sourceWorkbench) app.setPath("userData", join(app.getPath("appData"), "VeriQ Source Workbench"));
+if (sourceWorkbench)
+    app.setPath(
+        "userData",
+        process.env.VERIQ_DESKTOP_PROFILE ?? join(app.getPath("appData"), "VeriQ Source Workbench"),
+    );
 const profile = sourceWorkbench
     ? app.getPath("userData")
     : (process.env.VERIQ_DESKTOP_PROFILE ?? join(app.getPath("userData"), "profile"));
@@ -494,13 +505,21 @@ async function local(input: unknown) {
         "device",
         "unbind",
         "trust",
-        "snapshot",
+        "readResource",
+        "bundlePage",
+        "historyPage",
+        "runPage",
+        "auditPage",
+        "reportHeader",
+        "casesPage",
+        "reportDisplay",
+        "artifactPage",
+        "reportEvents",
         "source",
         "credentials",
         "setCredential",
         "removeCredential",
         "cancel",
-        "report",
         "onlineStart",
         "onlineStop",
         "migrateCredentials",
@@ -667,6 +686,22 @@ async function artifact(input: unknown) {
  * 未知动作即使带有合法业务参数，也不会回退到某个默认处理器。
  */
 function installBridge() {
+    const tables = new LocalTables();
+    let drafts: RecordingDrafts | undefined;
+    let tableScopeRevision = 0;
+    function clearTableScope() {
+        tableScopeRevision++;
+        tables.clear();
+    }
+    const timer = setInterval(() => tables.sweep(), 60000);
+    timer.unref();
+    window?.webContents.on("render-process-gone", clearTableScope);
+    window?.once("closed", clearTableScope);
+    app.once("will-quit", () => {
+        clearInterval(timer);
+        drafts?.close();
+        clearTableScope();
+    });
     ipcMain.on("veriq:recording-arm-ack", (event, value: unknown) =>
         recording.acknowledge(recordingScope(), event, value),
     );
@@ -684,6 +719,19 @@ function installBridge() {
             { id: window.webContents.id, frame: window.webContents.mainFrame },
         );
         switch (operation) {
+            case "recordingPreview":
+            case "recordingCapture": {
+                const scope = recordingScope();
+                if (!scope) throw new Error("RECORDING_SCOPE_REQUIRED");
+                const preview = operation === "recordingPreview";
+                const value = object(input, preview ? ["sessionId", "captureId", "query"] : ["sessionId", "captureId"]);
+                return recording.capture(
+                    scope,
+                    recordingId(value.sessionId),
+                    recordingId(value.captureId),
+                    preview ? object(value.query, ["page", "size", "q"]) : undefined,
+                );
+            }
             case "recordingOpen":
                 return openRecording(input, window);
             case "recordingAnnotationAction":
@@ -741,6 +789,7 @@ function installBridge() {
                     )
                         throw error;
                 }
+                clearTableScope();
                 await host.retire();
                 origin = next;
                 proxy = value.proxy;
@@ -748,7 +797,7 @@ function installBridge() {
                 await session
                     .fromPartition("persist:veriq-host")
                     .setProxy(proxy ? { proxyRules: proxy } : { mode: "system" });
-                host = new HostSession(session.fromPartition("persist:veriq-host"), origin, closeRecording);
+                host = createEmployeeHost(session.fromPartition("persist:veriq-host"));
                 await updatePrivate(profile, "desktop-settings.json", () => ({ origin, proxy }));
                 try {
                     await client.call({ operation: "stop" });
@@ -756,13 +805,26 @@ function installBridge() {
                 return;
             }
             case "login":
+                clearTableScope();
                 closeRecording();
-                return host.login(parseSchema("LoginRequest", input));
+                if (input !== undefined) throw new Error("IPC_PAYLOAD_INVALID");
+                return host.login();
+            case "loginCancel":
+                host.cancelLogin();
+                return;
             case "logout":
+                clearTableScope();
                 return host.logout();
             case "workspaces":
-                return host.cloud({ operation: "listWorkspaces" });
+                return host.cloud({
+                    operation: "listWorkspaces",
+                    query:
+                        input === undefined
+                            ? {}
+                            : (object(input, ["page", "size", "q"]) as Record<string, string | number>),
+                });
             case "select": {
+                clearTableScope();
                 const value = object(input, ["workspaceId"]);
                 if (typeof value.workspaceId !== "string") throw new Error("IPC_PAYLOAD_INVALID");
                 const selected = await host.select(value.workspaceId);
@@ -786,8 +848,42 @@ function installBridge() {
                     throw error;
                 }
             }
+            case "recordingDraft": {
+                const raw = object(input),
+                    scope = recordingScope();
+                if (!scope || scope.workspaceId !== recordingId(raw.workspaceId))
+                    throw new Error("WORKSPACE_SCOPE_MISMATCH");
+                const owner = JSON.stringify([scope.origin, scope.userId, scope.workspaceId]);
+                if (raw.owner !== owner) throw new Error("WORKSPACE_SCOPE_MISMATCH");
+                drafts ??= new RecordingDrafts(join(profile, "recording-drafts.sqlite"));
+                return drafts.dispatch(owner, raw);
+            }
+            case "localTable": {
+                const raw = object(input);
+                const workspaceId = recordingId(raw.workspaceId);
+                const scope = recordingScope();
+                let owner: string;
+                if (raw.bundleId !== undefined) {
+                    const bundleId = recordingId(raw.bundleId);
+                    const currentRevision = tableScopeRevision,
+                        currentOrigin = origin;
+                    await local({ operation: "readResource", workspaceId, bundleId, collection: "scope" });
+                    if (
+                        currentRevision !== tableScopeRevision ||
+                        currentOrigin !== origin ||
+                        window?.webContents.id !== event.sender.id ||
+                        JSON.stringify(scope) !== JSON.stringify(recordingScope())
+                    )
+                        throw new Error("WORKSPACE_SCOPE_MISMATCH");
+                    owner = JSON.stringify([event.sender.id, origin, scope?.userId, workspaceId, bundleId]);
+                } else {
+                    if (!scope || scope.workspaceId !== workspaceId) throw new Error("WORKSPACE_SCOPE_MISMATCH");
+                    owner = JSON.stringify([event.sender.id, scope.origin, scope.userId, workspaceId]);
+                }
+                return tables.dispatch(owner, raw);
+            }
             case "local":
-                return local(input);
+                return scopedLocalCommand(input, local, clearTableScope);
             case "streamOpen":
                 resolveOperation(input, host.workspace?.id);
                 return host.openStream(input as CloudOperation);
@@ -800,6 +896,17 @@ function installBridge() {
             }
             case "artifact":
                 return artifact(input);
+            case "saveDownload": {
+                const resolved = resolveOperation(input, host.workspace?.id);
+                if (object(input).operation !== "getCIJUnit" || resolved.kind !== "binary")
+                    throw new Error("IPC_OPERATION_DENIED");
+                const destination = await dialog.showSaveDialog(window, { defaultPath: "veriq-junit.xml" });
+                if (!destination.canceled && destination.filePath) {
+                    const bytes = await host.download(input as CloudOperation);
+                    await writeFile(destination.filePath, bytes, { mode: 0o600 });
+                }
+                return;
+            }
             case "installUpdate":
                 return prepareUpdate();
             case "directory":
@@ -874,8 +981,8 @@ async function preparePersistentSession(hostIdentity: Awaited<ReturnType<typeof 
  * 档案目录由 Runtime 私有目录工具检查，不能默许链接或宽权限状态。
  * 读取本机设置时再次校验控制 Origin，不信任曾经写入的 JSON 一定合法。
  * 只允许首次缺少设置文件的情况使用默认值。
- * 普通登录使用 persist:veriq-host 分区，Cookie 可以跨 UI 重开恢复。
- * 主业务 renderer 使用独立非持久分区，不能读取普通登录 Cookie。
+ * 员工 OAuth 请求使用 persist:veriq-host 网络适配器，恢复依赖 OS 保护的刷新材料。
+ * 主业务 renderer 使用独立非持久分区，不能读取员工访问令牌或刷新材料。
  * 请求权限和同步权限检查都拒绝，覆盖两种 Electron 权限调用方式。
  * 应用页面只允许自己的 veriq 资源和同来源 blob，不能直接联系控制平台。
  * 控制平台请求统一留在主进程 HostSession 内执行。
@@ -903,6 +1010,16 @@ async function preparePersistentSession(hostIdentity: Awaited<ReturnType<typeof 
  * 程序单实例锁决定是否进入 main，第二实例只请求恢复已存在窗口。
  * 最后的 before-quit 撤销 UI 所属云端请求，不顺带取消后台测试。
  */
+function createEmployeeHost(network: Electron.Session): HostSession {
+    const oauth = new NativeOAuth(
+        origin,
+        network.fetch.bind(network),
+        sourceWorkbench ? transientOAuthStore(origin, safeStorage) : protectedOAuthStore(profile, origin, safeStorage),
+        (url) => shell.openExternal(url),
+    );
+    return new HostSession(network, origin, closeRecording, oauth);
+}
+
 async function main() {
     await app.whenReady();
     /**
@@ -926,7 +1043,7 @@ async function main() {
         ? session.fromPartition("veriq-source-host", { cache: false })
         : session.fromPartition("persist:veriq-host");
     await auth.setProxy(sourceWorkbench ? { mode: "direct" } : proxy ? { proxyRules: proxy } : { mode: "system" });
-    host = new HostSession(auth, origin, closeRecording);
+    host = createEmployeeHost(auth);
     const renderer = session.fromPartition("veriq-renderer");
     renderer.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     renderer.setPermissionCheckHandler(() => false);

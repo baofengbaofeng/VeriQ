@@ -216,3 +216,18 @@ body:has(.vq-resource-editor[data-standalone]) {
         grid-template-columns: minmax(0, 1fr);
     }
 }
+
+/*
+ * 元素目录的新建入口紧邻标题，用共享按钮的可见焦点与本地化名称提供键盘入口，避免单独占据表格工具栏的操作位置。
+ */
+.vq-catalog-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.vq-catalog-heading > .vq-btn {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    font-size: 16px;
+}

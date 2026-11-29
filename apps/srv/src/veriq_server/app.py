@@ -17,7 +17,10 @@ from .log import request_log
 from .delivery import Delivery, ResetDispatcher, SMTPDelivery
 from .settings import Settings
 from .readiness import ReadinessMonitor
+from .auth.oauth import OAuthVerifier
 from .handlers.base import API
+from .handlers.table_query import TABLE_QUERY_BODY_LIMIT, TableQueryAPI
+from .handlers.version_options import ResourceVersionOptionsAPI
 from .handlers.static import (
     BuildInfoAPI,
     PublishedFileHandler,
@@ -49,6 +52,7 @@ from .handlers.import_result import (
     NativeImportAPI,
     NativeImportUploadAPI,
 )
+from .services.table_query import TableQuerySweeper
 from .services.lease import DatabaseAttemptProofVerifier
 from .handlers.enrollment import DeviceAPI, EnrollmentAPI, RuntimeAPI
 from .service import Problem
@@ -77,6 +81,12 @@ class _ControlApplication(Application):
             and isinstance(request.connection, HTTP1Connection)
         ):
             request.connection.set_max_body_size(DATASET_WRITE_BODY_LIMIT)
+        if (
+            target_class is TableQueryAPI
+            and request.method in {"POST", "PUT"}
+            and isinstance(request.connection, HTTP1Connection)
+        ):
+            request.connection.set_max_body_size(TABLE_QUERY_BODY_LIMIT)
         return super().get_handler_delegate(
             request, target_class, target_kwargs, path_args, path_kwargs
         )
@@ -109,9 +119,13 @@ def handler_for(action: str) -> type[API]:
     handler_for 实现于 apps/srv/src/veriq_server/app.py：请按该符号的输入校验、错误码与调用方契约阅读，
     勿假设通用成功默认值。
     """
+    if action in {"version-options", "version-option"}:
+        return ResourceVersionOptionsAPI
+    if action in {"table-queries", "table-query", "table-import-preview"}:
+        return TableQueryAPI
     if action == "operations-metrics":
         return OperationsAPI
-    if action in {"execution-plans", "execution-plan"}:
+    if action in {"execution-plans", "execution-plan", "resolve-plan"}:
         return ExecutionPlanAPI
     if action == "plan-trigger":
         return TriggerAPI
@@ -145,6 +159,8 @@ def handler_for(action: str) -> type[API]:
         return StaticDatasetAPI
     if action in {
         "report",
+        "report-cases",
+        "report-header",
         "report-artifacts",
         "report-artifact",
         "report-history",
@@ -222,6 +238,7 @@ def handler_for(action: str) -> type[API]:
         "job",
         "validation-receipt",
         "compiled-source",
+        "compiled-files",
     }:
         return ResourceAPI
     if action in {
@@ -234,7 +251,15 @@ def handler_for(action: str) -> type[API]:
         "accept-invitation",
     }:
         return WorkspaceAPI
-    if action in {"setup", "session", "login", "logout", "reset-request", "reset-confirm"}:
+    if action in {
+        "setup",
+        "session",
+        "login",
+        "logout",
+        "reset-request",
+        "reset-confirm",
+        "oauth-config",
+    }:
         return AuthAPI
     if action in {"account", "sessions", "password", "revoke-own", "revoke-session"}:
         return AccountAPI
@@ -261,6 +286,41 @@ def make_app(settings: Settings, db: Database, delivery: Delivery | None = None)
     delivery = delivery or (SMTPDelivery(settings) if settings.smtp_host else None)
     reset_dispatcher = ResetDispatcher(db, settings, delivery)
     routes = [
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/table-queries/import-preview",
+            "table-import-preview",
+            ("POST",),
+        ),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/resource-version-options",
+            "version-options",
+            ("GET",),
+        ),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/resource-version-options/([0-9a-fA-F-]{36})",
+            "version-option",
+            ("GET",),
+        ),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/agent/sessions/([0-9a-fA-F-]{36})/turns/([0-9a-fA-F-]{36})",
+            "agent-turn",
+            ("GET",),
+        ),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/table-queries",
+            "table-queries",
+            ("POST",),
+        ),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/table-queries/([0-9a-fA-F-]{36})",
+            "table-query",
+            ("GET", "PUT", "DELETE"),
+        ),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/execution-plans/resolve",
+            "resolve-plan",
+            ("POST",),
+        ),
         (
             "/api/v1/workspaces/([0-9a-fA-F-]{36})/execution-plans",
             "execution-plans",
@@ -361,6 +421,16 @@ def make_app(settings: Settings, db: Database, delivery: Delivery | None = None)
             "/api/v1/workspaces/([0-9a-fA-F-]{36})/attempts/([0-9a-fA-F-]{36})/reconcile",
             "attempt-audit",
             ("POST",),
+        ),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/runs/([0-9a-fA-F-]{36})/report/header",
+            "report-header",
+            ("GET",),
+        ),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/runs/([0-9a-fA-F-]{36})/report/cases",
+            "report-cases",
+            ("GET",),
         ),
         (
             "/api/v1/workspaces/([0-9a-fA-F-]{36})/runs/([0-9a-fA-F-]{36})/report",
@@ -488,6 +558,7 @@ def make_app(settings: Settings, db: Database, delivery: Delivery | None = None)
         ),
         ("/api/v1/setup", "setup", ("GET", "POST")),
         ("/api/v1/auth/login", "login", ("POST",)),
+        ("/api/v1/auth/oauth/config", "oauth-config", ("GET",)),
         ("/api/v1/auth/session", "session", ("GET",)),
         ("/api/v1/auth/logout", "logout", ("POST",)),
         ("/api/v1/auth/password-reset", "reset-request", ("POST",)),
@@ -584,6 +655,12 @@ def make_app(settings: Settings, db: Database, delivery: Delivery | None = None)
             ("GET",),
         ),
         (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/resources/([0-9a-fA-F-]{36})/"
+            "versions/([0-9a-fA-F-]{36})/compiled-source/files",
+            "compiled-files",
+            ("GET",),
+        ),
+        (
             (
                 "/api/v1/workspaces/([0-9a-fA-F-]{36})/resources/([0-9a-fA-F-]{36})/versions/([0-9a-fA-F-]{36})/compile"
                 "d-source"
@@ -675,7 +752,7 @@ def make_app(settings: Settings, db: Database, delivery: Delivery | None = None)
         handlers.extend((re.escape(path), PublishedFileHandler, spa_options) for path in SPA_PATHS)
         handlers.append((SPA_DATASET_DETAIL_PATTERN, PublishedFileHandler, spa_options))
     handlers.append((r"/.*", UnknownAPI, {"config": settings, "db": db}))
-    return _ControlApplication(
+    application = _ControlApplication(
         handlers,
         published_site=published_site,
         readiness_monitor=ReadinessMonitor(settings, db, published_site),
@@ -687,7 +764,13 @@ def make_app(settings: Settings, db: Database, delivery: Delivery | None = None)
         mail_delivery=delivery,
         reset_dispatcher=reset_dispatcher,
         notification_watcher=NotificationWatcher(db),
+        table_query_sweeper=TableQuerySweeper(db),
+        employee_oauth_verifier=(
+            OAuthVerifier(settings.employee_oauth) if settings.employee_oauth else None
+        ),
         identity_reference_registry=IdentityRegistry(),
         bundle_export_slots=asyncio.Semaphore(2),
         attempt_proof_verifier=DatabaseAttemptProofVerifier(settings),
     )
+    application.settings["table_query_sweeper"].start()
+    return application

@@ -1,21 +1,15 @@
 /**
  * 统一控制表格的搜索范围、当前页和可访问分页按钮，保留各业务表对搜索字段与服务端查询边界的控制。
  */
-import { useMemo, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Button } from "./components/Button";
 import { Select, SelectItem } from "./components/Select";
 import { tx, useAppLocale } from "./locale";
 
-type TableOptions<Row> = {
-    matches?: (row: Row, term: string) => boolean;
-    scope?: string | object;
-    pageSize?: number;
-    initial?: { search: string; page: number };
-};
 type PaginationView = { page: number; pageCount: number; setPage: (page: number) => void };
 
 /**
- * 业务表负责决定授权数据、搜索条件与分页请求，共享外壳仅处理当前页可见记录。游标接口尚无总数时可省略计数。
+ * 业务页面负责授权范围、搜索条件及后端分页请求，共享表格外壳仅处理当前页的可见记录和交互控件，不推算完整集合。
  */
 export type TableDataView<Row> = PaginationView & {
     rows: readonly Row[];
@@ -34,53 +28,13 @@ export type TableExportColumn<Row> = {
     value: (row: Row) => string | number | boolean | null | undefined;
 };
 
-const standardPageSizes = [5, 10, 20, 50];
+const standardPageSizes = [5, 10, 20, 25, 50, 100];
 
 /**
  * 工作区表格导出遵循服务端下载角色范围。调用方还需使用当前工作区的授权数据，并在失权时丢弃旧列表。
  */
 export function canExportWorkspaceTable(role: string | null | undefined) {
     return role === "OWNER" || role === "ADMIN" || role === "EDITOR" || role === "EXECUTOR";
-}
-
-/**
- * 对同一数据范围的记录先筛选再分页；切换工作区或外部筛选条件时重置视图，记录减少时将页码约束在有效范围内。
- */
-export function useTableView<Row>(
-    rows: readonly Row[],
-    { matches, scope, pageSize: initialPageSize = 10, initial }: TableOptions<Row> = {},
-) {
-    const [view, setView] = useState({
-        scope,
-        search: initial?.search ?? "",
-        page: initial?.page ?? 1,
-        selectedSize: undefined as number | undefined,
-    });
-    if (view.scope !== scope) setView({ ...view, scope, search: "", page: 1 });
-    const pageSize = view.selectedSize ?? initialPageSize;
-    const term = view.search.trim().toLowerCase();
-    const filtered = useMemo(
-        () => (matches && term ? rows.filter((row) => matches(row, term)) : rows),
-        [matches, rows, term],
-    );
-    const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
-    const page = Math.min(view.page, pageCount);
-    return {
-        rows: useMemo(() => filtered.slice((page - 1) * pageSize, page * pageSize), [filtered, page, pageSize]),
-        filteredCount: filtered.length,
-        search: view.search,
-        setSearch: (search: string) => setView((current) => ({ ...current, search, page: 1 })),
-        pageSize,
-        setPageSize: (selectedSize: number) => setView((current) => ({ ...current, selectedSize, page: 1 })),
-        page,
-        pageCount,
-        setPage: (value: number) =>
-            setView((current) => ({ ...current, page: Math.max(1, Math.min(value, pageCount)) })),
-        /**
-         * 编辑器新增记录后可在同一次更新内解除筛选并跳到目标页，下一次渲染再根据新增后的行数限制实际页码。
-         */
-        revealPage: (value: number) => setView((current) => ({ ...current, search: "", page: Math.max(1, value) })),
-    };
 }
 
 /**
@@ -125,7 +79,7 @@ export function DataTable<Row>({
     label,
     view,
     searchLabel,
-    searchMaxLength,
+    searchMaxLength = 254,
     exportColumns,
     exportAllowed = true,
     pageSizes = standardPageSizes,
@@ -135,7 +89,6 @@ export function DataTable<Row>({
     filters,
     beforeDownload,
     children,
-    hasMore = false,
     busy = false,
 }: {
     label: string;
@@ -151,7 +104,6 @@ export function DataTable<Row>({
     filters?: ReactNode;
     beforeDownload?: ReactNode;
     children: ReactNode;
-    hasMore?: boolean;
     busy?: boolean;
 }) {
     const { language } = useAppLocale();
@@ -159,8 +111,8 @@ export function DataTable<Row>({
     const format = new Intl.NumberFormat(language);
     const start = view.rows.length ? (view.page - 1) * view.pageSize + 1 : 0;
     const end = start ? start + view.rows.length - 1 : 0;
-    // 游标表自身不知道服务端总量，只有到达末页且请求已经稳定时，当前可见范围的上界才能作为完整计数。
-    const count = view.filteredCount ?? (!hasMore && !busy && view.page === view.pageCount ? end : undefined);
+    // 匹配总数由可信数据源连同当前页一并返回，即使当前请求越界也保留真实总量，前端不能以当前记录数猜测集合大小。
+    const count = view.filteredCount;
     const summary = {
         first: format.format(start),
         last: format.format(end),
@@ -229,32 +181,10 @@ export function DataTable<Row>({
                         summary,
                     )}
                 </span>
-                <TablePagination view={view} label={paginationLabel ?? label} busy={busy} hasMore={hasMore} />
+                <TablePagination view={view} label={paginationLabel ?? label} busy={busy} />
             </div>
         </div>
     );
-}
-
-/**
- * 传入完整页 API 的查询函数，严格按真实游标收集业务表记录；取消时丢弃部分结果，重复游标以可重试的错误结束。
- */
-export async function collectTablePages<Row>(
-    read: (cursor: string | undefined, signal: AbortSignal) => Promise<{ items: Row[]; nextCursor: string | null }>,
-    signal: AbortSignal,
-): Promise<Row[]> {
-    const rows: Row[] = [];
-    const seen = new Set<string>();
-    let cursor: string | undefined;
-    for (;;) {
-        signal.throwIfAborted();
-        const page = await read(cursor, signal);
-        signal.throwIfAborted();
-        rows.push(...page.items);
-        if (page.nextCursor === null) return rows;
-        if (!page.nextCursor || seen.has(page.nextCursor)) throw new Error("Unable to load all table pages.");
-        cursor = page.nextCursor;
-        seen.add(cursor);
-    }
 }
 
 /**
@@ -290,20 +220,19 @@ export function TableSearch({
 }
 
 /**
- * 分页按钮以当前页为中心只展示可达的页码，游标表仅展示已访问页并通过真实下一页游标决定后续按钮的可用状态。
+ * 分页按钮依据后端返回的真实总页数生成，远处页码可以直接输入并请求，控件不要求先遍历或缓存此前所有页面。
  */
 export function TablePagination({
     view: { page, pageCount, setPage },
     label,
-    hasMore = false,
     busy = false,
 }: {
     view: PaginationView;
     label: string;
-    hasMore?: boolean;
     busy?: boolean;
 }) {
     useAppLocale();
+    const [jump, setJump] = useState("");
     const first = Math.max(1, Math.min(page - 2, pageCount - 4));
     const pages = Array.from({ length: Math.min(pageCount, first + 4) - first + 1 }, (_, index) => first + index);
     return (
@@ -323,9 +252,30 @@ export function TablePagination({
                     {number}
                 </button>
             ))}
-            <button type="button" disabled={busy || (page >= pageCount && !hasMore)} onClick={() => setPage(page + 1)}>
+            <button type="button" disabled={busy || page >= pageCount} onClick={() => setPage(page + 1)}>
                 {tx("Next")}
             </button>
+            {pageCount > 5 && (
+                <input
+                    type="number"
+                    min={1}
+                    max={pageCount}
+                    step={1}
+                    aria-label={tx("Go to page")}
+                    value={jump}
+                    disabled={busy}
+                    onChange={(event) => setJump(event.target.value)}
+                    onKeyDown={(event) => {
+                        if (event.key !== "Enter") return;
+                        event.preventDefault();
+                        const target = Number(jump);
+                        if (Number.isSafeInteger(target) && target >= 1 && target <= pageCount) {
+                            setPage(target);
+                            setJump("");
+                        }
+                    }}
+                />
+            )}
         </nav>
     );
 }

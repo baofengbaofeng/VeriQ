@@ -1,6 +1,7 @@
 """通过真实员工会话检查到期生成内容的读取和写入边界，并验证历史仅保留独立核对过的状态与计费字段。"""
 
 import json
+import os
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import timedelta
@@ -28,7 +29,7 @@ _setup = cast(Callable[[httpx.AsyncClient], Awaitable[httpx.Response]], test_aut
 _login = cast(Callable[[httpx.AsyncClient], Awaitable[httpx.Response]], test_auth.login)
 workspace = cast(Callable[[httpx.AsyncClient, str], Awaitable[str]], test_workspace.workspace)
 
-_PROVIDER_URL = "http://127.0.0.1:18890/v1"
+_PROVIDER_URL = f"http://127.0.0.1:{int(os.environ.get('VERIQ_TEST_MODEL_PORT', '18890'))}/v1"
 _PROVIDER_KEY = "synthetic-expiry-provider-key"
 _OLD_OUTPUT = {"suggestions": ["Check the empty field"], "basis": "Example requirement"}
 _SIBLING_OUTPUT = {"suggestions": ["Check the enabled button"], "basis": "Sibling requirement"}
@@ -452,7 +453,7 @@ async def test_history_keeps_accounting_and_withholds_expired_payload(
     history = success_data(await client.get(active_generation.history))
     rows = {row["id"]: row for row in history["items"]}
     assert len(history["items"]) == 2 and rows.keys() == initial.keys()
-    assert history["nextCursor"] is None
+    assert history["total"] == 2 and history["totalPages"] == 1
     expected = {
         **_accounting(generation),
         "errorCode": "AI_GENERATION_EXPIRED",
@@ -466,7 +467,10 @@ async def test_history_keeps_accounting_and_withholds_expired_payload(
     foreign = await workspace(client, "ai-foreign")
     assert success_data(await client.get(f"/api/v1/workspaces/{foreign}/ai/generations")) == {
         "items": [],
-        "nextCursor": None,
+        "page": 1,
+        "size": 25,
+        "total": 0,
+        "totalPages": 0,
     }
     await _assert_retained(active_generation, retired_at)
 

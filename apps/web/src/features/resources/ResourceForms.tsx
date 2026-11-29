@@ -5,7 +5,11 @@
 
 import { ResourceSelectField, ResourceSelectItem, ResourceSelect } from "./ResourceSelect";
 import { tx, useAppLocale } from "../../locale";
-import type { ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
+import { CollectionControls } from "../../collection-page";
+import { useTemporaryTable, TemporaryTableStatus } from "../../temporary-table";
+import { ariaRoles } from "@veriq/contracts";
+import { ariaRoleDescriptions } from "./aria-role-labels";
 import type {
     ResourceDocumentV1,
     ResourceKind,
@@ -198,6 +202,7 @@ export function ResourceForms({
         return (
             <List
                 name="content.document.elements"
+                ordered={false}
                 title={tx("页面元素 / Elements")}
                 initial={() => ({
                     key: "element_" + crypto.randomUUID().slice(0, 8),
@@ -288,68 +293,156 @@ function DatasetForm({
             />
         );
     }
+    return <LegacyDatasetRows />;
+}
+function LegacyDatasetRows() {
+    const [repairId, setRepairId] = useState("");
     return (
-        <>
-            <TypeMap name="content.document.columns" label={tx("数据列类型 / Column types")} />
-            <List
-                name="content.document.rows"
-                title={tx("数据行 / Dataset rows")}
-                initial={() => ({
-                    key: "row_" + crypto.randomUUID().slice(0, 8),
-                    values: {},
-                })}
-            >
-                {(path) => (
-                    <>
-                        <Field name={`${path}.key`} label={tx("数据行 key / Row key")} />
-                        <DatasetValues path={`${path}.values`} />
-                    </>
-                )}
-            </List>
-        </>
+        <TypeMap name="content.document.columns" label={tx("数据列类型 / Column types")}>
+            {(fields) => (
+                <List
+                    name="content.document.rows"
+                    title={tx("数据行 / Dataset rows")}
+                    initial={() => ({
+                        key: "row_" + crypto.randomUUID().slice(0, 8),
+                        values: {},
+                    })}
+                >
+                    {(path, _index, id) => (
+                        <>
+                            <Field name={`${path}.key`} label={tx("数据行 key / Row key")} />
+                            <DatasetValues fields={fields} path={`${path}.values`} />
+                            <Button
+                                aria-expanded={repairId === id}
+                                tone="secondary"
+                                onClick={() => setRepairId(repairId === id ? "" : id)}
+                            >
+                                {tx("未声明字段 / Undeclared fields")}
+                            </Button>
+                            {repairId === id && <UndeclaredValues path={`${path}.values`} />}
+                        </>
+                    )}
+                </List>
+            )}
+        </TypeMap>
     );
 }
 function ElementFields({ path }: { path: string }) {
-    useAppLocale();
+    const { language } = useAppLocale();
     const element = useValue<CatalogElementV1>(path),
         set = useSet();
+    const locator = element?.locator;
+    const by = locator?.by ?? "veriqId";
+    const textLocator = by === "text" || by === "label" || by === "placeholder";
     return (
         <>
             <Field name={`${path}.key`} label={tx("元素 key / Element key")} />
-            <Field name={`${path}.scope`} label={tx("父作用域 key / Parent scope")} optional />
-            <Field name={`${path}.recordKey`} label={tx("记录 key / Record key")} optional />
+            <Field
+                name={`${path}.scope`}
+                label={tx("父作用域 key / Parent scope")}
+                optional
+                hint={tx("Catalog scope hint")}
+            />
+            <Field
+                name={`${path}.recordKey`}
+                label={tx("记录 key / Record key")}
+                optional
+                hint={tx("Catalog record hint")}
+            />
             <ResourceSelectField
                 label={tx("定位方式 / Locator")}
                 required
-                value={element?.locator.by ?? "veriqId"}
+                value={by}
                 onValueChange={(selection) =>
                     set(
                         `${path}.locator`,
-                        selection === "veriqId"
-                            ? { by: "veriqId", value: "" }
-                            : { by: "role", role: "button", exact: true },
+                        selection === "role"
+                            ? { by: "role", role: "button", exact: true }
+                            : {
+                                  by: selection,
+                                  value: "",
+                                  ...(["text", "label", "placeholder"].includes(selection) ? { exact: true } : {}),
+                              },
                     )
                 }
             >
-                <ResourceSelectItem value="veriqId">veriqId</ResourceSelectItem>
-                <ResourceSelectItem value="role">role</ResourceSelectItem>
+                {["veriqId", "role", "css", "text", "label", "placeholder", "xpath"].map((value) => (
+                    <ResourceSelectItem key={value} value={value}>
+                        {value === "role"
+                            ? tx("Locator role")
+                            : value === "text"
+                              ? tx("Locator text")
+                              : value === "label"
+                                ? tx("Locator label")
+                                : value === "placeholder"
+                                  ? tx("Locator placeholder")
+                                  : value === "css"
+                                    ? "CSS"
+                                    : value === "xpath"
+                                      ? "XPath"
+                                      : value}
+                    </ResourceSelectItem>
+                ))}
             </ResourceSelectField>
-            {element?.locator.by === "role" ? (
+            {locator?.by === "role" ? (
                 <>
-                    <Field name={`${path}.locator.role`} label="ARIA role" />
+                    <ResourceSelectField
+                        label="ARIA role"
+                        required
+                        value={locator.role}
+                        hint={!ariaRoles.includes(locator.role) ? tx("Unsupported ARIA role") : undefined}
+                        onValueChange={(role) => set(`${path}.locator.role`, role)}
+                    >
+                        {!ariaRoles.includes(locator.role) && (
+                            <ResourceSelectItem value={locator.role} disabled>
+                                {locator.role} — {tx("Unsupported ARIA role")}
+                            </ResourceSelectItem>
+                        )}
+                        {ariaRoles.map((role) => (
+                            <ResourceSelectItem key={role} value={role}>
+                                {role} — {ariaRoleDescriptions[role][language === "zh" ? 0 : 1]}
+                            </ResourceSelectItem>
+                        ))}
+                    </ResourceSelectField>
                     <Field name={`${path}.locator.name`} label={tx("可访问名称 / Accessible name")} optional />
-                    <Field name={`${path}.locator.exact`} label={tx("精确匹配 / Exact")} check />
+                    <Field
+                        name={`${path}.locator.exact`}
+                        label={tx("精确匹配 / Exact")}
+                        check
+                        disabled={!locator.name}
+                        hint={tx("Catalog role exact hint")}
+                    />
                 </>
             ) : (
-                <Field name={`${path}.locator.value`} label="veriqId" />
+                <>
+                    <Field
+                        name={`${path}.locator.value`}
+                        label={
+                            by === "text"
+                                ? tx("Text")
+                                : by === "label"
+                                  ? tx("Label text")
+                                  : by === "placeholder"
+                                    ? tx("Placeholder text")
+                                    : by === "css"
+                                      ? "CSS"
+                                      : by === "xpath"
+                                        ? "XPath"
+                                        : "veriqId"
+                        }
+                        hint={by === "css" || by === "xpath" ? tx("Catalog selector hint") : undefined}
+                    />
+                    {textLocator && (
+                        <Field name={`${path}.locator.exact`} label={tx("精确匹配 / Exact")} check defaultChecked />
+                    )}
+                </>
             )}
         </>
     );
 }
-function DatasetValues({ path }: { path: string }) {
+function DatasetValues({ path, fields }: { path: string; fields: readonly { id: string; type: string }[] }) {
     useAppLocale();
-    const columns = useValue<Record<string, string>>("content.document.columns") ?? {},
-        value = useValue<Record<string, JsonValue>>(path) ?? {},
+    const value = useValue<Record<string, JsonValue>>(path) ?? {},
         set = useSet();
     const initial = (type: string): JsonValue =>
         type === "boolean"
@@ -365,7 +458,7 @@ function DatasetValues({ path }: { path: string }) {
                     : "";
     return (
         <>
-            {Object.entries(columns).map(([key, type]) => (
+            {fields.map(({ id: key, type }) => (
                 <Section key={key} title={`${key} (${type})`}>
                     {Object.hasOwn(value, key) ? (
                         <>
@@ -376,9 +469,11 @@ function DatasetValues({ path }: { path: string }) {
                             />
                             <Button
                                 tone="danger"
-                                onClick={() =>
-                                    set(path, Object.fromEntries(Object.entries(value).filter(([k]) => k !== key)))
-                                }
+                                onClick={() => {
+                                    const next = { ...value };
+                                    delete next[key];
+                                    set(path, next);
+                                }}
                             >
                                 {tx("设为缺失 / Mark missing")}
                             </Button>
@@ -391,10 +486,28 @@ function DatasetValues({ path }: { path: string }) {
                     )}
                 </Section>
             ))}
-            {Object.keys(value)
-                .filter((k) => !Object.hasOwn(columns, k))
-                .map((k) => (
-                    <Section title={tx("未声明列 / Undeclared: {{value0}}", { value0: k })} key={k}>
+        </>
+    );
+}
+const sourceId = () => "source";
+type RepairProjection = { declared: string[]; keys: string[] } | { name: string };
+function UndeclaredValues({ path }: { path: string }) {
+    const columns = useValue<Record<string, string>>("content.document.columns");
+    const value = useValue<Record<string, JsonValue>>(path) ?? {};
+    const set = useSet();
+    const declared = useMemo(() => Object.keys(columns ?? {}), [columns]);
+    const keys = useMemo(() => Object.keys(value), [value]);
+    const rows = useMemo<RepairProjection[]>(() => [{ declared, keys }], [declared, keys]);
+    const table = useTemporaryTable(rows, { kind: "V1_UNDECLARED_FIELDS", rowId: sourceId });
+    return (
+        <section>
+            <CollectionControls label={tx("未声明字段 / Undeclared fields")} view={table.view} busy={table.busy} />
+            <TemporaryTableStatus state={table} />
+            {table.view.rows.map((field) => {
+                if (!("name" in field) || !Object.hasOwn(value, field.name)) return null;
+                const k = field.name;
+                return (
+                    <Section key={k} title={tx("未声明列 / Undeclared: {{value0}}", { value0: k })}>
                         <JsonValueControl
                             value={value[k]!}
                             label={k}
@@ -402,15 +515,18 @@ function DatasetValues({ path }: { path: string }) {
                         />
                         <Button
                             tone="danger"
-                            onClick={() =>
-                                set(path, Object.fromEntries(Object.entries(value).filter(([key]) => key !== k)))
-                            }
+                            onClick={() => {
+                                const next = { ...value };
+                                delete next[k];
+                                set(path, next);
+                            }}
                         >
                             {tx("删除 / Remove")}
                         </Button>
                     </Section>
-                ))}
-        </>
+                );
+            })}
+        </section>
     );
 }
 function SchemaFields({ path, label }: { path: string; label: string }) {

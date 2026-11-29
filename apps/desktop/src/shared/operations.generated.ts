@@ -6,10 +6,6 @@ import type { PlatformComponents } from "@veriq/contracts";
 type S = PlatformComponents["schemas"];
 export type CloudOperation =
     | {
-          operation: "login";
-          data: S["LoginRequest"];
-      }
-    | {
           operation: "session";
       }
     | {
@@ -21,10 +17,21 @@ export type CloudOperation =
           query?: Record<string, string | number | boolean>;
       }
     | {
+          operation: "createWorkspace";
+          data: S["WorkspaceWrite"];
+      }
+    | {
           operation: "getWorkspace";
           params: {
               workspaceId: string;
           };
+      }
+    | {
+          operation: "renameWorkspace";
+          params: {
+              workspaceId: string;
+          };
+          data: S["WorkspaceRename"];
       }
     | {
           operation: "archiveWorkspace";
@@ -255,6 +262,7 @@ export type CloudOperation =
               workspaceId: string;
               sessionId: string;
           };
+          query?: Record<string, string | number | boolean>;
       }
     | {
           operation: "createAgentTask";
@@ -316,6 +324,22 @@ export type CloudOperation =
               workspaceId: string;
               planId: string;
           };
+      }
+    | {
+          operation: "updateExecutionPlan";
+          params: {
+              workspaceId: string;
+              planId: string;
+          };
+          data: S["ExecutionPlanWrite"];
+      }
+    | {
+          operation: "deleteExecutionPlan";
+          params: {
+              workspaceId: string;
+              planId: string;
+          };
+          data: S["ExecutionPlanArchive"];
       }
     | {
           operation: "listProviders";
@@ -412,6 +436,13 @@ export type CloudOperation =
       }
     | {
           operation: "getRunReport";
+          params: {
+              workspaceId: string;
+              runId: string;
+          };
+      }
+    | {
+          operation: "getCIJUnit";
           params: {
               workspaceId: string;
               runId: string;
@@ -555,15 +586,20 @@ export type CloudOperation =
           };
       }
     | {
-          operation: "getSetup";
-      }
-    | {
           operation: "listNotifications";
           query?: Record<string, string | number | boolean>;
       }
     | {
           operation: "markAllNotificationsRead";
           data: S["NotificationReadAllRequest"];
+      }
+    | {
+          operation: "acknowledgeNotificationAgentReply";
+          data: S["NotificationAgentSeenRequest"];
+      }
+    | {
+          operation: "subscribeNotificationInbox";
+          data: S["Empty"];
       }
     | {
           operation: "getNotification";
@@ -589,6 +625,53 @@ export type CloudOperation =
       }
     | {
           operation: "getAccount";
+      }
+    | {
+          operation: "changePassword";
+          data: S["ChangePasswordRequest"];
+      }
+    | {
+          operation: "listAccountSessions";
+          query?: Record<string, string | number | boolean>;
+      }
+    | {
+          operation: "revokeAccountSessions";
+          data: S["Empty"];
+      }
+    | {
+          operation: "revokeAccountSession";
+          params: {
+              sessionId: string;
+          };
+      }
+    | {
+          operation: "listGlobalUsers";
+          query?: Record<string, string | number | boolean>;
+      }
+    | {
+          operation: "createGlobalUser";
+          data: S["CreateUserRequest"];
+      }
+    | {
+          operation: "updateGlobalUser";
+          params: {
+              userId: string;
+          };
+          data: S["UpdateUserRequest"];
+      }
+    | {
+          operation: "issueUserResetLink";
+          params: {
+              userId: string;
+          };
+          data: S["Empty"];
+      }
+    | {
+          operation: "revokeUserSessions";
+          params: {
+              userId: string;
+          };
+          data: S["Empty"];
       }
     | {
           operation: "revokeInvitation";
@@ -696,6 +779,14 @@ export type CloudOperation =
           agentFormTurnId?: string;
       }
     | {
+          operation: "auditReconcileAttempt";
+          params: {
+              attemptId: string;
+              workspaceId: string;
+          };
+          data: S["AdminReconcileRequest"];
+      }
+    | {
           operation: "getPublishedCompiledSource";
           params: {
               workspaceId: string;
@@ -726,6 +817,7 @@ export type CloudOperation =
               workspaceId: string;
               attemptId: string;
           };
+          query?: Record<string, string | number | boolean>;
       }
     | {
           operation: "downloadAttemptArtifact";
@@ -755,5 +847,111 @@ export type CloudOperation =
           params: {
               workspaceId: string;
               generationId: string;
+          };
+      }
+    | {
+          operation: "getCIReport";
+          params: {
+              workspaceId: string;
+              runId: string;
+          };
+      }
+    | {
+          operation: "getWorkspaceOperationsMetrics";
+          params: {
+              workspaceId: string;
+          };
+      }
+    | {
+          operation: "getSampleWorkspacePackage";
+      }
+    | {
+          operation: "createTableQuery";
+          params: {
+              workspaceId: string;
+          };
+          data: S["TableQueryCreate"];
+      }
+    | {
+          operation: "queryTableRows";
+          params: {
+              workspaceId: string;
+              queryId: string;
+          };
+          query?: Record<string, string | number | boolean>;
+      }
+    | {
+          operation: "replaceTableQuery";
+          params: {
+              workspaceId: string;
+              queryId: string;
+          };
+          data: S["TableQueryReplace"];
+      }
+    | {
+          operation: "closeTableQuery";
+          params: {
+              workspaceId: string;
+              queryId: string;
+          };
+      }
+    | {
+          operation: "listResourceVersionOptions";
+          params: {
+              workspaceId: string;
+          };
+          query?: Record<string, string | number | boolean>;
+      }
+    | {
+          operation: "getResourceVersionOption";
+          params: {
+              workspaceId: string;
+              versionId: string;
+          };
+      }
+    | {
+          operation: "getAgentTurn";
+          params: {
+              workspaceId: string;
+              sessionId: string;
+              turnId: string;
+          };
+      }
+    | {
+          operation: "previewTableImport";
+          params: {
+              workspaceId: string;
+          };
+          data: S["TableImportPreviewRequest"];
+      }
+    | {
+          operation: "listRunReportCases";
+          params: {
+              workspaceId: string;
+              runId: string;
+          };
+          query?: Record<string, string | number | boolean>;
+      }
+    | {
+          operation: "listCompiledSourceFiles";
+          params: {
+              workspaceId: string;
+              resourceId: string;
+              versionId: string;
+          };
+          query?: Record<string, string | number | boolean>;
+      }
+    | {
+          operation: "resolveExecutionPlan";
+          params: {
+              workspaceId: string;
+          };
+          data: S["ExecutionPlanWrite"];
+      }
+    | {
+          operation: "getRunReportHeader";
+          params: {
+              workspaceId: string;
+              runId: string;
           };
       };

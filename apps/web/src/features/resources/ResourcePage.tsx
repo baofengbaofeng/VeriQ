@@ -1,3 +1,7 @@
+import { VersionSelectionScope } from "./version-selection";
+import { useQueries } from "@tanstack/react-query";
+import { useCollectionPage, useSelectedOptions, CollectionControls } from "../../collection-page";
+import { TemporaryTableScope } from "../../temporary-table";
 /**
  * 资源页：Workspace 下列表、创建、草稿编辑、校验作业轮询与发布；可被桌面复用编辑器视图。归档资源默认只读；桌面宿主可嵌
  * 入同一编辑器且归档资源只读。
@@ -20,7 +24,7 @@ import {
     type RefObject,
 } from "react";
 import { Link, Navigate, useInRouterContext, useLocation, useNavigate, useParams } from "react-router-dom";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FormProvider, useForm, useWatch } from "react-hook-form";
 import { useReactTable, getCoreRowModel, flexRender, type ColumnDef } from "@tanstack/react-table";
 import { useTranslation } from "react-i18next";
@@ -39,7 +43,7 @@ import { SettingsPanel, SettingsTabList } from "../workspaces/SettingsTabs";
 import { WorkspaceTableFilters } from "../workspaces/WorkspaceTableFilters";
 import { useOperationFeedback, type PendingOperation } from "../../operation-feedback";
 import { useRequestLifetime } from "../../request-lifetime";
-import { canExportWorkspaceTable, collectTablePages, DataTable, useTableView } from "../../table-view";
+import { canExportWorkspaceTable, DataTable } from "../../table-view";
 import {
     CloudResourceAdapter,
     type ResourceAdapter,
@@ -51,6 +55,7 @@ import {
 } from "./adapters";
 import { formJson } from "./dataset-import";
 import { ImportRows } from "./DatasetImportRows";
+import { catalogDetailHref } from "./catalog-routes";
 import { datasetDetailHref, restoreDatasetListPosition, type DatasetListPosition } from "./dataset-routes";
 import {
     ResourceForms,
@@ -88,8 +93,6 @@ const receiptMatchesCandidate = (receipt: Receipt, candidate: ValidationCandidat
     receipt.revision === candidate.revision &&
     receipt.sourceHash === candidate.sourceHash &&
     receipt.engineVersion === candidate.engineVersion;
-const matchesResource = (resource: Resource, query: string) =>
-    resource.name.toLowerCase().includes(query) || resource.key.toLowerCase().includes(query);
 const allResourceStatuses = "ALL";
 const resourceStatuses = ["DRAFT", "PUBLISHED", "ARCHIVED"] as const;
 const datasetDialogSelect = "vq-dataset-dialog-select";
@@ -132,7 +135,7 @@ export function ResourcePage({ fixedKind }: { fixedKind?: ResourceKind }) {
         { workspace } = useWorkspaceDirectory(),
         { t } = useTranslation(undefined, useEditorTranslationOptions);
     if (!user) return <Navigate to="/login" />;
-    const library = fixedKind !== "ELEMENT_CATALOG";
+    const library = true;
     const view = workspace && (
         <CloudWorkspace
             key={`${user.id}:${workspace.id}:${fixedKind ?? "all"}`}
@@ -161,31 +164,37 @@ const datasetIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /**
  * 独立数据集详情沿用管理台的工作区授权。在目录验证分享链接的工作区之前，不读取资源头也不挂载旧空间的草稿。
  */
-export function DatasetDetailPage() {
+export function CatalogDetailPage() {
+    return <DatasetDetailPage catalog />;
+}
+export function DatasetDetailPage({ catalog = false }: { catalog?: boolean }) {
     useAppLocale();
     const { user } = useContext(Auth);
-    const { datasetId = "" } = useParams();
+    const { datasetId: routeDatasetId = "", catalogId = "" } = useParams();
+    const datasetId = catalog ? catalogId : routeDatasetId;
+    const detailTitle = catalog ? "Element catalog details" : "Dataset details";
     const { workspace, requested } = useWorkspaceDirectory();
     const { signal } = useWorkspace();
     if (!user) return <Navigate to="/login" />;
     if (!datasetIdPattern.test(datasetId))
         return (
-            <Panel title="Dataset details">
-                <p role="alert">{tx("Dataset not found.")}</p>
+            <Panel title={detailTitle}>
+                <p role="alert">{tx(catalog ? "Element catalog not found." : "Dataset not found.")}</p>
             </Panel>
         );
     if (!workspace || workspace.id !== requested)
         return (
-            <Panel title="Dataset details">
+            <Panel title={detailTitle}>
                 <WorkspaceStatus />
             </Panel>
         );
     return (
-        <ResourceLifetime parent={signal} fallback={<Panel title="Dataset details">{tx("Loading…")}</Panel>}>
+        <ResourceLifetime parent={signal} fallback={<Panel title={detailTitle}>{tx("Loading…")}</Panel>}>
             {(lifetime) => (
                 <DatasetDetail
                     key={`${workspace.id}:${datasetId}`}
                     workspace={workspace}
+                    kind={catalog ? "ELEMENT_CATALOG" : "DATASET"}
                     id={datasetId.toLowerCase()}
                     signal={lifetime}
                 />
@@ -194,31 +203,53 @@ export function DatasetDetailPage() {
     );
 }
 
-function DatasetDetail({ workspace, id, signal }: { workspace: Workspace; id: string; signal: AbortSignal }) {
+/**
+ * 详情元数据的资源标识、类型或工作区不匹配时单独识别身份错误，后台回读失败也不得保留先前缓存的可编辑视图。
+ */
+class ResourceDetailIdentityError extends Error {}
+
+function DatasetDetail({
+    workspace,
+    id,
+    signal,
+    kind,
+}: {
+    workspace: Workspace;
+    id: string;
+    signal: AbortSignal;
+    kind: ResourceKind;
+}) {
     const client = useQueryClient();
     const adapter = useMemo(() => new CloudResourceAdapter(workspace.id), [workspace.id]);
-    const queryKey = ["workspace", workspace.id, "resource", id];
+    const queryKey = ["workspace", workspace.id, "resource", id, kind];
+    const notFound = kind === "ELEMENT_CATALOG" ? "Element catalog not found." : "Dataset not found.";
+    const matchesDetail = (resource: Resource) =>
+        resource.kind === kind && resource.id === id && resource.workspaceId === workspace.id;
     const header = useQuery({
         queryKey,
         queryFn: async ({ signal: querySignal }) => {
             const resource = await adapter.resource(id, AbortSignal.any([signal, querySignal]));
             // 只有路径指定的资源类型、标识和工作区都匹配时才读取草稿，即使元数据读取本身已经通过成员鉴权。
-            if (resource.kind !== "DATASET" || resource.id !== id || resource.workspaceId !== workspace.id)
-                throw new Error("Dataset not found.");
+            if (!matchesDetail(resource)) throw new ResourceDetailIdentityError(notFound);
             return resource;
         },
     });
     const heading = useRef<HTMLHeadingElement>(null);
     useLayoutEffect(() => heading.current?.focus({ preventScroll: true }), []);
-    const resource = header.data;
-    const denied = header.error instanceof ApiError && [401, 403, 404].includes(header.error.status);
-    const feedback = header.error && <ErrorState error={header.error} retry={() => void header.refetch()} />;
+    const resource = header.data && matchesDetail(header.data) ? header.data : undefined;
+    const error = header.data && !resource ? new ResourceDetailIdentityError(notFound) : header.error;
+    const denied =
+        error instanceof ResourceDetailIdentityError ||
+        (error instanceof ApiError && [401, 403, 404].includes(error.status));
+    const feedback = error && <ErrorState error={error} retry={() => void header.refetch()} />;
     return (
         <section className="panel">
             <div className="vq-resources" data-console>
                 <div className="vq-page-heading">
                     <h1 ref={heading} tabIndex={-1}>
-                        {resource && !denied ? resource.name : tx("Dataset details")}
+                        {resource && !denied
+                            ? resource.name
+                            : tx(kind === "ELEMENT_CATALOG" ? "Element catalog details" : "Dataset details")}
                     </h1>
                 </div>
                 {!resource || denied ? (
@@ -257,7 +288,7 @@ function CloudWorkspace({
         { signal } = useWorkspace(),
         navigate = useNavigate(),
         { state } = useLocation();
-    const datasets = fixedKind === "DATASET";
+    const datasets = fixedKind === "DATASET" || fixedKind === "ELEMENT_CATALOG";
     return (
         <ResourceWorkspaceView
             workspace={workspace}
@@ -270,9 +301,15 @@ function CloudWorkspace({
             openDataset={
                 datasets
                     ? (id, position) =>
-                          void navigate(datasetDetailHref(workspace.id, id), {
-                              state: position,
-                          })
+                          void navigate(
+                              (fixedKind === "ELEMENT_CATALOG" ? catalogDetailHref : datasetDetailHref)(
+                                  workspace.id,
+                                  id,
+                              ),
+                              {
+                                  state: position,
+                              },
+                          )
                     : undefined
             }
         />
@@ -304,9 +341,11 @@ type ResourceWorkspaceViewProps = {
  */
 export function ResourceWorkspaceView(props: ResourceWorkspaceViewProps) {
     return (
-        <ResourceLifetime parent={props.signal}>
-            {(signal) => <ResourceWorkspaceContent {...props} signal={signal} />}
-        </ResourceLifetime>
+        <TemporaryTableScope workspaceId={props.workspace.id} transport={props.adapter.temporaryTables}>
+            <ResourceLifetime parent={props.signal}>
+                {(signal) => <ResourceWorkspaceContent {...props} signal={signal} />}
+            </ResourceLifetime>
+        </TemporaryTableScope>
     );
 }
 
@@ -324,10 +363,12 @@ function ResourceWorkspaceContent({
     const { language } = useAppLocale();
     const client = useQueryClient(),
         { t } = useTranslation(undefined, useEditorTranslationOptions);
-    const { showSuccess, showFailure } = useOperationFeedback();
+    const { showSuccess, showFailure, showPending } = useOperationFeedback();
     const [creating, setCreating] = useState(false);
+    const catalog = webConsole && fixedKind === "ELEMENT_CATALOG";
     const datasetToolbar = webConsole && fixedKind === "DATASET";
-    const createInDialog = library && datasetToolbar;
+    const modernToolbar = datasetToolbar || catalog;
+    const createInDialog = library && modernToolbar;
     const creatingPage = creating && !createInDialog;
     const heading = useRef<HTMLHeadingElement>(null);
     const newResource = useRef<HTMLButtonElement>(null);
@@ -335,6 +376,8 @@ function ResourceWorkspaceContent({
     const createName = useRef<HTMLInputElement>(null);
     const createRequest = useRef(false);
     const copyRequest = useRef(false);
+    const listReadAllowed = useRef(true);
+    const [readDeniedAt, setReadDeniedAt] = useState(0);
     const createdDataset = useRef<Resource | null>(null);
     const copiedResource = useRef<Resource | null>(null);
     const writeScope = useRef({ workspace, adapter, signal });
@@ -349,6 +392,7 @@ function ResourceWorkspaceContent({
             current.signal === signal &&
             current.workspace.id === workspace.id &&
             current.adapter === adapter &&
+            listReadAllowed.current &&
             !current.adapter.readOnly &&
             editableRole(current.workspace, kind)
         );
@@ -383,25 +427,45 @@ function ResourceWorkspaceContent({
     // 只有聚合入口允许筛选和切换新建类型；专页的查询键及提交正文均直接使用路由提供的固定类型。
     const kind = fixedKind ?? filterKind;
     const createKind = fixedKind ?? selectedCreateKind;
-    const resources = useQuery({
-        queryKey: ["workspace", workspace.id, "resources", kind],
-        queryFn: ({ signal: querySignal }) =>
-            collectTablePages(
-                (cursor, request) => adapter.list(kind || undefined, cursor, request),
-                AbortSignal.any([signal, querySignal]),
+    const resources = useCollectionPage({
+        queryKey: ["workspace", workspace.id, "resources", kind, statusFilter],
+        initial: datasetPosition,
+        queryFn: ({ pageParam, signal: request }) =>
+            adapter.list(
+                {
+                    ...pageParam,
+                    kind: kind || undefined,
+                    status: resourceStatuses.find((status) => status === statusFilter),
+                },
+                AbortSignal.any([signal, request]),
             ),
     });
-    // 列表请求只传资源类型，按游标读取当前类型的完整记录后再筛选名称、标识和状态，使后续页也参加匹配。
-    const items = useMemo(
-        () => (resources.data ?? []).filter((resource) => !statusFilter || resource.status === statusFilter),
-        [resources.data, statusFilter],
-    );
-    const view = useTableView(items, {
-        matches: matchesResource,
-        scope: `${workspace.id}:${kind}`,
-        pageSize: datasetPosition?.pageSize,
-        initial: datasetPosition,
-    });
+    const deniedError = resources.error instanceof ApiError && [401, 403, 404].includes(resources.error.status);
+    const accessDenied = deniedError || (readDeniedAt > 0 && resources.dataUpdatedAt <= readDeniedAt);
+    // 失去读取权限后立即移除旧列表及编辑入口，切换查询键也不能借旧缓存恢复权限，须等待服务端重新读取成功。
+    useLayoutEffect(() => {
+        listReadAllowed.current = !accessDenied;
+        if (deniedError) {
+            setReadDeniedAt(resources.errorUpdatedAt);
+            client.removeQueries({ queryKey: ["workspace", workspace.id], type: "inactive" });
+        }
+        if (accessDenied) {
+            setCreating(false);
+            setSelected(null);
+        }
+    }, [accessDenied, client, deniedError, resources.errorUpdatedAt, workspace.id]);
+    const view = {
+        ...resources.view,
+        page: accessDenied ? 1 : resources.view.page,
+        pageCount: accessDenied ? 1 : resources.view.pageCount,
+        filteredCount: accessDenied ? 0 : resources.view.filteredCount,
+        setSearch: (value: string) => resources.view.setSearch(Array.from(value).slice(0, 254).join("")),
+        rows: accessDenied ? [] : (resources.data?.items ?? []),
+    };
+    useEffect(() => {
+        if (catalog && resources.isSuccess && !resources.isFetching && view.page > view.pageCount)
+            view.setPage(view.pageCount);
+    }, [catalog, resources.isSuccess, resources.isFetching, view.page, view.pageCount, view.setPage]);
     const listPosition = useMemo<DatasetListPosition>(
         () => ({
             workspaceId: workspace.id,
@@ -458,7 +522,7 @@ function ResourceWorkspaceContent({
     const columns = useMemo<ColumnDef<Resource>[]>(() => {
         const firstKey = library ? "name" : "key";
         const secondKey = library ? "key" : "name";
-        const datasetActions = fixedKind === "DATASET";
+        const datasetActions = fixedKind === "DATASET" || catalog;
         const cols: ColumnDef<Resource>[] = [
             {
                 header: t(library ? "columnName" : "columnKey"),
@@ -552,7 +616,10 @@ function ResourceWorkspaceContent({
                         return (
                             <Link
                                 className="vq-dataset-details-link"
-                                to={datasetDetailHref(resource.workspaceId, resource.id)}
+                                to={(catalog ? catalogDetailHref : datasetDetailHref)(
+                                    resource.workspaceId,
+                                    resource.id,
+                                )}
                                 state={listPosition}
                                 aria-label={t("detailsLabel", { name: resource.name, key: resource.key })}
                             >
@@ -576,7 +643,7 @@ function ResourceWorkspaceContent({
                 },
             });
         return cols;
-    }, [datasetColumns, datasetToolbar, fixedKind, library, listPosition, openDataset, t, webConsole]);
+    }, [catalog, datasetColumns, datasetToolbar, fixedKind, library, listPosition, openDataset, t, webConsole]);
     const table = useReactTable({
         data: view.rows,
         columns,
@@ -628,7 +695,7 @@ function ResourceWorkspaceContent({
         <>
             {resources.isPending && <p role="status">{t("loading")}</p>}
             {resources.error && <ErrorState error={resources.error} retry={() => void resources.refetch()} />}
-            {(resources.isSuccess || view.filteredCount > 0) && (
+            {!accessDenied && (resources.isSuccess || view.filteredCount > 0) && (
                 <section
                     className="table-scroll vq-resource-table-scroll"
                     aria-label={t("resourceTable")}
@@ -650,7 +717,7 @@ function ResourceWorkspaceContent({
                             {view.filteredCount === 0 && (
                                 <tr>
                                     <td className="vq-table-empty" colSpan={table.getVisibleLeafColumns().length}>
-                                        {t(resources.data?.length ? "noMatches" : "empty")}
+                                        {t(view.search || statusFilter ? "noMatches" : "empty")}
                                     </td>
                                 </tr>
                             )}
@@ -739,7 +806,7 @@ function ResourceWorkspaceContent({
         <Field
             htmlFor={nameFieldId}
             label={t("columnName")}
-            hint={t(createInDialog ? "datasetNameHint" : "nameHint")}
+            hint={catalog ? tx("Catalog name hint") : t(createInDialog ? "datasetNameHint" : "nameHint")}
             required
         >
             <input
@@ -757,7 +824,7 @@ function ResourceWorkspaceContent({
         <Field
             htmlFor={keyFieldId}
             label={tx("Key")}
-            hint={createInDialog ? t("datasetKeyHint") : undefined}
+            hint={catalog ? tx("Catalog key hint") : createInDialog ? t("datasetKeyHint") : undefined}
             longHint={createInDialog ? undefined : tx("Resource key format")}
             required
         >
@@ -766,7 +833,7 @@ function ResourceWorkspaceContent({
                 aria-label={tx("Key")}
                 required
                 disabled={createInDialog && busy}
-                pattern={String.raw`[A-Za-z_][A-Za-z0-9_\-]*`}
+                pattern={catalog ? String.raw`[A-Za-z_][A-Za-z0-9_.\-]*` : String.raw`[A-Za-z_][A-Za-z0-9_\-]*`}
                 value={key}
                 onChange={(e) => setKey(e.target.value)}
             />
@@ -776,7 +843,7 @@ function ResourceWorkspaceContent({
         <Button
             type="submit"
             size={webConsole ? "regular" : undefined}
-            disabled={busy || !editableRole(workspace, createKind)}
+            disabled={busy || accessDenied || !editableRole(workspace, createKind)}
         >
             {t("create")}
         </Button>
@@ -798,7 +865,7 @@ function ResourceWorkspaceContent({
     function announceDraft(resource: Resource, kind: ResourceKind, opener: RefObject<HTMLElement>, message: string) {
         showSuccess(message, () => {
             if (resource.workspaceId !== workspace.id || !canWrite(kind)) return;
-            if (kind === "DATASET" && openDataset) {
+            if ((kind === "DATASET" || kind === "ELEMENT_CATALOG") && openDataset) {
                 openDataset(resource.id, listPosition);
                 return;
             }
@@ -821,9 +888,24 @@ function ResourceWorkspaceContent({
                       : "vq-create"
             }
             aria-busy={createInDialog && busy ? true : undefined}
+            noValidate={catalog}
             onSubmit={(e) => {
                 e.preventDefault();
                 if (createRequest.current || !canWrite(createKind)) return;
+                if (catalog && validateSchema("Key", key).length) {
+                    showFailure(tx("Catalog key validation"));
+                    return;
+                }
+                if (catalog && (!name.trim() || Array.from(name).length > 160)) {
+                    showFailure(tx("Catalog name validation"));
+                    return;
+                }
+                const pending = catalog
+                    ? showPending(tx("Creating element catalog…"), {
+                          trigger: (e.nativeEvent as SubmitEvent).submitter as HTMLElement,
+                          onClose() {},
+                      })
+                    : undefined;
                 createRequest.current = true;
                 setBusy(true);
                 void adapter
@@ -838,14 +920,21 @@ function ResourceWorkspaceContent({
                     )
                     .then((resource) => {
                         signal.throwIfAborted();
-                        if (createInDialog) createdDataset.current = resource;
+                        if (pending) {
+                            pending.complete("success", t("created"));
+                            if (resource.workspaceId === workspace.id && canWrite("ELEMENT_CATALOG"))
+                                openDataset?.(resource.id, listPosition);
+                        } else if (createInDialog) createdDataset.current = resource;
                         else announceDraft(resource, createKind, newResource, t("created"));
                         setCreating(false);
                         resetCreateFields();
                         void refresh();
                     })
                     .catch((e) => {
-                        if (!signal.aborted) showFailure(resourceErrorMessage(e));
+                        if (!signal.aborted) {
+                            if (pending) pending.complete("failure", resourceErrorMessage(e));
+                            else showFailure(resourceErrorMessage(e));
+                        } else pending?.dismiss();
                     })
                     .finally(() => {
                         createRequest.current = false;
@@ -901,20 +990,26 @@ function ResourceWorkspaceContent({
         </form>
     );
     const title = t(resourceTitle(fixedKind));
-    const createLabel = fixedKind && fixedKind !== "ELEMENT_CATALOG" ? t(`newByKind.${fixedKind}`) : tx("New resource");
+    const createLabel = catalog
+        ? tx("New element catalog")
+        : fixedKind && fixedKind !== "ELEMENT_CATALOG"
+          ? t(`newByKind.${fixedKind}`)
+          : tx("New resource");
     const createTitle = usesLocalizedHeading(fixedKind) ? createLabel : tx("New resource");
     const createButton = !adapter.readOnly && (
         <Button
             ref={newResource}
             size={webConsole ? "compact" : undefined}
-            disabled={!editableRole(workspace, fixedKind ?? "CASE")}
+            disabled={accessDenied || !editableRole(workspace, fixedKind ?? "CASE")}
             aria-haspopup={createInDialog ? "dialog" : undefined}
+            aria-label={catalog ? createLabel : undefined}
+            title={catalog ? createLabel : undefined}
             onClick={() => {
                 if (!fixedKind) setSelectedCreateKind(kind && editableRole(workspace, kind) ? kind : "CASE");
                 setCreating(true);
             }}
         >
-            <span aria-hidden="true">＋</span> {createLabel}
+            <span aria-hidden="true">＋</span> {!catalog && createLabel}
         </Button>
     );
     const resourceTable = (
@@ -922,10 +1017,11 @@ function ResourceWorkspaceContent({
             label={t("resourceTable")}
             view={view}
             searchLabel={t("searchResources")}
+            searchMaxLength={508}
             paginationLabel={t("resourcePages")}
-            filters={datasetToolbar ? undefined : listFilters}
+            filters={modernToolbar ? undefined : listFilters}
             beforeDownload={
-                datasetToolbar && (
+                modernToolbar && (
                     <WorkspaceTableFilters
                         filters={[
                             {
@@ -973,13 +1069,23 @@ function ResourceWorkspaceContent({
             {library ? (
                 <>
                     <div className="vq-page-heading">
-                        <h1 ref={heading} tabIndex={-1}>
-                            {creatingPage ? createTitle : title}
-                        </h1>
+                        {catalog ? (
+                            <div className="vq-catalog-heading">
+                                <h1 ref={heading} tabIndex={-1}>
+                                    {title}
+                                </h1>
+                                {createButton}
+                            </div>
+                        ) : (
+                            <h1 ref={heading} tabIndex={-1}>
+                                {creatingPage ? createTitle : title}
+                            </h1>
+                        )}
                         {creatingPage && workspaceControls && (
                             <div className="vq-workspace-context">{workspaceControls}</div>
                         )}
                         {!creatingPage &&
+                            !catalog &&
                             (fixedKind === "DATASET" && canCopyDataset ? (
                                 <div className="vq-create-actions">
                                     {copyButton}
@@ -1023,7 +1129,7 @@ function ResourceWorkspaceContent({
                         // 创建窗口先释放模态焦点，再显示操作结果，确认后由当前入口在正确的工作区打开刚创建的草稿。
                         const resource = createdDataset.current;
                         createdDataset.current = null;
-                        if (resource) announceDraft(resource, "DATASET", newResource, t("created"));
+                        if (resource) announceDraft(resource, createKind, newResource, t("created"));
                     }}
                 >
                     {form}
@@ -1252,24 +1358,47 @@ function DatasetCopyFields({
     const [version, setVersion] = useState("");
     const [busy, setBusy] = useState(false);
     const request = useRef(false);
-    const spaces = useInfiniteQuery({
+    const spaces = useCollectionPage({
         queryKey: ["workspace", target, "dataset-copy-workspaces"],
-        queryFn: ({ pageParam, signal: qs }) => api.workspaces(pageParam, AbortSignal.any([qs, signal])),
-        initialPageParam: undefined as string | undefined,
-        getNextPageParam: (p) => p.nextCursor ?? undefined,
+        queryFn: ({ pageParam, signal: qs }) =>
+            api.workspaces(
+                { ...pageParam, role: "OWNER,ADMIN,EDITOR,EXECUTOR", excludeId: target },
+                AbortSignal.any([qs, signal]),
+            ),
         gcTime: 0,
     });
-    const versions = useInfiniteQuery({
+    const versions = useCollectionPage({
         queryKey: ["workspace", target, "dataset-copy-versions", source],
         queryFn: ({ pageParam, signal: qs }) =>
             adapter.listDatasetCopySources(source, pageParam, AbortSignal.any([qs, signal])),
-        initialPageParam: undefined as string | undefined,
-        getNextPageParam: (p) => p.nextCursor ?? undefined,
         enabled: !!source,
         gcTime: 0,
     });
-    const options = spaces.data?.pages.flatMap((p) => p.items).filter((w) => w.id !== target && w.role !== "VIEWER");
-    const items = versions.data?.pages.flatMap((p) => p.items);
+    const options = useSelectedOptions(
+        ["workspace", target, "copy-workspace"],
+        [source],
+        spaces.data?.items ?? [],
+        (row) => row.id,
+        (id, qs) => api.workspace(id, AbortSignal.any([qs, signal])),
+    );
+    const items = useSelectedOptions(
+        ["workspace", target, source, "copy-version"],
+        [version],
+        versions.data?.items ?? [],
+        (row) => row.versionId,
+        async (id, qs) => {
+            const selected = await new CloudResourceAdapter(source).versionOption(id, AbortSignal.any([qs, signal]));
+            return selected.kind === "DATASET"
+                ? {
+                      resourceId: selected.resourceId,
+                      key: selected.resourceKey,
+                      name: selected.resourceName,
+                      versionId: selected.id,
+                      versionNo: selected.versionNo,
+                  }
+                : undefined;
+        },
+    );
     const submit = (
         <Button type="submit" size={webConsole ? "regular" : undefined} disabled={busy || !version}>
             {t("copySubmit")}
@@ -1341,11 +1470,7 @@ function DatasetCopyFields({
                     ))}
                 </ResourceSelect>
             </Field>
-            {spaces.hasNextPage && (
-                <Button size={webConsole ? "compact" : undefined} onClick={() => void spaces.fetchNextPage()}>
-                    {tx("更多空间 / More Workspaces")}
-                </Button>
-            )}
+            <CollectionControls label={tx("更多空间 / More Workspaces")} view={spaces.view} busy={spaces.isFetching} />
             {spaces.error && <ErrorState error={spaces.error} retry={() => void spaces.refetch()} />}
             <Field htmlFor={versionId} label={t("copyVersion")} hint={t("copyVersionHint")} required>
                 <ResourceSelect
@@ -1368,11 +1493,11 @@ function DatasetCopyFields({
             </Field>
             {(spaces.isFetching || versions.isFetching) && <p role="status">{t("loading")}</p>}
             {versions.isSuccess && !items?.length && <p>{t("copyNoVersions")}</p>}
-            {versions.hasNextPage && (
-                <Button size={webConsole ? "compact" : undefined} onClick={() => void versions.fetchNextPage()}>
-                    {tx("更多版本 / More versions")}
-                </Button>
-            )}
+            <CollectionControls
+                label={tx("更多版本 / More versions")}
+                view={versions.view}
+                busy={versions.isFetching}
+            />
             {versions.error && <ErrorState error={versions.error} retry={() => void versions.refetch()} />}
             <Field
                 htmlFor={keyId}
@@ -1466,7 +1591,11 @@ type ResourceEditorViewProps = {
 export function ResourceEditorView(props: ResourceEditorViewProps) {
     return (
         <ResourceLifetime parent={props.signal} fallback={<p role="status">{tx("正在加载草稿 / Loading draft…")}</p>}>
-            {(signal) => <ScopedResourceEditor {...props} signal={signal} />}
+            {(signal) => (
+                <TemporaryTableScope workspaceId={props.workspace.id} transport={props.adapter.temporaryTables}>
+                    <ScopedResourceEditor {...props} signal={signal} />
+                </TemporaryTableScope>
+            )}
         </ResourceLifetime>
     );
 }
@@ -1488,6 +1617,8 @@ function ScopedResourceEditor({
     const { showSuccess, showFailure, showPending } = useOperationFeedback();
     const dataset = resource.kind === "DATASET";
     const standaloneDatasetSource = dataset && standalone;
+    const standaloneCatalog = standalone && resource.kind === "ELEMENT_CATALOG";
+    const standaloneFeedback = standaloneDatasetSource || standaloneCatalog;
     const form = useForm<EditorValues>({
         defaultValues: { content: formJson(initial.content) },
         shouldUnregister: false,
@@ -1567,35 +1698,38 @@ function ScopedResourceEditor({
         const document = JSON.parse(serialized) as ResourceDocumentV1;
         return validateSchema(schemas[resource.kind], document.document);
     }, [resource.kind, serialized]);
-    const allVersions = useQuery({
-        queryKey: ["workspace", workspace.id, "reference-versions"],
-        queryFn: async ({ signal: querySignal }) => {
-            const scope = AbortSignal.any([signal, querySignal]);
-            const options: VersionOption[] = [];
-            let cursor: string | undefined;
-            do {
-                const page = await adapter.list(undefined, cursor, scope);
-                for (const r of page.items) {
-                    let versionCursor: string | undefined;
-                    do {
-                        const versions = await adapter.versions(r.id, versionCursor, scope);
-                        options.push(
-                            ...versions.items.map((v) => ({
-                                id: v.id,
-                                name: r.name,
-                                kind: r.kind,
-                                versionNo: v.versionNo,
-                                content: v.content as ResourceDocumentV1,
-                            })),
-                        );
-                        versionCursor = versions.nextCursor ?? undefined;
-                    } while (versionCursor);
-                }
-                cursor = page.nextCursor ?? undefined;
-            } while (cursor);
-            return options;
-        },
+    // 字段提示只精确读取当前草稿引用的数据集版本，保持每个已选引用的授权边界，不加载整个工作区的资源或版本正文。
+    const referenceIds =
+        content.kind === "CASE"
+            ? [
+                  ...new Set(
+                      [
+                          content.document.datasetVersionId,
+                          ...Object.values(content.document.datasetBindings ?? {}),
+                      ].filter((id): id is string => !!id),
+                  ),
+              ]
+            : [];
+    const references = useQueries({
+        queries: referenceIds.map((id) => ({
+            queryKey: ["workspace", workspace.id, "version-option", id],
+            queryFn: ({ signal: query }: { signal: AbortSignal }) =>
+                adapter.versionOption(id, AbortSignal.any([query, signal])),
+        })),
     });
+    const selectedVersions: VersionOption[] = references.flatMap(({ data }) =>
+        data
+            ? [
+                  {
+                      id: data.id,
+                      name: data.resourceName,
+                      kind: data.kind,
+                      versionNo: data.versionNo,
+                      content: data.content as ResourceDocumentV1,
+                  },
+              ]
+            : [],
+    );
     const {
         data: finishedJob,
         error: jobError,
@@ -1606,10 +1740,10 @@ function ScopedResourceEditor({
         queryKey: ["workspace", workspace.id, "validation-job", jobId],
         queryFn: ({ signal: querySignal }) => adapter.job(jobId, AbortSignal.any([signal, querySignal])),
         enabled: !!jobId,
-        refetchOnWindowFocus: !standaloneDatasetSource,
-        refetchOnReconnect: !standaloneDatasetSource,
+        refetchOnWindowFocus: !standaloneFeedback,
+        refetchOnReconnect: !standaloneFeedback,
         refetchInterval: (query) =>
-            query.state.data?.state === "FINISHED" || (standaloneDatasetSource && query.state.status === "error")
+            query.state.data?.state === "FINISHED" || (standaloneFeedback && query.state.status === "error")
                 ? false
                 : 1000,
     });
@@ -1651,7 +1785,7 @@ function ScopedResourceEditor({
         if (finishedJob.outcome !== "PASSED") {
             reportedValidation.current = validation.generation;
             const message = t(finishedJob.outcome === "CANCELLED" ? "validationCancelled" : "validationFailed");
-            if (standaloneDatasetSource) {
+            if (standaloneFeedback) {
                 validationDialog.current?.complete(
                     "failure",
                     <>
@@ -1682,7 +1816,7 @@ function ScopedResourceEditor({
                 setReceiptError(null);
                 const waiting = publicationWaiter.current;
                 if (waiting?.generation === generation) waiting.resolve(r);
-                else if (standaloneDatasetSource) {
+                else if (standaloneFeedback) {
                     validationDialog.current?.complete(
                         "success",
                         <>
@@ -1705,7 +1839,7 @@ function ScopedResourceEditor({
                 }
                 reportedReceiptError.current = { generation, attempt: receiptRetry };
                 const message = resourceErrorMessage(reason);
-                if (standaloneDatasetSource) {
+                if (standaloneFeedback) {
                     validationDialog.current?.complete(
                         "failure",
                         <>
@@ -1738,7 +1872,7 @@ function ScopedResourceEditor({
         showFailure,
         showSuccess,
         receiptRetry,
-        standaloneDatasetSource,
+        standaloneFeedback,
     ]);
     const run = (action: () => Promise<void>, feedback?: PendingOperation) => {
         setBusy(true);
@@ -1810,25 +1944,29 @@ function ScopedResourceEditor({
     }
     const visualFields = (
         <fieldset className="vq-editor-fields" disabled={busy || (!writable && !staticDataset)}>
-            <ResourceForms
-                key={formLifetime}
-                kind={resource.kind}
-                versions={allVersions.data ?? []}
-                preview={(data) => adapter.httpPreview(resource.id, data, signal)}
-                lockDatasetEdits={!writable}
-                allowDatasetExport={allowDatasetExport}
-                datasetImportGeneration={standaloneDatasetSource ? datasetImportGeneration : undefined}
-                authenticationSettings={
-                    hasRouter &&
-                    resource.kind === "ENVIRONMENT" &&
-                    writable &&
-                    adapter instanceof CloudResourceAdapter ? (
-                        <Link to={`/workspaces?tab=auth-credentials&workspaceId=${workspace.id}`}>
-                            {tx("Manage authentication and credentials")}
-                        </Link>
-                    ) : undefined
-                }
-            />
+            <VersionSelectionScope workspaceId={workspace.id} adapter={adapter} signal={signal}>
+                <ResourceForms
+                    key={formLifetime}
+                    kind={resource.kind}
+                    versions={selectedVersions}
+                    preview={(data, query) =>
+                        adapter.httpPreview(resource.id, data, query ? AbortSignal.any([query, signal]) : signal)
+                    }
+                    lockDatasetEdits={!writable}
+                    allowDatasetExport={allowDatasetExport}
+                    datasetImportGeneration={standaloneDatasetSource ? datasetImportGeneration : undefined}
+                    authenticationSettings={
+                        hasRouter &&
+                        resource.kind === "ENVIRONMENT" &&
+                        writable &&
+                        adapter instanceof CloudResourceAdapter ? (
+                            <Link to={`/workspaces?tab=auth-credentials&workspaceId=${workspace.id}`}>
+                                {tx("Manage authentication and credentials")}
+                            </Link>
+                        ) : undefined
+                    }
+                />
+            </VersionSelectionScope>
         </fieldset>
     );
     const importFields = importDataset && (
@@ -1921,7 +2059,12 @@ function ScopedResourceEditor({
         <>
             {!writable && <p>{t("readonly")}</p>}
             {error && <ErrorState error={error} />}
-            {allVersions.error && <ErrorState error={allVersions.error} retry={() => void allVersions.refetch()} />}
+            {references.map(
+                (query, index) =>
+                    query.error && (
+                        <ErrorState key={referenceIds[index]} error={query.error} retry={() => void query.refetch()} />
+                    ),
+            )}
             {jsonDirty && <p role="alert">{t("pendingJson")}</p>}
             {issues.length > 0 && (
                 <ul role="alert">
@@ -1956,9 +2099,7 @@ function ScopedResourceEditor({
         showPending(message, { trigger, onClose() {} });
     // 图形编辑与源码入口共用同一编译流程，先校验草稿状态，再跟踪与当前文档摘要和修订匹配的回执。
     function compileDraft(event: MouseEvent<HTMLButtonElement>) {
-        const feedback = standaloneDatasetSource
-            ? startFeedback(t("preparingValidation"), event.currentTarget)
-            : undefined;
+        const feedback = standaloneFeedback ? startFeedback(t("preparingValidation"), event.currentTarget) : undefined;
         run(async () => {
             guard(true);
             await queueDraftValidation(invalidateValidation(), feedback, signal);
@@ -2042,12 +2183,13 @@ function ScopedResourceEditor({
         const controller = new AbortController();
         publicationRequest.current = controller;
         const needsValidation = showJsonDraftActions && !currentReceipt;
-        const feedback = showJsonDraftActions
-            ? showPending(t(needsValidation ? "preparingValidation" : "publishing"), {
-                  trigger: event.currentTarget,
-                  onClose: () => controller.abort(),
-              })
-            : undefined;
+        const feedback =
+            showJsonDraftActions || standaloneCatalog
+                ? showPending(t(needsValidation ? "preparingValidation" : "publishing"), {
+                      trigger: event.currentTarget,
+                      onClose: () => controller.abort(),
+                  })
+                : undefined;
         const request = inheritAgentFormSignal(AbortSignal.any([signal, controller.signal]), signal);
         run(async () => {
             try {
@@ -2092,9 +2234,10 @@ function ScopedResourceEditor({
                     ref={selectedDatasetTab === "import" ? importSaveButton : undefined}
                     disabled={!writable || busy}
                     onClick={(event) => {
-                        const feedback = showJsonDraftActions
-                            ? startFeedback(t("saving"), event.currentTarget)
-                            : undefined;
+                        const feedback =
+                            showJsonDraftActions || standaloneCatalog
+                                ? startFeedback(t("saving"), event.currentTarget)
+                                : undefined;
                         run(async () => {
                             guard();
                             invalidateValidation();
@@ -2273,17 +2416,39 @@ function ScopedResourceEditor({
             ) : (
                 <>
                     {renderDraft(
-                        <>
-                            <div className="vq-actions">
-                                <Button tone="secondary" onClick={() => activateMode("form")}>
-                                    {t("form")}
-                                </Button>
-                                <Button tone="secondary" onClick={() => activateMode("json")}>
-                                    {t("json")}
-                                </Button>
-                            </div>
-                            {mode === "form" ? visualFields : jsonFields}
-                        </>,
+                        standaloneCatalog ? (
+                            <>
+                                <SettingsTabList
+                                    tabs={[
+                                        { id: "form", label: t("form"), icon: "table" },
+                                        { id: "json", label: t("json"), icon: "code" },
+                                    ]}
+                                    selected={mode}
+                                    prefix={tabsId}
+                                    activate={activateMode}
+                                    label={tx("Element catalog editor")}
+                                    className="vq-settings-tabs"
+                                />
+                                <SettingsPanel tab="form" prefix={tabsId} selected={mode}>
+                                    {mode === "form" && visualFields}
+                                </SettingsPanel>
+                                <SettingsPanel tab="json" prefix={tabsId} selected={mode}>
+                                    {mode === "json" && jsonFields}
+                                </SettingsPanel>
+                            </>
+                        ) : (
+                            <>
+                                <div className="vq-actions">
+                                    <Button tone="secondary" onClick={() => activateMode("form")}>
+                                        {t("form")}
+                                    </Button>
+                                    <Button tone="secondary" onClick={() => activateMode("json")}>
+                                        {t("json")}
+                                    </Button>
+                                </div>
+                                {mode === "form" ? visualFields : jsonFields}
+                            </>
+                        ),
                     )}
                     {settings}
                     {versions}
@@ -2346,7 +2511,10 @@ function ValidationState({
         </section>
     );
 }
-function VersionHistory({
+/**
+ * 已发布版本的选择器先读资源内的轻量摘要，只在用户选择基础版或比较版时下载对应的不可变正文。
+ */
+export function VersionHistory({
     resource,
     adapter,
     workspaceId,
@@ -2367,21 +2535,52 @@ function VersionHistory({
     useEffect(() => {
         if (!versionId && resource.latestVersionId) setVersionId(resource.latestVersionId);
     }, [resource.latestVersionId, versionId]);
-    const versions = useInfiniteQuery({
+    const versions = useCollectionPage({
         queryKey: ["workspace", workspaceId, "versions", resource.id],
-        queryFn: ({ pageParam, signal: qs }) => adapter.versions(resource.id, pageParam, AbortSignal.any([signal, qs])),
-        initialPageParam: undefined as string | undefined,
-        getNextPageParam: (p) => p.nextCursor ?? undefined,
+        queryFn: ({ pageParam, signal: qs }) =>
+            adapter.versionOptions({ ...pageParam, resourceId: resource.id }, AbortSignal.any([signal, qs])),
     });
-    const items = versions.data?.pages.flatMap((p) => p.items) ?? [],
-        selected = items.find((v) => v.id === versionId),
-        compared = other === "draft" ? content : items.find((v) => v.id === other)?.content;
-    const files = useQuery({
+    const selectedIds = [...new Set([versionId, other === "draft" ? "" : other].filter(Boolean))];
+    const details = useQueries({
+        queries: selectedIds.map((id) => ({
+            queryKey: ["workspace", workspaceId, resource.id, "version", id],
+            queryFn: ({ signal: qs }: { signal: AbortSignal }) =>
+                adapter.version(resource.id, id, AbortSignal.any([signal, qs])),
+        })),
+    });
+    const selected = details[selectedIds.indexOf(versionId)]?.data;
+    const compared = other === "draft" ? content : details[selectedIds.indexOf(other)]?.data?.content;
+    const originalText = useMemo(() => (selected ? pretty(selected.content) : ""), [selected]);
+    const comparedText = useMemo(() => (compared ? pretty(compared) : ""), [compared]);
+    const items = [...(versions.data?.items ?? [])];
+    for (const { data } of details) {
+        if (data && !items.some((v) => v.id === data.id))
+            items.push({
+                id: data.id,
+                versionNo: data.versionNo,
+                sha256: data.sha256,
+                resourceId: resource.id,
+                resourceName: resource.name,
+                resourceKey: resource.key,
+                kind: resource.kind,
+            });
+    }
+    const files = useCollectionPage({
         queryKey: ["workspace", workspaceId, "compiled-files", resource.id, versionId],
-        queryFn: ({ signal: qs }) => adapter.sourceFiles(resource.id, versionId, AbortSignal.any([signal, qs])),
+        queryFn: ({ pageParam, signal: qs }) =>
+            adapter.sourcePage(resource.id, versionId, pageParam, AbortSignal.any([signal, qs])),
         enabled: !!selected,
     });
-    const file = files.data?.files.find((f) => f.path === path);
+    const entries = useSelectedOptions(
+        ["workspace", workspaceId, "compiled-file", resource.id, versionId],
+        [path],
+        files.data?.items ?? [],
+        (f) => f.path,
+        async (exactPath, qs) =>
+            (await adapter.sourcePage(resource.id, versionId, { exactPath, size: 1 }, AbortSignal.any([signal, qs])))
+                .items[0],
+    );
+    const file = entries.find((f) => f.path === path);
     const source = useQuery({
         queryKey: ["workspace", workspaceId, "compiled-source", versionId, path],
         queryFn: ({ signal: qs }) => adapter.source(resource.id, versionId, file!, AbortSignal.any([signal, qs])),
@@ -2391,6 +2590,12 @@ function VersionHistory({
         <>
             <Section title={t("versions")}>
                 {versions.isPending && <p role="status">{t("loading")}</p>}
+                {details.map(
+                    (query, i) =>
+                        query.error && (
+                            <ErrorState key={selectedIds[i]} error={query.error} retry={() => void query.refetch()} />
+                        ),
+                )}
                 {versions.error && <ErrorState error={versions.error} retry={() => void versions.refetch()} />}
                 {!items.length && versions.isSuccess && <p>{tx("尚无发布版本 / No published versions.")}</p>}
                 {!!items.length && (
@@ -2406,7 +2611,7 @@ function VersionHistory({
                             <ResourceSelectItem value="">{tx("选择 / Select")}</ResourceSelectItem>
                             {items.map((v) => (
                                 <ResourceSelectItem value={v.id} key={v.id}>
-                                    v{v.versionNo} · {v.sha256}
+                                    v{v.versionNo} · {v.sha256 ?? v.id}
                                 </ResourceSelectItem>
                             ))}
                         </ResourceSelectField>
@@ -2422,14 +2627,14 @@ function VersionHistory({
                                 </ResourceSelectItem>
                             ))}
                         </ResourceSelectField>
-                        {selected && compared && (
-                            <MonacoDiff original={pretty(selected.content)} modified={pretty(compared)} />
-                        )}
+                        {selected && compared && <MonacoDiff original={originalText} modified={comparedText} />}
                     </>
                 )}
-                {versions.hasNextPage && (
-                    <Button onClick={() => void versions.fetchNextPage()}>{tx("更多版本 / More versions")}</Button>
-                )}
+                <CollectionControls
+                    label={tx("更多版本 / More versions")}
+                    view={versions.view}
+                    busy={versions.isFetching}
+                />
             </Section>
             <Section title={t("source")}>
                 {!selected && <p>{t("noSource")}</p>}
@@ -2447,13 +2652,20 @@ function VersionHistory({
                             onValueChange={(selection) => setPath(selection)}
                         >
                             <ResourceSelectItem value="">{tx("选择 / Select")}</ResourceSelectItem>
-                            {files.data.files.map((f) => (
+                            {entries.map((f) => (
                                 <ResourceSelectItem key={f.path} value={f.path}>
                                     {f.path} · {f.sha256}
                                 </ResourceSelectItem>
                             ))}
                         </ResourceSelectField>
                     </>
+                )}
+                {selected && (
+                    <CollectionControls
+                        label={tx("保留文件 / Retained file")}
+                        view={files.view}
+                        busy={files.isFetching}
+                    />
                 )}
                 {source.isFetching && <p role="status">{t("loading")}</p>}
                 {source.error && <ErrorState error={source.error} retry={() => void source.refetch()} />}
@@ -2487,14 +2699,12 @@ function Impact({
     signal: AbortSignal;
 }) {
     useAppLocale();
-    const dependents = useInfiniteQuery({
+    const dependents = useCollectionPage({
         queryKey: ["workspace", workspaceId, "dependents", resource.id],
         queryFn: ({ pageParam, signal: qs }) =>
             adapter.dependents(resource.id, pageParam, AbortSignal.any([signal, qs])),
-        initialPageParam: undefined as string | undefined,
-        getNextPageParam: (p) => p.nextCursor ?? undefined,
     });
-    const items = dependents.data?.pages.flatMap((p) => p.items) ?? [];
+    const items = dependents.data?.items ?? [];
     return (
         <Section title={tx("引用影响 / Reference impact")}>
             {dependents.isPending && <p role="status">{tx("正在加载 / Loading…")}</p>}
@@ -2509,9 +2719,11 @@ function Impact({
                     </li>
                 ))}
             </ul>
-            {dependents.hasNextPage && (
-                <Button onClick={() => void dependents.fetchNextPage()}>{tx("更多引用 / More dependents")}</Button>
-            )}
+            <CollectionControls
+                label={tx("更多引用 / More dependents")}
+                view={dependents.view}
+                busy={dependents.isFetching}
+            />
         </Section>
     );
 }

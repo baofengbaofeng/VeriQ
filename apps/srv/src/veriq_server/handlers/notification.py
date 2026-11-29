@@ -14,7 +14,7 @@ from tornado.iostream import StreamClosedError
 from ..log import log
 from ..logging_context import new_trace, use_trace
 from ..db import Database, User, UserSession
-from ..pagination import boolean_filter
+from ..pagination import Page, boolean_filter
 from ..service import Problem, lock_installation
 from ..services.agent_form_receipts import FORM_ORIGIN_HEADER
 from ..services.notification_inbox import (
@@ -193,36 +193,25 @@ class NotificationAPI(API):  # pylint: disable=abstract-method
     _disconnected = False
 
     def on_finish(self) -> None:
-        """自动铃铛刷新与后台事件连接不改变账号活动时间，用户触发的详情和写操作沿用基类的持久化登记。"""
-        if self.action not in {"notification-list", "notification-stream"}:
-            super().on_finish()
+        """自动刷新不登记账号活动但仍释放基类授权监控，正常关闭的通知连接不能继续访问上游或持有请求状态。"""
+        if self.action in {"notification-list", "notification-stream"}:
+            self._session_activity = None
+        super().on_finish()
 
     async def get(self, notification_id: str = "") -> None:
         """列表以当前用户筛选条件和有界分页读取，允许从离线状态回来时推进一批已经到期但尚未投递的消息。"""
         if self.action not in {"notification-list", "notification-detail"}:
             raise Problem(405, "METHOD_NOT_ALLOWED", "Method not allowed")
-        async with self.db.sessions.begin() as session:
+        async with self.db.page_sessions.begin() as session:
             # 先取得与注销和成员变更一致的写入护栏，再读取授权、通知列表和未读统计，避免分次命中不同快照。
             await lock_installation(session)
             user, _ = await self.identity(session)
             inbox = NotificationInbox(session, user, self.config)
             if self.action == "notification-list":
                 unread = boolean_filter(self, "unread") is True
-                cursor = self.get_query_argument("cursor", None)
-                if cursor is not None and not 1 <= len(cursor) <= 4096:
-                    raise Problem(400, "INVALID_CURSOR", "Inbox cursor is invalid")
-                raw_limit = self.get_query_argument("limit", "25")
-                if len(raw_limit) > 3 or not raw_limit.isascii() or not raw_limit.isdecimal():
-                    raise Problem(
-                        400, "INVALID_LIMIT", "Page limit must be an integer from 1 to 100"
-                    )
-                limit = int(raw_limit)
-                if not 1 <= limit <= 100:
-                    raise Problem(
-                        400, "INVALID_LIMIT", "Page limit must be an integer from 1 to 100"
-                    )
+                page = Page.read(self)
                 await deliver_due_notifications(session, limit=_BATCH_SIZE)
-                result = await inbox.list(cursor, limit, unread)
+                result = await inbox.list(page, unread)
             else:
                 result = await inbox.detail(notification_id.lower())
         self.respond(result)
@@ -292,9 +281,11 @@ class NotificationAPI(API):  # pylint: disable=abstract-method
             while not self._disconnected:
                 try:
                     revision = await asyncio.wait_for(
-                        subscriber.pending.get(), timeout=_HEARTBEAT_SECONDS
+                        subscriber.pending.get(),
+                        timeout=5 if self._oauth_identity else _HEARTBEAT_SECONDS,
                     )
                 except TimeoutError:
+                    await self.refresh_oauth()
                     self.write(": keepalive\n\n")
                 else:
                     if self._disconnected:
@@ -303,10 +294,15 @@ class NotificationAPI(API):  # pylint: disable=abstract-method
                         self._write_event("authorization", {"code": "AUTHENTICATION_REQUIRED"})
                         await asyncio.wait_for(self.flush(), timeout=_STREAM_TIMEOUT)
                         break
+                    await self.refresh_oauth()
                     self._write_event("inbox", {"revision": revision})
                 await asyncio.wait_for(self.flush(), timeout=_STREAM_TIMEOUT)
         except (StreamClosedError, TimeoutError):
             return
+        except Problem:
+            if not self._headers_written:
+                raise
+            self.close_oauth_connection()
         finally:
             watcher.unsubscribe(subscriber)
             self._subscriber = None

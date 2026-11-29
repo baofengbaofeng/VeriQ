@@ -23,6 +23,7 @@ import { WorkspaceControls } from "./features/workspaces/WorkspaceControls";
 import { AgentSheet } from "./features/agent/AgentSheet";
 import { useInbox } from "./features/notifications/InboxProvider";
 import { NotificationBell } from "./features/notifications/NotificationBell";
+import { catalogDetailRoute, catalogListPath } from "./features/resources/catalog-routes";
 import { datasetDetailRoute, datasetListPath } from "./features/resources/dataset-routes";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -107,7 +108,13 @@ export function PageBreadcrumb({ currentLabel }: { currentLabel?: string }) {
     const path = pathname.toLowerCase().replace(/\/+$/, "") || "/";
     const datasetTrail: BreadcrumbItem[] | undefined = matchPath(datasetDetailRoute, path)
         ? [{ label: authoring.label }, { label: "Datasets", to: datasetListPath }, { label: "Dataset details" }]
-        : undefined;
+        : matchPath(catalogDetailRoute, path)
+          ? [
+                { label: authoring.label },
+                { label: "Element catalogs", to: catalogListPath },
+                { label: "Element catalog details" },
+            ]
+          : undefined;
     const items = currentLabel
         ? [{ label: currentLabel }]
         : (datasetTrail ?? breadcrumbRoutes.get(path) ?? [{ label: "Page not found" }]);
@@ -120,7 +127,14 @@ export function PageBreadcrumb({ currentLabel }: { currentLabel?: string }) {
                     <li key={label}>
                         {index > 0 && <Icon name="chevron-right" />}
                         {to ? (
-                            <Link to={to} state={datasetTrail && to === datasetListPath ? state : undefined}>
+                            <Link
+                                to={to}
+                                state={
+                                    datasetTrail && (to === datasetListPath || to === catalogListPath)
+                                        ? state
+                                        : undefined
+                                }
+                            >
                                 {index === 0 && <Icon name="home" />}
                                 {tx(label)}
                             </Link>

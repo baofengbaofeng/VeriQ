@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useCallback, useId, useMemo, useState, type ReactNode } from "react";
 import { Button, Section } from "@veriq/ui";
 import {
     accepts,
@@ -11,12 +11,15 @@ import {
 } from "@veriq/contracts";
 import { Select, SelectItem } from "../../components/Select";
 import { tx, useAppLocale } from "../../locale";
-import { DataTable, useTableView, type TableExportColumn } from "../../table-view";
+import { CollectionControls } from "../../collection-page";
+import { DataTable, type TableExportColumn } from "../../table-view";
+import { useTemporaryTable, TemporaryTableStatus } from "../../temporary-table";
 import { JsonValueControl, useSet } from "./fields";
 import { usePrimitiveRows } from "./row-identity";
 import { formJson } from "./dataset-import";
 import { ImportRows } from "./DatasetImportRows";
 
+const fieldKey = ([key]: [string, DataFieldV2]) => key;
 const initialValues: Record<DataFieldV2["type"], JsonValue> = {
     string: "",
     number: 0,
@@ -116,10 +119,9 @@ export function DatasetFields({
         if (!readOnly) set("content.document", formJson({ ...dataset, fields, source: { kind: "STATIC", rows } }));
     };
     const rows = dataset.source.rows;
-    const entries = Object.entries(dataset.fields);
-    const fieldView = useTableView(entries, {
-        matches: ([key, field], term) => key.toLowerCase().includes(term) || field.type.includes(term),
-    });
+    const entries = useMemo(() => Object.entries(dataset.fields), [dataset.fields]);
+    const fieldState = useTemporaryTable(entries, { kind: "DATASET_FIELDS", rowId: fieldKey });
+    const fieldView = fieldState.view;
     const visibleFields = fieldView.rows;
     function rename(old: string, next: string) {
         if (old === next || validateSchema("Key", next).length || Object.hasOwn(dataset.fields, next)) return false;
@@ -138,6 +140,7 @@ export function DatasetFields({
                 <DataTable
                     label={tx("Dataset fields")}
                     view={fieldView}
+                    busy={fieldState.busy}
                     searchLabel={tx("Search dataset fields")}
                     pageSizeLabel={tx("Dataset fields per page")}
                     paginationLabel={tx("Dataset field pagination")}
@@ -149,6 +152,7 @@ export function DatasetFields({
                         { label: tx("Nullable"), value: ([, field]) => field.nullable },
                     ]}
                 >
+                    <TemporaryTableStatus state={fieldState} />
                     <div className="table-scroll vq-dataset-table-scroll">
                         <table
                             className="vq-dataset-table vq-dataset-definition-table"
@@ -226,7 +230,7 @@ export function DatasetFields({
                                             <td>
                                                 <Button
                                                     tone="danger"
-                                                    disabled={readOnly}
+                                                    disabled={readOnly || fieldState.busy}
                                                     onClick={() =>
                                                         update(
                                                             without(dataset.fields, key),
@@ -254,7 +258,7 @@ export function DatasetFields({
                         let i = 1;
                         while (Object.hasOwn(dataset.fields, "field_" + i)) i++;
                         const key = "field_" + i;
-                        fieldView.revealPage(Math.floor(entries.length / fieldView.pageSize) + 1);
+                        fieldView.revealLastPage();
                         update(
                             { ...dataset.fields, [key]: defaultField },
                             rows.map((row) => ({ ...row, values: { ...row.values, [key]: "" } })),
@@ -312,11 +316,19 @@ function DatasetRows({
         ids = usePrimitiveRows(rows.length);
     const parents = useId();
     // 翻页和筛选只改变可见位置，编辑、删除和树节点重命名仍须使用原始数组索引及持久的组件身份。
-    const indexedRows = rows.map((row, index) => ({ row, index }));
-    const view = useTableView(indexedRows, {
-        matches: ({ row }, term) => row.key.toLowerCase().includes(term),
+    const indexedRows = useMemo(() => rows.map((row, index) => ({ row, index })), [rows]);
+    const rowId = useCallback(({ index }: { index: number }) => ids.keys[index] ?? String(index), [ids.keys]);
+    const state = useTemporaryTable(indexedRows, {
+        kind: "DATASET_ROWS",
+        rowId,
     });
+    const view = state.view;
     const tree = dataset.shape === "TREE";
+    const parentState = useTemporaryTable(indexedRows, {
+        kind: "DATASET_ROWS",
+        enabled: tree,
+        rowId,
+    });
     const title = tx("数据行 / Dataset rows");
     const exportColumns: TableExportColumn<(typeof indexedRows)[number]>[] = [
         { label: tx("数据行 key / Row key"), value: ({ row }) => row.key },
@@ -339,15 +351,21 @@ function DatasetRows({
     return (
         <Section title={title}>
             {tree && (
-                <datalist id={parents}>
-                    {rows.map((row) => (
-                        <option key={row.key} value={row.key} />
-                    ))}
-                </datalist>
+                <>
+                    <datalist id={parents}>
+                        {parentState.view.rows.map(({ row }) => (
+                            <option key={row.key} value={row.key} />
+                        ))}
+                    </datalist>
+                    <CollectionControls view={parentState.view} label={tx("Parent node")} busy={parentState.busy} />
+                    <TemporaryTableStatus state={parentState} />
+                </>
             )}
+            <TemporaryTableStatus state={state} />
             <DataTable
                 label={title}
                 view={view}
+                busy={state.busy}
                 searchLabel={tx("Search row keys")}
                 pageSizeLabel={tx("Dataset rows per page")}
                 paginationLabel={tx("Dataset row pagination")}
@@ -437,7 +455,11 @@ function DatasetRows({
                                                         list={parents}
                                                         value={row.parentKey ?? ""}
                                                         placeholder={tx("Root node")}
-                                                        onChange={(e) => patch({ parentKey: e.target.value || null })}
+                                                        onFocus={() => parentState.view.setSearch(row.parentKey ?? "")}
+                                                        onChange={(e) => {
+                                                            parentState.view.setSearch(e.target.value);
+                                                            patch({ parentKey: e.target.value || null });
+                                                        }}
                                                     />
                                                 </td>
                                                 <td>
@@ -480,7 +502,7 @@ function DatasetRows({
                                         <td>
                                             <Button
                                                 tone="danger"
-                                                disabled={readOnly}
+                                                disabled={readOnly || state.busy}
                                                 onClick={() => {
                                                     ids.remove(index);
                                                     update(rows.filter((_, i) => i !== index));
@@ -508,7 +530,7 @@ function DatasetRows({
                                 .map(([key, f]) => [key, initialValues[f.type]]),
                         ),
                     };
-                    view.revealPage(Math.floor(rows.length / view.pageSize) + 1);
+                    view.revealLastPage();
                     ids.append();
                     update([...rows, dataset.shape === "TREE" ? { ...row, parentKey: null, order: rows.length } : row]);
                 }}

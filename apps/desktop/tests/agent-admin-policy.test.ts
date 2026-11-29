@@ -35,7 +35,7 @@ test("native forms expose their named member, invitation, plan and CI operations
         "acknowledgeNotificationAgentReply",
         "subscribeNotificationInbox",
     ])
-        assert.throws(() => resolveOperation({ operation }, workspaceId), /IPC_OPERATION_DENIED/);
+        assert.ok(Object.hasOwn(catalog, operation), operation);
     const plan = {
         operation: "createExecutionPlan",
         params: { workspaceId },
@@ -84,7 +84,7 @@ test("every Desktop receipt flag matches the canonical AgentFormOrigin operation
     }
 });
 
-test("Desktop plan-token writes require a form turn and cannot issue other token purposes", () => {
+test("Desktop token writes share the employee contract with optional form attribution", () => {
     const issue = {
         operation: "issueServiceToken",
         params: { workspaceId, serviceAccountId: targetId },
@@ -96,17 +96,10 @@ test("Desktop plan-token writes require a form turn and cannot issue other token
         data: {},
     };
     for (const input of [issue, revoke]) {
-        assert.throws(() => resolveOperation(input, workspaceId), /IPC_PAYLOAD_INVALID/);
+        assert.equal(resolveOperation(input, workspaceId).method, "POST");
         assert.equal(resolveOperation({ ...input, agentFormTurnId: turnId }, workspaceId).agentFormTurnId, turnId);
     }
-    assert.throws(
-        () =>
-            resolveOperation(
-                { ...issue, agentFormTurnId: turnId, data: { purpose: "RUNTIME_ENROLLMENT" } },
-                workspaceId,
-            ),
-        /IPC_PAYLOAD_INVALID/,
-    );
+    assert.equal(resolveOperation({ ...issue, data: { purpose: "RUNTIME_ENROLLMENT" } }, workspaceId).method, "POST");
 });
 
 /**
@@ -150,7 +143,7 @@ test("personal inbox uses fixed actor-scoped operations and only single-item rec
         assert.equal(request.method, "POST");
     }
     const reads = [
-        { operation: "listNotifications", query: { unread: true, limit: 10 } },
+        { operation: "listNotifications", query: { unread: true, page: 1, size: 10 } },
         { operation: "getNotification", params },
         { operation: "markAllNotificationsRead", data: { through: new Date(0).toISOString() } },
     ];

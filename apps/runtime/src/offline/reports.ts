@@ -39,12 +39,16 @@ export class LocalReports {
      * 公开方法 snapshot 按工作区与 Run 组装本机报告投影：供桌面/CLI 展示而不暴露数据库路径（
      * snapshot/INVALID_REPORT_DISPLAY）。
      */
-    async snapshot(workspaceId: string, runId: string): Promise<LocalReportSnapshot> {
+    async snapshot(
+        workspaceId: string,
+        runId: string,
+        selection?: { section: "reportHeader" | "casesPage" | "artifactPage" | "reportDisplay"; attemptId?: string },
+    ): Promise<LocalReportSnapshot> {
         const store = await LocalStore.open(this.root);
         try {
             const result = store.result(workspaceId, runId),
                 rawRetired = store.rawRetired(workspaceId, runId),
-                state = store.history(workspaceId, 1000).find((row) => row.id === runId)?.state;
+                state = store.runState(workspaceId, runId);
             const report: S["RunReportDTO"] = {
                 run: {
                     id: runId,
@@ -75,9 +79,10 @@ export class LocalReports {
                 displays: {},
                 artifacts: {},
             };
+            const cases = new Map<string, S["RunReportDTO"]["cases"][number]>();
             for (const attempt of result.attempts) {
                 const caseId = attempt.execution?.caseExecutionId ?? attempt.attemptId;
-                let item = report.cases.find((c) => c.id === caseId);
+                let item = cases.get(caseId);
                 if (!item) {
                     item = {
                         id: caseId,
@@ -92,10 +97,12 @@ export class LocalReports {
                         },
                         attempts: [],
                     };
+                    cases.set(caseId, item);
                     report.cases.push(item);
                 }
                 item.outcome = attempt.attemptNo === 2 && attempt.outcome === "PASSED" ? "UNSTABLE" : attempt.outcome;
-                const events = store.events(workspaceId, runId, attempt.attemptId, 0, 10000);
+                if (selection?.section === "reportHeader") continue;
+                const events = selection ? [] : store.events(workspaceId, runId, attempt.attemptId, 0, 10000);
                 /**
                  * 报告只投影持久 Attempt 已声明的实际范围，缺字段仍然是历史未声明；范围不会改变业务结果、
                  * 清理状态或离线门禁，也不会因 processStopped 默认值而推导出 Mac 或全后代保证。
@@ -119,7 +126,7 @@ export class LocalReports {
                     createdAt: result.startedAt,
                     activatedAt: null,
                     finishedAt: state === "RUNNING" ? null : result.finishedAt,
-                    lastSequence: events.length,
+                    lastSequence: store.lastSequence(workspaceId, runId, attempt.attemptId),
                     provenance: {
                         source: "OFFLINE_IMPORT",
                         deviceId: result.deviceId,
@@ -131,25 +138,29 @@ export class LocalReports {
                     gateNow: blocked,
                     compensations: [],
                 });
-                snapshot.history[attempt.attemptId] = events.map((e) => ({
-                    ...e,
-                    payload: e.payload as unknown as JsonValue,
-                    valuesAvailable: true,
-                }));
-                snapshot.artifacts[attempt.attemptId] = attempt.artifacts
-                    .filter((f) => f.artifactId && f.kind)
-                    .map((f) => ({
-                        id: f.artifactId!,
-                        attemptId: attempt.attemptId,
-                        sha256: f.sha256,
-                        sizeBytes: f.sizeBytes,
-                        kind: f.kind!,
-                        sensitivity: "CREDENTIAL_RESTRICTED",
-                        state:
-                            rawRetired || store.artifactRetired(workspaceId, runId, attempt.attemptId, f)
-                                ? "EXPIRED"
-                                : "AVAILABLE",
+                if (selection && selection.attemptId !== attempt.attemptId) continue;
+                if (!selection)
+                    snapshot.history[attempt.attemptId] = events.map((e) => ({
+                        ...e,
+                        payload: e.payload as unknown as JsonValue,
+                        valuesAvailable: true,
                     }));
+                if (!selection || selection.section === "artifactPage")
+                    snapshot.artifacts[attempt.attemptId] = attempt.artifacts
+                        .filter((f) => f.artifactId && f.kind)
+                        .map((f) => ({
+                            id: f.artifactId!,
+                            attemptId: attempt.attemptId,
+                            sha256: f.sha256,
+                            sizeBytes: f.sizeBytes,
+                            kind: f.kind!,
+                            sensitivity: "CREDENTIAL_RESTRICTED",
+                            state:
+                                rawRetired || store.artifactRetired(workspaceId, runId, attempt.attemptId, f)
+                                    ? "EXPIRED"
+                                    : "AVAILABLE",
+                        }));
+                if (selection && selection.section !== "reportDisplay") continue;
                 const environment = Object.fromEntries(
                     Object.entries(result.actualEnvironment).filter(
                         ([k, v]) =>
@@ -181,6 +192,7 @@ export class LocalReports {
                 retryPassCount: result.attempts.filter((a) => a.attemptNo === 2 && a.outcome === "PASSED").length,
                 infrastructureErrorCount: result.attempts.filter((a) => a.outcome === "ERROR").length,
             };
+            if (selection?.section === "reportHeader") report.cases = [];
             return snapshot;
         } finally {
             store.close();
