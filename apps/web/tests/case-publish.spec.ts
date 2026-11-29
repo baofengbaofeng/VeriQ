@@ -7,7 +7,8 @@ import {
     workspacePicker,
 } from "./support/console-controls";
 import { createHash, randomUUID } from "node:crypto";
-import { test, expect, type Locator, type Page, type Response } from "@playwright/test";
+import { expect, type Locator, type Page, type Response } from "@playwright/test";
+import { test } from "./support/editor-test";
 import type { ResourceDocumentV1 } from "@veriq/contracts";
 import { withCleanup } from "./support/case-profile-cleanup";
 import { holdValidationReceipt } from "./support/hold-validation-receipt";
@@ -659,7 +660,7 @@ test("authentication settings create a Browser SSO adapter version", async ({ pa
     await detailButton.press("Enter");
     const idpOrigin = details.getByText("https://idp.sso.test:8443", { exact: true });
     await expect(idpOrigin).toBeVisible();
-    await expect(idpOrigin).toHaveCSS("font-size", "11px");
+    await expect(idpOrigin).toHaveCSS("font-size", "13px");
     await expect(details.locator("dl")).toHaveCSS("row-gap", "10px");
     await expect(details.getByText("/sso/callback", { exact: true })).toBeVisible();
     await details.getByRole("button", { name: "Close", exact: true }).press("Escape");
@@ -2601,7 +2602,10 @@ test("writes named dataset queries without changing the expected provenance", as
         },
     });
     await page.getByLabel("New dataset alias").fill("names");
-    await selectResourceOption(page.getByLabel("Named dataset version"), new RegExp(` · ${version.id}$`));
+    await selectResourceOption(
+        page.getByRole("combobox", { name: "Named dataset version", exact: true }),
+        new RegExp(` · ${version.id}$`),
+    );
     await page.getByRole("button", { name: "Add alias", exact: true }).click();
     await selectResourceOption(page.getByLabel("Expected value mode"), "Dataset query");
     await page.getByLabel("Query alias").fill("names");

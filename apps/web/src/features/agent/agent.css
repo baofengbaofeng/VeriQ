@@ -269,24 +269,37 @@
 [data-theme="dark"] .vq-agent-composer {
     background: var(--vq-surface);
 }
+/*
+ * 附件说明单独占满下一行，避免三分之一宽度的抽屉把长提示挤成竖列并撑高输入区。
+ * 选择控件在窄容器内收缩，操作按钮保持同行，消息区继续独立滚动并保留描述关联。
+ */
 .vq-agent-composer-footer {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr);
     align-self: stretch;
-    align-items: center;
-    gap: 0.65rem;
-}
-.vq-agent-composer-attachments,
-.vq-agent-composer-actions {
-    display: flex;
-    align-items: center;
+    align-items: end;
     gap: 0.65rem;
 }
 .vq-agent-composer-attachments {
-    min-inline-size: 0;
+    display: contents;
+}
+.vq-agent-composer-attachments > .vq-agent-attach {
+    grid-column: 1;
+    grid-row: 1;
 }
 .vq-agent-composer-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.65rem;
     grid-column: 2;
+    grid-row: 1;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+}
+.vq-agent-composer .vq-agent-composer-actions select {
+    width: auto;
+    max-inline-size: 100%;
 }
 .vq-agent-msg-actions {
     display: flex;
@@ -358,6 +371,8 @@
     color: var(--vq-brand);
 }
 .vq-agent-composer .vq-agent-attachment-help {
+    grid-column: 1 / -1;
+    grid-row: 2;
     margin: 0;
     font-size: 10px;
     color: var(--vq-muted);
@@ -539,6 +554,18 @@
     display: grid;
     gap: 1rem;
     margin-block: 0.85rem;
+}
+
+.vq-agent-history-tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 8px;
+}
+
+.vq-agent-history-tools .vq-icon-button span {
+    font-size: 16px;
+    line-height: 1;
 }
 
 .vq-agent-history > li {
@@ -950,5 +977,18 @@
 @media (max-width: 740px) {
     .vq-agent-columns {
         grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+/*
+ * 桌面最小窗口保留三行输入、说明和所有按钮，仅收紧输入区留白，让历史与任务分页之后仍能读到最后的回复。
+ */
+@media (max-height: 700px) {
+    .vq-sheet-body .vq-agent-composer {
+        gap: 0.375rem;
+        padding: 0.5rem;
+    }
+    .vq-sheet-body .vq-agent-composer-footer {
+        gap: 0.375rem;
     }
 }

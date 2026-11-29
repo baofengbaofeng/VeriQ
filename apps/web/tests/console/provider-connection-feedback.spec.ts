@@ -46,7 +46,7 @@ async function providerSettings(page: Page, edit = true, providers: (typeof prov
     });
     let posts = 0;
     await page.route("**/api/v1/**", async (route) => {
-        const { pathname } = new URL(route.request().url());
+        const { pathname, searchParams } = new URL(route.request().url());
         if (pathname === `${base}/providers/${providerId}/connection-tests`) {
             expect(route.request().method()).toBe("POST");
             posts++;
@@ -61,13 +61,38 @@ async function providerSettings(page: Page, edit = true, providers: (typeof prov
             total: data.length,
             totalPages: data.length ? 1 : 0,
         });
+        if (pathname === `${base}/providers`) {
+            const pageNumber = Number(searchParams.get("page") ?? "1");
+            const size = Number(searchParams.get("size") ?? "25");
+            const q = searchParams.get("q")?.toLowerCase() ?? "";
+            const adapter = searchParams.get("adapter");
+            const enabled = searchParams.get("enabled");
+            const matching = providers.filter(
+                (item) =>
+                    (!adapter || item.adapter === adapter) &&
+                    (enabled === null || String(item.enabled) === enabled) &&
+                    [item.name, item.model, item.baseURL].some((value) => value.toLowerCase().includes(q)),
+            );
+            await route.fulfill({
+                json: {
+                    code: "OK",
+                    data: {
+                        items: matching.slice((pageNumber - 1) * size, pageNumber * size),
+                        page: pageNumber,
+                        size,
+                        total: matching.length,
+                        totalPages: Math.ceil(matching.length / size),
+                    },
+                },
+            });
+            return;
+        }
         const data: Record<string, unknown> = {
             "/api/v1/setup": { initialized: true },
             "/api/v1/auth/session": { user, csrfToken: "synthetic" },
             "/api/v1/account": user,
             "/api/v1/workspaces": items([workspace]),
             [`/api/v1/workspaces/${workspaceId}`]: workspace,
-            [`${base}/providers`]: items(providers),
             [`${base}/generations/${generationId}`]: generation("SUCCEEDED"),
         };
         await route.fulfill({ json: { code: "OK", data: data[pathname] ?? items([]) } });
@@ -75,7 +100,7 @@ async function providerSettings(page: Page, edit = true, providers: (typeof prov
     await page.goto(`/workspaces?tab=ai-providers&workspaceId=${workspaceId}`);
     if (edit) await page.getByRole("button", { name: "Edit · Synthetic provider", exact: true }).click();
     const trigger = page.getByRole("button", { name: "Test connection", exact: true });
-    const table = page.getByRole("table", { includeHidden: true });
+    const table = page.getByRole("table", { name: "Provider", exact: true, includeHidden: true });
     return { trigger, table, posted, posts: () => posts };
 }
 

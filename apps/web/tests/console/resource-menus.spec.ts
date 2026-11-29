@@ -3,7 +3,8 @@
  */
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "../support/editor-test";
 import { acknowledgeOperation, closeResourceEditor, editorScope, resourceCreateForm } from "../editor-fixture";
 import { chooseLanguage, chooseWorkspace } from "../support/console-controls";
 import { installed } from "../support/install-console";
@@ -114,18 +115,40 @@ test("resource menu links, history and refresh keep only the current kind", asyn
     await expect(rows.nth(1)).toContainText("menu_catalog");
     await expect(rows).toHaveCount(2);
     await expect(page.getByRole("columnheader", { name: "Kind", exact: true })).toBeVisible();
-    await expect(resourceCreateForm(page)).toBeVisible();
-    const status = page.getByRole("combobox", { name: "Filter status", exact: true });
-    await expect(status).toHaveJSProperty("tagName", "BUTTON");
-    await expect(status.getByText("All", { exact: true })).toBeVisible();
-    await status.press("Enter");
-    const options = page.getByRole("listbox");
-    await expect(options.getByRole("option", { name: "All", exact: true })).toBeFocused();
+    const addCatalog = page.getByRole("button", { name: "New element catalog", exact: true });
+    await expect(addCatalog).toBeVisible();
+    await expect(resourceCreateForm(page)).toHaveCount(0);
+    const filter = page.getByRole("button", { name: "Filter", exact: true });
+    const status = page.getByRole("menuitem", { name: "Status", exact: true });
+    await expect(filter).toHaveJSProperty("tagName", "BUTTON");
+    await filter.press("Enter");
+    await status.press("ArrowRight");
+    const all = page.getByRole("menuitemradio", { name: "All", exact: true });
+    const draft = page.getByRole("menuitemradio", { name: "Draft", exact: true });
+    await expect(all).toBeChecked();
+    await expect(all).toBeFocused();
     await page.keyboard.press("ArrowDown");
-    await expect(options.getByRole("option", { name: "Draft", exact: true })).toBeFocused();
+    await expect(draft).toBeFocused();
+    const filtered = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+            response.request().method() === "GET" &&
+            url.pathname === `/api/v1/workspaces/${workspaceId}/resources` &&
+            url.searchParams.get("kind") === "ELEMENT_CATALOG" &&
+            url.searchParams.get("status") === "DRAFT" &&
+            url.searchParams.get("page") === "1" &&
+            url.searchParams.get("size") === "25"
+        );
+    });
     await page.keyboard.press("Enter");
-    await expect(status.getByText("Draft", { exact: true })).toBeVisible();
+    await expect(draft).toBeChecked();
+    expect((await filtered).status()).toBe(200);
+    await page.keyboard.press("Escape");
+    await expect(status).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(filter).toBeFocused();
     await expect(rows.nth(1)).toContainText("menu_catalog");
+    await addCatalog.click();
     await expect(resourceCreateForm(page)).toBeVisible();
 });
 

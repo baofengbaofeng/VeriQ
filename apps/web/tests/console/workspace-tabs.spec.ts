@@ -497,7 +497,12 @@ test("Workspace viewers can open the credential tab without loading identity sum
         await expect(providers.getByRole("button", { name: "Download", exact: true })).toBeDisabled();
         const search = providers.getByRole("searchbox", { name: "Search providers", exact: true });
         await search.fill("absent provider");
-        await expect(providers.getByText("No matching providers.", { exact: true })).toBeVisible();
+        await expect(
+            providers.getByRole("cell", {
+                name: "No providers configured. Add your own provider to generate drafts.",
+                exact: true,
+            }),
+        ).toBeVisible();
     } finally {
         await context.close();
     }
@@ -614,7 +619,7 @@ test("workspace settings tabs isolate member management and provider configurati
     await expect(basic).toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
     await expect(tabs).toHaveCSS("height", "48px");
     for (const button of await tabs.getByRole("tab").all()) {
-        await expect(button).toHaveCSS("font-size", "12px");
+        await expect(button).toHaveCSS("font-size", "14px");
         await expect(button.locator("svg")).toHaveCSS("width", "16px");
         await expect(button).toBeInViewport({ ratio: 1 });
     }
@@ -700,7 +705,10 @@ test("workspace settings tabs isolate member management and provider configurati
         captured = resolve;
     });
     await page.route(
-        `**${providerPath}`,
+        (url) =>
+            url.pathname === providerPath &&
+            url.searchParams.get("page") === "1" &&
+            url.searchParams.get("size") === "25",
         async (route) => {
             const response = await route.fetch();
             captured(response);

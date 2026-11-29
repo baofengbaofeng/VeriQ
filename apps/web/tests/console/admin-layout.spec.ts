@@ -62,7 +62,14 @@ test("console typography reduces by two pixels in the compact viewport", async (
     await expect(body).toHaveCSS("font-size", "16px");
     await expect(menu).toHaveCSS("width", "32px");
 
-    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(users).toHaveCSS("font-size", "14px");
+    await expect(heading).toHaveCSS("font-size", "16px");
+    await expect(content).toHaveCSS("font-size", "12px");
+    await expect(tableHeader).toHaveCSS("font-size", "12px");
+    await expect(tableCell).toHaveCSS("font-size", "12px");
+
+    await page.setViewportSize({ width: 1279, height: 800 });
     await expect(users).toHaveCSS("font-size", "12px");
     await expect(heading).toHaveCSS("font-size", "14px");
     await expect(content).toHaveCSS("font-size", "10px");
@@ -105,7 +112,9 @@ test("compact typography updates the open JSON editor", async ({ page }) => {
     await detail.getByRole("tab", { name: "Data (JSON)", exact: true }).click();
     const editorText = detail.locator(".vq-monaco .view-lines");
     await expect(editorText).toHaveCSS("font-size", "13px");
-    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(editorText).toHaveCSS("font-size", "13px");
+    await page.setViewportSize({ width: 1279, height: 800 });
     await expect(editorText).toHaveCSS("font-size", "11px");
     await expect(editorText).toContainText("Typography sample");
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -355,12 +364,12 @@ test("server console follows the approved layout", async ({ page }) => {
     await expect(sidebar.getByRole("link", { name: "Account", exact: true })).toHaveCount(0);
     const users = sidebar.getByRole("link", { name: "Users" });
     await expect(users).toHaveAttribute("aria-current", "page");
-    await expect(users).toHaveCSS("font-size", "12px");
+    await expect(users).toHaveCSS("font-size", "14px");
     await expect(page.getByRole("heading", { name: "Users", level: 1 })).toHaveCSS("font-size", "16px");
     const table = page.getByRole("table");
-    await expect(table.getByRole("columnheader").first()).toHaveCSS("font-size", "10px");
-    await expect(table.getByRole("cell").first()).toHaveCSS("font-size", "10px");
-    await expect(table.getByRole("button").first()).toHaveCSS("font-size", "10px");
+    await expect(table.getByRole("columnheader").first()).toHaveCSS("font-size", "12px");
+    await expect(table.getByRole("cell").first()).toHaveCSS("font-size", "12px");
+    await expect(table.getByRole("button").first()).toHaveCSS("font-size", "12px");
     await profile.click();
     const settings = page.getByRole("menuitem", { name: "Account settings" });
     const glyph = await page.getByRole("menuitem", { name: "Sign out" }).locator("svg").screenshot();
@@ -538,7 +547,8 @@ test.describe("desktop touch console", () => {
         await signIn(page);
         const header = page.getByRole("banner");
         await expect(header).toHaveCSS("height", "72px");
-        await expectBannerControls(page, 7);
+        await expect(header.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
+        await expectBannerControls(page, 8);
     });
 });
 
@@ -682,7 +692,7 @@ async function expectCenteredCreateDialog(page: Page, dialog: Locator) {
     expect(box.y).toBeGreaterThanOrEqual(16);
     await expect(dialog).toHaveCSS("border-radius", "16px");
     const title = dialog.getByRole("heading", { name: "Add workspace" });
-    await expect(title).toHaveCSS("font-size", "14px");
+    await expect(title).toHaveCSS("font-size", viewport.width >= 1280 ? "16px" : "14px");
     await expect(title).toHaveCSS("font-weight", "600");
     await expect(dialog.getByLabel("Key")).toHaveCSS("height", "36px");
     await expect(dialog.getByLabel("Name")).toHaveCSS("height", "36px");
@@ -803,7 +813,13 @@ test("header creates and retains an authorized workspace across navigation", asy
 });
 
 test("TailAdmin profile dimensions and theme persist through real navigation", async ({ page }) => {
-    const { workspaceId } = await editorScope(page, `theme-${randomUUID()}`, "/resources/fixtures");
+    const { workspaceId, headers } = await editorScope(page, `theme-${randomUUID()}`, "/resources/fixtures");
+    const title = "Archived theme conversation";
+    const sessions = `/api/v1/workspaces/${workspaceId}/agent/sessions`;
+    const created = await page.request.post(sessions, { headers, data: { title } });
+    expect(created.status()).toBe(201);
+    const archived = await page.request.delete(`${sessions}/${(await created.json()).data.id}`, { headers });
+    expect(archived.status()).toBe(200);
     const banner = page.getByRole("banner");
     const theme = banner.getByRole("button", { name: "Dark mode", exact: true });
     await expect(theme).toBeVisible();
@@ -820,38 +836,44 @@ test("TailAdmin profile dimensions and theme persist through real navigation", a
     await expect(workspacePicker(page)).toHaveCSS("border-color", "rgb(52, 64, 84)");
     const resourceName = page.getByLabel("Name", { exact: true });
     await expect(resourceName).toHaveValue("Unsubmitted resource");
-    await expect(resourceName).toHaveCSS("background-color", "rgb(24, 32, 47)");
+    await expect(resourceName).toHaveCSS("background-color", "rgb(16, 24, 40)");
     await expect(page.getByRole("button", { name: "Create resource", exact: true })).toHaveCSS(
         "background-color",
         "rgb(70, 95, 255)",
     );
     await expect(workspacePicker(page)).toHaveAttribute("data-workspace-id", workspaceId);
-    await page.getByRole("link", { name: "Test Agent", exact: true }).click();
-    const archived = page.getByRole("button", { name: "Archived", exact: true });
-    await archived.click();
-    await expect(archived).toHaveCSS("background-color", "rgb(35, 52, 85)");
-    await expect(archived).toHaveAttribute("aria-pressed", "true");
+    await banner.getByRole("button", { name: "Test Agent", exact: true }).click();
+    const agent = page.getByRole("dialog", { name: "Test Agent", exact: true });
+    await agent.getByRole("button", { name: "Full width", exact: true }).click();
+    const exactTitle = page.getByText(title, { exact: true });
+    const archivedRow = agent.getByRole("listitem").filter({ has: exactTitle });
+    const archivedSession = archivedRow.getByRole("button").filter({ has: exactTitle });
+    await archivedSession.click();
+    await expect(archivedSession).toHaveAttribute("aria-pressed", "true");
+    await expect(archivedRow).toHaveCSS("background-color", "rgb(35, 52, 85)");
+    await agent.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(agent).toBeHidden();
     await profile.press("Enter");
     const menu = page.getByRole("menu");
     await expect(menu).toHaveCSS("width", "200px");
     await expect(menu).toHaveCSS("border-radius", "12px");
     await expect(menu).toHaveCSS("padding", "8px");
     for (const action of await menu.getByRole("menuitem").all()) {
-        await expect(action).toHaveCSS("font-size", "10px");
+        await expect(action).toHaveCSS("font-size", "12px");
         await expect(action).toHaveCSS("height", "32px");
     }
     await expect(menu).toHaveCSS("background-color", "rgb(30, 38, 53)");
     const name = menu.getByText("Browser Administrator", { exact: true });
-    await expect(name).toHaveCSS("font-size", "10px");
+    await expect(name).toHaveCSS("font-size", "12px");
     await expect(name).toHaveCSS("line-height", "16px");
     const email = menu.getByText("browser-admin@example.com");
     await expect(email).toBeVisible();
-    await expect(email).toHaveCSS("font-size", "9px");
+    await expect(email).toHaveCSS("font-size", "11px");
     await expect(email).toHaveCSS("line-height", "16px");
     const logout = menu.getByRole("menuitem", { name: "Sign out" });
     await logout.hover();
     await expect(logout).toHaveCSS("color", "rgb(253, 162, 155)");
-    await expect(logout).toHaveCSS("background-color", "rgb(56, 36, 39)");
+    await expect(logout).toHaveCSS("background-color", "rgb(38, 50, 68)");
     await menu.getByRole("menuitem", { name: "Account settings" }).press("Enter");
     await expect(page.getByRole("heading", { level: 1, name: "Profile" })).toBeFocused();
     await expect(
@@ -893,12 +915,12 @@ test("TailAdmin header sizes and nested language choices preserve the resource d
     const scope = await editorScope(page, `aaa-${randomUUID()}-${"workspace".repeat(8)}`);
     const banner = page.getByRole("banner");
     await page.setViewportSize({ width: 1280, height: 900 });
-    await expect(banner).toHaveCSS("height", "72px");
+    await expect(banner).toHaveCSS("height", "65px");
     const theme = banner.getByRole("button", { name: "Dark mode" });
     const user = banner.getByRole("button", { name: "Browser Administrator" });
     await expect(theme).toHaveCSS("border-radius", "8px");
     await expect(user.locator(".vq-avatar")).toHaveCSS("border-radius", "6px");
-    await expect(user.getByText("Browser Administrator")).toHaveCSS("font-size", "11px");
+    await expect(user.getByText("Browser Administrator")).toHaveCSS("font-size", "13px");
     for (let i = 0; i < 26; i++) {
         const response = await page.request.post("/api/v1/workspaces", {
             headers: scope.headers,
@@ -925,7 +947,8 @@ test("TailAdmin header sizes and nested language choices preserve the resource d
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(user).toBeHidden();
     await expect(picker).toBeVisible();
-    await expectBannerControls(page, 5);
+    await expect(banner.getByRole("button", { name: "Test Agent", exact: true })).toBeVisible();
+    await expectBannerControls(page, 6);
     const workspaces = await openWorkspaceMenu(page);
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await expectWorkspaceMenuWidth(page, workspaces);
@@ -953,16 +976,20 @@ test("TailAdmin header sizes and nested language choices preserve the resource d
     await expect(picker).toBeFocused();
     await expect(user).toBeVisible();
     await expect(banner).toHaveCSS("height", "72px");
-    await expectBannerControls(page, 8);
+    await expectBannerControls(page, 9);
     await expectWorkspaceRow(page);
     const themeBox = await theme.boundingBox();
     const account = await user.boundingBox();
     if (!themeBox || !account) throw new Error("Expanded header controls must have visible bounds");
     expect(account.y + account.height / 2).toBeCloseTo(themeBox.y + themeBox.height / 2, 0);
-    for (const name of [picker.locator("span"), user.locator(".vq-user-name")]) {
-        await expect(name).toHaveCSS("text-overflow", "ellipsis");
-        expect(await name.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
-    }
+    const workspaceName = picker.locator("span");
+    const userName = user.locator(".vq-user-name");
+    await expect(workspaceName).toHaveCSS("text-overflow", "ellipsis");
+    expect(await workspaceName.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+    await page.setViewportSize({ width: 480, height: 900 });
+    await expect(userName).toHaveCSS("text-overflow", "ellipsis");
+    expect(await userName.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+    await page.setViewportSize({ width: 1024, height: 900 });
     await user.click();
     await expect(page.getByRole("menu")).toBeVisible();
     await page.keyboard.press("Escape");
@@ -1090,7 +1117,7 @@ test("Workspace toolbar browses paginated members and opens workspace settings",
     await expect(more).toBeDisabled();
     const option = menu.getByRole("menuitemradio").first();
     await expect(option).toHaveCSS("height", "32px");
-    await expect(option).toHaveCSS("font-size", "10px");
+    await expect(option).toHaveCSS("font-size", "12px");
     await expect(option).toHaveCSS("line-height", "16px");
     const last = menu.getByRole("menuitemradio").last();
     const id = await last.getAttribute("data-workspace-id");

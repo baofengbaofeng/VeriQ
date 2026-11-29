@@ -2,7 +2,8 @@
  * 真正的列表链接应进入能独立刷新和打开的详情页，共用管理台导航并继续按 URL 中的工作区校验数据集身份。
  */
 import { randomUUID } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { test } from "../support/editor-test";
 import { editorScope, saveDraft } from "../editor-fixture";
 import { chooseLanguage, chooseWorkspace } from "../support/console-controls";
 import { installed } from "../support/install-console";

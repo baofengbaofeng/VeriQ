@@ -61,9 +61,9 @@
     background: var(--vq-canvas);
 }
 /*
- * 紧凑视口统一调整继承正文及各控件字号。文档根节点仍保留原字号，使使用 rem 的间距、宽度和弹窗布局维持原有尺寸。
+ * Web 支持的视口在 1280px 起沿用标准字号。更窄视口仍紧凑显示，保留根字号以维持 rem 间距和布局尺寸。
  */
-@media (max-width: 1366px) {
+@media (max-width: 1279px) {
     :root[data-veriq-web] {
         --vq-font-reduction: 2px;
     }
@@ -1253,6 +1253,11 @@ tbody tr:hover td {
  */
 .vq-header-tools[hidden] {
     display: none;
+}
+@media (max-width: 1024px), (pointer: coarse) {
+    .vq-header {
+        --vq-header-height: 72px;
+    }
 }
 /*
  * 窄屏头部允许换行：折叠、工作区与更多按钮留在首行，展开的工具组独占第二行，保持 72 像素基准高度且不横向溢出。

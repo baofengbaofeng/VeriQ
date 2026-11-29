@@ -26,7 +26,7 @@ import "./agent.css";
 import type { AgentNotificationTarget } from "../notifications/model";
 
 /**
- * 私有列表页沿用服务器条目与页码，活动及归档各有缓存，重取授权时用新第一页替换当前筛选。
+ * 私有列表页沿用服务器条目与页码，活动与归档分别保存各自条件下的结果。
  */
 type SessionPage = AgentSchemas["AgentSessionDTOPageEnvelope"]["data"];
 
@@ -285,24 +285,41 @@ function WorkspaceConversation({
         setSessionDenial(failure);
     }
 
-    // 重试时同时读取活动和归档会话，两个列表均返回后才撤销本次拒绝标记，随后仍由用户自己选择会话。
+    // 恢复只读取点击时的两组条件；期间切换到新搜索或页码时，其独立读取不会被取消或覆盖。
     async function retrySessions() {
         if (retryingSessions.current || signal.aborted) {
             return;
         }
         retryingSessions.current = true;
         const recovering = new Set(ignoredSessions.current);
+        const lists = [
+            { archived: false, params: activeSessions.params, queryKey: [...key, false, activeSessions.params] },
+            { archived: true, params: archivedSessions.params, queryKey: [...key, true, archivedSessions.params] },
+        ];
         try {
-            await Promise.all([
-                observeAgentRead(adapter.sessions(false, undefined, signal), signal, onWorkspaceReadDenied),
-                observeAgentRead(adapter.sessions(true, undefined, signal), signal, onWorkspaceReadDenied),
-            ]);
-            await cache.cancelQueries({ queryKey: key });
+            await Promise.all(lists.map(({ queryKey }) => cache.cancelQueries({ queryKey, exact: true })));
+            signal.throwIfAborted();
+            const reads = await Promise.all(
+                lists.map(async ({ archived, params, queryKey }) => {
+                    const state = cache.getQueryState(queryKey);
+                    const page = await observeAgentRead(
+                        adapter.sessions(archived, params, signal),
+                        signal,
+                        onWorkspaceReadDenied,
+                    );
+                    return { queryKey, state, page };
+                }),
+            );
             signal.throwIfAborted();
             for (const id of recovering) {
                 ignoredSessions.current.delete(id);
             }
-            await cache.invalidateQueries({ queryKey: key });
+            for (const { queryKey, state, page } of reads) {
+                // TanStack 每次读取变更都会替换状态；已重取同一页或正在读取的新结果拥有写入权。
+                if (state?.fetchStatus === "idle" && cache.getQueryState(queryKey) === state) {
+                    cache.setQueryData(queryKey, withoutDeniedSessions(page, ignoredSessions.current));
+                }
+            }
             if (ignoredSessions.current.size === 0) {
                 setSessionDenial(undefined);
             }
@@ -317,7 +334,7 @@ function WorkspaceConversation({
 
     // 新会话不再要求用户填标题，由服务端生成默认名称；计划页传入的标识只用于本工作区第一个新会话的可编辑草稿。
     async function createNew() {
-        if (creation.current || workspace.archived || signal.aborted) return;
+        if (!configured || creation.current || workspace.archived || signal.aborted) return;
         creation.current = true;
         setCreating(true);
         try {
@@ -385,6 +402,7 @@ function WorkspaceConversation({
             workspace={workspace}
             owner={owner}
             ownerName={ownerName}
+            modelConfigured={configured}
             supportsImages={settings.data?.supportsImages === true}
             sessionId={selected.id}
             initialMessage={selected.initialMessage}
@@ -476,12 +494,11 @@ function WorkspaceConversation({
 
     return (
         <div className="vq-agent">
-            {!configured ? (
-                <p className="vq-agent-empty">{tx("No model configured yet")}</p>
-            ) : wide ? (
+            {!configured && <p className="vq-agent-empty">{tx("No model configured yet")}</p>}
+            {wide ? (
                 <div className="vq-agent-columns">
                     <aside className="vq-agent-sessions" aria-label={tx("Conversations")}>
-                        {!workspace.archived && (
+                        {configured && !workspace.archived && (
                             <button
                                 type="button"
                                 className="vq-agent-new-chat"
@@ -624,7 +641,7 @@ function WorkspaceConversation({
                             </DropdownMenu.Portal>
                         </DropdownMenu.Root>
                         {selected && renameButton(selected.id, selectedTitle)}
-                        {!workspace.archived && (
+                        {configured && !workspace.archived && (
                             <button
                                 type="button"
                                 className="vq-agent-new"

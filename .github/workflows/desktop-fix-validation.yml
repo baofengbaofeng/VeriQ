@@ -2,7 +2,7 @@ name: Desktop focused verification
 on:
     workflow_dispatch:
     push:
-        branches: [master]
+        branches: [master, codex/master-suite-repair-ci]
         paths:
             - .github/workflows/desktop-fix-validation.yml
             - apps/desktop/**

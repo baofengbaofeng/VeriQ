@@ -127,8 +127,10 @@ test("user creation and changes are acknowledged from the directory", async ({ p
         (response) => response.request().method() === "POST" && response.url().endsWith("/api/v1/admin/users"),
     );
     await submit.click();
-    expect((await conflict).status()).toBe(409);
-    await acknowledgeOperation(page, "Account already exists", "failed");
+    const duplicateResponse = await conflict;
+    expect(duplicateResponse.status()).toBe(409);
+    expect(await duplicateResponse.json()).toMatchObject({ code: "CONFLICT" });
+    await acknowledgeOperation(page, "Request conflicts with existing data", "failed");
     await expect(emailField).toHaveValue(duplicate);
     await emailField.fill(email);
     await submit.click();

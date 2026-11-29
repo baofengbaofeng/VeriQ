@@ -1,6 +1,16 @@
 name: Web interface end-to-end verification
 on:
     workflow_dispatch:
+    push:
+        branches: [codex/master-suite-repair-ci]
+        paths:
+            - .github/workflows/web-interface-validation.yml
+            - apps/web/**
+            - apps/srv/**
+            - packages/**
+            - pnpm-lock.yaml
+            - pnpm-workspace.yaml
+            - scripts/build_engine.mts
     pull_request:
         branches: [master]
         paths:

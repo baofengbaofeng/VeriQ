@@ -104,6 +104,7 @@ interface ConversationProps {
     onReadDenied: (error: unknown) => void;
     onWorkspaceReadDenied: (error: unknown) => void;
     onArchived: () => void;
+    modelConfigured: boolean;
     supportsImages: boolean;
     ownerName?: string;
 }
@@ -124,6 +125,7 @@ function Thread({
     onReadDenied,
     onWorkspaceReadDenied,
     onArchived,
+    modelConfigured,
     supportsImages,
     ownerName = "",
 }: Omit<ConversationProps, "parentSignal"> & { signal: AbortSignal }) {
@@ -186,7 +188,7 @@ function Thread({
     const sessionId = session?.id;
     const editable = !workspace.archived && !!session && !session.archived;
     const editor = ["OWNER", "ADMIN", "EDITOR"].includes(workspace.role);
-    const plan = editable && editor;
+    const plan = editable && editor && modelConfigured;
     const execute = editable && workspace.role !== "VIEWER";
     const focusedTurn = useQuery({
         queryKey: [...key, "focused-turn", focusTurnId],
@@ -361,7 +363,7 @@ function Thread({
         opts: { confirmation: boolean; expectedProposalId?: string },
         files: StagedAgentAttachment[] = [],
     ) {
-        if ((!messageText.trim() && !files.length) || busy) return;
+        if ((!opts.confirmation && !modelConfigured) || (!messageText.trim() && !files.length) || busy) return;
         void act("send", async () => {
             const attachments = await encodeAgentAttachments(files, signal);
             const data = await agentSubmission(
@@ -507,7 +509,7 @@ function Thread({
     }
 
     function regenerate(turn: Turn) {
-        if (busy || signal.aborted) return;
+        if (!modelConfigured || busy || signal.aborted) return;
         if (turn.attachments?.length) {
             editMessage(turn);
             return;
@@ -619,11 +621,17 @@ function Thread({
                                         </svg>
                                     )}
                                 </button>
-                                <button type="button" aria-label={tx("Edit message")} onClick={() => editMessage(turn)}>
-                                    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24">
-                                        <use href={`${icons}#edit`} />
-                                    </svg>
-                                </button>
+                                {modelConfigured && (
+                                    <button
+                                        type="button"
+                                        aria-label={tx("Edit message")}
+                                        onClick={() => editMessage(turn)}
+                                    >
+                                        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24">
+                                            <use href={`${icons}#edit`} />
+                                        </svg>
+                                    </button>
+                                )}
                             </div>
                             {(turn.reply || turn.status === "RUNNING" || turn.errorCode) && (
                                 <>
@@ -801,7 +809,7 @@ function Thread({
                                                     </svg>
                                                 )}
                                             </button>
-                                            {turn.reply && (
+                                            {modelConfigured && turn.reply && (
                                                 <button
                                                     type="button"
                                                     aria-label={tx("Regenerate message")}
@@ -904,7 +912,18 @@ function Thread({
                     );
                 })}
             </ol>
-            <CollectionControls label={tx("Conversation history")} view={history.view} busy={history.isFetching} />
+            <div className="vq-agent-history-tools">
+                <CollectionControls label={tx("Conversation history")} view={history.view} busy={history.isFetching} />
+                <button
+                    type="button"
+                    className="vq-icon-button"
+                    aria-label={tx("Refresh conversation")}
+                    title={tx("Refresh conversation")}
+                    onClick={() => void refresh()}
+                >
+                    <span aria-hidden="true">↻</span>
+                </button>
+            </div>
             {references.map((run) => (
                 <RunCard
                     key={run.id}
@@ -1006,7 +1025,7 @@ function Thread({
                                 aria-label={tx("Run follow-up")}
                                 title={tx("Run follow-up")}
                                 value={isConfirmation ? (latest?.delegationMode ?? "AUTO") : delegationMode}
-                                disabled={busy || isConfirmation}
+                                disabled={busy || isConfirmation || !modelConfigured}
                                 onChange={(event) => {
                                     const mode = event.target.value;
                                     if (mode === "AUTO" || mode === "MAIN" || mode === "SUBAGENT")

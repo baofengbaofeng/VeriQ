@@ -105,7 +105,20 @@ export function WorkspacePage({ capability }: { capability?: WorkspaceCapability
         );
     }
     return (
-        <Panel title={workspace ? `${tx("Workspaces")}: ${workspace.name}` : tx("Workspaces")}>
+        <Panel
+            title={workspace ? `${tx("Workspaces")}: ${workspace.name}` : tx("Workspaces")}
+            action={
+                <Button
+                    type="button"
+                    ref={sampleTrigger}
+                    aria-expanded={sampleOpen}
+                    aria-controls={sampleOpen ? "sample-workspace-panel" : undefined}
+                    onClick={() => setSampleOpen(true)}
+                >
+                    {tx("Import sample workspace")}
+                </Button>
+            }
+        >
             <p>{tx("One project is one Workspace. Membership controls access to its resources.")}</p>
             <WorkspaceStatus />
             {sampleOpen && (

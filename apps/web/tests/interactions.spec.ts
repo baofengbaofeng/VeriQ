@@ -203,7 +203,7 @@ test("resource directory loads after StrictMode effect replay", async ({ page })
 /**
  * 将只读会话放入真实抽屉，检查列表样式与长短历史滚动，并保留紧凑控件和发送前草稿的行为断言。
  */
-test("Agent drawer keeps its composer at the bottom and only separates conversation turns", async ({ page }) => {
+async function expectAgentDrawerComposer(page: Page) {
     const workspaceId = "00000000-0000-4000-8000-000000000001";
     const agentPath = `/api/v1/workspaces/${workspaceId}/agent`;
     const providerId = "00000000-0000-4000-8000-000000000002";
@@ -369,7 +369,20 @@ test("Agent drawer keeps its composer at the bottom and only separates conversat
     await expect(page.getByRole("complementary", { name: "Conversations", exact: true })).toBeVisible();
     await expectBlueCreation();
     expect(unexpectedMethods).toEqual([]);
-});
+}
+
+for (const viewport of [
+    { width: 1280, height: 800 },
+    { width: 1000, height: 650 },
+]) {
+    const suffix = viewport.width === 1280 ? "" : " at the minimum desktop window size";
+    test(`Agent drawer keeps its composer at the bottom and only separates conversation turns${suffix}`, async ({
+        page,
+    }) => {
+        await page.setViewportSize(viewport);
+        await expectAgentDrawerComposer(page);
+    });
+}
 
 /**
  * 在测试抽屉内通过真实模型弹窗检查必选规则、鼠标与键盘交互，并捕获适配器实际发出的两个可空字段。
@@ -1405,7 +1418,7 @@ test("explicit button sizes provide distinct hit areas", async ({ page }) => {
 });
 
 /**
- * 两档视口比较表格正文和分页按钮的实际字号及高度，同时检查长页码完整显示并保持键盘换页和边界禁用。
+ * 紧凑与最低标准视口比较表格正文和分页按钮的实际字号及高度，同时保留长页码、键盘换页和边界禁用。
  */
 test("pagination follows table typography and fits wide page numbers", async ({ page }) => {
     await page.goto("/tests/interaction-fixture.html?pagination");
@@ -1415,7 +1428,7 @@ test("pagination follows table typography and fits wide page numbers", async ({ 
     const current = navigation.getByRole("button", { name: "10001", exact: true });
     const next = navigation.getByRole("button", { name: "Next", exact: true });
     const heights: number[] = [];
-    for (const width of [1280, 1440]) {
+    for (const width of [1279, 1280]) {
         await page.setViewportSize({ width, height: 800 });
         const bodySize = await row.evaluate((cell) => getComputedStyle(cell).fontSize);
         for (const button of [previous, current, next]) {

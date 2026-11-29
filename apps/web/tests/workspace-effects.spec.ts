@@ -52,9 +52,9 @@ declare global {
 }
 
 test("actual Provider preserves scopes and releases the latest committed scope", async ({ page }) => {
-    await page.goto("/");
-    await expect(page.locator("header")).toBeVisible();
-    await page.goto("/@fs" + fileURLToPath(new URL("../package.json", import.meta.url)));
+    const appPackage = await page.goto("/@fs" + fileURLToPath(new URL("../package.json", import.meta.url)));
+    expect(appPackage?.status()).toBe(200);
+    await expect(page.locator("body")).toContainText('"@veriq/web"');
     const result = await page.evaluate(async () => {
         const refreshPath = "/@react-refresh";
         const refresh = await import(/* @vite-ignore */ refreshPath);
