@@ -58,7 +58,7 @@ export class SsoLineage {
         { last: string; previous: string[]; cancellable: boolean; started: number | undefined }
     >();
     private continuing = new Map<string, object>();
-    private canceled = new Map<string, { tag: string; id?: string; rejected: boolean }>();
+    private canceled = new Map<string, { tag: string; id?: string; loader: string; rejected: boolean }>();
     private identityPreparing = false;
     private active = true;
     private commitListener?: { kind: "landing" | "identity"; finish: (ok: boolean) => void };
@@ -75,9 +75,15 @@ export class SsoLineage {
         private readonly violation: () => void,
     ) {}
 
-    private withinBudget(additional: number): boolean {
+    /**
+     * 导航配对、取消凭据与业务响应共享有限协议标识预算，新增项目超过上限时立即关闭认证而不扩大原有容量。
+     */
+    withinBudget(additional: number): boolean {
         let count = 10 + this.documents.size * 2 + this.continuing.size + this.canceled.size;
-        for (const record of this.canceled.values()) if (record.id !== undefined) count++;
+        for (const record of this.canceled.values()) {
+            count++;
+            if (record.id !== undefined) count++;
+        }
         for (const pair of this.pairs.values()) {
             count++;
             if (pair.network?.loader) count++;
@@ -276,18 +282,27 @@ export class SsoLineage {
         return !!this.pairs.get(key)?.superseded || this.canceled.has(key);
     }
 
+    private occupiedFetchId(id: string, key: string): boolean {
+        return (
+            this.continuing.has(id) ||
+            this.usedDocumentId(id) ||
+            [...this.pairs].some(([other, pair]) => other !== key && pair.paused?.id === id) ||
+            [...this.canceled].some(([other, record]) => other !== key && record.id === id)
+        );
+    }
+
     /**
      * 核对旧跳的冻结摘要并保存唯一暂停标识，等待浏览器取消证明，换绑或重复标识冲突均使认证失败关闭。
      */
     holdIdentityHandoff(key: string, id: string, tag: string): void {
         const pair = this.pairs.get(key),
             network = pair?.network;
-        if (!pair?.superseded || !network || network.tag !== tag || !validId(id)) {
+        if (!pair?.superseded || !network || network.tag !== tag || !validId(id) || this.occupiedFetchId(id, key)) {
             this.violation();
             return;
         }
         if (pair.paused) {
-            if (pair.paused.id !== id) this.violation();
+            this.violation();
             return;
         }
         if (!this.withinBudget(1)) return;
@@ -320,7 +335,12 @@ export class SsoLineage {
         ) {
             clearTimeout(pair.timer);
             this.pairs.delete(key);
-            const record = { tag: network.tag, ...(pair.paused ? { id: pair.paused.id } : {}), rejected: false };
+            const record = {
+                tag: network.tag,
+                loader: network.loader,
+                ...(pair.paused ? { id: pair.paused.id } : {}),
+                rejected: false,
+            };
             this.canceled.set(key, record);
             return { kind: "pending", ...record };
         }
@@ -341,6 +361,13 @@ export class SsoLineage {
     /**
      * 查询浏览器已确认终止的旧跳记录，业务阶段仍保留这些标识，防止迟到暂停重新取得继续请求的许可。
      */
+    isCanceledFetch(id: string, rejectedOnly = false): boolean {
+        return [...this.canceled.values()].some((record) => record.id === id && (!rejectedOnly || record.rejected));
+    }
+
+    /**
+     * 查询取消凭据中保留的原网络标识，身份和业务阶段均不得让同一网络标识通过新事件重新取得授权。
+     */
     isCanceledHandoff(key: string): boolean {
         return this.canceled.has(key);
     }
@@ -350,11 +377,20 @@ export class SsoLineage {
      */
     rejectCanceledHandoff(key: string, id: string, tag: string): boolean {
         const record = this.canceled.get(key);
-        if (!record || record.tag !== tag || !validId(id) || (record.id !== undefined && record.id !== id)) {
+        if (
+            !record ||
+            record.tag !== tag ||
+            !validId(id) ||
+            this.occupiedFetchId(id, key) ||
+            (record.id !== undefined && record.id !== id)
+        ) {
             this.violation();
             return false;
         }
-        if (record.rejected) return false;
+        if (record.rejected) {
+            this.violation();
+            return false;
+        }
         if (record.id === undefined && !this.withinBudget(1)) return false;
         record.id = id;
         record.rejected = true;
@@ -379,6 +415,15 @@ export class SsoLineage {
     }
 
     frame(loader: string, owner: Owner) {
+        for (const pair of this.pairs.values()) {
+            if (pair.superseded && pair.network?.loader === loader) {
+                this.violation();
+                return;
+            }
+        }
+        for (const record of this.canceled.values()) {
+            if (record.loader === loader) record.tag = "";
+        }
         for (const doc of this.documents.values()) {
             if (doc.loader === loader && doc.owner === owner) doc.committed = true;
         }

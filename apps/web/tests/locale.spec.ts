@@ -26,8 +26,9 @@ test("global locale preserves unsent login fields and persists a supported prefe
     await expect(page.getByRole("heading", { name: "登录 VeriQ", exact: true })).toBeVisible();
     const localizedEmail = page.getByRole("textbox", { name: "邮箱", exact: true });
     await expect(localizedEmail).toHaveValue("unsubmitted@example.com");
-    await expect(password).toHaveAccessibleName("密码");
-    await expect(password).toHaveValue("unsubmitted password");
+    const localizedPassword = page.getByLabel("密码");
+    await expect(localizedPassword).toHaveAccessibleName("密码");
+    await expect(localizedPassword).toHaveValue("unsubmitted password");
     expect(await localizedEmail.evaluate((current, retained) => current === retained, node)).toBe(true);
     await page.reload();
     await expect(page.getByRole("button", { name: "中文" })).toBeVisible();

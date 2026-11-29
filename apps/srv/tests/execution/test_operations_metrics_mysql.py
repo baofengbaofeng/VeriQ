@@ -101,7 +101,7 @@ async def test_metrics_current_employee_roles_membership_and_workspace_isolation
     site: Site,
 ) -> None:
     """指标要求当前员工会话和目标工作区管理角色，系统管理员并非隐式成员，已有会话在降权或停用后立即失去读取权限。
-    同时覆盖另一工作区管理者与无会话的服务令牌。
+    同时覆盖另一工作区管理者、匿名请求及显式提交服务令牌的请求。
     """
     client, database, workspace_id = await lifecycle.initialized(site)
     del database

@@ -9,7 +9,10 @@ import {
 import { expect } from "@playwright/test";
 import { withCleanup } from "./support/case-profile-cleanup";
 
-test("real Workspace selection, invitation acceptance and member permissions", async ({ page, browser }) => {
+// 邀请链接是一次性交付，自动证据不记录浏览器中的令牌。
+test.use({ screenshot: "off", trace: "off", video: "off" });
+
+test("real Workspace selection, invitation acceptance and member permissions", async ({ page, browser }, testInfo) => {
     const state = await page.request.get("/api/v1/setup");
     if (!(await state.json()).data.initialized) {
         const csrfToken = (await state.json()).data.csrfToken;
@@ -120,11 +123,20 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     const createdInvite = await created;
     expect(createdInvite.status()).toBe(201);
     const invitation: string = (await createdInvite.json()).data.invitationUrl;
-    await acknowledgeOperation(page, "Invitation created");
     const invitationDialog = page.getByRole("dialog", { name: "Invitation link", exact: true });
     const invitationField = invitationDialog.getByRole("textbox", { name: "Invitation link", exact: true });
-    await expect(invitationField).toHaveValue(invitation);
-    await invitationDialog.press("Escape");
+    const confirmDelivery = async (expected: string) => {
+        try {
+            await acknowledgeOperation(page, "Invitation created");
+            expect((await invitationField.inputValue()) === expected).toBe(true);
+            await invitationDialog.press("Escape");
+            await expect(invitationDialog).toBeHidden();
+        } catch (error) {
+            await page.close();
+            throw error;
+        }
+    };
+    await confirmDelivery(invitation);
     await page.getByRole("button", { name: "Retry Workspace", exact: true }).click();
     const invitationRow = page
         .getByRole("table", { name: "Invitations", exact: true })
@@ -156,6 +168,9 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     await viewer.getByRole("link", { name: "Workspace settings", exact: true }).click();
     await expect(viewer.getByRole("article")).toContainText("Browser Alpha");
     await expect(viewer.getByRole("article")).toContainText("Your role cannot manage this Workspace or its members.");
+    const viewerWorkspace = await viewer.request.get(`/api/v1/workspaces/${alpha}`);
+    expect(viewerWorkspace.status()).toBe(200);
+    expect((await viewerWorkspace.json()).data.role).toBe("VIEWER");
     await viewer.getByRole("tab", { name: "Members" }).click();
     const ownMembership = viewer
         .getByRole("table", { name: "Members", exact: true })
@@ -190,7 +205,7 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     await acknowledgeOperation(page, "Membership updated");
     await expect(member).toContainText("Editor");
     await page.screenshot({
-        path: "../../.superpowers/sdd/veriq-1/evidence/t03/workspace-active.png",
+        path: testInfo.outputPath("workspace-active.png"),
         fullPage: true,
         mask: [page.getByRole("textbox", { name: "Invitation link", exact: true })],
     });
@@ -290,10 +305,16 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     ).toBe(201);
     await page.getByRole("button", { name: "Invite a member", exact: true }).click();
     await inviteDialog.getByRole("textbox", { name: "Email", exact: true }).fill("existing-workspace@example.com");
+    const existingCreated = page.waitForResponse(
+        (response) =>
+            response.request().method() === "POST" &&
+            new URL(response.url()).pathname === `/api/v1/workspaces/${beta}/invitations`,
+    );
     await inviteDialog.getByRole("button", { name: "Create invitation", exact: true }).click();
-    await acknowledgeOperation(page, "Invitation created");
-    const existingInvitation = await invitationField.inputValue();
-    await invitationDialog.press("Escape");
+    const existingReceipt = await existingCreated;
+    expect(existingReceipt.status()).toBe(201);
+    const existingInvitation: string = (await existingReceipt.json()).data.invitationUrl;
+    await confirmDelivery(existingInvitation);
     const existingContext = await browser.newContext();
     const existingPage = await existingContext.newPage();
     await existingPage.goto(existingInvitation);
@@ -327,9 +348,9 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     );
     await expect(page.getByRole("button", { name: "New provider" })).toHaveCount(0);
     await page.getByRole("tab", { name: "Members" }).click();
-    await expect(page.getByRole("button", { name: "Create invitation" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Invite a member", exact: true })).toHaveCount(0);
     await page.screenshot({
-        path: "../../.superpowers/sdd/veriq-1/evidence/t03/workspace.png",
+        path: testInfo.outputPath("workspace.png"),
         fullPage: true,
     });
     await signOut(page);

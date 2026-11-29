@@ -20,7 +20,7 @@ const webPort = Number(process.env.VERIQ_TEST_WEB_PORT ?? "5173");
 const origin = "http://127.0.0.1:" + webPort;
 export default defineConfig({
     testDir: "./tests",
-    testIgnore: "interactions.spec.ts",
+    testIgnore: ["interactions.spec.ts", "**/unit/**"],
     workers: 1,
     retries: 0,
     outputDir: "../../.superpowers/cache/t02/browser-results",

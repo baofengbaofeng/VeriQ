@@ -68,7 +68,7 @@ export async function conversationForm(
         const scope = await editorScope(
             page,
             `form-${capability.split("_")[0].toLowerCase()}-${randomUUID().slice(0, 8)}`,
-            sheet ? "/account" : "/agent",
+            null,
         );
         const { workspaceId, headers } = scope;
         const base = `/api/v1/workspaces/${workspaceId}`;
@@ -95,7 +95,7 @@ export async function conversationForm(
         });
         expect(settings.status(), await settings.text()).toBe(200);
         if (sheet) {
-            await page.reload();
+            await page.goto("/account");
             await chooseWorkspace(page, workspaceId);
             await page.getByRole("button", { name: "Test Agent", exact: true }).click();
         } else await page.goto(`/agent?workspaceId=${workspaceId}`);

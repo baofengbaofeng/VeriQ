@@ -130,7 +130,7 @@ test("user creation and changes are acknowledged from the directory", async ({ p
     const conflictResponse = await conflict;
     expect(conflictResponse.status()).toBe(409);
     expect((await conflictResponse.json()).code).toBe("CONFLICT");
-    await acknowledgeOperation(page, "Request conflicts with existing data", "failed");
+    await acknowledgeOperation(page, "Account already exists", "failed");
     await expect(emailField).toHaveValue(duplicate);
     await emailField.fill(email);
     await submit.click();
@@ -319,6 +319,7 @@ test("workspace identity tables search across pages without displaying credentia
     }
     await page.goto(`/workspaces?tab=auth-credentials&workspaceId=${workspaceId}`);
     const adapterTable = page.getByRole("table", { name: "Authentication adapter versions" });
+    await expect(adapterTable.locator("tbody tr")).toHaveCount(11);
     await choosePageSize(page, "Rows per page", "10");
     await expect(adapterTable.locator("tbody tr")).toHaveCount(10);
     const adapterPages = page.getByRole("navigation", { name: "Adapter table pagination" });
@@ -328,6 +329,7 @@ test("workspace identity tables search across pages without displaying credentia
     await expect(adapterTable.getByRole("cell", { name: "/me10", exact: true })).toBeVisible();
     await page.getByRole("tab", { name: "Credential versions", exact: true }).click();
     const credentials = page.getByRole("table", { name: "Credential version list" });
+    await expect(credentials.locator("tbody tr")).toHaveCount(11);
     await choosePageSize(page, "Rows per page", "10");
     await expect(credentials.locator("tbody tr")).toHaveCount(10);
     const credentialPages = page.getByRole("navigation", { name: "Credential table pagination" });

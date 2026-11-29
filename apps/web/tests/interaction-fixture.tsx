@@ -73,7 +73,7 @@ function BindingFixture() {
     const steps = stepFixture
         ? [
               {
-                  id: "previous",
+                  id: "scoped-previous",
                   action: "goto",
                   path: "/",
                   observers: Array.from({ length: large ? 60 : 27 }, (_, i) => ({
@@ -82,7 +82,7 @@ function BindingFixture() {
                   })),
               },
               {
-                  id: "current",
+                  id: "scoped-current",
                   action: "goto",
                   path: "/",
                   pageKey: "tab26",
@@ -551,7 +551,9 @@ function DatasetFixture({ shape = "TABLE" }: { shape?: "TABLE" | "TREE" }) {
                     <div className="vq-dataset-panels">
                         <SettingsPanel tab="form" selected="form" prefix={prefix}>
                             <fieldset className="vq-editor-fields">
-                                <DatasetFields dataset={dataset} />
+                                <TemporaryTableScope workspaceId="synthetic-dataset">
+                                    <DatasetFields dataset={dataset} />
+                                </TemporaryTableScope>
                             </fieldset>
                         </SettingsPanel>
                     </div>

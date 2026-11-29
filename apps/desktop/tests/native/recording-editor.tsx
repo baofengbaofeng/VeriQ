@@ -146,11 +146,11 @@ export function unmountStrictVersions() {
     versionRoot?.unmount();
 }
 
-function CancelledTablePreview() {
+function LocalTablePreview() {
     useTemporaryTable([{ cells: [{ text: "local" }] }], { kind: "MESSAGE_TABLE" });
     return null;
 }
-function CancelledSourceChoices({ source }: { source: RecordingChoiceSource }) {
+function LocalChoices({ source }: { source: RecordingChoiceSource }) {
     useChoiceSource("fixture", source);
     return null;
 }
@@ -303,7 +303,7 @@ export async function cancelledTables() {
         flushSync(() =>
             root.render(
                 <TemporaryTableScope workspaceId="fixture" transport={transport}>
-                    <CancelledTablePreview />
+                    <LocalTablePreview />
                 </TemporaryTableScope>,
             ),
         );
@@ -353,7 +353,7 @@ export async function cancelledTables() {
                 candidates: [],
                 phases: { steps: [], prepare: [], SUCCESS: [], FAILURE: [], CANCELLED: [] },
             };
-            flushSync(() => root.render(<CancelledSourceChoices source={source} />));
+            flushSync(() => root.render(<LocalChoices source={source} />));
         }
         releaseSource();
         await started;

@@ -35,18 +35,32 @@ async def database() -> None:
         await engine.dispose()
 
 
+def browser() -> None:
+    """使用 SDK 测试锁定的真实 Playwright 元数据核验启动后的 Chromium 版本，浏览器进程在检查完成后立即关闭。"""
+    script = """
+import { chromium } from "@playwright/test";
+import { pinnedChromiumVersion } from "./tests/browser-metadata.ts";
+
+const expectedVersion = pinnedChromiumVersion();
+const executablePath = process.env.VERIQ_TEST_CHROMIUM || undefined;
+const browser = await chromium.launch({ executablePath, args: ["--no-sandbox"] });
+try {
+    if (browser.version() !== expectedVersion) throw new Error("Pinned test browser version mismatch");
+} finally {
+    await browser.close();
+}
+"""
+    subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        cwd="packages/runner-sdk",
+        check=True,
+    )
+
+
 if __name__ == "__main__":
     try:
         asyncio.run(database())
     except Exception:
         raise SystemExit("Release test database is unavailable or unsafe") from None
-    script = (
-        "const fs=require('node:fs'); const path=require('node:path'); const {chromium}=require('@playwright/test');\n "
-        "   const metadata=JSON.parse(fs.readFileSync(path.join(path.dirname(require.resolve('playwright-core/package.j"
-        "son')),'browsers.json')));\n    (async()=>{const browser=await chromium.launch({...(process.env.VERIQ_TEST_CHR"
-        "OMIUM?{executablePath:process.env.VERIQ_TEST_CHROMIUM}:{}),args:['--no-sandbox']});try{if(browser.version()!=="
-        "metadata.browsers.find(x=>x.name==='chromium').browserVersion)throw new Error('Pinned test browser version mis"
-        "match');}finally{await browser.close();}})().catch(()=>process.exit(1));"
-    )
-    subprocess.run(["node", "-e", script], cwd="packages/runner-sdk", check=True)
+    browser()
     print("Release test conditions verified")

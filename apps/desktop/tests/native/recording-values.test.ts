@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -10,14 +10,16 @@ import { build } from "vite";
 import { RecordingSession } from "../../src/main/recording-session.ts";
 import type { RecordingDraft } from "../../src/renderer/recording/draft-model.ts";
 import type { RecordingEvent } from "../../src/shared/recording.ts";
+import { electronFixture } from "../support/electron-fixture.ts";
 
 test(
     "trusted edits from the isolated recording preload read only declared business values",
     { timeout: 60000 },
-    async () => {
-        const directory = await mkdtemp(join(tmpdir(), "veriq-recording-"));
-        try {
-            await build({
+    async (t) => {
+        const fixture = electronFixture(t, join(tmpdir(), "veriq-recording-"));
+        const directory = await fixture.directory;
+        await fixture.prepare(() =>
+            build({
                 configFile: false,
                 logLevel: "silent",
                 build: {
@@ -30,8 +32,10 @@ test(
                     },
                     rollupOptions: { external: ["electron"] },
                 },
-            });
-            await build({
+            }),
+        );
+        await fixture.prepare(() =>
+            build({
                 configFile: false,
                 logLevel: "silent",
                 esbuild: { jsx: "automatic" },
@@ -47,8 +51,10 @@ test(
                         fileName: () => "draft.js",
                     },
                 },
-            });
-            await writeFile(
+            }),
+        );
+        await fixture.prepare(() =>
+            writeFile(
                 join(directory, "inputs.html"),
                 `
             <script src="draft.js"></script>
@@ -81,19 +87,21 @@ test(
             <select id="choice" veriq-record-value="public"><option>One</option><option>Two</option></select>
             <input id="toggle" veriq-id="toggle"><input id="scripted" veriq-record-value="public">
         `,
-            );
-            const app = await _electron.launch({
+            ),
+        );
+        const app = await fixture.launch(() =>
+            _electron.launch({
                 executablePath: process.env.VERIQ_TEST_ELECTRON ?? String(electronPath),
                 args: [resolve("tests/native/recording-app.cjs"), directory],
                 chromiumSandbox: true,
-            });
-            try {
-                const page = await app.firstWindow();
-                await app.evaluate(() => Reflect.get(globalThis, "recordingArmed"));
-                await app.evaluate(({ BrowserWindow }) =>
-                    BrowserWindow.getAllWindows()[0]!.webContents.executeJavaScriptInIsolatedWorld(999, [
-                        {
-                            code: `
+            }),
+        );
+        const page = await app.firstWindow();
+        await app.evaluate(() => Reflect.get(globalThis, "recordingArmed"));
+        await app.evaluate(({ BrowserWindow }) =>
+            BrowserWindow.getAllWindows()[0]!.webContents.executeJavaScriptInIsolatedWorld(999, [
+                {
+                    code: `
                     globalThis.readIds = [];
                     for (const proto of [HTMLInputElement.prototype, HTMLTextAreaElement.prototype]) {
                         const desc = Object.getOwnPropertyDescriptor(proto, "value");
@@ -104,120 +112,111 @@ test(
                     }
                     void 0;
                 `,
-                        },
-                    ]),
-                );
-                const privateValue = "synthetic-private-marker";
-                for (const id of [
-                    "ordinary",
-                    "unmarked",
-                    "typo",
-                    "pin",
-                    "other",
-                    "labelled",
-                    "referenced",
-                    "box",
-                    "pw",
-                    "named",
-                    "described",
-                    "clobbered",
-                    "imageOnly",
-                    "mixedLabel",
-                    "fromAria",
-                    "fromForm",
-                    "toggle",
-                    "written",
-                    "suggest",
-                ]) {
-                    await page.locator(`#${id}`).focus();
-                    await page.keyboard.insertText(id === "ordinary" || id === "written" ? "city" : privateValue);
-                    if (id === "toggle")
-                        await page.locator("#toggle").evaluate((el) => el.setAttribute("veriq-record-value", "public"));
-                    await page.keyboard.press("Tab");
-                }
-                await page.locator("#choice").press("ArrowDown");
-                await page.locator("#choice").press("Tab");
-                await page.locator("#scripted").evaluate((el) => {
-                    el.dispatchEvent(new Event("input", { bubbles: true }));
-                    el.dispatchEvent(new Event("change", { bubbles: true }));
-                });
-                const reads = await app.evaluate(({ BrowserWindow }) =>
-                    BrowserWindow.getAllWindows()[0]!.webContents.executeJavaScriptInIsolatedWorld(999, [
-                        { code: "globalThis.readIds" },
-                    ]),
-                );
-                assert.deepEqual([...new Set(reads)], ["ordinary", "written"]);
-                const edits = await app.evaluate(() => Reflect.get(globalThis, "recordedEdits"));
-                assert.equal(JSON.stringify(edits).includes(privateValue), false);
-                const session = new RecordingSession(1);
-                const sender = { frame: {}, contentsId: 1 };
-                session.finishNavigation(sender.frame);
-                session.setMode("record");
-                const events: RecordingEvent[] = [];
-                for (const edit of edits) {
-                    const event = session.acceptEvent(sender, { ...edit, sessionId: session.id });
-                    assert.ok(event);
-                    events.push(event);
-                }
-                await page.evaluate((events) => Reflect.get(window, "recordingEditor").openEditor(events), events);
-                await page.evaluate(() => Reflect.get(window, "recordingEditor").openStrictVersions());
-                await page.waitForFunction(() => {
-                    const status = Reflect.get(window, "recordingEditor").strictStatus();
-                    return status.setups === 2 && status.aborted === false;
-                });
-                await page.evaluate(() => Reflect.get(window, "recordingEditor").unmountStrictVersions());
-                assert.equal(
-                    await page.evaluate(() => Reflect.get(window, "recordingEditor").strictStatus().aborted),
-                    true,
-                );
-                assert.deepEqual(await page.evaluate(() => Reflect.get(window, "recordingEditor").cancelledTables()), {
-                    count: 36,
-                    remaining: 0,
-                    registered: 2,
-                    closedSources: 2,
-                });
-                const steps = page.locator("details.recording-step");
-                await steps.nth(5).waitFor();
-                const restored = await page.evaluate(() => {
-                    const key = Object.keys(localStorage).find((key) => key.startsWith("veriq:recording:1:fixture:"));
-                    return key ? localStorage.getItem(key) : null;
-                });
-                assert.ok(restored);
-                assert.equal(restored.includes(privateValue), false);
-                const draft: RecordingDraft = JSON.parse(restored);
-                assert.deepEqual(
-                    draft.steps.map(({ step }) => ("value" in step ? step.value : step.action)),
-                    ["city", "fill", "fill", "fill", "city", "fill"],
-                );
-                assert.equal(await page.locator("output").textContent(), "pending");
-                for (const index of [1, 2, 3, 5]) {
-                    const step = steps.nth(index);
-                    await step.locator("summary").click();
-                    if (index === 1) {
-                        await step.getByLabel(/备注|Note/).fill("reviewed");
-                        assert.match(await step.locator("summary").innerText(), /Business value required/);
-                        await step
-                            .getByRole("textbox", { name: /值|Value/ })
-                            .first()
-                            .fill("test city");
-                    } else if (index === 2 || index === 5) {
-                        await step.getByRole("button", { name: /Use empty string/ }).click();
-                    } else {
-                        await step.getByRole("combobox", { name: /从冻结字段绑定|Bind frozen data field/ }).click();
-                        await page.getByRole("option", { name: "{{data.city}}" }).click();
-                    }
-                    assert.doesNotMatch(await step.locator("summary").innerText(), /Business value required/);
-                }
-                const exported: { value: string }[] = JSON.parse(await page.locator("output").innerText());
-                assert.deepEqual(
-                    exported.map((step) => step.value),
-                    ["city", "test city", "", "{{data.city}}", "city", ""],
-                );
-            } finally {
-                await app.close();
-            }
-        } finally {
-            await rm(directory, { recursive: true, force: true });
+                },
+            ]),
+        );
+        const privateValue = "synthetic-private-marker";
+        for (const id of [
+            "ordinary",
+            "unmarked",
+            "typo",
+            "pin",
+            "other",
+            "labelled",
+            "referenced",
+            "box",
+            "pw",
+            "named",
+            "described",
+            "clobbered",
+            "imageOnly",
+            "mixedLabel",
+            "fromAria",
+            "fromForm",
+            "toggle",
+            "written",
+            "suggest",
+        ]) {
+            await page.locator(`#${id}`).focus();
+            await page.keyboard.insertText(id === "ordinary" || id === "written" ? "city" : privateValue);
+            if (id === "toggle")
+                await page.locator("#toggle").evaluate((el) => el.setAttribute("veriq-record-value", "public"));
+            await page.keyboard.press("Tab");
         }
+        await page.locator("#choice").press("ArrowDown");
+        await page.locator("#choice").press("Tab");
+        await page.locator("#scripted").evaluate((el) => {
+            el.dispatchEvent(new Event("input", { bubbles: true }));
+            el.dispatchEvent(new Event("change", { bubbles: true }));
+        });
+        const reads = await app.evaluate(({ BrowserWindow }) =>
+            BrowserWindow.getAllWindows()[0]!.webContents.executeJavaScriptInIsolatedWorld(999, [
+                { code: "globalThis.readIds" },
+            ]),
+        );
+        assert.deepEqual([...new Set(reads)], ["ordinary", "written"]);
+        const edits = await app.evaluate(() => Reflect.get(globalThis, "recordedEdits"));
+        assert.equal(JSON.stringify(edits).includes(privateValue), false);
+        const session = new RecordingSession(1);
+        const sender = { frame: {}, contentsId: 1 };
+        session.finishNavigation(sender.frame);
+        session.setMode("record");
+        const events: RecordingEvent[] = [];
+        for (const edit of edits) {
+            const event = session.acceptEvent(sender, { ...edit, sessionId: session.id });
+            assert.ok(event);
+            events.push(event);
+        }
+        await page.evaluate((events) => Reflect.get(window, "recordingEditor").openEditor(events), events);
+        await page.evaluate(() => Reflect.get(window, "recordingEditor").openStrictVersions());
+        await page.waitForFunction(() => {
+            const status = Reflect.get(window, "recordingEditor").strictStatus();
+            return status.setups === 2 && status.aborted === false;
+        });
+        await page.evaluate(() => Reflect.get(window, "recordingEditor").unmountStrictVersions());
+        assert.equal(await page.evaluate(() => Reflect.get(window, "recordingEditor").strictStatus().aborted), true);
+        assert.deepEqual(await page.evaluate(() => Reflect.get(window, "recordingEditor").cancelledTables()), {
+            count: 36,
+            remaining: 0,
+            registered: 2,
+            closedSources: 2,
+        });
+        const steps = page.locator("details.recording-step");
+        await steps.nth(5).waitFor();
+        const restored = await page.evaluate(() => {
+            const key = Object.keys(localStorage).find((key) => key.startsWith("veriq:recording:1:fixture:"));
+            return key ? localStorage.getItem(key) : null;
+        });
+        assert.ok(restored);
+        assert.equal(restored.includes(privateValue), false);
+        const draft: RecordingDraft = JSON.parse(restored);
+        assert.deepEqual(
+            draft.steps.map(({ step }) => ("value" in step ? step.value : step.action)),
+            ["city", "fill", "fill", "fill", "city", "fill"],
+        );
+        assert.equal(await page.locator("output").textContent(), "pending");
+        for (const index of [1, 2, 3, 5]) {
+            const step = steps.nth(index);
+            await step.locator("summary").click();
+            if (index === 1) {
+                await step.getByLabel(/备注|Note/).fill("reviewed");
+                assert.match(await step.locator("summary").innerText(), /Business value required/);
+                await step
+                    .getByRole("textbox", { name: /值|Value/ })
+                    .first()
+                    .fill("test city");
+            } else if (index === 2 || index === 5) {
+                await step.getByRole("button", { name: /Use empty string/ }).click();
+            } else {
+                await step.getByRole("combobox", { name: /从冻结字段绑定|Bind frozen data field/ }).click();
+                await page.getByRole("option", { name: "{{data.city}}" }).click();
+            }
+            assert.doesNotMatch(await step.locator("summary").innerText(), /Business value required/);
+        }
+        const exported: { value: string }[] = JSON.parse(await page.locator("output").innerText());
+        assert.deepEqual(
+            exported.map((step) => step.value),
+            ["city", "test city", "", "{{data.city}}", "city", ""],
+        );
     },
 );

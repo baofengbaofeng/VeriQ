@@ -1,10 +1,8 @@
 """为真实接口测试提供独占的回环服务、已迁移的专用数据库及响应契约校验，并在用例结束后释放连接。"""
 
-import json
 import os
 import re
 from collections.abc import Awaitable, Callable
-from pathlib import Path
 
 import httpx
 import pytest
@@ -126,13 +124,9 @@ def _response_hooks(
 
 
 @pytest.fixture
-async def site(request, monkeypatch):
+async def site(request, monkeypatch, site_environment):
     """重建表前核对测试数据库名称及现有表名单，再运行真实迁移并启动带契约校验的回环站点供当前用例独占。"""
-    env = json.loads(
-        Path(
-            os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
-        ).read_text(encoding="utf-8")
-    )
+    env = site_environment
     model_port = int(os.environ.get("VERIQ_TEST_MODEL_PORT", "18890"))
     assert make_url(env["mysql_dsn"]).database == "veriq_test"
     storage = {}

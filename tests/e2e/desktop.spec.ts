@@ -9,6 +9,7 @@ import { recoveryTest } from "./owned-recovery";
 import { closeTestDesktop } from "./desktop-close";
 import { selectDesktopWorkspace } from "./desktop-workspace";
 import { signInDesktop } from "./desktop-oauth";
+import { desktopApiOrigin, desktopTestProfile } from "./desktop-platform";
 import { testEngine } from "./engine";
 import { observeAttemptReadiness, requireUnfinishedAttempt } from "./attempt-readiness";
 import { observeHeadedRun, assertHeadedStopped } from "./headed";
@@ -101,7 +102,7 @@ async function teardownDesktop(
  */
 test("bundled desktop opens offline with strict renderer and independent Node24", async () => {
     const root = resolve("../.."),
-        profile = await realpath(await mkdtemp("/tmp/veriq-t19-gui-"));
+        profile = await desktopTestProfile("/tmp/veriq-t19-gui-");
     const log = resolve(
         root,
         process.env.VERIQ_DESKTOP_EVIDENCE ?? ".superpowers/sdd/veriq-1/evidence/t19",
@@ -240,7 +241,7 @@ test("production candidate completes the real connected desktop workflow", async
     test.setTimeout(420000);
     const root = resolve("../..");
     const evidence = resolve(root, process.env.VERIQ_DESKTOP_EVIDENCE ?? ".superpowers/sdd/veriq-1/evidence/t19");
-    const profile = await realpath(await mkdtemp("/tmp/veriq-t19-full-"));
+    const profile = await desktopTestProfile("/tmp/veriq-t19-full-");
     const fixture = await mkdtemp(resolve(evidence, "service-"));
     const { spawn } = await import("node:child_process");
     const server = trackFixture(
@@ -261,7 +262,7 @@ test("production candidate completes the real connected desktop workflow", async
     server.stderr.on("data", (data) => void appendFile(resolve(evidence, "full-server.log"), data));
     let electron: Awaited<ReturnType<typeof _electron.launch>> | undefined;
     let agentPid: number | undefined;
-    const origin = "http://127.0.0.1:8888";
+    const origin = desktopApiOrigin;
     let csrf = "";
     async function api(path: string, method = "GET", data?: unknown) {
         const response = await request.fetch(origin + "/api/v1" + path, {
@@ -778,7 +779,7 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
     try {
         await expect
             .poll(async () =>
-                request.get("http://127.0.0.1:8888/api/v1/setup").then(
+                request.get(`${desktopApiOrigin}/api/v1/setup`).then(
                     (r) => r.status(),
                     () => 0,
                 ),
@@ -1105,7 +1106,7 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
         const policyFailures: unknown[] = [];
         if (!process.env.VERIQ_TEST_HEADED_BROWSER) throw new Error("MATCHED_HEADED_BROWSER_REQUIRED");
         const headedBrowser = process.env.VERIQ_TEST_HEADED_BROWSER;
-        const headedProfile = await realpath(await mkdtemp("/tmp/veriq-connected-headed-"));
+        const headedProfile = await desktopTestProfile("/tmp/veriq-connected-headed-");
         const headedElectron = await owned.launch(headedProfile, () =>
             _electron.launch({
                 chromiumSandbox: true,
@@ -1267,7 +1268,7 @@ test("retained historical compatibility reports remain read-only while disconnec
     const root = resolve("../.."),
         evidence = resolve(root, process.env.VERIQ_DESKTOP_EVIDENCE ?? ".superpowers/sdd/veriq-1/evidence/t19");
     const { profile, workspaceId } = await requireWorkflow();
-    await expect(request.get("http://127.0.0.1:8888/api/v1/setup")).rejects.toThrow();
+    await expect(request.get(`${desktopApiOrigin}/api/v1/setup`)).rejects.toThrow();
     const { seedHistoricalReports } = await import("./historical-profile");
     const historical = await seedHistoricalReports(profile, workspaceId);
     const env = {
@@ -1429,7 +1430,7 @@ test("shared cloud editor publishes through the desktop host transport", async (
     try {
         await expect
             .poll(async () =>
-                request.get("http://127.0.0.1:8888/api/v1/setup").then(
+                request.get(`${desktopApiOrigin}/api/v1/setup`).then(
                     (r) => r.status(),
                     () => 0,
                 ),
@@ -1472,24 +1473,21 @@ test("shared cloud editor publishes through the desktop host transport", async (
         await signInDesktop(electron!, page);
         // 仅在真实主进程闭包保留当前员工请求的访问凭据，复制凭据的独立探针跨 GUI 登出验证撤权，
         // 不传给页面或证据文件。
-        const copiedEmployee = await electron.evaluateHandle(({ session }) => {
+        const copiedEmployee = await electron.evaluateHandle(({ session }, origin) => {
             const network = session.fromPartition("persist:veriq-host");
             let authorization: string | undefined;
-            network.webRequest.onBeforeSendHeaders(
-                { urls: ["http://127.0.0.1:8888/api/v1/*"] },
-                (details, callback) => {
-                    const value = Object.entries(details.requestHeaders).find(
-                        ([name]) => name.toLowerCase() === "authorization",
-                    )?.[1];
-                    if (typeof value === "string" && value.startsWith("Bearer ")) authorization ??= value;
-                    callback({ requestHeaders: details.requestHeaders });
-                },
-            );
+            network.webRequest.onBeforeSendHeaders({ urls: [`${origin}/api/v1/*`] }, (details, callback) => {
+                const value = Object.entries(details.requestHeaders).find(
+                    ([name]) => name.toLowerCase() === "authorization",
+                )?.[1];
+                if (typeof value === "string" && value.startsWith("Bearer ")) authorization ??= value;
+                callback({ requestHeaders: details.requestHeaders });
+            });
             return {
                 status: async () => {
                     if (!authorization) throw new Error("OAUTH_EMPLOYEE_REQUEST_NOT_OBSERVED");
                     return (
-                        await network.fetch("http://127.0.0.1:8888/api/v1/auth/session", {
+                        await network.fetch(`${origin}/api/v1/auth/session`, {
                             credentials: "omit",
                             redirect: "error",
                             headers: { Authorization: authorization },
@@ -1501,7 +1499,7 @@ test("shared cloud editor publishes through the desktop host transport", async (
                     authorization = undefined;
                 },
             };
-        });
+        }, desktopApiOrigin);
         const workspaceId = (await page.evaluate(() => window.veriq.state())).agent!.device!.workspaceId;
         await expect(
             page.getByLabel("平台工作区 / Platform workspace").locator(`option[value="${workspaceId}"]`),
@@ -1706,8 +1704,9 @@ test("shared cloud editor publishes through the desktop host transport", async (
         await page.getByRole("button", { name: "工作台", exact: true }).click();
         await page.getByRole("button", { name: "停止在线领取 / Stop online worker", exact: true }).click();
         await expect.poll(async () => (await page.evaluate(() => window.veriq.state())).agent?.online).toBe(false);
-        const retainedCookies = await electron.evaluate(({ session }) =>
-            session.fromPartition("persist:veriq-host").cookies.get({ url: "http://127.0.0.1:8888" }),
+        const retainedCookies = await electron.evaluate(
+            ({ session }, url) => session.fromPartition("persist:veriq-host").cookies.get({ url }),
+            desktopApiOrigin,
         );
         expect(retainedCookies.some((cookie) => cookie.name === "veriq_session")).toBe(false);
         expect(await copiedEmployee.evaluate((probe) => probe.status())).toBe(200);
@@ -1810,7 +1809,7 @@ test("production Cookie session persists protected rows and restores after resta
     const { DatabaseSync } = await import("node:sqlite");
     const { stat, writeFile } = await import("node:fs/promises");
     const root = resolve("../..");
-    const profile = await realpath(await mkdtemp("/tmp/veriq-cookie-gui-"));
+    const profile = await desktopTestProfile("/tmp/veriq-cookie-gui-");
     const value = "VeriQ-public-synthetic-cookie-check-2026";
     let electron: Awaited<ReturnType<typeof _electron.launch>> | undefined;
     let agentPid: number | undefined;

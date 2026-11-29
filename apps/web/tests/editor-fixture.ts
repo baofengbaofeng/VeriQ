@@ -44,7 +44,11 @@ export type EditorScope = {
     key: string;
     headers: Record<string, string>;
 };
-export async function editorScope(page: Page, key: string, entry = "/resources/datasets"): Promise<EditorScope> {
+export async function editorScope(
+    page: Page,
+    key: string,
+    entry: string | null = "/resources/datasets",
+): Promise<EditorScope> {
     await page.goto("/login");
     await page.getByRole("textbox", { name: "Email" }).fill("browser-admin@example.com");
     await page.getByLabel("Password").fill("Browser password 123!");
@@ -58,8 +62,10 @@ export async function editorScope(page: Page, key: string, entry = "/resources/d
     });
     expect(response.status(), await response.text()).toBe(201);
     const workspaceId = (await response.json()).data.id;
-    await page.goto(entry);
-    await chooseWorkspace(page, workspaceId);
+    if (entry) {
+        await page.goto(entry);
+        await chooseWorkspace(page, workspaceId);
+    }
     return { workspaceId, key, headers };
 }
 /**
@@ -112,7 +118,7 @@ export function resourceCreateForm(page: Page) {
     return page.locator("form").filter({ has: page.getByRole("button", { name: "Create resource", exact: true }) });
 }
 /**
- * 独立数据集页通过面包屑返回，仍在抽屉中的编辑器则通过自己的关闭按钮退出；嵌套确认由对应操作处理。
+ * 独立数据集和元素目录详情通过面包屑返回，抽屉使用关闭按钮；嵌套确认由对应操作处理。
  */
 export async function closeResourceEditor(page: Page) {
     const detail = new URL(page.url()).pathname.match(/^\/resources\/(datasets|element-catalogs)\//);
@@ -244,6 +250,9 @@ export async function managedCompiler(page: Page, scope: Pick<EditorScope, "work
     const compile = async (expectedCode = 0) => {
         // 仅使用刚写入的私有配置连接测试库，避免外部 VERIQ 环境变量覆盖其数据库地址或编译发行身份。
         const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("VERIQ_")));
+        // macOS 的软件包启动器可能清除 DYLD_LIBRARY_PATH，与浏览器服务入口使用同一个显式测试库路径。
+        const libraryPath = process.env.VERIQ_TEST_DYLD_LIBRARY_PATH;
+        if (libraryPath) env.DYLD_LIBRARY_PATH = libraryPath;
         const code = await new Promise<number | null>((resolve, reject) => {
             const child = spawn(
                 "uv",

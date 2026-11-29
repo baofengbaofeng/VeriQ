@@ -43,11 +43,11 @@ function Preview({ workspaceId }: { workspaceId: string }) {
 function Binding({
     adapter,
     workspaceId,
-    version,
+    versionId,
 }: {
     adapter: CloudResourceAdapter;
     workspaceId: string;
-    version: ResourceVersionDetail;
+    versionId: string;
 }) {
     const [bound, setBound] = useState("");
     return (
@@ -55,7 +55,7 @@ function Binding({
             <AnnotationDataPanel
                 adapter={adapter}
                 workspaceId={workspaceId}
-                matrixId={version.id}
+                matrixId={versionId}
                 busy={false}
                 event={{
                     id: "event",
@@ -97,7 +97,7 @@ export function openBinding(workspaceId: string) {
     adapter.versionOption = async () => version;
     createRoot(document.body.appendChild(document.createElement("main"))).render(
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-            <Binding adapter={adapter} workspaceId={workspaceId} version={version} />
+            <Binding adapter={adapter} workspaceId={workspaceId} versionId={version.id} />
         </QueryClientProvider>,
     );
 }
@@ -109,10 +109,7 @@ export function open(workspaceId: string) {
     );
 }
 
-/**
- * 在真实窗口安装云端适配器后卸载共享表格，主进程延迟返回已提交标识以验证原组件能补偿关闭。
- */
-function CloudReceiptPreview({ close }: { close: () => void }) {
+function CloudReceipt({ close }: { close: () => void }) {
     useTemporaryTable(["example"], { kind: "MESSAGE_TABLE" });
     return (
         <button type="button" onClick={close}>
@@ -121,12 +118,15 @@ function CloudReceiptPreview({ close }: { close: () => void }) {
     );
 }
 
+/**
+ * 在真实窗口安装云端适配器后卸载共享表格，主进程延迟返回已提交标识以验证原组件能补偿关闭。
+ */
 export function openCloudReceipt(workspaceId: string) {
     installDesktopTransport();
     const root = createRoot(document.body.appendChild(document.createElement("div")));
     root.render(
         <TemporaryTableScope workspaceId={workspaceId}>
-            <CloudReceiptPreview close={() => root.unmount()} />
+            <CloudReceipt close={() => root.unmount()} />
         </TemporaryTableScope>,
     );
 }

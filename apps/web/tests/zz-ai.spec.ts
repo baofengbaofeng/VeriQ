@@ -519,17 +519,16 @@ test("AI call history filters across real numbered pages", async ({ page }) => {
     await expect(search).toBeVisible();
     const table = section.getByRole("table");
     const pagination = section.getByRole("navigation", { name: "Call history pagination", exact: true });
-    await selectResourceOption(section.getByRole("combobox", { name: "Rows per page", exact: true }), "10");
-    await expect(table.getByRole("row")).toHaveCount(11);
-    await pagination.getByRole("button", { name: "3", exact: true }).click();
-    await expect(table.getByRole("row")).toHaveCount(7);
+    await expect(table.getByRole("row")).toHaveCount(26);
+    await pagination.getByRole("button", { name: "2", exact: true }).click();
+    await expect(table.getByRole("row")).toHaveCount(2);
     await search.fill("connection_test");
     await expect(pagination.getByRole("button", { name: "1", exact: true })).toHaveAttribute("aria-current", "page");
-    await expect(table.getByRole("row")).toHaveCount(11);
+    await expect(table.getByRole("row")).toHaveCount(26);
     await chooseListFilter(page, "Filter by call status", "FAILED");
     await expect(section.getByText("No matching calls.", { exact: true })).toBeVisible();
     await chooseListFilter(page, "Filter by call status", "SUCCEEDED");
-    await expect(table.getByRole("row")).toHaveCount(11);
+    await expect(table.getByRole("row")).toHaveCount(26);
 });
 
 /**
@@ -626,7 +625,7 @@ test("AI request inputs invalidate reviewed context and preserve manual scope", 
             url.searchParams.get("page") === "1"
         );
     });
-    await page.getByRole("link", { name: "AI", exact: true }).click();
+    await page.goto("/ai");
     const [firstProviders] = await initial;
     await expect(workspacePicker(page)).toHaveAttribute("data-workspace-id", firstWorkspaceId);
     if (firstProviders?.length) {
@@ -666,11 +665,15 @@ test("AI request inputs invalidate reviewed context and preserve manual scope", 
     const selected = aiEffectItem(knownBeta, 1);
     await selectResourceOption(page.getByRole("combobox", { name: "Provider" }), providerLabel(selected));
     await chooseLanguage(page, "en");
-    const refreshed = page.waitForResponse(
-        (r) =>
-            new URL(r.url()).pathname.endsWith(`/workspaces/${manualWorkspace}/ai/generations`) &&
-            r.request().method() === "GET",
-    );
+    const refreshed = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+            response.request().method() === "GET" &&
+            url.pathname === `/api/v1/workspaces/${manualWorkspace}/ai/generations` &&
+            url.searchParams.get("page") === "1" &&
+            url.searchParams.get("size") === "25"
+        );
+    });
     await page.getByRole("button", { name: "Refresh" }).click();
     expect((await refreshed).status()).toBe(200);
     await expect(page.getByRole("combobox", { name: "Provider" })).toContainText(providerLabel(selected));

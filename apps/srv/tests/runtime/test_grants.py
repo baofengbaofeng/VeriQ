@@ -332,16 +332,13 @@ async def test_service_bootstrap_expiry_revoke_and_cannot_cross_scope(site):
 async def test_inspection_csrf_token_scope_and_unsupported_methods(site):
     c, _, ws = await ready(site)
     d = await begin(c)
-    r = await c.post("/api/v1/runtime-enrollments/inspect", json={"userCode": d["userCode"]})
+    inspect_path = "/api/v1/runtime-enrollments/inspect"
+    body = {"userCode": d["userCode"]}
+    r = await c.post(inspect_path, json=body)
     assert r.status_code == 200 and r.json()["data"]["name"] == "Private laptop"
     assert d["deviceCode"] not in r.text
-    assert (
-        await c.post(
-            "/api/v1/runtime-enrollments/inspect",
-            json={"userCode": d["userCode"]},
-            headers={"X-CSRF-Token": ""},
-        )
-    ).status_code == 403
+    denied = await c.post(inspect_path, json=body, headers={"X-CSRF-Token": ""})
+    assert (denied.status_code, denied.json()["code"]) == (403, "CSRF_FORBIDDEN")
     await new_member(c, ws, role="VIEWER")
     async with client(c, "member@example.com") as viewer:
         denied = await viewer.post(

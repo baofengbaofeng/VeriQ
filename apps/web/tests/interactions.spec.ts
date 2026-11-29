@@ -10,19 +10,22 @@ import { expect, test, type Page } from "@playwright/test";
 /**
  * 真实表单发出的修订和查询由独立 HTTP 夹具应答，其他类型继续交给各用例自己的传输边界。
  */
-async function serveFormPages(page: Page) {
-    type Row = { id: string; value: unknown };
+async function serveFormPages(page: Page, pattern = "**/table-queries**") {
+    type Value =
+        | { terms: string[] }
+        | { name: string }
+        | { declared: string[]; keys: string[] }
+        | [string, { type: string }]
+        | { row: { key: string } }
+        | { header: string; field: string; type: string; _known: boolean };
+    type Row = { id: string; value: Value };
+    const ordinaryKinds = ["FORM_ROWS", "DATASET_FIELDS", "DATASET_ROWS", "IMPORT_MAPPING"];
     const tables = new Map<string, { kind: string; rows: Row[]; revision: number }>();
     const repairInputs: { declared: string[]; keys: string[] }[] = [];
     function project(kind: string, rows: Row[]) {
-        if (kind !== "V1_UNDECLARED_FIELDS")
-            return kind === "IMPORT_MAPPING"
-                ? rows.toSorted(
-                      (a, b) =>
-                          Number(Boolean((a.value as { _known: boolean })._known)) -
-                          Number(Boolean((b.value as { _known: boolean })._known)),
-                  )
-                : rows;
+        if (kind === "IMPORT_MAPPING")
+            return rows.toSorted((a, b) => Number(knownColumn(a.value)) - Number(knownColumn(b.value)));
+        if (kind !== "V1_UNDECLARED_FIELDS") return rows;
         const source = rows[0]!.value as { declared: string[]; keys: string[] };
         expect(Object.keys(source).sort()).toEqual(["declared", "keys"]);
         repairInputs.push(source);
@@ -30,24 +33,23 @@ async function serveFormPages(page: Page) {
             .filter((k) => !source.declared.includes(k))
             .map((name) => ({ id: createHash("sha256").update(name).digest("hex"), value: { name } }));
     }
-    await page.route("**/table-queries**", async (route) => {
+    function knownColumn(value: Value) {
+        return "_known" in value && value._known;
+    }
+    function searchableTerms(value: Value) {
+        if (Array.isArray(value)) return [value[0], value[1].type];
+        if ("row" in value) return [value.row.key];
+        if ("header" in value) return [value.header, value.field, value.type];
+        if ("terms" in value) return value.terms;
+        if ("name" in value) return [value.name];
+        throw new Error("Expected a projected row");
+    }
+    await page.route(pattern, async (route) => {
         const req = route.request(),
             url = new URL(req.url()),
             id = url.pathname.split("/").at(-1)!;
         const existing = tables.get(id);
-        if (id === "import-preview" && req.method() === "POST") {
-            const body = req.postDataJSON();
-            expect(body.dataset.schemaVersion).toBe("2.0");
-            expect(body.dataset.source.kind).toBe("STATIC");
-            expect(Array.isArray(body.columns)).toBe(true);
-            return route.fulfill({ json: { data: { issues: [] } } });
-        }
-        if (
-            req.method() === "POST" &&
-            ["FORM_ROWS", "V1_UNDECLARED_FIELDS", "DATASET_FIELDS", "DATASET_ROWS", "IMPORT_MAPPING"].includes(
-                req.postDataJSON().kind,
-            )
-        ) {
+        if (req.method() === "POST" && [...ordinaryKinds, "V1_UNDECLARED_FIELDS"].includes(req.postDataJSON().kind)) {
             const key = randomUUID();
             const { kind, rows } = req.postDataJSON();
             tables.set(key, { kind, rows: project(kind, rows), revision: 1 });
@@ -65,25 +67,13 @@ async function serveFormPages(page: Page) {
                 json: { data: { id, revision: ++existing.revision, expiresAt: "2099-01-01T00:00:00Z" } },
             });
         }
+        expect(url.searchParams.get("revision")).toBe(String(existing.revision));
         const n = Number(url.searchParams.get("page")),
             size = Number(url.searchParams.get("size")),
-            q = url.searchParams.get("q") ?? "";
-        const rows = existing.rows.filter(({ value }) => {
-            const terms = (() => {
-                if (existing.kind === "DATASET_FIELDS") {
-                    const [name, field] = value as [string, { type: string }];
-                    return [name, field.type];
-                }
-                if (existing.kind === "DATASET_ROWS") return [(value as { row: { key: string } }).row.key];
-                if (existing.kind === "IMPORT_MAPPING") {
-                    const column = value as { header: string; field: string; type: string };
-                    return [column.header, column.field, column.type];
-                }
-                if (existing.kind === "FORM_ROWS") return (value as { terms: string[] }).terms;
-                return [(value as { name: string }).name];
-            })();
-            return terms.some((term) => term.toLowerCase().includes(q.toLowerCase()));
-        });
+            q = url.searchParams.get("q")?.toLowerCase() ?? "";
+        const rows = existing.rows.filter((row) =>
+            searchableTerms(row.value).some((term) => term.toLowerCase().includes(q)),
+        );
         return route.fulfill({
             json: {
                 data: {
@@ -358,8 +348,10 @@ test("Agent drawer keeps its composer at the bottom and only separates conversat
     await expect(turns).toHaveCount(turnCount);
     await expect(turns.first()).toHaveCSS("border-bottom-width", "1px");
     await expect(turns.last()).toHaveCSS("border-bottom-width", "0px");
-    const newestMessage = history.getByText(`Synthetic message ${turnCount}`, { exact: true });
-    await expect(newestMessage).toBeInViewport();
+    const latest = turns.last();
+    await expect(latest.getByText(`Synthetic message ${turnCount}`, { exact: true })).toBeVisible();
+    const latestReply = latest.getByRole("link", { name: "Ordered entry", exact: true });
+    await expect(latestReply).toBeInViewport();
     for (const layout of ["narrow", "wide"]) {
         if (layout === "wide") await drawer.getByRole("button", { name: "Full width", exact: true }).click();
         await expect(message).toBeInViewport();
@@ -367,8 +359,9 @@ test("Agent drawer keeps its composer at the bottom and only separates conversat
         const scroll = drawer.locator(".vq-agent-message-scroll");
         await expect.poll(() => scroll.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
         await scroll.evaluate((node) => node.scrollTo({ top: node.scrollHeight, behavior: "instant" }));
-        await expect(newestMessage).toBeInViewport();
-        const latestActions = turns.last().getByRole("button", { name: "Copy message", exact: true }).last();
+        await expect(latestReply).toBeInViewport();
+        const latestActions = latest.getByRole("button", { name: "Copy message", exact: true }).last();
+        await expect(latestActions).toBeInViewport();
         const latestBox = await latestActions.boundingBox();
         if (!latestBox) throw new Error("The last turn's controls must be visible");
         expect(latestBox.y + latestBox.height).toBeLessThan(reference.y);
@@ -858,7 +851,20 @@ async function adviceIsUnobscured(page: Page, advice: string): Promise<boolean> 
 }
 
 test.beforeEach(async ({ page }) => {
-    await serveFormPages(page);
+    // 独立组件测试只接收本例注册的合成响应，未匹配的请求不能经 Vite 代理进入其它测试服务。
+    await page.context().route("**/{api,internal}/**", (route) => route.abort());
+
+    const queries = "**/workspaces/synthetic-dataset/table-queries";
+    await serveFormPages(page, queries + "**");
+    await page.route(queries + "/import-preview", (route) => {
+        const request = route.request();
+        expect(request.method()).toBe("POST");
+        expect(request.postDataJSON()).toMatchObject({
+            dataset: { schemaVersion: "2.0", source: { kind: "STATIC", rows: expect.any(Array) } },
+            columns: expect.any(Array),
+        });
+        return route.fulfill({ json: { data: { issues: [] } } });
+    });
     await page.route("**/api/v1/workspaces/*/resource-version-options?*", (route) =>
         route.fulfill({ json: { data: { items: [], page: 1, size: 25, total: 0, totalPages: 0 } } }),
     );
@@ -2038,7 +2044,13 @@ test("case binding choices use one raw editor source and directly request a sele
     await select.click();
     await page.getByRole("option", { name: "{{vars.key59}}", exact: true }).click();
     await expect
-        .poll(() => page.locator("input").evaluateAll((inputs) => inputs.some((i) => i.value === "{{vars.key59}}")))
+        .poll(() =>
+            page
+                .locator("input")
+                .evaluateAll((inputs) =>
+                    inputs.some((i) => i instanceof HTMLInputElement && i.value === "{{vars.key59}}"),
+                ),
+        )
         .toBe(true);
 });
 
@@ -2093,6 +2105,9 @@ test("step selectors retain an off-page value and scope late edits to the latest
     });
     await serveFormPages(page);
     await page.goto("/tests/interaction-fixture.html?binding-race&scope");
+    // 当前页只渲染正在编辑的步骤，也必须保留前一步产生的页外选择项。
+    await page.getByRole("searchbox", { name: "Steps", exact: true }).fill("2");
+    await expect(page.getByRole("textbox", { name: "Step ID", exact: true })).toHaveCount(1);
     const active = page.getByRole("combobox", { name: /Action page/ }).last();
     await expect(active).toHaveText(/tab26/, { timeout: 30000 });
     await active.click();
@@ -2122,10 +2137,13 @@ test("step selectors retain an off-page value and scope late edits to the latest
     const id = page.getByRole("textbox", { name: /Step ID/ }).last();
     await id.fill("first-change");
     await expect.poll(() => edits.length).toBe(1);
-    for (let i = 0; i < 24; i++) await id.fill("edit" + i);
+    const finalEdit = "abcdefghijklmnopqrstuvwx";
+    await id.press("ControlOrMeta+A");
+    await id.pressSequentially(finalEdit);
+    await expect(id).toHaveValue(finalEdit);
     expect(edits).toEqual(["first-change"]);
     release.resolve();
-    await expect.poll(() => edits).toEqual(["first-change", "edit23"]);
+    await expect.poll(() => edits).toEqual(["first-change", finalEdit]);
     await active.click();
     await expect.poll(() => calls.some((u) => u.searchParams.get("revision") === "3")).toBe(true);
     expect(calls.some((u) => u.searchParams.get("revision") === "2")).toBe(false);
@@ -2237,9 +2255,14 @@ test("sixty untouched steps issue no choice reads and a slow network default lea
     });
     await serveFormPages(page);
     await page.goto("/tests/interaction-fixture.html?binding-race&scope&large");
-    const path = page.locator('input[name="content.document.steps.0.path"]');
-    await expect(path).toBeVisible({ timeout: 30000 });
+    const steps = page.getByRole("heading", { name: "Steps", exact: true }).locator("..");
+    const stepIds = steps.getByRole("textbox", { name: "Step ID", exact: true });
+    await expect(stepIds).toHaveCount(25);
     await expect.poll(() => revision).toBeGreaterThan(0);
+    expect(reads).toEqual([]);
+    await steps.getByRole("searchbox", { name: "Steps", exact: true }).fill("scoped-");
+    await expect(stepIds).toHaveCount(2);
+    const path = page.locator('input[name="content.document.steps.0.path"]');
     const first = revision;
     await path.fill("/only-related-to-action");
     await expect.poll(() => revision).toBeGreaterThan(first);
@@ -2280,14 +2303,13 @@ test("sixty untouched steps issue no choice reads and a slow network default lea
     expect(pagesRead.some((u) => u.searchParams.get("exactChoice") === "tab26")).toBe(true);
     expect(new Set(pagesRead.map((u) => u.searchParams.get("page")))).toEqual(new Set(["1", "3"]));
     await page.keyboard.press("Escape");
-    const steps = page.getByRole("heading", { name: "Steps", exact: true }).locator("..");
     await steps.getByRole("searchbox", { name: "Steps", exact: true }).fill("extra56");
     await expect(steps.locator('input[name="content.document.steps.58.id"]')).toHaveValue("extra56");
     await expect(steps.locator('input[name="content.document.steps.0.id"]')).toHaveCount(0);
 });
 
 for (const kind of ["legacy", "catalog"]) {
-    test("paged form keeps cross-page input identity and declared ordering for " + kind, async ({ page }) => {
+    test("paged form keeps input identity and existing row order for " + kind, async ({ page }) => {
         await serveFormPages(page);
         await page.goto("/tests/interaction-fixture.html?review-form=" + kind);
         const section = page
@@ -2300,14 +2322,23 @@ for (const kind of ["legacy", "catalog"]) {
             .last();
         const keys = section.locator('input[name$=".key"]');
         await expect(keys).toHaveCount(25);
+        const secondPage = page.waitForRequest((request) => {
+            const url = new URL(request.url());
+            return (
+                request.method() === "GET" &&
+                url.pathname.includes("/table-queries/") &&
+                url.searchParams.get("page") === "2"
+            );
+        });
         if (kind === "legacy") {
             await section.getByRole("button", { name: /Move row 25 down|第 25 行下移/ }).click();
         } else {
-            await expect(section.getByRole("button", { name: /Move row|第 \d+ 行[上下]移/ })).toHaveCount(0);
+            await expect(section.getByRole("button", { name: /Move row|行上移|行下移/ })).toHaveCount(0);
             await section.getByRole("navigation").getByRole("button", { name: "2", exact: true }).click();
         }
-        await expect(keys).toHaveCount(5);
+        await secondPage;
         const firstKey = kind === "legacy" ? "row_24" : "row_25";
+        await expect(keys).toHaveCount(5);
         await expect(keys.first()).toHaveValue(firstKey);
         await keys.first().press("Home");
         await keys.first().pressSequentially("_xyz");
@@ -2329,7 +2360,8 @@ for (const kind of ["legacy", "catalog"]) {
             .last()
             .click();
         await expect(keys).toHaveCount(5);
-        await expect(keys.last()).not.toHaveValue("row_28");
+        await expect(keys.first()).toHaveValue("_xyz" + firstKey);
+        await expect(keys.last()).toHaveValue(kind === "legacy" ? /^row_[0-9a-f]{8}$/ : /^element_[0-9a-f]{8}$/);
     });
 }
 test("audit retains focus and report refresh loads only the selected case page", async ({ page }) => {
@@ -3060,9 +3092,11 @@ test.describe("element catalog upgrade", () => {
         await locator.click();
         await expect(page.getByRole("option")).toHaveCount(7);
         await page.getByRole("option", { name: "Role", exact: true }).click();
-        await expect(page.getByRole("checkbox", { name: "Exact" })).toBeDisabled();
-        await page.getByRole("textbox", { name: "Accessible name" }).fill("Save");
-        await expect(page.getByRole("checkbox", { name: "Exact" })).toBeEnabled();
+        const exact = page.getByRole("checkbox", { name: "Exact", exact: true });
+        await expect(exact).toBeDisabled();
+        await expect(exact).toHaveAccessibleDescription("Exact matching applies when an accessible name is provided.");
+        await page.getByRole("textbox", { name: "Accessible name", exact: true }).fill("Save");
+        await expect(exact).toBeEnabled();
         await page.getByRole("combobox", { name: "ARIA role" }).click();
         await page.getByRole("option", { name: "button — Button", exact: true }).click();
         await locator.click();
@@ -3370,7 +3404,8 @@ test.describe("element catalog upgrade", () => {
         });
         await serveFormPages(page);
         await page.goto("/resources/element-catalogs");
-        await page.getByRole("searchbox").fill("Catalog");
+        const search = page.getByRole("searchbox", { name: "Search name or key", exact: true });
+        await search.fill("Catalog");
         await page.getByRole("button", { name: "Filter", exact: true }).click();
         await page.getByRole("menuitem", { name: "Status", exact: true }).press("ArrowRight");
         await page.getByRole("menuitemradio", { name: "Draft", exact: true }).click();

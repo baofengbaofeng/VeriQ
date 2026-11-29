@@ -19,7 +19,7 @@ export function useChoiceSource(workspaceId: string, source: RecordingChoiceSour
     // 源身份绑定空间及原始源引用；重试只更换请求代次，保留分页缓存键并阻止旧空间回执进入新视图。
     const identity = useMemo(() => ({ workspaceId, source, key: crypto.randomUUID() }), [workspaceId, source]);
     const [ready, setReady] = useState<{ identity: typeof identity; reader: Reader }>();
-    const [failure, setFailure] = useState<{ identity: typeof identity; message: string }>();
+    const [failure, setFailure] = useState<{ identity: typeof identity; retry: number; message: string }>();
     const [retry, setRetry] = useState(0);
     const request = useMemo(() => ({ identity, retry }), [identity, retry]);
     type Task = { run: () => Promise<void>; failed: (error: unknown) => void };
@@ -87,7 +87,7 @@ export function useChoiceSource(workspaceId: string, source: RecordingChoiceSour
                 setReady({ identity: request.identity, reader });
             },
             failed: (error) => {
-                if (!closed) setFailure({ identity: request.identity, message: String(error) });
+                if (!closed) setFailure({ identity: request.identity, retry: request.retry, message: String(error) });
             },
         });
         return () => {
@@ -97,7 +97,7 @@ export function useChoiceSource(workspaceId: string, source: RecordingChoiceSour
     }, [request]);
     return {
         reader: source && ready?.identity === identity ? ready.reader : undefined,
-        error: source && failure?.identity === identity ? failure.message : undefined,
+        error: source && failure?.identity === identity && failure.retry === retry ? failure.message : undefined,
         retry: () => setRetry((i) => i + 1),
     };
 }

@@ -9,7 +9,7 @@ import {
 } from "./support/console-controls";
 import { createHash, randomUUID } from "node:crypto";
 import { expect, type Locator, type Page } from "@playwright/test";
-import type { ResourceDocumentV1 } from "@veriq/contracts";
+import type { ResourceDocumentV1, ResourceKind } from "@veriq/contracts";
 import { withCleanup } from "./support/case-profile-cleanup";
 import { holdValidationReceipt } from "./support/hold-validation-receipt";
 import {
@@ -112,7 +112,7 @@ test("resource forms save a canonical case and publish only after server-side va
         await resourceCreateForm(page).getByLabel("Name", { exact: true }).fill("Browser catalog");
         await page.getByRole("button", { name: "Create resource" }).click();
         await acknowledgeOperation(page, "Resource created");
-        await expect(page.getByRole("article")).toBeVisible();
+        await expect(page.getByRole("main").getByRole("heading", { name: "Browser catalog", level: 1 })).toBeVisible();
         await page.getByRole("button", { name: "Save draft" }).click();
         await acknowledgeOperation(page, "Saved");
         const catalog = await compiler.publish();
@@ -828,6 +828,7 @@ test("identity manager retains scope across rerenders and late credential respon
         await page.getByRole("button", { name: "Save credential version" }).click();
         versionId = await backendCommitted;
         const progress = page.getByRole("dialog", { name: "Operation in progress", exact: true });
+        await expect(progress).toContainText("Save credential version");
         await progress.getByRole("button", { name: "Close", exact: true }).click();
         await expect(progress).toBeHidden();
         await chooseWorkspace(page, betaId);
@@ -894,7 +895,7 @@ test("all eight kinds expose usable typed controls and preserve literal business
         "FIXTURE",
         "SUITE",
         "ENVIRONMENT",
-    ];
+    ] satisfies ResourceKind[];
     for (const kind of kinds) {
         await closeResourceEditor(page);
         await openResourceCreateForm(page, kind);
@@ -939,7 +940,7 @@ test("all eight kinds expose usable typed controls and preserve literal business
                 await expect(assertionPage).toHaveValue("detail");
             } else {
                 await selectResourceOption(assertionPage, "detail");
-                await expect(assertionPage).toHaveText("detail▾");
+                await expect(assertionPage.getByText("detail", { exact: true })).toBeVisible();
             }
             await selectResourceOption(
                 page.getByRole("heading", { name: "After assertions" }).locator("..").getByLabel("Assertion type"),
@@ -1683,7 +1684,7 @@ test("T11-R4 delayed real J1 receipt cannot validate a saved candidate or queued
 test("primitive rows preserve focused survivors and persist only business values", async ({ page }) => {
     await editorScope(page, `primitive-rows-${randomUUID()}`);
     await createResource(page, "DATASET", `primitive-dataset-${randomUUID()}`);
-    const dataset: ResourceDocumentV1 = {
+    const dataset = {
         kind: "DATASET",
         document: {
             schemaVersion: "1.0",
@@ -1695,7 +1696,7 @@ test("primitive rows preserve focused survivors and persist only business values
                 },
             ],
         },
-    };
+    } satisfies ResourceDocumentV1;
     await applyDocument(page, dataset);
     const nested = page.getByRole("textbox", { name: "payload[3][1]", exact: true });
     const survivor = await nested.elementHandle();
@@ -1769,9 +1770,11 @@ test("primitive rows preserve focused survivors and persist only business values
     expect(await remaining.evaluate((node, retained) => node === retained, stringSurvivor)).toBe(true);
     expect(await stringSurvivor.evaluate((node) => node === document.activeElement)).toBe(true);
     await group.getByRole("button", { name: "Add Allowed origins" }).click();
-    await expect(group.getByRole("textbox", { name: "Allowed origins 3", exact: true })).toHaveValue("");
-    await group.getByRole("button", { name: "Remove", exact: true }).last().click();
-    await expect(group.getByRole("textbox")).toHaveCount(2);
+    const appended = group.getByRole("textbox", { name: "Allowed origins 3", exact: true });
+    await expect(appended).toHaveValue("");
+    await appended.locator("..").getByRole("button", { name: "Remove", exact: true }).click();
+    await expect(appended).toHaveCount(0);
+    await expect(remaining).toHaveValue("http://two.example/path");
     await group.getByRole("button", { name: "Add Allowed origins" }).click();
     await group.getByRole("textbox", { name: "Allowed origins 3", exact: true }).fill("http://three.example");
     expect((await saveDraft(page)).content).toEqual({
@@ -1784,16 +1787,16 @@ test("primitive rows preserve focused survivors and persist only business values
     await createResource(page, "CASE", `field-labels-${randomUUID()}`);
     // 关联检查跨越文本、枚举、数字、复选框及版本下拉分支，并保留原有测试标识与 RHF 输入；只检查真实
     // input.labels/htmlFor/id，不把可见文字或 aria-label 当作标签关联的替代品。
-    for (const [label, role] of [
-        ["Title", "textbox"],
-        ["Case kind", "combobox"],
-        ["Timeout", "spinbutton"],
-        ["Critical", "checkbox"],
-        ["Catalog version", "combobox"],
+    for (const [role, name] of [
+        ["textbox", "Title"],
+        ["combobox", "Case kind"],
+        ["spinbutton", "Timeout"],
+        ["checkbox", "Critical"],
+        ["combobox", "Catalog version"],
     ] as const) {
         expect(
-            await page.getByRole(role, { name: label, exact: true }).evaluate((element) => {
-                const control = element as HTMLInputElement | HTMLSelectElement;
+            await page.getByRole(role, { name, exact: true }).evaluate((element) => {
+                const control = element as HTMLInputElement | HTMLButtonElement;
                 return (
                     !!control.id && [...(control.labels ?? [])].some((fieldLabel) => fieldLabel.htmlFor === control.id)
                 );
@@ -2381,19 +2384,24 @@ test("imports table and tree drafts with validation preview", async ({ page }) =
         await cell.press(process.platform === "darwin" ? "Meta+ArrowDown" : "Control+End");
         await cell.pressSequentially(" edited");
         const edited = await saveDraft(page);
-        expect(
-            (edited.content.document as { source: { rows: { values: { name: string } }[] } }).source.rows[0]!.values
-                .name,
-        ).toBe(name + " edited");
+        const editedContent = edited.content;
+        if (
+            editedContent.kind !== "DATASET" ||
+            editedContent.document.schemaVersion !== "2.0" ||
+            editedContent.document.source.kind !== "STATIC"
+        )
+            throw new Error("Expected a static dataset revision");
+        expect(editedContent.document.source.rows[0]!.values.name).toBe(name + " edited");
         if (tree) {
             // 父键的重命名必须同步子行引用；随后编辑排序再保存，检查编辑器没有靠重排数组模拟同级顺序。
             const rootKey = page.getByRole("textbox", { name: "Row key", exact: true }).last();
             await rootKey.fill("renamed");
             await rootKey.press("Tab");
-            await expect(page.getByRole("combobox", { name: "Parent node", exact: true }).first()).toHaveValue(
+            const dataRows = page.getByRole("table", { name: "Dataset rows", exact: true });
+            await expect(dataRows.getByRole("combobox", { name: "Parent node", exact: true }).first()).toHaveValue(
                 "renamed",
             );
-            await page.getByRole("spinbutton", { name: "Sibling order", exact: true }).first().fill("7");
+            await page.getByLabel("Sibling order").first().fill("7");
             expect((await saveDraft(page)).content.document).toMatchObject({
                 source: { rows: [{ parentKey: "renamed", order: 7 }, { key: "renamed" }] },
             });
@@ -2405,13 +2413,15 @@ test("imports table and tree drafts with validation preview", async ({ page }) =
             await expect(field).toHaveValue("__proto__");
             await page.getByRole("button", { name: "Add field", exact: true }).click();
             await expect(field).toHaveCount(2);
-            await field.last().fill("price.usd");
-            await field.last().press("Tab");
-            await expect(field.last()).toHaveValue("price.usd");
-            await page.getByRole("combobox", { name: "Field type" }).last().click();
-            await page.getByRole("listbox").getByRole("option", { name: "number", exact: true }).click();
-            await page.getByLabel("Required", { exact: true }).last().uncheck();
-            await page.getByLabel("Nullable").last().check();
+            await field.nth(1).fill("price.usd");
+            await field.nth(1).press("Tab");
+            const price = page
+                .getByRole("table", { name: "Dataset fields", exact: true })
+                .getByRole("row")
+                .filter({ has: field.and(page.locator('input[value="price.usd"]')) });
+            await selectResourceOption(price.getByRole("combobox", { name: "Field type", exact: true }), "number");
+            await price.getByRole("checkbox", { name: "Required", exact: true }).uncheck();
+            await price.getByRole("checkbox", { name: "Nullable", exact: true }).check();
             const imported = [
                 { key: "item", values: { ["__proto__"]: "typed", "price.usd": null } },
                 { key: "absent", values: { ["__proto__"]: "still here" } },
@@ -2558,10 +2568,18 @@ test("deletes the selected physical line break in a static dataset", async ({ pa
     await second.press("Delete");
     expect.soft(await second.inputValue()).toBe("a\n\nb");
     const saved = await saveDraft(page);
-    const [adjacent, separate] = (saved.content.document as { source: { rows: { values: { body: string } }[] } }).source
-        .rows;
+    const savedContent = saved.content;
+    if (
+        savedContent.kind !== "DATASET" ||
+        savedContent.document.schemaVersion !== "2.0" ||
+        savedContent.document.source.kind !== "STATIC"
+    )
+        throw new Error("Expected a static dataset revision");
+    const [adjacent, separate] = savedContent.document.source.rows;
     expect.soft(adjacent!.values.body).toBe("a\nb");
-    expect(separate!.values.body.replace(/\r\n?/gu, "\n")).toBe("a\n\nb");
+    const separateBody = separate!.values.body;
+    if (typeof separateBody !== "string") throw new Error("Expected the retained text cell");
+    expect(separateBody.replace(/\r\n?/gu, "\n")).toBe("a\n\nb");
 });
 
 test("writes named dataset queries without changing the expected provenance", async ({ page }) => {

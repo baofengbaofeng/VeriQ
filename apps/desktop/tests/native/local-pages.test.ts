@@ -1,57 +1,62 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { _electron } from "playwright-core";
 import electronPath from "electron";
 import { build } from "vite";
+import { electronFixture } from "../support/electron-fixture.ts";
 
 /**
  * 真实 Electron 与生产隔离 preload 只传输当前页，跨空间、失效修订和未经授权的云调用均在主进程被拒绝。
  */
 test("Electron local-table IPC pages a preview without cloud transport", { timeout: 90000 }, async (t) => {
-    const profile = await realpath(await mkdtemp("/tmp/vq-tables-"));
-    t.after(() => rm(profile, { recursive: true, force: true }));
+    const fixture = electronFixture(t, "/tmp/vq-tables-");
+    const profile = await fixture.directory;
     for (const [entry, name] of [
         ["src/preload/index.ts", "preload"],
         ["tests/native/local-pages-app.ts", "fixture"],
     ] as const) {
-        await build({
+        await fixture.prepare(() =>
+            build({
+                configFile: false,
+                logLevel: "silent",
+                build: {
+                    target: "node24",
+                    outDir: profile,
+                    emptyOutDir: false,
+                    lib: { entry: resolve(entry), formats: ["cjs"], fileName: () => name + ".cjs" },
+                    rollupOptions: { external: [/^node:/, "electron"] },
+                },
+            }),
+        );
+    }
+    await fixture.prepare(() =>
+        build({
             configFile: false,
             logLevel: "silent",
+            esbuild: { jsx: "automatic" },
+            define: { "process.env.NODE_ENV": JSON.stringify("production") },
             build: {
-                target: "node24",
                 outDir: profile,
                 emptyOutDir: false,
-                lib: { entry: resolve(entry), formats: ["cjs"], fileName: () => name + ".cjs" },
-                rollupOptions: { external: [/^node:/, "electron"] },
+                rollupOptions: { output: { inlineDynamicImports: true } },
+                lib: {
+                    entry: resolve("tests/native/choice-expiry.tsx"),
+                    formats: ["iife"],
+                    name: "choiceExpiry",
+                    fileName: () => "expiry.js",
+                },
             },
-        });
-    }
-    await build({
-        configFile: false,
-        logLevel: "silent",
-        esbuild: { jsx: "automatic" },
-        define: { "process.env.NODE_ENV": JSON.stringify("production") },
-        build: {
-            outDir: profile,
-            emptyOutDir: false,
-            rollupOptions: { output: { inlineDynamicImports: true } },
-            lib: {
-                entry: resolve("tests/native/choice-expiry.tsx"),
-                formats: ["iife"],
-                name: "choiceExpiry",
-                fileName: () => "expiry.js",
-            },
-        },
-    });
-    const app = await _electron.launch({
-        executablePath: process.env.VERIQ_TEST_ELECTRON ?? String(electronPath),
-        args: [join(profile, "fixture.cjs"), profile],
-        chromiumSandbox: true,
-    });
-    t.after(() => app.close());
+        }),
+    );
+    const app = await fixture.launch(() =>
+        _electron.launch({
+            executablePath: process.env.VERIQ_TEST_ELECTRON ?? String(electronPath),
+            args: [join(profile, "fixture.cjs"), profile],
+            chromiumSandbox: true,
+        }),
+    );
     const page = await app.firstWindow();
     const external: string[] = [];
     page.on("request", (request) => {

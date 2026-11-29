@@ -87,13 +87,26 @@ def test_history_queries_and_ai_authentication_match_implemented_routes():
     核对公开文档对象帮助生成客户端与实际路由保持一致。
     """
     paths = api_document()["paths"]
+    workspace = "/api/v1/workspaces/{workspaceId}"
+    audit_query = {
+        parameter["name"]
+        for parameter in paths[workspace + "/audit"]["get"]["parameters"]
+        if parameter["in"] == "query"
+    }
+    assert audit_query == {"page", "size", "q"}
+    history_query = {
+        parameter["name"]
+        for parameter in paths[workspace + "/attempts/{attemptId}/history"]["get"]["parameters"]
+        if parameter["in"] == "query"
+    }
+    assert history_query == {"after"}
     for path, operations in paths.items():
         if path.endswith("/audit") or ("/attempts/" in path and path.endswith("/history")):
             queries = {p["name"] for p in operations["get"]["parameters"] if p["in"] == "query"}
             assert queries == ({"page", "size", "q"} if path.endswith("/audit") else {"after"})
         if "/ai/" in path:
             for method, operation in operations.items():
-                if isinstance(operation, dict) and "security" in operation:
+                if isinstance(operation, dict) and "operationId" in operation:
                     browser = {"WebSession": []}
                     if method not in {"get", "head", "options"}:
                         browser["CsrfToken"] = []

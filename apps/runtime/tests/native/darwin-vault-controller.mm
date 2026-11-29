@@ -170,8 +170,13 @@ public:
      * 通过标志只在原谓词已通过后更新，移除终态保留当前删除阶段与真实返回码而其余操作仍清空到 done；日志失败不撤回业务结
      * 果，调用者仍须等待原控制协议回执和测试完成。
      */
-    void pass() noexcept { if (stage == DiagnosticStage::OP && operation != NativeOperation::REMOVE) step(this,
-        NativeSubstage::DONE); passed = true; emit(@"passed"); }
+    void pass() noexcept {
+        if (stage == DiagnosticStage::OP && operation != NativeOperation::REMOVE) {
+            step(this, NativeSubstage::DONE);
+        }
+        passed = true;
+        emit(@"passed");
+    }
     /**
      * 每次被观察操作仅构造一次作用域，先写无结果入口再复用当前子阶段槽，首次移除由所属夹具传入接纳位；未接纳调用不输出
      * ，异常沿原路径展开，未收到终态仍保留未知而不猜测系统结果。
@@ -238,8 +243,12 @@ public:
      * 标记比较只接收原短路链实际执行的相等布尔结果，错误时记录固定类别而不保存 expected 或实际字节；调用方的 require 继
      * 续抛出原来的异常，观察器不改变该事件的成功条件或等待期限。
      */
-    static bool eventMarker(DiagnosticGate *gate, bool value) noexcept { if (!value) event(gate,
-        NativeEventFailure::MARKER); return value; }
+    static bool eventMarker(DiagnosticGate *gate, bool value) noexcept {
+        if (!value) {
+            event(gate, NativeEventFailure::MARKER);
+        }
+        return value;
+    }
     /**
      * 系统状态从已执行的调用返回值立即保存，不再次调用任何 Security API 或查询错误描述；这里只记录有限数值供真实目标失
      * 败定位，原成功常量与后续短路谓词仍由调用点负责判断。

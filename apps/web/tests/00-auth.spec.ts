@@ -1,3 +1,4 @@
+// 默认单 worker 先在空库走真实安装，再运行会通过 API 准备测试账号的业务用例。
 import { chooseListFilter, profileButton, signOut } from "./support/console-controls";
 import { test, expect, type APIResponse, type Page, type Route } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
@@ -350,8 +351,7 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     );
 
     /**
-     * 查询次数只涵盖已握手的本次交互窗口；草稿等提交才生效，下一页则继续使用先前提交的查询与游标，不能读取
-     * 未提交的输入。
+     * 每页数量立即重读已提交条件；搜索和筛选草稿仍等提交。下一页沿用最后一次提交的条件与页大小。
      */
     const userQueries: URL[] = [];
     const recordUsers = (request: import("@playwright/test").Request) => {

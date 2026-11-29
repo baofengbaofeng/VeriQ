@@ -10,9 +10,7 @@ from hashlib import sha256
 from typing import Any
 from uuid import uuid4
 
-import anthropic
 import httpx
-import openai
 from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -488,14 +486,17 @@ class ConversationalAgent(AgentSessionService):
             return await self._finish(
                 scope, turn, config, key, draft.context, ModelReply(None, 0, 0, problem.code)
             )
+        from anthropic import APIError as AnthropicError
+        from openai import APIError as OpenAIError
+
         try:
             reply = await asyncio.wait_for(ProviderGateway(config, key).generate(draft), timeout=35)
         except (
             TimeoutError,
             OSError,
             ValueError,
-            openai.APIError,
-            anthropic.APIError,
+            OpenAIError,
+            AnthropicError,
             httpx.HTTPError,
         ):
             # 上游可能已经收费，异常不能变成零用量或自动重试；失败轮次与未知费用由后面的独立结算事务记录。
@@ -696,6 +697,9 @@ class ConversationalAgent(AgentSessionService):
                 )
                 return {"error": problem.code, "message": problem.message}
 
+        from anthropic import APIError as AnthropicError
+        from openai import APIError as OpenAIError
+
         reply = None
         try:
             reply = await asyncio.wait_for(
@@ -715,8 +719,8 @@ class ConversationalAgent(AgentSessionService):
             TimeoutError,
             OSError,
             ValueError,
-            openai.APIError,
-            anthropic.APIError,
+            OpenAIError,
+            AnthropicError,
             httpx.HTTPError,
         ):
             pass

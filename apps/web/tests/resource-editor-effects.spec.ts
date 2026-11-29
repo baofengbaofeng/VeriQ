@@ -73,10 +73,13 @@ test("resources restore workspace focus on selection and retain unsaved values a
         ids.push((await response.json()).data.id);
     }
     const [alpha, beta] = ids as [string, string];
-    const path = `${origin}/api/v1/workspaces`;
+    const firstDirectoryPage = (url: URL) =>
+        url.origin === origin &&
+        url.pathname === "/api/v1/workspaces" &&
+        url.searchParams.get("page") === "1" &&
+        url.searchParams.get("size") === "25";
     const listing = page.waitForResponse(
-        (response) =>
-            response.request().method() === "GET" && new URL(response.url()).pathname === new URL(path).pathname,
+        (response) => response.request().method() === "GET" && firstDirectoryPage(new URL(response.url())),
     );
     const queried: string[] = [];
     page.on("request", (request) => {
@@ -131,14 +134,14 @@ test("resources restore workspace focus on selection and retain unsaved values a
     expect(queried.some((url) => new URL(url).pathname === `/api/v1/workspaces/${alpha}/resources`)).toBe(true);
 
     /**
-     * 先离开资源入口等待当前目录查询完成真实刷新，再在回到入口时暂缓交付同一查询；用户在响应抵达之前选择 Beta，释放后
+     * 先离开资源入口等待已载入末页也完成真实刷新，再在回到入口时暂缓交付首屏响应；用户在响应抵达之前选择 Beta，释放后
      * 验证表单与选中空间都未被默认值重置，避免与尚未完成的多页刷新合并请求。
      */
     const staged = page.waitForResponse(async (response) => {
         if (response.request().method() !== "GET" || new URL(response.url()).pathname !== "/api/v1/workspaces")
             return false;
         const items = (await response.json()).data.items as { id: string }[];
-        return items.some((item) => item.id === alpha);
+        return items.some((item) => item.id === lastLoadedId);
     });
     await page.getByRole("link", { name: "Workspace settings", exact: true }).click();
     await (await staged).finished();
@@ -161,12 +164,7 @@ test("resources restore workspace focus on selection and retain unsaved values a
     });
     let held = false;
     const barrier = async (route: import("@playwright/test").Route) => {
-        if (
-            held ||
-            route.request().method() !== "GET" ||
-            new URL(route.request().url()).pathname !== new URL(path).pathname
-        )
-            return route.continue();
+        if (held || route.request().method() !== "GET") return route.continue();
         held = true;
         let response: import("@playwright/test").APIResponse | undefined;
         try {
@@ -180,17 +178,10 @@ test("resources restore workspace focus on selection and retain unsaved values a
             completed();
         }
     };
-    const matches = (url: URL) => url.pathname === new URL(path).pathname;
-    await page.route(matches, barrier);
+    await page.route(firstDirectoryPage, barrier);
     try {
         await page.getByRole("link", { name: "Datasets", exact: true }).click();
         await backendCompleted;
-        const refreshed = page.waitForResponse(async (response) => {
-            if (response.request().method() !== "GET" || new URL(response.url()).pathname !== new URL(path).pathname)
-                return false;
-            const items = (await response.json()).data.items as { id: string; name: string }[];
-            return items.some((item) => item.id === beta && item.name === "Resource Beta refreshed");
-        });
         await chooseWorkspace(page, beta);
         await expect(page.getByText("No resources in this Workspace.")).toBeVisible();
         const start = page.getByRole("button", { name: "New dataset", exact: true });
@@ -203,6 +194,9 @@ test("resources restore workspace focus on selection and retain unsaved values a
         await key.fill("unsaved_beta");
         await name.fill("Unsaved Beta resource");
         await expect(name).toBeFocused();
+        const refreshed = page.waitForResponse(
+            (response) => response.request().method() === "GET" && firstDirectoryPage(new URL(response.url())),
+        );
         release();
         await finished;
         await (await refreshed).finished();
@@ -230,7 +224,7 @@ test("resources restore workspace focus on selection and retain unsaved values a
     } finally {
         release();
         if (held) await finished;
-        await page.unroute(matches, barrier);
+        await page.unroute(firstDirectoryPage, barrier);
     }
 });
 
