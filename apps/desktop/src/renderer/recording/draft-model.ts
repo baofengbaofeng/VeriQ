@@ -155,10 +155,22 @@ export function confirmTarget(
     return updated;
 }
 
-function sameLocator(left: LocatorV1, right: LocatorV1): boolean {
-    return left.by === "veriqId"
-        ? right.by === "veriqId" && left.value === right.value
-        : right.by === "role" && left.role === right.role && left.name === right.name && !!left.exact === !!right.exact;
+/**
+ * 定位身份同时包含引擎、文本和匹配模式；新增文本方式缺省精确，旧角色方式沿用历史缺省行为。
+ */
+export function sameLocator(left: LocatorV1, right: LocatorV1): boolean {
+    if (left.by !== right.by) return false;
+    if (left.by === "role")
+        return (
+            right.by === "role" &&
+            left.role === right.role &&
+            left.name === right.name &&
+            (!left.name || !!left.exact === !!right.exact)
+        );
+    if (right.by === "role" || left.value !== right.value) return false;
+    if (left.by === "text" || left.by === "label" || left.by === "placeholder")
+        return (left.exact ?? true) === ((right as typeof left).exact ?? true);
+    return true;
 }
 
 interface Diagnostic {
@@ -216,9 +228,11 @@ export function buildCaseDraft(
                 const element = catalog.document.elements.find(({ key }) => key === target.key);
                 if (
                     element &&
-                    !recording?.candidates.some(
-                        ({ locator, matches }) => matches !== 1 && sameLocator(locator, element.locator),
-                    )
+                    (element.scope ||
+                        element.recordKey !== undefined ||
+                        !recording?.candidates.some(
+                            ({ locator, matches }) => matches !== 1 && sameLocator(locator, element.locator),
+                        ))
                 )
                     return element.key;
                 diagnostics.push({ code: element ? "AMBIGUOUS_LOCATOR" : "UNKNOWN_ELEMENT_KEY", stepId });
@@ -230,8 +244,11 @@ export function buildCaseDraft(
             return;
         }
         const valid = recording?.candidates.filter(({ matches }) => matches === 1) ?? [];
-        const keys = catalog.document.elements.filter((element) =>
-            valid.some(({ locator }) => sameLocator(locator, element.locator)),
+        const keys = catalog.document.elements.filter(
+            (element) =>
+                !element.scope &&
+                element.recordKey === undefined &&
+                valid.some(({ locator }) => sameLocator(locator, element.locator)),
         );
         if (keys.length === 1) return keys[0]?.key;
         diagnostics.push({

@@ -93,6 +93,7 @@ export type ProtectedExecutionErrorCode =
   | "FIXTURE_REQUIRED"
   | "FIXTURE_RESPONSE_INVALID"
   | "IDENTITY_NOT_ALLOWED"
+  | "INVALID_LOCATOR"
   | "INVALID_EXECUTION_CONTEXT"
   | "INVALID_OBSERVER"
   | "INVALID_PATH"
@@ -1144,8 +1145,105 @@ export type LocatorV1 =
     }
   | {
       by: "role";
-      role: string;
+      role:
+        | "alert"
+        | "alertdialog"
+        | "application"
+        | "article"
+        | "banner"
+        | "blockquote"
+        | "button"
+        | "caption"
+        | "cell"
+        | "checkbox"
+        | "code"
+        | "columnheader"
+        | "combobox"
+        | "complementary"
+        | "contentinfo"
+        | "definition"
+        | "deletion"
+        | "dialog"
+        | "directory"
+        | "document"
+        | "emphasis"
+        | "feed"
+        | "figure"
+        | "form"
+        | "generic"
+        | "grid"
+        | "gridcell"
+        | "group"
+        | "heading"
+        | "img"
+        | "insertion"
+        | "link"
+        | "list"
+        | "listbox"
+        | "listitem"
+        | "log"
+        | "main"
+        | "marquee"
+        | "math"
+        | "meter"
+        | "menu"
+        | "menubar"
+        | "menuitem"
+        | "menuitemcheckbox"
+        | "menuitemradio"
+        | "navigation"
+        | "none"
+        | "note"
+        | "option"
+        | "paragraph"
+        | "presentation"
+        | "progressbar"
+        | "radio"
+        | "radiogroup"
+        | "region"
+        | "row"
+        | "rowgroup"
+        | "rowheader"
+        | "scrollbar"
+        | "search"
+        | "searchbox"
+        | "separator"
+        | "slider"
+        | "spinbutton"
+        | "status"
+        | "strong"
+        | "subscript"
+        | "superscript"
+        | "switch"
+        | "tab"
+        | "table"
+        | "tablist"
+        | "tabpanel"
+        | "term"
+        | "textbox"
+        | "time"
+        | "timer"
+        | "toolbar"
+        | "tooltip"
+        | "tree"
+        | "treegrid"
+        | "treeitem";
       name?: SafeString;
+      exact?: boolean;
+    }
+  | {
+      by: "css" | "xpath";
+      /**
+       * Fixed selector expression. Bindings and cross-engine chains are not supported.
+       */
+      value: string;
+    }
+  | {
+      by: "text" | "label" | "placeholder";
+      value: SafeString;
+      /**
+       * Defaults to true for new text-based locator kinds.
+       */
       exact?: boolean;
     };
 /**

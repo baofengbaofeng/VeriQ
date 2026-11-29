@@ -8,7 +8,7 @@ from ..datasets.policy import DatasetBinding
 from ..datasets.request import fetch_rows, masked_preview, verify_signature
 from ..db import Resource, ResourceVersion, ResourceDependency, ValidationReceipt, Attempt
 from ..contracts import validate_schema
-from ..pagination import Page
+from ..pagination import NumberedPage, Page
 from ..repositories.resource import ResourceRepository
 from ..service import Problem, audit, lock_installation
 from ..services.agent_form_receipts import FORM_ORIGIN_HEADER
@@ -244,6 +244,28 @@ class ResourceAPI(API):
                 ):
                     raise Problem(400, "INVALID_FILTER", "Invalid resource filter")
                 filters = {"kind": kind, "status": status}
+                numbered = NumberedPage.read(self)
+                if numbered is not None:
+                    query_text = self.get_query_argument("query", "").strip()
+                    if len(query_text) > 160:
+                        raise Problem(
+                            400, "INVALID_FILTER", "Resource query exceeds 160 characters"
+                        )
+                    shown_page, total = await repo.list_page(
+                        numbered, kind=kind, status=status, query=query_text
+                    )
+                    self.respond(
+                        {
+                            "items": await _resource_list_items(
+                                repo, shown_page, dataset_summary=kind == "DATASET"
+                            ),
+                            "nextCursor": None,
+                            "page": numbered.page,
+                            "size": numbered.size,
+                            "total": total,
+                        }
+                    )
+                    return
             page = Page.read(
                 self,
                 {

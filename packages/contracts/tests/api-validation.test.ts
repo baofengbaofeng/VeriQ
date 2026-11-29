@@ -24,9 +24,11 @@ ajv.addSchema({ $id: apiId, $defs: definitions });
 const validate = (name: string, value: unknown) => ajv.getSchema(`${apiId}#/$defs/${name}`)!(value);
 const fixtures = JSON.parse(readFileSync(new URL("../fixtures/compatibility.json", import.meta.url), "utf8"));
 
-test("every API component compiles with strict JSON Schema validation", () => {
-    for (const name of Object.keys(definitions))
-        expect(ajv.getSchema(`${apiId}#/$defs/${name}`)).toBeTypeOf("function");
+/**
+ * 每个公开组件独立执行同样的严格编译检查并保留默认超时，避免把整个 API 组件集合塞入一个用例的总预算。
+ */
+test.each(Object.keys(definitions))("API component %s compiles with strict JSON Schema validation", (name) => {
+    expect(ajv.getSchema(`${apiId}#/$defs/${name}`)).toBeTypeOf("function");
 });
 
 test("draft updates require revision and typed resource documents", () => {

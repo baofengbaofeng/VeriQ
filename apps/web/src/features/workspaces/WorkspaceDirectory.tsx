@@ -10,6 +10,7 @@ import { api, type Workspace } from "../../api";
 import { Button } from "../../components";
 import { tx } from "../../locale";
 import { Notice } from "../../ui";
+import { catalogDetailRoute, catalogListPath } from "../resources/catalog-routes";
 import { datasetDetailRoute, datasetListPath } from "../resources/dataset-routes";
 import { isScopedFormPath } from "../agent/workspace-forms";
 import { useWorkspace } from "./WorkspaceContext";
@@ -56,7 +57,8 @@ export function WorkspaceDirectory({ children }: { children: ReactNode }) {
     const params = new URLSearchParams(location.search);
     const raw = params.get("workspaceId") ?? "";
     const credentialTab = params.get("tab") === "auth-credentials" && !!matchPath("/workspaces", location.pathname);
-    const datasetDetails = !!matchPath(datasetDetailRoute, location.pathname);
+    const catalogDetails = !!matchPath(catalogDetailRoute, location.pathname);
+    const datasetDetails = !!matchPath(datasetDetailRoute, location.pathname) || catalogDetails;
     const formTarget = params.get("fromAgentForm") === "1" && isScopedFormPath(location.pathname);
     const invalidTarget =
         (formTarget || datasetDetails || (credentialTab && params.has("workspaceId"))) && !uuid.test(raw);
@@ -125,7 +127,7 @@ export function WorkspaceDirectory({ children }: { children: ReactNode }) {
         if (datasetDetails) {
             if (id === requested) return;
             superseded.current = location.key;
-            void navigate(datasetListPath, { replace: true });
+            void navigate(catalogDetails ? catalogListPath : datasetListPath, { replace: true });
         } else if (linked && targetKeys.some((key) => params.has(key))) {
             superseded.current = location.key;
             for (const key of targetKeys) params.delete(key);

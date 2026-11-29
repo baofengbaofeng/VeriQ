@@ -5,6 +5,8 @@
 
 import { ResourceSelectField, ResourceSelectItem, ResourceSelect } from "./ResourceSelect";
 import { tx, useAppLocale } from "../../locale";
+import { ariaRoles } from "@veriq/contracts";
+import { ariaRoleDescriptions } from "./aria-role-labels";
 import type { ReactNode } from "react";
 import type {
     ResourceDocumentV1,
@@ -198,6 +200,7 @@ export function ResourceForms({
         return (
             <List
                 name="content.document.elements"
+                ordered={false}
                 title={tx("页面元素 / Elements")}
                 initial={() => ({
                     key: "element_" + crypto.randomUUID().slice(0, 8),
@@ -310,38 +313,114 @@ function DatasetForm({
     );
 }
 function ElementFields({ path }: { path: string }) {
-    useAppLocale();
+    const { language } = useAppLocale();
     const element = useValue<CatalogElementV1>(path),
         set = useSet();
+    const locator = element?.locator;
+    const by = locator?.by ?? "veriqId";
+    const textLocator = by === "text" || by === "label" || by === "placeholder";
     return (
         <>
             <Field name={`${path}.key`} label={tx("元素 key / Element key")} />
-            <Field name={`${path}.scope`} label={tx("父作用域 key / Parent scope")} optional />
-            <Field name={`${path}.recordKey`} label={tx("记录 key / Record key")} optional />
+            <Field
+                name={`${path}.scope`}
+                label={tx("父作用域 key / Parent scope")}
+                optional
+                hint={tx("Catalog scope hint")}
+            />
+            <Field
+                name={`${path}.recordKey`}
+                label={tx("记录 key / Record key")}
+                optional
+                hint={tx("Catalog record hint")}
+            />
             <ResourceSelectField
                 label={tx("定位方式 / Locator")}
                 required
-                value={element?.locator.by ?? "veriqId"}
+                value={by}
                 onValueChange={(selection) =>
                     set(
                         `${path}.locator`,
-                        selection === "veriqId"
-                            ? { by: "veriqId", value: "" }
-                            : { by: "role", role: "button", exact: true },
+                        selection === "role"
+                            ? { by: "role", role: "button", exact: true }
+                            : {
+                                  by: selection,
+                                  value: "",
+                                  ...(["text", "label", "placeholder"].includes(selection) ? { exact: true } : {}),
+                              },
                     )
                 }
             >
-                <ResourceSelectItem value="veriqId">veriqId</ResourceSelectItem>
-                <ResourceSelectItem value="role">role</ResourceSelectItem>
+                {["veriqId", "role", "css", "text", "label", "placeholder", "xpath"].map((value) => (
+                    <ResourceSelectItem key={value} value={value}>
+                        {value === "role"
+                            ? tx("Locator role")
+                            : value === "text"
+                              ? tx("Locator text")
+                              : value === "label"
+                                ? tx("Locator label")
+                                : value === "placeholder"
+                                  ? tx("Locator placeholder")
+                                  : value === "css"
+                                    ? "CSS"
+                                    : value === "xpath"
+                                      ? "XPath"
+                                      : value}
+                    </ResourceSelectItem>
+                ))}
             </ResourceSelectField>
-            {element?.locator.by === "role" ? (
+            {locator?.by === "role" ? (
                 <>
-                    <Field name={`${path}.locator.role`} label="ARIA role" />
+                    <ResourceSelectField
+                        label="ARIA role"
+                        required
+                        value={locator.role}
+                        hint={!ariaRoles.includes(locator.role) ? tx("Unsupported ARIA role") : undefined}
+                        onValueChange={(role) => set(`${path}.locator.role`, role)}
+                    >
+                        {!ariaRoles.includes(locator.role) && (
+                            <ResourceSelectItem value={locator.role} disabled>
+                                {locator.role} — {tx("Unsupported ARIA role")}
+                            </ResourceSelectItem>
+                        )}
+                        {ariaRoles.map((role) => (
+                            <ResourceSelectItem key={role} value={role}>
+                                {role} — {ariaRoleDescriptions[role][language === "zh" ? 0 : 1]}
+                            </ResourceSelectItem>
+                        ))}
+                    </ResourceSelectField>
                     <Field name={`${path}.locator.name`} label={tx("可访问名称 / Accessible name")} optional />
-                    <Field name={`${path}.locator.exact`} label={tx("精确匹配 / Exact")} check />
+                    <Field
+                        name={`${path}.locator.exact`}
+                        label={tx("精确匹配 / Exact")}
+                        check
+                        disabled={!locator.name}
+                        hint={tx("Catalog role exact hint")}
+                    />
                 </>
             ) : (
-                <Field name={`${path}.locator.value`} label="veriqId" />
+                <>
+                    <Field
+                        name={`${path}.locator.value`}
+                        label={
+                            by === "text"
+                                ? tx("Text")
+                                : by === "label"
+                                  ? tx("Label text")
+                                  : by === "placeholder"
+                                    ? tx("Placeholder text")
+                                    : by === "css"
+                                      ? "CSS"
+                                      : by === "xpath"
+                                        ? "XPath"
+                                        : "veriqId"
+                        }
+                        hint={by === "css" || by === "xpath" ? tx("Catalog selector hint") : undefined}
+                    />
+                    {textLocator && (
+                        <Field name={`${path}.locator.exact`} label={tx("精确匹配 / Exact")} check defaultChecked />
+                    )}
+                </>
             )}
         </>
     );

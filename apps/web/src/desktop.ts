@@ -45,9 +45,14 @@ import "./menu-focus";
  * BrowserRouter，也不会要求宿主加载远程 Web 页面。
  */
 export { AppLocaleProvider, LanguageControl } from "./locale-ui";
-export { appI18n, setAppLanguage } from "./locale";
+export { appI18n, setAppLanguage, useAppLocale } from "./locale";
 
 export { RecordingStepConfiguration } from "./features/cases/CaseEditor";
 export type { VersionOption as RecordingVersionOption } from "./features/resources/fields";
 
 export { validateCaseSchema as validateRecordingCase } from "@veriq/contracts";
+
+export { Field as RecordingField, Select as RecordingSelect, SelectItem as RecordingSelectItem } from "./components";
+export { ariaRoleDescriptions } from "./features/resources/aria-role-labels";
+export { validateSchema as validateRecordingSchema } from "@veriq/contracts";
+export { ariaRoles, isStaticLocatorSelector } from "@veriq/contracts";

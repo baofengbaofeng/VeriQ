@@ -20,9 +20,9 @@ const phases: Record<StepPhase, string> = {
 };
 
 export function locatorLabel(locator: LocatorV1): string {
-    return locator.by === "veriqId"
-        ? `veriqId: ${locator.value}`
-        : `${locator.role}${locator.name ? ` · ${locator.name}` : ""}`;
+    return locator.by === "role"
+        ? `role: ${locator.role}${locator.name ? ` · ${locator.name}` : ""}${locator.exact ? " (exact)" : ""}`
+        : `${locator.by}: ${locator.value}${"exact" in locator && locator.exact === false ? " (partial)" : ""}`;
 }
 
 interface StepListProps {

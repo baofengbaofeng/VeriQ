@@ -1604,3 +1604,957 @@ test("workspace administrators edit roles and membership status and confirm remo
     expect(requests).toEqual(["PUT", "DELETE"]);
     await expect(row).toHaveCount(0);
 });
+
+test.describe("element catalog upgrade", () => {
+    test.use({ actionTimeout: 15000 });
+    test.describe.configure({ timeout: 90000 });
+    test("catalog revocation removes cached rows and closes creation", async ({ page }) => {
+        await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+        let status = 200;
+        let reads = 0;
+        await page.route("**/api/v1/**", async (route) => {
+            reads++;
+            await route.fulfill({
+                status,
+                json:
+                    status === 200
+                        ? {
+                              data: {
+                                  items: [
+                                      {
+                                          id: "catalog",
+                                          key: "secret",
+                                          name: "Private catalog",
+                                          kind: "ELEMENT_CATALOG",
+                                          status: "DRAFT",
+                                      },
+                                  ],
+                                  total: 1,
+                                  page: 1,
+                                  size: 10,
+                              },
+                          }
+                        : { code: status === 403 ? "FORBIDDEN" : "UNAVAILABLE", message: "Read rejected" },
+            });
+        });
+        const firstResponse = page.waitForResponse((response) => response.url().includes("/resources?"));
+        await page.goto("/tests/interaction-fixture.html?resource-directory&element-catalog");
+        await firstResponse;
+        await expect(page.getByText("Private catalog", { exact: true })).toBeVisible();
+        status = 503;
+        const previousReads = reads;
+        await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+        await expect.poll(() => reads).toBeGreaterThan(previousReads);
+        await expect(page.getByRole("alert")).toContainText("UNAVAILABLE");
+        await expect(page.getByText("Private catalog", { exact: true })).toBeVisible();
+        await expect(page.getByRole("button", { name: "Download", exact: true })).toBeDisabled();
+        await page.getByRole("button", { name: "New element catalog" }).click();
+        await expect(page.getByRole("dialog", { name: "New element catalog" })).toBeVisible();
+        status = 403;
+        await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+        await expect(page.getByRole("alert", { includeHidden: true })).toContainText("FORBIDDEN");
+        await expect(page.getByText("Private catalog", { exact: true })).toHaveCount(0);
+        await expect(page.getByRole("dialog", { name: "New element catalog" })).toHaveCount(0);
+        await expect(page.getByRole("button", { name: "New element catalog" })).toBeDisabled();
+        await expect(page.getByRole("button", { name: "Download", exact: true })).toBeDisabled();
+    });
+
+    test("known catalog denial cannot revive a previously cached detail", async ({ page }) => {
+        await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+        const ws = "00000000-0000-4000-8000-000000000001";
+        const id = "00000000-0000-4000-8000-000000000002";
+        const base = `/api/v1/workspaces/${ws}`;
+        const user = { id: "owner", email: "owner@example.test", displayName: "Owner", systemAdmin: false };
+        const workspace = { id: ws, key: "catalog", name: "Catalog workspace", role: "OWNER", archived: false };
+        const resource = {
+            id,
+            workspaceId: ws,
+            key: "secret",
+            name: "Private catalog",
+            kind: "ELEMENT_CATALOG",
+            status: "DRAFT",
+            latestVersionId: null,
+        };
+        const content = {
+            kind: "ELEMENT_CATALOG",
+            document: {
+                schemaVersion: "1.0",
+                elements: [{ key: "submit", locator: { by: "css", value: "button.private" } }],
+            },
+        };
+        const responses: Record<string, unknown> = {
+            "/api/v1/setup": { initialized: true },
+            "/api/v1/auth/session": { user, csrfToken: "fixture" },
+            "/api/v1/account": user,
+            "/api/v1/workspaces": { items: [workspace], nextCursor: null },
+            "/api/v1/notifications": { items: [], unreadCount: 0 },
+            [base]: workspace,
+        };
+        let denied = false;
+        let holdHeader = false;
+        let heldHeaders = 0;
+        let draftReads = 0;
+        let release: () => void = () => {};
+        const held = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        await page.route("**/api/v1/**", async (route) => {
+            const path = new URL(route.request().url()).pathname;
+            const reply = (data: unknown) => route.fulfill({ json: { data } });
+            const forbidden = () =>
+                route.fulfill({ status: 403, json: { code: "FORBIDDEN", message: "Read rejected" } });
+            if (path in responses) return reply(responses[path]);
+            if (path === base + "/resources")
+                return denied
+                    ? forbidden()
+                    : reply({
+                          items: [resource],
+                          page: 1,
+                          size: 10,
+                          total: 1,
+                      });
+            if (path === `${base}/resources/${id}`) {
+                if (holdHeader) {
+                    heldHeaders++;
+                    await held;
+                }
+                return denied ? forbidden() : reply(resource);
+            }
+            if (path.endsWith("/draft")) {
+                draftReads++;
+                return denied ? forbidden() : reply({ revision: 1, documentHash: "a".repeat(64), content });
+            }
+            if (path.endsWith("/versions") || path.endsWith("/dependents"))
+                return reply({ items: [], nextCursor: null });
+            return route.abort();
+        });
+        const detail = `/resources/element-catalogs/${id}?workspaceId=${ws}`;
+        await page.goto(detail);
+        await expect(page.getByRole("textbox", { name: "CSS", exact: true })).toHaveValue("button.private");
+        await page
+            .getByRole("navigation", { name: "Breadcrumb" })
+            .getByRole("link", { name: "Element catalogs", exact: true })
+            .click();
+        await expect(page.getByRole("cell", { name: "Private catalog", exact: true })).toBeVisible();
+        denied = true;
+        await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+        await expect(page.getByRole("alert")).toContainText("FORBIDDEN");
+        const previousDraftReads = draftReads;
+        holdHeader = true;
+        await page.evaluate((url) => {
+            history.pushState({}, "", url);
+            dispatchEvent(new PopStateEvent("popstate"));
+        }, detail);
+        try {
+            await expect.poll(() => heldHeaders).toBeGreaterThan(0);
+            await expect(page.getByRole("heading", { name: "Private catalog", exact: true })).toHaveCount(0);
+            await expect(page.getByRole("textbox", { name: "CSS", exact: true })).toHaveCount(0);
+            expect(draftReads).toBe(previousDraftReads);
+        } finally {
+            release();
+        }
+        await expect(page.getByRole("alert")).toContainText("FORBIDDEN");
+        await expect(page.getByRole("button", { name: "Save draft", exact: true })).toHaveCount(0);
+    });
+
+    test("catalog falls back to the last available page after matching rows shrink", async ({ page }) => {
+        await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+        let total = 11;
+        const requests: number[] = [];
+        await page.route("**/api/v1/**", async (route) => {
+            const number = Number(new URL(route.request().url()).searchParams.get("page"));
+            requests.push(number);
+            await route.fulfill({
+                json: {
+                    data: {
+                        page: number,
+                        size: 10,
+                        total,
+                        items:
+                            number === 1 || total === 11
+                                ? [
+                                      {
+                                          id: "catalog",
+                                          key: "key",
+                                          name: `Page ${number} catalog`,
+                                          kind: "ELEMENT_CATALOG",
+                                          status: "DRAFT",
+                                      },
+                                  ]
+                                : [],
+                    },
+                },
+            });
+        });
+        await page.goto("/tests/interaction-fixture.html?resource-directory&element-catalog");
+        await page.getByRole("button", { name: "2", exact: true }).click();
+        await expect(page.getByText("Page 2 catalog", { exact: true })).toBeVisible();
+        total = 1;
+        await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+        await expect(page.getByText("Page 1 catalog", { exact: true })).toBeVisible();
+        expect(requests.slice(-2)).toEqual([2, 1]);
+        await expect(page.getByRole("button", { name: "Previous", exact: true })).toBeDisabled();
+        await expect(page.getByRole("button", { name: "Next", exact: true })).toBeDisabled();
+    });
+
+    for (const field of ["name", "search"] as const) {
+        test(`catalog accepts 160 Unicode characters in ${field}`, async ({ page }) => {
+            await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+            const value = "😀".repeat(160);
+            let expectedName = value;
+            let writes = 0;
+            const queries: string[] = [];
+            await page.route("**/api/v1/**", async (route) => {
+                if (route.request().method() === "POST") {
+                    writes++;
+                    expect(route.request().postDataJSON().name).toBe(expectedName);
+                    return route.fulfill({ status: 409, json: { code: "CONFLICT", message: "Existing key" } });
+                }
+                queries.push(new URL(route.request().url()).searchParams.get("query") ?? "");
+                return route.fulfill({ json: { data: { items: [], page: 1, size: 10, total: 0 } } });
+            });
+            const firstResponse = page.waitForResponse((response) => response.url().includes("/resources?"));
+            await page.goto("/tests/interaction-fixture.html?resource-directory&element-catalog");
+            await firstResponse;
+            if (field === "search") {
+                await page.getByRole("searchbox").fill(value);
+                await expect(page.getByRole("searchbox")).toHaveValue(value);
+                await expect.poll(() => queries.at(-1)).toBe(value);
+                for (const text of [value + "😀", "a".repeat(161)]) {
+                    await page.getByRole("searchbox").fill(text);
+                    const limited = Array.from(text).slice(0, 160).join("");
+                    await expect(page.getByRole("searchbox")).toHaveValue(limited);
+                    await expect.poll(() => queries.at(-1)).toBe(limited);
+                }
+            } else {
+                await page.getByRole("button", { name: "New element catalog" }).click();
+                const form = page.getByRole("dialog", { name: "New element catalog" });
+                await form.getByRole("textbox", { name: "Name", exact: true }).fill(value);
+                await form.getByRole("textbox", { name: "Key", exact: true }).fill("unicode");
+                await form.getByRole("button", { name: "Create resource", exact: true }).click();
+                await expect.poll(() => writes).toBe(1);
+                await expect(page.getByRole("dialog").last()).toContainText("CONFLICT");
+                await page.getByRole("dialog").last().getByRole("button", { name: "OK", exact: true }).click();
+                expectedName = "a".repeat(160);
+                await form.getByRole("textbox", { name: "Name", exact: true }).fill(expectedName);
+                await form.getByRole("button", { name: "Create resource", exact: true }).click();
+                await expect.poll(() => writes).toBe(2);
+                await page.getByRole("dialog").last().getByRole("button", { name: "OK", exact: true }).click();
+                for (const invalid of [value + "😀", "a".repeat(161)]) {
+                    await form.getByRole("textbox", { name: "Name", exact: true }).fill(invalid);
+                    await form.getByRole("button", { name: "Create resource", exact: true }).click();
+                    await expect(page.getByRole("dialog").last()).toContainText(
+                        "Enter a name of up to 160 characters.",
+                    );
+                    expect(writes).toBe(2);
+                    await page.getByRole("dialog").last().getByRole("button", { name: "OK", exact: true }).click();
+                    await expect(form.getByRole("textbox", { name: "Name", exact: true })).toHaveValue(invalid);
+                }
+            }
+        });
+    }
+
+    test("catalog cancels superseded searches and exports only the current server page", async ({ page }) => {
+        await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+        let release: () => void = () => {};
+        const held = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        let slowReads = 0;
+        const cancelled: string[] = [];
+        page.on("requestfailed", (request) => cancelled.push(new URL(request.url()).searchParams.get("query") ?? ""));
+        await page.route("**/api/v1/**", async (route) => {
+            const params = new URL(route.request().url()).searchParams;
+            const search = params.get("query");
+            const number = Number(params.get("page"));
+            if (search === "slow") {
+                slowReads++;
+                await held;
+            }
+            await route.fulfill({
+                json: {
+                    data: {
+                        page: number,
+                        size: 10,
+                        total: 11,
+                        items: [
+                            {
+                                id: `catalog-${number}`,
+                                key: `key-${number}`,
+                                name: search === "slow" ? "Stale catalog" : `=Current, "page ${number}"`,
+                                kind: "ELEMENT_CATALOG",
+                                status: "DRAFT",
+                                workspaceId: "hidden-workspace",
+                            },
+                        ],
+                    },
+                },
+            });
+        });
+        const firstResponse = page.waitForResponse((response) => response.url().includes("/resources?"));
+        await page.goto("/tests/interaction-fixture.html?resource-directory&element-catalog");
+        await firstResponse;
+        const search = page.getByRole("searchbox");
+        await search.fill("slow");
+        await expect.poll(() => slowReads).toBe(1);
+        await expect(page.getByRole("button", { name: "Download", exact: true })).toBeDisabled();
+        try {
+            await search.fill("current");
+            await expect(page.getByRole("cell", { name: '=Current, "page 1"', exact: true })).toBeVisible();
+            await expect.poll(() => cancelled.includes("slow")).toBe(true);
+        } finally {
+            release();
+        }
+        await page.getByRole("button", { name: "2", exact: true }).click();
+        await expect(page.getByRole("cell", { name: '=Current, "page 2"', exact: true })).toBeVisible();
+        await expect(page.getByText("Stale catalog", { exact: true })).toHaveCount(0);
+        const downloaded = page.waitForEvent("download");
+        await page.getByRole("button", { name: "Download", exact: true }).click();
+        const path = await (await downloaded).path();
+        if (!path) throw new Error("Expected a CSV download path");
+        expect(await readFile(path, "utf8")).toBe(
+            '\uFEFF"Name","Key","Kind","Status"\r\n"\'=Current, ""page 2""","key-2","Element catalog","Draft"\r\n',
+        );
+    });
+
+    test("element catalog supports seven locators without sequence controls", async ({ page }) => {
+        await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+        await page.goto("/tests/interaction-fixture.html?catalog-form");
+        await expect(page.getByRole("button", { name: /Move row/ })).toHaveCount(0);
+        const locator = page.getByRole("combobox", { name: "Locator" });
+        await locator.click();
+        await expect(page.getByRole("option")).toHaveCount(7);
+        await page.getByRole("option", { name: "Role", exact: true }).click();
+        await expect(page.getByRole("checkbox", { name: "Exact" })).toBeDisabled();
+        await page.getByRole("textbox", { name: "Accessible name" }).fill("Save");
+        await expect(page.getByRole("checkbox", { name: "Exact" })).toBeEnabled();
+        await page.getByRole("combobox", { name: "ARIA role" }).click();
+        await page.getByRole("option", { name: "button — Button", exact: true }).click();
+        await locator.click();
+        await page.getByRole("option", { name: "Text", exact: true }).click();
+        await expect(page.getByRole("checkbox", { name: "Exact" })).toBeChecked();
+        await page.getByRole("textbox", { name: "Text" }).fill("Save");
+        await expect(page.getByLabel("Catalog JSON")).toContainText('"by":"text","value":"Save","exact":true');
+    });
+
+    for (const language of ["en", "zh"] as const) {
+        test(`catalog exposes all roles and preserves invalid legacy values in ${language}`, async ({ page }) => {
+            await page.addInitScript((language) => localStorage.setItem("veriq.language", language), language);
+            await page.goto("/tests/interaction-fixture.html?catalog-form&legacy-role");
+            const roles = page.getByRole("combobox", { name: "ARIA role", exact: true });
+            await expect(roles).toContainText("legacy-role");
+            await expect(
+                page.getByRole("textbox", {
+                    name: language === "en" ? "Parent scope" : "父作用域 key",
+                    exact: true,
+                }),
+            ).not.toHaveAttribute("aria-required", "true");
+            await expect(
+                page.getByRole("textbox", {
+                    name: language === "en" ? "Record key" : "记录 key",
+                    exact: true,
+                }),
+            ).not.toHaveAttribute("aria-required", "true");
+            await roles.click();
+            await expect(page.getByRole("option")).toHaveCount(83);
+            await expect(page.getByRole("option", { name: /legacy-role/ })).toBeDisabled();
+            await expect(
+                page.getByRole("option", {
+                    name: language === "en" ? "button — Button" : "button — 按钮",
+                    exact: true,
+                }),
+            ).toBeAttached();
+            await page
+                .getByRole("option", {
+                    name: language === "en" ? "treeitem — Tree item" : "treeitem — 树节点",
+                    exact: true,
+                })
+                .click();
+            await expect(roles).toContainText("treeitem");
+            await expect(page.getByLabel("Catalog JSON")).toContainText('"role":"treeitem"');
+            await expect(page.getByLabel("Catalog JSON")).not.toContainText("legacy-role");
+            await page
+                .getByRole("button", { name: language === "en" ? "Add Elements" : "添加 页面元素", exact: true })
+                .click();
+            await expect(
+                page.getByRole("combobox", { name: language === "en" ? "Locator" : "定位方式", exact: true }),
+            ).toHaveCount(2);
+            await expect(page.getByRole("button", { name: /Move row|Drag to reorder|上移|下移|拖动排序/ })).toHaveCount(
+                0,
+            );
+            expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        });
+    }
+
+    test("element catalog queries pages on the server and validates creation in feedback", async ({ page }) => {
+        await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+        const queries: URLSearchParams[] = [];
+        await page.route("**/api/v1/**", async (route) => {
+            const url = new URL(route.request().url());
+            queries.push(url.searchParams);
+            await route.fulfill({
+                json: {
+                    code: "OK",
+                    data: {
+                        items: [
+                            {
+                                id: "catalog",
+                                key: "checkout",
+                                name: "Checkout catalog",
+                                kind: "ELEMENT_CATALOG",
+                                status: "DRAFT",
+                            },
+                        ],
+                        total: 25,
+                        page: Number(url.searchParams.get("page")),
+                        size: Number(url.searchParams.get("size")),
+                    },
+                },
+            });
+        });
+        await page.goto("/tests/interaction-fixture.html?resource-directory&element-catalog");
+        await page.getByRole("searchbox").fill("checkout");
+        await expect.poll(() => queries.at(-1)?.get("query")).toBe("checkout");
+        expect(queries.at(-1)?.get("page")).toBe("1");
+        expect(queries.at(-1)?.get("size")).toBe("10");
+        expect(queries.at(-1)?.get("kind")).toBe("ELEMENT_CATALOG");
+        await page.getByRole("button", { name: "2", exact: true }).click();
+        await expect.poll(() => queries.at(-1)?.get("page")).toBe("2");
+        await page.getByRole("button", { name: "Filter", exact: true }).press("Enter");
+        await page.getByRole("menuitem", { name: "Status", exact: true }).press("ArrowRight");
+        await page.getByRole("menuitemradio", { name: "Published", exact: true }).click();
+        await expect.poll(() => queries.at(-1)?.get("status")).toBe("PUBLISHED");
+        expect(queries.at(-1)?.get("page")).toBe("1");
+        await page.keyboard.press("Escape");
+        await page.keyboard.press("Escape");
+        await page.getByRole("combobox", { name: "Rows per page" }).click();
+        await page.getByRole("option", { name: "20", exact: true }).click();
+        await expect.poll(() => queries.at(-1)?.get("size")).toBe("20");
+        await page.getByRole("button", { name: "See all", exact: true }).click();
+        await expect.poll(() => queries.at(-1)?.get("query")).toBeNull();
+        expect(queries.at(-1)?.get("status")).toBeNull();
+        expect(queries.at(-1)?.get("size")).toBe("20");
+        expect(queries.every((query) => !query.has("cursor") && !query.has("limit"))).toBe(true);
+        await page.getByRole("button", { name: "New element catalog" }).click();
+        const dialog = page.getByRole("dialog", { name: "New element catalog" });
+        await expect(dialog.getByRole("textbox")).toHaveCount(2);
+        await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Checkout");
+        await dialog.getByRole("button", { name: "Create resource", exact: true }).click();
+        await expect(page.getByRole("dialog").last()).toContainText("Resource key");
+        await page.getByRole("dialog").last().getByRole("button").last().click();
+        await expect(dialog.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Checkout");
+    });
+
+    test("standalone catalog retains edits and uses one dialog for save compile and publish", async ({ page }) => {
+        await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+        const ws = "00000000-0000-4000-8000-000000000001";
+        const id = "00000000-0000-4000-8000-000000000002";
+        const base = `/api/v1/workspaces/${ws}`;
+        const resourcePath = `${base}/resources/${id}`;
+        const user = { id: "owner", email: "owner@example.test", displayName: "Owner", systemAdmin: false };
+        const workspace = { id: ws, key: "catalog", name: "Catalog workspace", role: "OWNER", archived: false };
+        const resource = {
+            id,
+            workspaceId: ws,
+            key: "catalog",
+            name: "Catalog",
+            kind: "ELEMENT_CATALOG",
+            status: "DRAFT",
+            latestVersionId: null,
+        };
+        const content = {
+            kind: "ELEMENT_CATALOG",
+            document: {
+                schemaVersion: "1.0",
+                elements: [{ key: "submit", locator: { by: "css", value: "button.submit" } }],
+            },
+        };
+        const revision = { resourceId: id, revision: 1, documentHash: "a".repeat(64), content };
+        const proof = {
+            id: "receipt",
+            workspaceId: ws,
+            resourceId: id,
+            jobId: "job",
+            revision: 1,
+            sourceHash: "b".repeat(64),
+            engineVersion: "engine",
+        };
+        const responses: Record<string, unknown> = {
+            "/api/v1/setup": { initialized: true },
+            "/api/v1/auth/session": { user, csrfToken: "fixture" },
+            "/api/v1/account": user,
+            "/api/v1/workspaces": { items: [workspace], nextCursor: null },
+            "/api/v1/notifications": { items: [], unreadCount: 0 },
+            [base]: workspace,
+            [resourcePath]: resource,
+            [resourcePath + "/draft"]: revision,
+            [base + "/jobs/job"]: { id: "job", state: "FINISHED", outcome: "PASSED" },
+            [base + "/jobs/job/validation-receipt"]: proof,
+        };
+        const releases: (() => void)[] = [];
+        const holds = Array.from({ length: 3 }, () => new Promise<void>((resolve) => releases.push(resolve)));
+        const calls = [0, 0, 0];
+        const errors: string[] = [];
+        page.on("pageerror", (error) => errors.push(error.message));
+        await page.route("**/api/v1/**", async (route) => {
+            const path = new URL(route.request().url()).pathname;
+            const method = route.request().method();
+            const reply = (data: unknown) => route.fulfill({ json: { data } });
+            if (path === resourcePath + "/draft" && method === "PUT") {
+                calls[0]++;
+                expect(route.request().postDataJSON().content.document.elements[0].locator.value).toBe("button.edited");
+                await holds[0];
+                return route.fulfill({ status: 503, json: { code: "SAVE_REJECTED", message: "Save failed" } });
+            }
+            if (path === resourcePath + "/validation-preview") {
+                calls[1]++;
+                await holds[1];
+                return reply({
+                    revision: 1,
+                    documentHash: revision.documentHash,
+                    sourceHash: proof.sourceHash,
+                    engineVersion: proof.engineVersion,
+                });
+            }
+            if (path === resourcePath + "/validate") return reply({ id: "job", state: "QUEUED" });
+            if (path === resourcePath + "/publish") {
+                calls[2]++;
+                expect(route.request().postDataJSON()).toEqual({ revision: 1, validationReceiptId: "receipt" });
+                await holds[2];
+                return route.fulfill({ status: 503, json: { code: "PUBLISH_REJECTED", message: "Publish failed" } });
+            }
+            if (path in responses) return reply(responses[path]);
+            if (path.endsWith("/versions") || path.endsWith("/dependents"))
+                return reply({ items: [], nextCursor: null });
+            return route.abort();
+        });
+        await page.goto(`/resources/element-catalogs/${id}?workspaceId=${ws}`);
+        const css = page.getByRole("textbox", { name: "CSS", exact: true });
+        await expect(css).toHaveValue("button.submit");
+        await css.fill("");
+        await page.getByRole("button", { name: "Save draft", exact: true }).click();
+        const feedback = page.getByRole("dialog");
+        await expect(feedback).toContainText("Correct validation issues");
+        expect(calls[0]).toBe(0);
+        await feedback.getByRole("button", { name: "OK", exact: true }).click();
+        await expect(css).toHaveValue("");
+        await css.fill("button.edited");
+        await page.getByRole("button", { name: "Save draft", exact: true }).click();
+        await expect(feedback).toHaveAttribute("data-result", "pending");
+        await expect(feedback).toContainText("Saving draft");
+        const saveDialog = await feedback.elementHandle();
+        await expect.poll(() => calls[0]).toBe(1);
+        releases[0]();
+        await expect(feedback).toHaveAttribute("data-result", "failure");
+        await expect(feedback).toContainText("SAVE_REJECTED");
+        expect(await saveDialog?.evaluate((node) => node.isConnected)).toBe(true);
+        await feedback.getByRole("button", { name: "OK", exact: true }).click();
+        await expect(css).toHaveValue("button.edited");
+        await css.fill("button.submit");
+        await page.getByRole("button", { name: "Compile and validate", exact: true }).click();
+        await expect(feedback).toHaveAttribute("data-result", "pending");
+        await expect(feedback).toContainText("Submitting compilation");
+        const compileDialog = await feedback.elementHandle();
+        await expect.poll(() => calls[1]).toBe(1);
+        releases[1]();
+        await expect(feedback).toHaveAttribute("data-result", "success");
+        expect(await compileDialog?.evaluate((node) => node.isConnected)).toBe(true);
+        await feedback.getByRole("button", { name: "OK", exact: true }).click();
+        await page.getByRole("button", { name: "Publish version", exact: true }).click();
+        await expect(feedback).toHaveAttribute("data-result", "pending");
+        await expect(feedback).toContainText("Publishing version");
+        const publishDialog = await feedback.elementHandle();
+        await expect.poll(() => calls[2]).toBe(1);
+        releases[2]();
+        await expect(feedback).toHaveAttribute("data-result", "failure");
+        await expect(feedback).toContainText("PUBLISH_REJECTED");
+        expect(await publishDialog?.evaluate((node) => node.isConnected)).toBe(true);
+        await feedback.getByRole("button", { name: "OK", exact: true }).click();
+        await expect(css).toHaveValue("button.submit");
+        expect(calls).toEqual([1, 1, 1]);
+        expect(errors).toEqual([]);
+    });
+
+    test("catalog breadcrumb restores search status size and page after a detail refresh", async ({ page }) => {
+        await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+        const ws = "00000000-0000-4000-8000-000000000001";
+        const base = `/api/v1/workspaces/${ws}`;
+        const user = { id: "owner", email: "owner@example.test", displayName: "Owner", systemAdmin: false };
+        const workspace = { id: ws, key: "catalog", name: "Catalog workspace", role: "OWNER", archived: false };
+        const resources = Array.from({ length: 12 }, (_, index) => ({
+            id: `00000000-0000-4000-8000-${String(index + 10).padStart(12, "0")}`,
+            workspaceId: ws,
+            key: `catalog-${String(index + 1).padStart(2, "0")}`,
+            name: `Catalog ${index + 1}`,
+            kind: "ELEMENT_CATALOG",
+            status: "DRAFT",
+            latestVersionId: null,
+        }));
+        const content = {
+            kind: "ELEMENT_CATALOG",
+            document: {
+                schemaVersion: "1.0",
+                elements: [{ key: "submit", locator: { by: "css", value: "button.submit" } }],
+            },
+        };
+        const responses: Record<string, unknown> = {
+            "/api/v1/setup": { initialized: true },
+            "/api/v1/auth/session": { user, csrfToken: "fixture" },
+            "/api/v1/account": user,
+            "/api/v1/workspaces": { items: [workspace], nextCursor: null },
+            "/api/v1/notifications": { items: [], unreadCount: 0 },
+            [base]: workspace,
+        };
+        const queries: URLSearchParams[] = [];
+        await page.route("**/api/v1/**", async (route) => {
+            const url = new URL(route.request().url());
+            const path = url.pathname;
+            const reply = (data: unknown) => route.fulfill({ json: { data } });
+            if (path in responses) return reply(responses[path]);
+            if (path === base + "/resources") {
+                queries.push(url.searchParams);
+                const number = Number(url.searchParams.get("page"));
+                const size = Number(url.searchParams.get("size"));
+                return reply({
+                    page: number,
+                    size,
+                    total: resources.length,
+                    items: resources.slice((number - 1) * size, number * size),
+                });
+            }
+            const resource = resources.find((item) => path === `${base}/resources/${item.id}`);
+            if (resource) return reply(resource);
+            if (path.endsWith("/draft")) return reply({ revision: 1, documentHash: "a".repeat(64), content });
+            if (path.endsWith("/versions") || path.endsWith("/dependents"))
+                return reply({ items: [], nextCursor: null });
+            return route.abort();
+        });
+        await page.goto("/resources/element-catalogs");
+        await page.getByRole("searchbox").fill("Catalog");
+        await page.getByRole("button", { name: "Filter", exact: true }).click();
+        await page.getByRole("menuitem", { name: "Status", exact: true }).press("ArrowRight");
+        await page.getByRole("menuitemradio", { name: "Draft", exact: true }).click();
+        await page.keyboard.press("Escape");
+        await page.keyboard.press("Escape");
+        await page.getByRole("combobox", { name: "Rows per page" }).click();
+        await page.getByRole("option", { name: "5", exact: true }).click();
+        await page.getByRole("button", { name: "2", exact: true }).click();
+        await page.getByRole("link", { name: "Details for Catalog 6 (catalog-06)", exact: true }).click();
+        await expect(page.getByRole("heading", { name: "Catalog 6", exact: true })).toBeVisible();
+        await page.reload();
+        await expect(page.getByRole("textbox", { name: "CSS", exact: true })).toHaveValue("button.submit");
+        await page
+            .getByRole("navigation", { name: "Breadcrumb" })
+            .getByRole("link", { name: "Element catalogs", exact: true })
+            .click();
+        await expect(page.getByRole("searchbox")).toHaveValue("Catalog");
+        await expect(page.getByRole("combobox", { name: "Rows per page" })).toHaveText("5▾");
+        await expect(page.getByRole("button", { name: "2", exact: true })).toHaveAttribute("aria-current", "page");
+        await expect(page.getByRole("cell", { name: "Catalog 6", exact: true })).toBeVisible();
+        await expect(page.getByRole("cell", { name: "Catalog 1", exact: true })).toHaveCount(0);
+        const restoredQuery = queries.at(-1);
+        if (!restoredQuery) throw new Error("Expected a restored catalog page request");
+        expect(Object.fromEntries(restoredQuery)).toMatchObject({
+            page: "2",
+            size: "5",
+            query: "Catalog",
+            status: "DRAFT",
+        });
+    });
+
+    for (const language of ["en", "zh"] as const) {
+        test(`element catalog creates a standalone page and refreshes in ${language}`, async ({ page }) => {
+            await page.setViewportSize({ width: 1280, height: 800 });
+            await page.addInitScript((language) => localStorage.setItem("veriq.language", language), language);
+            const ws = "00000000-0000-4000-8000-000000000001";
+            const id = "00000000-0000-4000-8000-000000000002";
+            const base = `/api/v1/workspaces/${ws}`;
+            const stamp = "2026-01-01T00:00:00Z";
+            const user = {
+                id: "00000000-0000-4000-8000-000000000003",
+                username: "owner",
+                email: "owner@example.test",
+                displayName: "Owner",
+                systemRole: "USER",
+                status: "ACTIVE",
+                createdAt: stamp,
+            };
+            const workspace = {
+                id: ws,
+                name: "Catalog workspace",
+                key: "catalog-workspace",
+                role: "OWNER",
+                archived: false,
+                createdAt: stamp,
+            };
+            const content = {
+                kind: "ELEMENT_CATALOG",
+                document: {
+                    schemaVersion: "1.0",
+                    elements: [{ key: "submit", locator: { by: "css", value: "button.submit" } }],
+                },
+            };
+            const resource = {
+                id,
+                workspaceId: ws,
+                key: "checkout.catalog",
+                name: "Checkout catalog",
+                kind: "ELEMENT_CATALOG",
+                status: "DRAFT",
+                createdAt: stamp,
+                updatedAt: stamp,
+                latestVersionId: null,
+            };
+            const responses: Record<string, unknown> = {
+                "/api/v1/setup": { initialized: true },
+                "/api/v1/auth/session": { user, csrfToken: "fixture" },
+                "/api/v1/account": user,
+                "/api/v1/workspaces": { items: [workspace], nextCursor: null },
+                [base]: workspace,
+                "/api/v1/notifications": { items: [], unreadCount: 0 },
+                [base + "/resources/" + id]: resource,
+                [base + "/resources/" + id + "/draft"]: {
+                    resourceId: id,
+                    revision: 1,
+                    documentHash: "a".repeat(64),
+                    content,
+                    updatedAt: stamp,
+                },
+            };
+            let created = false;
+            let fail = true;
+            let writes = 0;
+            const draftReads: string[] = [];
+            await page.route("**/api/v1/**", async (route) => {
+                const request = route.request();
+                const url = new URL(request.url());
+                const path = url.pathname;
+                const reply = (data: unknown) => route.fulfill({ json: { data } });
+                if (path === base + "/resources") {
+                    if (request.method() === "POST") {
+                        writes++;
+                        expect(request.postDataJSON()).toMatchObject({
+                            kind: "ELEMENT_CATALOG",
+                            key: resource.key,
+                            name: resource.name,
+                        });
+                        if (fail)
+                            return route.fulfill({
+                                status: 409,
+                                json: { code: "CONFLICT", message: "Catalog key already exists" },
+                            });
+                        created = true;
+                        return reply(resource);
+                    }
+                    return reply({
+                        items: created ? [resource] : [],
+                        nextCursor: null,
+                        total: created ? 1 : 0,
+                        page: 1,
+                        size: 10,
+                    });
+                }
+                if (path.endsWith("/draft")) draftReads.push(path);
+                if (path in responses) return reply(responses[path]);
+                if (path.endsWith("/versions") || path.endsWith("/dependents"))
+                    return reply({ items: [], nextCursor: null });
+                return route.abort();
+            });
+            await page.goto("/resources/element-catalogs");
+            await page
+                .getByRole("button", { name: language === "en" ? "New element catalog" : "新建元素目录" })
+                .click();
+            const creation = page.getByRole("dialog", {
+                name: language === "en" ? "New element catalog" : "新建元素目录",
+            });
+            await creation
+                .getByRole("textbox", { name: language === "en" ? "Name" : "名称", exact: true })
+                .fill(resource.name);
+            await creation
+                .getByRole("textbox", { name: language === "en" ? "Key" : "标识", exact: true })
+                .fill(resource.key);
+            await creation
+                .getByRole("button", { name: language === "en" ? "Create resource" : "创建资源", exact: true })
+                .click();
+            const feedback = page.getByRole("dialog").last();
+            await expect(feedback).toContainText("CONFLICT");
+            await feedback.getByRole("button").last().click();
+            await expect(
+                creation.getByRole("textbox", { name: language === "en" ? "Name" : "名称", exact: true }),
+            ).toHaveValue(resource.name);
+            fail = false;
+            await creation
+                .getByRole("button", { name: language === "en" ? "Create resource" : "创建资源", exact: true })
+                .click();
+            await expect(page.getByRole("dialog").last()).toContainText(
+                language === "en" ? "Resource created" : "资源已创建",
+            );
+            await page.getByRole("dialog").last().getByRole("button").last().click();
+            await expect(page).toHaveURL(`/resources/element-catalogs/${id}?workspaceId=${ws}`);
+            await expect(page.getByRole("heading", { name: resource.name, level: 1 })).toBeVisible();
+            await expect(page.getByRole("dialog")).toHaveCount(0);
+            await expect(page.getByRole("textbox", { name: "CSS", exact: true })).toHaveValue("button.submit");
+            const editorTabs = page.getByRole("tablist", {
+                name: language === "en" ? "Element catalog editor" : "元素目录编辑器",
+            });
+            const visualTab = editorTabs.getByRole("tab", {
+                name: language === "en" ? "Visual form" : "图形表单",
+                exact: true,
+            });
+            const jsonTab = editorTabs.getByRole("tab", {
+                name: language === "en" ? "JSON source" : "JSON 源码",
+                exact: true,
+            });
+            await expect(visualTab).toHaveAttribute("aria-selected", "true");
+            await expect(visualTab).toHaveCSS("border-bottom-style", "solid");
+            await expect(visualTab).toHaveCSS("border-bottom-width", "2px");
+            await visualTab.focus();
+            await visualTab.press("ArrowRight");
+            await expect(jsonTab).toBeFocused();
+            await expect(visualTab).toHaveAttribute("aria-selected", "true");
+            await jsonTab.press("Enter");
+            await expect(jsonTab).toHaveAttribute("aria-selected", "true");
+            await expect(page.getByRole("tabpanel")).toHaveCount(1);
+            await visualTab.click();
+            await expect(page.getByRole("textbox", { name: "CSS", exact: true })).toHaveValue("button.submit");
+            const breadcrumb = page.getByRole("navigation", { name: language === "en" ? "Breadcrumb" : "面包屑" });
+            await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText(
+                language === "en" ? "Element catalog details" : "元素目录详情",
+            );
+            await page.reload();
+            await expect(page.getByRole("textbox", { name: "CSS", exact: true })).toHaveValue("button.submit");
+            expect(draftReads.length).toBeGreaterThan(0);
+            expect(writes).toBe(2);
+            expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+            await page.screenshot({ path: test.info().outputPath(`element-catalog-${language}.png`), fullPage: true });
+            const back = breadcrumb.getByRole("link", {
+                name: language === "en" ? "Element catalogs" : "元素目录",
+                exact: true,
+            });
+            await back.click();
+            await expect(page).toHaveURL("/resources/element-catalogs");
+            await expect(page.getByRole("link", { name: /Checkout catalog/ })).toBeVisible();
+            await page.screenshot({
+                path: test.info().outputPath(`element-catalog-list-${language}.png`),
+                fullPage: true,
+            });
+            await page.getByRole("link", { name: /Checkout catalog/ }).click();
+            await expect(page.getByRole("textbox", { name: "CSS", exact: true })).toBeVisible();
+        });
+    }
+});
+
+/**
+ * 两类独立详情必须隔离同一资源标识的缓存；在客户端切换到错误类型路由时，等待元数据与读取失败期间都不得挂载旧编辑器。
+ */
+test.describe("resource detail cache isolation", () => {
+    test.use({ actionTimeout: 15000 });
+    for (const originalKind of ["ELEMENT_CATALOG", "DATASET"] as const) {
+        test(`${originalKind} cache cannot render on the other detail route`, async ({ page }) => {
+            test.setTimeout(60000);
+            await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+            const ws = "00000000-0000-4000-8000-000000000001";
+            const id = "00000000-0000-4000-8000-000000000002";
+            const base = `/api/v1/workspaces/${ws}`;
+            const stamp = "2026-01-01T00:00:00Z";
+            const user = { id: "owner", email: "owner@example.test", displayName: "Owner", systemAdmin: false };
+            const workspace = {
+                id: ws,
+                key: "cache",
+                name: "Cache workspace",
+                role: "OWNER",
+                archived: false,
+                createdAt: stamp,
+            };
+            const resource = {
+                id,
+                workspaceId: ws,
+                key: "original",
+                name: "Original resource",
+                kind: originalKind,
+                status: "DRAFT",
+                latestVersionId: null,
+            };
+            const content = {
+                kind: originalKind,
+                document:
+                    originalKind === "ELEMENT_CATALOG"
+                        ? {
+                              schemaVersion: "1.0",
+                              elements: [{ key: "submit", locator: { by: "css", value: "button" } }],
+                          }
+                        : {
+                              schemaVersion: "2.0",
+                              shape: "TABLE",
+                              fields: { title: { type: "string", required: true, nullable: false } },
+                              source: { kind: "STATIC", rows: [{ key: "one", values: { title: "First" } }] },
+                          },
+            };
+            const responses: Record<string, unknown> = {
+                "/api/v1/setup": { initialized: true },
+                "/api/v1/auth/session": { user, csrfToken: "fixture" },
+                "/api/v1/account": user,
+                "/api/v1/workspaces": { items: [workspace], nextCursor: null },
+                "/api/v1/notifications": { items: [], unreadCount: 0 },
+                [base]: workspace,
+            };
+            let wrongRoute = false;
+            let release: () => void = () => {};
+            const heldHeader = new Promise<void>((resolve) => {
+                release = resolve;
+            });
+            let heldReads = 0;
+            let draftReads = 0;
+            await page.route("**/api/v1/**", async (route) => {
+                const path = new URL(route.request().url()).pathname;
+                const reply = (data: unknown) => route.fulfill({ json: { data } });
+                if (path in responses) return reply(responses[path]);
+                if (path === base + "/resources/" + id) {
+                    if (wrongRoute) {
+                        heldReads++;
+                        await heldHeader;
+                    }
+                    return reply(resource);
+                }
+                if (path.endsWith("/draft")) {
+                    draftReads++;
+                    return reply({
+                        resourceId: id,
+                        revision: 1,
+                        content,
+                        documentHash: "a".repeat(64),
+                        updatedAt: stamp,
+                    });
+                }
+                if (path === base + "/resources") return reply({ items: [resource], nextCursor: null });
+                if (path.endsWith("/versions") || path.endsWith("/dependents"))
+                    return reply({ items: [], nextCursor: null });
+                return route.abort();
+            });
+            const originalList = originalKind === "ELEMENT_CATALOG" ? "element-catalogs" : "datasets";
+            const wrongList = originalKind === "ELEMENT_CATALOG" ? "datasets" : "element-catalogs";
+            await page.goto(`/resources/${originalList}/${id}?workspaceId=${ws}`);
+            const main = page.getByRole("main");
+            await expect(main.getByRole("button", { name: "Save draft", exact: true })).toBeVisible();
+            const validReads = draftReads;
+            wrongRoute = true;
+            await page.evaluate((url) => {
+                history.pushState({}, "", url);
+                dispatchEvent(new PopStateEvent("popstate"));
+            }, `/resources/${wrongList}/${id}?workspaceId=${ws}`);
+            try {
+                await expect.poll(() => heldReads).toBeGreaterThan(0);
+                await expect(main.getByRole("button", { name: "Save draft", exact: true })).toHaveCount(0);
+                await expect(main.getByRole("heading", { name: resource.name, level: 1 })).toHaveCount(0);
+            } finally {
+                release();
+            }
+            await expect(main.getByRole("alert")).toContainText(
+                originalKind === "ELEMENT_CATALOG" ? "Dataset not found." : "Element catalog not found.",
+                { timeout: 15000 },
+            );
+            await expect(main.getByRole("button", { name: "Save draft", exact: true })).toHaveCount(0);
+            expect(draftReads).toBe(validReads);
+        });
+    }
+});

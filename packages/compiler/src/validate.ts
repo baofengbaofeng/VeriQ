@@ -7,6 +7,7 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import {
     assertionExpectedTypes,
+    isStaticLocatorSelector,
     datasetFieldTypes,
     type DatasetDocument,
     assetSourceBytes,
@@ -813,6 +814,11 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
                             if (current.recordKey) values.push(current.recordKey);
                             if (current.locator.by === "role" && current.locator.name)
                                 values.push(current.locator.name);
+                            if (
+                                ["text", "label", "placeholder"].includes(current.locator.by) &&
+                                "value" in current.locator
+                            )
+                                values.push(current.locator.value);
                             current = current.scope ? elements.get(current.scope) : undefined;
                         }
                         scope.locatorBindings.set(e.key, values);
@@ -975,6 +981,8 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
                 p + "/elements",
             );
             for (const e of a.document.elements) {
+                if ((e.locator.by === "css" || e.locator.by === "xpath") && !isStaticLocatorSelector(e.locator.value))
+                    fail("INVALID_LOCATOR", p + "/elements");
                 const seen = new Set<string>();
                 let cursor: typeof e | undefined = e;
                 while (cursor?.scope) {

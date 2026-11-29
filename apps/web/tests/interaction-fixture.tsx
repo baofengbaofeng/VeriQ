@@ -20,6 +20,7 @@ import { CloudAgentAdapter } from "../src/features/agent/adapters";
 import { CloudAiAdapter } from "../src/features/ai/adapters";
 import { CloudReportAdapter } from "../src/features/reports/adapters";
 import { OperationFeedbackProvider } from "../src/operation-feedback";
+import { ResourceForms, newDocument } from "../src/features/resources/ResourceForms";
 import { DatasetFields, newStaticDataset } from "../src/features/resources/DatasetFields";
 import { CloudResourceAdapter } from "../src/features/resources/adapters";
 import { ChoiceFilter } from "../src/features/workspaces/ChoiceFilter";
@@ -62,7 +63,11 @@ function ResourceDirectoryFixture() {
                         <ResourceDirectory
                             workspace={workspace}
                             adapter={adapter}
-                            fixedKind="DATASET"
+                            fixedKind={
+                                new URLSearchParams(location.search).has("element-catalog")
+                                    ? "ELEMENT_CATALOG"
+                                    : "DATASET"
+                            }
                             webConsole
                             library
                         />
@@ -410,6 +415,24 @@ function InteractionFixture() {
  */
 const container = document.getElementById("root");
 if (!container) throw new Error("INTERACTION_FIXTURE_ROOT_MISSING");
+function CatalogFormFixture() {
+    const content = params.has("legacy-role")
+        ? {
+              kind: "ELEMENT_CATALOG",
+              document: {
+                  schemaVersion: "1.0",
+                  elements: [{ key: "legacy", locator: { by: "role", role: "legacy-role", exact: true } }],
+              },
+          }
+        : newDocument("ELEMENT_CATALOG", "catalog", "Catalog");
+    const form = useForm({ defaultValues: { content } });
+    return (
+        <FormProvider {...form}>
+            <ResourceForms kind="ELEMENT_CATALOG" versions={[]} />
+            <output aria-label="Catalog JSON">{JSON.stringify(useWatch({ control: form.control }))}</output>
+        </FormProvider>
+    );
+}
 const params = new URLSearchParams(location.search);
 let content = <InteractionFixture />;
 if (params.has("pagination")) content = <PaginationFixture />;
@@ -417,6 +440,7 @@ if (params.has("data-table")) {
     content = <DataTableFixture exportAllowed={canExportWorkspaceTable(params.has("viewer") ? "VIEWER" : "OWNER")} />;
     document.documentElement.dataset.veriqWeb = "";
 }
+if (params.has("catalog-form")) content = <CatalogFormFixture />;
 if (params.has("resource-directory")) content = <ResourceDirectoryFixture />;
 if (params.has("model-settings") || params.has("agent-appearance")) {
     const appearance = params.get("agent-appearance");

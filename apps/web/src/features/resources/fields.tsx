@@ -83,6 +83,8 @@ export function Field({
     optional,
     hint,
     check,
+    defaultChecked = false,
+    disabled,
     password,
     showUnlistedValue = false,
 }: {
@@ -93,6 +95,8 @@ export function Field({
     optional?: boolean;
     hint?: string;
     check?: boolean;
+    defaultChecked?: boolean;
+    disabled?: boolean;
     password?: boolean;
     showUnlistedValue?: boolean;
 }) {
@@ -110,9 +114,10 @@ export function Field({
                         <input
                             id={id}
                             type="checkbox"
+                            disabled={disabled}
                             name={field.name}
                             ref={field.ref}
-                            checked={(field.value as unknown) === true}
+                            checked={field.value === undefined ? defaultChecked : (field.value as unknown) === true}
                             onBlur={field.onBlur}
                             onChange={(e) => field.onChange(e.target.checked)}
                         />
@@ -284,6 +289,7 @@ export function List(props: {
     name: string;
     title: string;
     initial: () => unknown;
+    ordered?: boolean;
     children: (path: string, index: number) => ReactNode;
 }) {
     useAppLocale();
@@ -304,11 +310,13 @@ function FieldArrayList({
     name,
     title,
     initial,
+    ordered = true,
     children,
 }: {
     name: string;
     title: string;
     initial: () => unknown;
+    ordered?: boolean;
     children: (path: string, index: number) => ReactNode;
 }) {
     useAppLocale();
@@ -323,6 +331,24 @@ function FieldArrayList({
         useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
         useSensor(KeyboardSensor),
     );
+    if (!ordered)
+        return (
+            <Section title={title}>
+                {array.fields.map((item, index) => (
+                    <div key={item._formId} className="vq-item vq-unordered-element">
+                        <div className="vq-actions">
+                            <Button tone="danger" onClick={() => array.remove(index)}>
+                                {t("remove")}
+                            </Button>
+                        </div>
+                        <div className="vq-fields">{children(`${name}.${index}`, index)}</div>
+                    </div>
+                ))}
+                <Button tone="secondary" onClick={() => array.append(initial() as never)}>
+                    {t("add")} {title}
+                </Button>
+            </Section>
+        );
     return (
         <Section title={title}>
             <p>{tx("Use Move up and Move down to reorder rows with the keyboard.")}</p>
