@@ -62,9 +62,11 @@ class CredentialAPI(API):
                 query = select(SecretVersion).where(SecretVersion.id.in_(representative))
             rows, total = await page.rows(
                 session,
-                query.order_by(SecretVersion.secret_ref, SecretVersion.id)
-                if distinct
-                else query.order_by(SecretVersion.id),
+                (
+                    query.order_by(SecretVersion.secret_ref, SecretVersion.id)
+                    if distinct
+                    else query.order_by(SecretVersion.id)
+                ),
                 SecretVersion.secret_ref,
                 *(
                     []

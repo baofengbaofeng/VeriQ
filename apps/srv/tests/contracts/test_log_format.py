@@ -6,7 +6,6 @@ import pytest
 
 from veriq_server.log_format import render_log
 
-
 CASES = json.loads(
     (Path(__file__).resolve().parents[4] / "packages/contracts/fixtures/log-format.json").read_text(
         encoding="utf-8"
