@@ -4,6 +4,22 @@
 import type { JsonValue as ContractJsonValue,
     BindingJsonValue as ContractBindingJsonValue } from "./types.generated.js";
 export interface paths {
+    "/api/v1/auth/oauth/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getEmployeeOAuthConfig"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health/live": {
         parameters: {
             query?: never;
@@ -2239,6 +2255,16 @@ export interface components {
             kind: "ENVIRONMENT";
             sha256: components["schemas"]["Sha256"];
             document: components["schemas"]["EnvironmentV1"];
+        };
+        EmployeeOAuthConfigDTO: {
+            issuer: string;
+            clientId: string;
+            audience: string;
+            scope: string;
+        };
+        EmployeeOAuthConfigEnvelope: {
+            data: components["schemas"]["EmployeeOAuthConfigDTO"];
+            requestId: string;
         };
         /**
          * Format: uuid
@@ -6952,6 +6978,37 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    getEmployeeOAuthConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Public native client configuration; no account mappings or secrets.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeOAuthConfigEnvelope"];
+                };
+            };
+            /**
+             * @description Employee OAuth is not configured.
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     liveness: {
         parameters: {
             query?: never;

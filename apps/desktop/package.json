@@ -18,6 +18,7 @@
         "@veriq/runner-sdk": "workspace:*",
         "commander": "14.0.3",
         "env-paths": "3.0.0",
+        "openid-client": "6.9.1",
         "pino": "10.4.0",
         "proper-lockfile": "4.1.2",
         "yauzl": "3.4.0",
@@ -50,6 +51,7 @@
         "check": "pnpm --filter @veriq/web build:desktop:types && tsc -p tsconfig.host.json && tsc -p tsconfig.renderer.json && tsc -p tsconfig.packaging.json",
         "test:unit": "node --import tsx --test tests/*.test.ts",
         "test:e2e": "playwright test --config playwright.config.ts",
+        "test:e2e:oauth": "playwright test --config playwright.oauth.config.ts",
         "package:installer": "node --import tsx scripts/package-desktop.mts",
         "build:gui": "pnpm --filter @veriq/web build:desktop && electron-vite build && node scripts/stage-runtime.mjs --gui-only",
         "package:sign-update": "node --import tsx scripts/sign-update.mts"

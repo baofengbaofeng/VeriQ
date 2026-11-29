@@ -23,22 +23,25 @@ from veriq_server.db import Base, Database
 from veriq_server.migrate import migrate
 from veriq_server.service import provision_setup_secret
 from veriq_server.settings import Settings
+from desktop_oauth import DesktopOAuth
 
 
 async def main():
     """建立专用测试平台及独立业务站点，初次运行仅重建允许清单中的 veriq_test 表；恢复模式保留原安装、签发者和回执，
     由外层驱动持有全仓数据库锁，真实候选仍通过正式晋升函数检查。
     """
-    env = json.loads(Path(".superpowers/sdd/veriq-1/test-env.json").read_text())
+    env = json.loads(
+        Path(
+            os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
+        ).read_text()
+    )
     assert make_url(env["mysql_dsn"]).database == "veriq_test"
     evidence = Path(sys.argv[1])
     evidence.mkdir(mode=0o700, parents=True, exist_ok=True)
     from veriq_server.bundles.issuer import Issuer
 
     issuer_path = evidence / "issuer.json"
-    issuer = (
-        Issuer(issuer_path) if issuer_path.exists() else Issuer.initialize(issuer_path)
-    )
+    issuer = Issuer(issuer_path) if issuer_path.exists() else Issuer.initialize(issuer_path)
     (evidence / "issuer-public.json").write_text(json.dumps(issuer.public()))
     inventory = evidence / "approved-inventory.json"
     resume = "--resume" in sys.argv
@@ -80,7 +83,9 @@ async def main():
     ]
     if any(compiler_tools) and not all(compiler_tools):
         raise ValueError("INCOMPLETE_TEST_COMPILER")
+    oauth = DesktopOAuth()
     settings = Settings(
+        employee_oauth=oauth.settings,
         database_url=env["mysql_dsn"],
         public_url="http://127.0.0.1:8888",
         master_key="a" * 64,
@@ -174,6 +179,7 @@ async def main():
             await conn.execute(text("SET FOREIGN_KEY_CHECKS=1"))
         await migrate(settings)
         await provision_setup_secret(db, "browser-operator-secret")
+    oauth.start(db)
     app = make_app(settings, db)
     server = HTTPServer(app, max_body_size=3 * 1024 * 1024)
     server.listen(8888, "127.0.0.1")
@@ -215,10 +221,7 @@ async def main():
                 )
                 return
             if self.request.path == "/me":
-                if (
-                    self.request.headers.get("Authorization")
-                    != "Bearer synthetic-desktop-secret"
-                ):
+                if self.request.headers.get("Authorization") != "Bearer synthetic-desktop-secret":
                     self.set_status(401)
                     self.finish({"error": "unauthorized"})
                     return
@@ -230,9 +233,7 @@ async def main():
                 finally:
                     business_waiting -= 1
                 self.set_header("Content-Type", "text/html")
-                self.finish(
-                    '<html><h1 veriq-id="ready">Desktop business ready</h1></html>'
-                )
+                self.finish('<html><h1 veriq-id="ready">Desktop business ready</h1></html>')
 
     business = HTTPServer(Application([(r"/.*", Business)]))
     business.listen(18891, "127.0.0.1")
@@ -272,6 +273,7 @@ async def main():
         await business.close_all_connections()
         if compiler:
             await compiler
+        await oauth.close()
         await db.close()
 
 

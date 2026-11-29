@@ -32,21 +32,17 @@ class AgentAPI(API):
         "agent-workspace-form": {"GET"},
     }
 
-    def prepare(self) -> None:
-        """拒绝未声明的动词和显式 Bearer 认证，浏览器写入继续遵循统一 CSRF 校验及操作正文长度限制。"""
+    async def prepare(self) -> None:
+        """拒绝未声明的动词并复用员工 Cookie/OAuth 鉴权，浏览器写入继续检查 CSRF，所有调用都服从正文长度限制。"""
         if self.request.method == "POST" and self.action in {"agent-turns", "agent-turn-stream"}:
             self.body_limit = AGENT_TURN_BODY_LIMIT
-        super().prepare()
-        if "Authorization" in self.request.headers:
-            raise Problem(
-                401, "EMPLOYEE_SESSION_REQUIRED", "Conversation requires an employee session"
-            )
+        await super().prepare()
         if self.request.method not in self._methods[self.action]:
             raise Problem(405, "METHOD_NOT_ALLOWED", "Method not allowed")
 
     def _sessions(self) -> ConversationalAgent:
         """将当前请求的员工身份解析器传给存储服务，使更新和模型调用后的处理可重新查询有效登录状态。"""
-        return ConversationalAgent(self.db, self.config, self.identity)
+        return ConversationalAgent(self.db, self.config, self.identity, self.refresh_oauth)
 
     def _page(self, scope: WorkspaceScope, user_id: str, **filters: Any) -> Page:
         """分页签名统一绑定员工、工作区和列表类别，有归档筛选或具体会话的列表还要绑定各自的参数。"""
@@ -70,6 +66,8 @@ class AgentAPI(API):
         req = self.body("AgentTurnSubmit")
 
         async def emit(event: str, data: dict[str, Any]) -> None:
+            async with service.transaction(scope, Permission.EDIT):
+                pass
             if self.disconnected:
                 return
             try:

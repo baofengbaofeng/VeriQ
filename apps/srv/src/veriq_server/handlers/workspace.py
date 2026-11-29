@@ -34,13 +34,13 @@ class WorkspaceAPI(API):
     嵌套资源引用不得跨空间隐式放行。
     """
 
-    def prepare(self) -> None:
+    async def prepare(self) -> None:
         """按 action 限制允许动词，避免对成员或邀请误用未声明的 HTTP 方法；未知 action 与方法组合直接映射
         METHOD_NOT_ALLOWED。prepare 必须坚持 Workspace 归属与成员授权，
 
         嵌套资源引用不得跨空间隐式放行。
         """
-        super().prepare()
+        await super().prepare()
         allowed = {
             "workspaces": {"GET", "POST"},
             "workspace": {"GET", "PATCH", "DELETE"},

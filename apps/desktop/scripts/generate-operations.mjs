@@ -16,28 +16,6 @@ async function writeGenerated(name, content) {
  * 桌面可调用的云端业务操作明确列举于此，生成器只读取现有 OpenAPI 以避免复制路由和正文类型；新增服务端接口不会自动成为
  * 渲染进程的新权限。
  */
-const allowed = new Set(
-    `login session logout getSetup getAccount listWorkspaces getWorkspace archiveWorkspace
-listMembers updateMember removeMember listInvitations inviteMember revokeInvitation
-listExecutionPlans listServiceAccounts createServiceAccount disableServiceAccount
-listServiceTokens issueServiceToken revokeServiceToken
-listNotifications getNotification markNotificationRead markAllNotificationsRead acceptNotificationInvitation
-listDatasetCopySources copyDataset previewHttpDataset
-listResources createResource getResource updateResource getDraft updateDraft validateResource publishResource
-listVersions getVersion listDependents previewResourceValidation getPublishedCompiledSource getJob getValidationReceipt
-listRuns createRun getRun cancelRun getRunReport streamRunReport getAttemptHistory getAttemptArtifacts
-listExecutionPlans createExecutionPlan getExecutionPlan triggerExecutionPlan
-getReportDisplay downloadAttemptArtifact getWorkspaceAudit
-listBundles getBundle
-listProviders createProvider getProvider updateProvider deleteProvider testProvider previewAiContext generateDraft
-listGenerations getGeneration reviewGeneration cancelGeneration
-getAgentSettings updateAgentSettings listAgentSessions createAgentSession getAgentSession archiveAgentSession
-renameAgentSession listAgentTurns submitAgentTurn streamAgentTurn confirmAgentTurn
-listAgentTasks createAgentTask stopAgentTask getAgentWorkspaceForm
-listRuntimes getRuntime updateRuntimeGrants updateRuntimeTrust revokeRuntime updateRuntimeCredentialDelivery
-inspectEnrollment approveEnrollment listCredentials createCredential rotateCredential revokeCredential
-listAuthAdapters createAuthAdapter revokeAuthAdapter`.split(/\s+/),
-);
 const document = JSON.parse(
     await readFile(new URL("../../../packages/contracts/openapi/platform.yaml", import.meta.url)),
 );
@@ -46,7 +24,7 @@ const types = [];
 for (const [path, item] of Object.entries(document.paths)) {
     for (const [method, operation] of Object.entries(item)) {
         const name = operation.operationId;
-        if (!allowed.has(name)) continue;
+        if (!operation.security?.some((security) => Object.hasOwn(security, "EmployeeOAuth"))) continue;
         const parameters = (operation.parameters ?? []).map((parameter) =>
             parameter.$ref ? document.components.parameters[parameter.$ref.split("/").at(-1)] : parameter,
         );
@@ -72,9 +50,9 @@ for (const [path, item] of Object.entries(document.paths)) {
             idempotency,
             ...(agentForm ? { agentForm: true } : {}),
             kind:
-                name === "streamRunReport" || name === "streamAgentTurn"
+                name === "streamRunReport" || name === "streamAgentTurn" || name === "subscribeNotificationInbox"
                     ? "stream"
-                    : name === "downloadAttemptArtifact"
+                    : name === "downloadAttemptArtifact" || name === "getCIJUnit"
                       ? "binary"
                       : name === "getPublishedCompiledSource"
                         ? "source"
@@ -94,10 +72,8 @@ for (const [path, item] of Object.entries(document.paths)) {
                 "    }",
             ].join("\n"),
         );
-        allowed.delete(name);
     }
 }
-if (allowed.size) throw new Error("Desktop operations missing from OpenAPI: " + [...allowed]);
 await writeGenerated("operations.generated.json", JSON.stringify(catalog, null, 4) + "\n");
 await writeGenerated(
     "operations.generated.ts",

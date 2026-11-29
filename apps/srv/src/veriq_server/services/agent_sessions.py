@@ -135,11 +135,13 @@ class AgentSessionService:
         db: Database,
         settings: Settings,
         identity: Callable[[AsyncSession], Awaitable[tuple[User, UserSession]]],
+        refresh_identity: Callable[[], Awaitable[None]] | None = None,
     ):
         """沿用请求绑定的真实员工会话和供应商出口白名单，入口无需解释密钥、配置内容或 Provider 归属。"""
         self.db = db
         self.identity = identity
-        self.ai = AiService(db, settings, identity)
+        self.refresh_identity = refresh_identity
+        self.ai = AiService(db, settings, identity, refresh_identity=refresh_identity)
 
     @asynccontextmanager
     async def transaction(
@@ -154,6 +156,8 @@ class AgentSessionService:
 
         调用者必须在进入远程模型调用前结束事务，避免处理器持锁等待外部网络响应。
         """
+        if self.refresh_identity:
+            await self.refresh_identity()
         async with self.db.sessions.begin() as session:
             if write or lock:
                 await lock_installation(session)

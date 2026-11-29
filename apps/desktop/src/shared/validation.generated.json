@@ -9153,6 +9153,46 @@
             "required": ["name", "status"],
             "additionalProperties": false
         },
+        "api_EmployeeOAuthConfigDTO": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["issuer", "clientId", "audience", "scope"],
+            "properties": {
+                "issuer": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024
+                },
+                "clientId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024
+                },
+                "audience": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024
+                },
+                "scope": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024
+                }
+            }
+        },
+        "api_EmployeeOAuthConfigEnvelope": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["data", "requestId"],
+            "properties": {
+                "data": {
+                    "$ref": "#/$defs/api_EmployeeOAuthConfigDTO"
+                },
+                "requestId": {
+                    "type": "string"
+                }
+            }
+        },
         "api_Id": {
             "$ref": "#/$defs/Id"
         },

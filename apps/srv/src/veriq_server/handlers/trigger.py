@@ -22,15 +22,11 @@ class ExecutionPlanAPI(API):
     授权，也不能通过隐藏表单字段绕过服务器的空间和设备校验。
     """
 
-    def prepare(self) -> None:
+    async def prepare(self) -> None:
         """计划管理只接受员工浏览器身份，显式 Authorization 不能被忽略后回退到同时携带的 Cookie；
         外部令牌必须走限定触发入口，防止调用方误以为计划编辑已经受到自动化范围约束。
         """
-        super().prepare()
-        if "Authorization" in self.request.headers:
-            raise Problem(
-                401, "EMPLOYEE_SESSION_REQUIRED", "Plan management requires an employee session"
-            )
+        await super().prepare()
 
     async def get(self, workspace_id: str, plan_id: str | None = None) -> None:
         """列表绑定当前用户和空间生成有界游标，单条查询复用计划服务的嵌套归属检查；返回归档标记供界面明确展示，
@@ -119,12 +115,15 @@ class ScopedExecutionAPI(API):
         if "Authorization" not in self.request.headers:
             super().check_xsrf_cookie()
 
-    def prepare(self) -> None:
+    async def prepare(self) -> None:
         """Bearer 路径保留正文上限与请求标识并交由异步主体校验决定是否可执行，普通网页路径继续使用原有 Origin 检查；
         此处仅选择认证协议，绝不把存在某个头当作已经授权成功。
         """
-        if "Authorization" not in self.request.headers:
-            super().prepare()
+        if (
+            "Authorization" not in self.request.headers
+            or self.request.headers["Authorization"].count(".") == 2
+        ):
+            await super().prepare()
         else:
             self.set_header("X-Request-Id", self.request_id)
             if len(self.request.body) > self.body_limit:
@@ -134,7 +133,7 @@ class ScopedExecutionAPI(API):
         """请求只能产生一种主体，Bearer 失败立即传播而不会调用员工身份解析；普通浏览器通过现有会话函数校验当前用户状态，
         后续计划和运行服务仍各自校验所需资源与操作权限。
         """
-        if "Authorization" in self.request.headers:
+        if "Authorization" in self.request.headers and self._oauth_identity is None:
             return await authenticate_execution(session, self.request.headers["Authorization"])
         return (await self.identity(session))[0]
 

@@ -106,13 +106,9 @@ class ReportAPI(API):
     Trace。
     """
 
-    def prepare(self) -> None:
-        """普通报告和原始证据入口仅接受员工 Cookie，显式 Bearer 头不会被忽略或借用同时存在的用户会话；受限 CI
-        必须使用独立安全摘要与 JUnit 路径，避免认证协议混淆扩大证据访问权限。
-        """
-        super().prepare()
-        if "Authorization" in self.request.headers:
-            raise Problem(401, "EMPLOYEE_SESSION_REQUIRED", "Use the scoped CI report endpoint")
+    async def prepare(self) -> None:
+        """报告和原始证据使用统一员工 Cookie 或 OAuth 身份，受限 CI 仍须使用安全摘要和 JUnit 路径，不能扩大证据权限。"""
+        await super().prepare()
 
     body_limit = 256 * 1024
     disconnected = False
@@ -179,6 +175,7 @@ class ReportAPI(API):
         if content is None:
             raise Problem(409, "INVALID_ARTIFACT", "Artifact bytes missing")
         verify(content, digest, size)
+        await self.refresh_oauth()
         async with self.db.sessions.begin() as session:
             await lock_installation(session)
             user, _ = await self.identity(session)
@@ -235,6 +232,7 @@ class ReportAPI(API):
         first = True
         while not self.disconnected:
             try:
+                await self.refresh_oauth()
                 state, frame = await self._poll_report(scope, run_id, positions, previous, cursor)
                 # 事件正文组装完成后先离开数据库事务，再向客户端写入并等待刷新，避免网络背压期间继续持有事务或权威锁。
                 if first:
