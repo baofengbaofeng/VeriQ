@@ -2,13 +2,38 @@
 
 import re
 
+import pytest
 from tornado.web import RequestHandler
-from veriq_server.app import UnknownAPI, make_app
+from veriq_server.app import UnknownAPI, handler_for, make_app
 from veriq_server.db import Database
+from veriq_server.handlers.agent import AgentAPI
+from veriq_server.handlers.ai import AiAPI
+from veriq_server.handlers.bundle import NativeBundleAPI
 from veriq_server.handlers.credential import CredentialResolveAPI
 from veriq_server.handlers.enrollment import DeviceAPI
+from veriq_server.handlers.notification import NotificationAPI
 from veriq_server.settings import Settings
 from veriq_server.validation import api_document
+
+
+@pytest.mark.parametrize(
+    ("action", "handler"),
+    [
+        ("agent-", AgentAPI),
+        ("agent-unregistered", AgentAPI),
+        ("ai-unregistered", AiAPI),
+        ("notification-unregistered", NotificationAPI),
+        ("native-bundle-download", NativeBundleAPI),
+        ("native-bundle-unregistered", UnknownAPI),
+        ("agent", UnknownAPI),
+        ("AI-unregistered", UnknownAPI),
+        ("prefix-notification-unregistered", UnknownAPI),
+        ("", UnknownAPI),
+    ],
+)
+def test_action_lookup_preserves_reserved_prefixes_and_fallback(action, handler):
+    """保留前缀按原样识别未登记的动作，历史离线动作继续给夹具使用，其他拼写交给统一错误处理器。"""
+    assert handler_for(action) is handler
 
 
 def expected_security(handler, action, method):
