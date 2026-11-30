@@ -958,7 +958,8 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
             view,
             "POST",
             (url) => url.origin === memberOrigin && url.pathname === `${historyPath}/stream`,
-            () => send.click(),
+            // 拒绝回包触发两条并行读取，等它们交付响应后再卸载观察路由，以免拦截切换干扰同一批请求。
+            () => Promise.all([send.click(), afterWriteDetail, afterWriteHistory]),
         );
         expect(refused.status).toBe(200);
         expect(refused.contentType).toContain("text/event-stream");
