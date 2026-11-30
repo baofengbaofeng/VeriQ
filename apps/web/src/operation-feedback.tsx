@@ -1,9 +1,10 @@
 /**
  * 操作结果由 Web、桌面与独立挂载入口共用，触发组件卸载时仍可显示已经确认的结果，多次完成按到达顺序逐个确认。
  */
-import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { tx, useAppLocale } from "./locale";
+import { useModalEscape } from "./modal-escape";
 import "./operation-feedback.css";
 
 /**
@@ -96,6 +97,22 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
     const success = current?.variant === "success";
     const waiting = current?.variant === "pending";
     const retry = current?.variant === "failure" ? current.retry : undefined;
+    const dismiss = () => {
+        if (!current || (waiting && current.pending?.dismissible === false)) return;
+        if (current.onDismiss) afterDismiss.current.push(current.onDismiss);
+        if (waiting) current.pending?.onClose();
+        setResults((queue) => queue.filter((entry) => entry.id !== current.id));
+    };
+    useModalEscape(dialogContent, current ? dismiss : undefined);
+    const previousResult = useRef<OperationResult>();
+    useLayoutEffect(() => {
+        const previous = previousResult.current;
+        previousResult.current = current;
+        if (!previous || !current || (previous.id === current.id && previous.variant === current.variant)) return;
+        // 等待条目转成结果时保留原弹窗节点，将焦点从不可关闭的进度区移到刚启用的确认按钮。
+        if (waiting && current.pending?.dismissible === false) dialogContent.current?.focus();
+        else acknowledge.current?.focus();
+    }, [current, waiting]);
 
     return (
         <OperationFeedbackContext.Provider value={feedback}>
@@ -103,10 +120,7 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
             <Dialog.Root
                 open={!!current}
                 onOpenChange={(open) => {
-                    if (open || !current || (waiting && current.pending?.dismissible === false)) return;
-                    if (current.onDismiss) afterDismiss.current.push(current.onDismiss);
-                    if (waiting) current.pending?.onClose();
-                    setResults((queue) => queue.filter((entry) => entry.id !== current.id));
+                    if (!open) dismiss();
                 }}
             >
                 {current && (

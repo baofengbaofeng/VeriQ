@@ -132,6 +132,7 @@ function VersionSelector({
                 <Select
                     id={resourceId}
                     appearance="default-dropdown"
+                    escapeClosesSelectOnly
                     value={resource}
                     placeholder={resourcePrompt}
                     onValueChange={(next) => {
@@ -161,6 +162,7 @@ function VersionSelector({
                 <Select
                     id={versionId}
                     appearance="default-dropdown"
+                    escapeClosesSelectOnly
                     required
                     value={value}
                     placeholder={versionPrompt}
@@ -730,6 +732,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                     <Select
                                         id="plan-overlap"
                                         appearance="default-dropdown"
+                                        escapeClosesSelectOnly
                                         required
                                         value={policy}
                                         onValueChange={(next) => setPolicy(next as Write["overlapPolicy"])}
@@ -750,6 +753,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                     <Select
                                         id="plan-case-retries"
                                         appearance="default-dropdown"
+                                        escapeClosesSelectOnly
                                         required
                                         value={String(retries)}
                                         onValueChange={(next) => setRetries(Number(next))}

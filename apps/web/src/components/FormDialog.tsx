@@ -4,6 +4,7 @@
 import { useId, useRef, type ReactNode, type RefObject } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { tx } from "../locale";
+import { useModalEscape } from "../modal-escape";
 
 export function FormDialog({
     open,
@@ -27,6 +28,10 @@ export function FormDialog({
     const trigger = useRef<HTMLElement | null>(null);
     const descriptionId = useId();
     const content = useRef<HTMLDivElement>(null);
+    const dismiss = () => {
+        if (!busy) onOpenChange(false);
+    };
+    useModalEscape(content, open ? dismiss : undefined);
     return (
         <Dialog.Root
             open={open}
