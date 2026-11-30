@@ -320,10 +320,10 @@ class ExecutionActions:
             trigger = await TriggerService(session, call.user).trigger(
                 scope, plan_id, {k: args[k] for k in ("reason", "buildSha") if k in args}, key
             )
-            run = await runs.get(workspace_id, trigger["runId"])
-            result: JsonObject = {**trigger, "state": run.state}
-            if run.outcome:
-                result["outcome"] = run.outcome
+            triggered = await runs.get(workspace_id, trigger["runId"])
+            result: JsonObject = {**trigger, "state": triggered.state}
+            if triggered.outcome:
+                result["outcome"] = triggered.outcome
         elif action == "RUN_ONCE":
             selection = args["selection"]
             await self._run_selection(session, scope, call.user, selection)

@@ -25,7 +25,7 @@ from .handlers.version_options import ResourceVersionOptionsAPI
 from .handlers.static import (
     BuildInfoAPI,
     PublishedFileHandler,
-    SPA_DATASET_DETAIL_PATTERN,
+    SPA_RESOURCE_DETAIL_PATTERN,
     SPA_PATHS,
     load_published_site,
 )
@@ -764,7 +764,7 @@ def make_app(settings: Settings, db: Database, delivery: Delivery | None = None)
         handlers.append((r"/(" + public_paths + r")", PublishedFileHandler, static_options))
         spa_options = {**static_options, "spa": True}
         handlers.extend((re.escape(path), PublishedFileHandler, spa_options) for path in SPA_PATHS)
-        handlers.append((SPA_DATASET_DETAIL_PATTERN, PublishedFileHandler, spa_options))
+        handlers.append((SPA_RESOURCE_DETAIL_PATTERN, PublishedFileHandler, spa_options))
     handlers.append((r"/.*", UnknownAPI, {"config": settings, "db": db}))
     application = _ControlApplication(
         handlers,

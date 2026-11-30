@@ -3,6 +3,7 @@
     "host": "0.0.0.0",
     "port": 8888,
     "environment": "production",
+    "mcp": null,
     "artifact_directory": "/var/lib/veriq/artifacts",
     "bundle_issuer_path": "/var/lib/veriq/issuer/issuer.json",
     "approved_engine_inventory_path": "/etc/veriq/approved-engine-inventory.json",

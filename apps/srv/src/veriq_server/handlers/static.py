@@ -54,8 +54,9 @@ SPA_PATHS = (
     "/invitations/accept",
 )
 # 详情入口仅匹配单个标准 UUID 段，不让任意子路径继承列表页资格，也不把请求路径传给文件处理器。
-SPA_DATASET_DETAIL_PATTERN = (
-    r"/resources/datasets/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
+SPA_RESOURCE_DETAIL_PATTERN = (
+    r"/resources/(?:element-catalogs|datasets|fixtures|assertion|environments|flows|cases|suites)"
+    r"/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
 )
 
 

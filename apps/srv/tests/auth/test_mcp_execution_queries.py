@@ -29,7 +29,7 @@ from veriq_server.settings import Settings
 
 
 @asynccontextmanager
-async def mcp_queries(web, db, deployment, user_id):
+async def mcp_queries(web, db, deployment, user_id, *, manifest_dir=None, token=None):
     deployment.configuration.subjects["member"] = user_id
     endpoint = "http://127.0.0.1:18891/mcp"
     oauth = deployment.configuration.model_dump()
@@ -40,9 +40,9 @@ async def mcp_queries(web, db, deployment, user_id):
         master_key="a" * 64,
         signing_key="b" * 64,
         environment="development",
-        mcp={"resource_url": endpoint, "oauth": oauth},
+        mcp={"resource_url": endpoint, "oauth": oauth, "tool_manifest_dir": manifest_dir},
     )
-    token = deployment.issue(aud=endpoint, client_id="test-mcp", sub="member")
+    token = token or deployment.issue(aud=endpoint, client_id="test-mcp", sub="member")
     app = create_mcp_app(settings, db)
     async with (
         app.router.lifespan_context(app),
@@ -55,18 +55,17 @@ async def mcp_queries(web, db, deployment, user_id):
         ) as mcp,
     ):
 
-        async def call(tool_name, **args):
-            response = await mcp.post(
-                endpoint,
-                json={
-                    "jsonrpc": "2.0",
-                    "id": 1,
-                    "method": "tools/call",
-                    "params": {"name": tool_name, "arguments": args},
-                },
-            )
-            assert response.status_code == 200, response.text
+        async def call(tool_name=None, *, expected_status=200, **args):
+            message = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+            if tool_name is not None:
+                message.update(method="tools/call", params={"name": tool_name, "arguments": args})
+            response = await mcp.post(endpoint, json=message)
+            assert response.status_code == expected_status, response.text
+            if expected_status != 200:
+                return response.json()
             result = response.json()["result"]
+            if tool_name is None:
+                return result["tools"]
             assert "structuredContent" in result, result
             return result["structuredContent"]
 

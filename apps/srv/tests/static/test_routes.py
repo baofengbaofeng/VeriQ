@@ -108,10 +108,23 @@ async def test_registered_spa_refresh_and_head(published, static_package, path):
     "dataset_id",
     ["a0496935-19c1-4fde-9620-8d7cf7330452", "A0496935-19C1-4FDE-9620-8D7CF7330452"],
 )
-async def test_dataset_detail_spa_refresh_and_head(published, static_package, dataset_id):
+@pytest.mark.parametrize(
+    "kind",
+    (
+        "element-catalogs",
+        "datasets",
+        "fixtures",
+        "assertion",
+        "environments",
+        "flows",
+        "cases",
+        "suites",
+    ),
+)
+async def test_resource_detail_spa_refresh_and_head(published, static_package, dataset_id, kind):
     """详情链接刷新时保留工作区查询参数。匿名请求只取得 Web 入口，资源读取仍需页面随后调用现有鉴权接口。"""
     client, _ = published
-    path = f"/resources/datasets/{dataset_id}"
+    path = f"/resources/{kind}/{dataset_id}"
     params = {"workspaceId": "4e1224de-1d3e-4bf2-8336-14220ef7c3b4"}
     entry = (static_package / "index.html").read_bytes()
     response = await client.get(path, params=params)
