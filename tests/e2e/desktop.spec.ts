@@ -41,8 +41,9 @@ type WorkflowFixture = {
 };
 type DesktopPage = Awaited<ReturnType<Awaited<ReturnType<typeof _electron.launch>>["firstWindow"]>>;
 
-async function confirmDesktopOperation(page: DesktopPage): Promise<void> {
+async function confirmDesktopOperation(page: DesktopPage, message?: string): Promise<void> {
     const result = page.getByRole("dialog", { name: "操作成功", exact: true });
+    if (message) await expect(result).toContainText(message);
     await result.getByRole("button", { name: "确定", exact: true }).click();
     await expect(result).toHaveCount(0);
 }
@@ -609,7 +610,7 @@ test("production candidate completes the real connected desktop workflow", async
             await editor.getByTestId("recording-browser-close").click();
             await editor.getByTestId("recording-tab-run").click();
             await editor.getByTestId("recording-save").click();
-            await expect(editor.getByTestId("recording-status")).toContainText("Draft saved");
+            await confirmDesktopOperation(page, "云端草稿已保存 / Cloud draft saved");
             await editor.getByTestId("recording-trial").click();
             await expect(editor.getByText("2/2 first-pass cases")).toBeVisible({ timeout: 120000 });
             const trial = (await api(base + "/runs")).items.find(
@@ -623,6 +624,7 @@ test("production candidate completes the real connected desktop workflow", async
             ).toEqual(["first", "second"]);
             await editor.getByTestId("recording-publish").click();
             await expect(editor.getByTestId("recording-suite-version")).toBeVisible({ timeout: 120000 });
+            await confirmDesktopOperation(page, "用例及套件已发布 / Case and suite published");
             const suiteLabel = await editor.getByTestId("recording-suite-version").innerText();
             const suiteVersionId = suiteLabel.split(" · ").at(-1);
             await editor.getByTestId("recording-launch").click();
