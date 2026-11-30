@@ -270,6 +270,315 @@ async def validated_run_source(
     return validation, source, bundle, receipt
 
 
+async def _draft_matrix(
+    repo: ResourceRepository, data: dict[str, Any]
+) -> list[tuple[_MatrixSource, _CaseAxes]]:
+    """调试运行只从指定验证任务的冻结源选择根资产及数据行，所选行保留该资产原有的矩阵顺序。"""
+    selected_rows = None
+    validation = await repo.job(data["draftValidationJobId"])
+    if validation.kind != "VALIDATE":
+        raise Problem(422, "INVALID_DRAFT_CANDIDATE", "Immutable validation candidate required")
+    source = json.loads((await repo.artifact(validation.snapshot_hash)).content)
+    target = source["validationTarget"]["versionId"]
+    root = next(a for a in source["assets"] if a["versionId"] == target)
+    if root["kind"] not in {"CASE", "SUITE"}:
+        raise Problem(422, "INVALID_DRAFT_CANDIDATE", "Candidate must select CASE or SUITE")
+    if (data_row_keys := data.get("dataRowKeys")) is not None:
+        dataset_id = root["document"].get("datasetVersionId")
+        if root["kind"] != "CASE" or not dataset_id:
+            raise Problem(
+                422,
+                "INVALID_DATA_ROW_SELECTION",
+                "Rows require a draft CASE with a dataset",
+            )
+        dataset_asset = next(
+            (
+                asset
+                for asset in source["assets"]
+                if asset["versionId"] == dataset_id and asset["kind"] == "DATASET"
+            ),
+            None,
+        )
+        if dataset_asset is None:
+            raise Problem(422, "INVALID_DATA_ROW_SELECTION", "Draft matrix dataset is not frozen")
+        selected_rows = selected_dataset_rows(dataset_asset["document"], data_row_keys)
+    return _admit_matrix([(root, source, validation, None)], data, selected_rows)
+
+
+@dataclass(frozen=True)
+class _RunDispatch:
+    """一次运行的设备列表、执行位置与环境版本在准入后固定，所有待派发的测试任务共享这些限制。"""
+
+    runtime_ids: list[str]
+    location: str
+    environment_id: str
+    environment_resource_id: str
+    environment: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class _RunRole:
+    """同一角色下的浏览器和数据行共享已核验的身份与适配器，夹具身份只在用例明确引用夹具时加入。"""
+
+    key: str
+    identities: list[dict[str, Any]]
+    adapters: list[dict[str, Any]]
+    browser_sso: bool
+
+
+@dataclass(frozen=True)
+class _RunVariant:
+    """一个矩阵变体同时标识其冻结来源、套件条目、执行角色、浏览器及具体数据行，供快照和入队共同使用。"""
+
+    source: _MatrixSource
+    axes: _CaseAxes
+    role: _RunRole
+    browser: str
+    row: dict[str, Any] | None
+
+    def execution(self, run: Run, published: bool) -> CaseExecution:
+        """从同一份来源字段生成执行身份和可回读的来源记录，候选用例与发布用例分别保存其版本归属。"""
+        provenance = {
+            "selectionIndex": self.source.selection_index,
+            "suiteEntryIndex": self.axes.ordinal,
+            "caseVersionId": self.axes.case_id,
+            "datasetVersionId": self.axes.dataset_id,
+            "rowKey": self.row["key"] if self.row else None,
+            "roleKey": self.role.key,
+            "browser": self.browser,
+            "validationJobId": self.source.validation.id,
+        }
+        return CaseExecution(
+            id=str(uuid4()),
+            workspace_id=run.workspace_id,
+            run_id=run.id,
+            case_version_id=self.axes.case_id,
+            published_case_version_id=(self.axes.case_id if published else None),
+            candidate_version_id=(None if published else self.axes.case_id),
+            source_snapshot_hash=self.source.validation.snapshot_hash,
+            variant_key=sha256(canonical_bytes(provenance)).hexdigest(),
+            provenance=provenance,
+            state="QUEUED",
+        )
+
+    def snapshot(
+        self,
+        execution: CaseExecution,
+        dispatch: _RunDispatch,
+        variables: dict[str, Any],
+    ) -> dict[str, Any]:
+        """先按旧版执行上下文校验冻结字段，再根据来源投影联网快照；任一校验失败由原事务回滚执行记录。"""
+        document = self.source.assets[self.axes.case_id]["document"]
+        frozen = {
+            "schemaVersion": "1.0",
+            "workspaceId": execution.workspace_id,
+            "runId": execution.run_id,
+            "caseExecutionId": execution.id,
+            "caseVersionId": self.axes.case_id,
+            "assetSourceHash": self.source.snapshot["sourceHash"],
+            "environmentVersionId": dispatch.environment_id,
+            "environment": dispatch.environment,
+            "roleKey": self.role.key,
+            "browser": self.browser,
+            "variables": variables,
+            **(
+                {"datasetBindings": document["datasetBindings"]}
+                if document.get("datasetBindings")
+                else {}
+            ),
+            "secretVersions": [
+                {"secretRef": r["secretRef"], "versionId": r["secretVersionId"]}
+                for r in self.role.identities
+            ],
+            "authAdapters": self.role.adapters,
+            "namespace": "attempt_" + execution.id.replace("-", ""),
+            "attemptNo": 1,
+            "suiteEntryIndex": self.axes.ordinal,
+            **(
+                {
+                    "dataRow": execution_data_row(self.row),
+                    "datasetVersionId": self.axes.dataset_id,
+                }
+                if self.row
+                else {}
+            ),
+        }
+        if validate_schema("ExecutionSnapshotV1", frozen):
+            raise Problem(422, "INVALID_SNAPSHOT", "Frozen execution context is invalid")
+        return project_execution(frozen, self.source.snapshot)
+
+    def resource_keys(self, environment_resource_id: str) -> list[str]:
+        """先按身份允许列表生成占用键，再追加当前数据行的资源键，使同名行在不同数据集之间保持隔离。"""
+        resource_keys = [
+            sha256(
+                canonical_bytes(
+                    [
+                        "identity",
+                        environment_resource_id,
+                        identity["secretRef"],
+                        allowed,
+                    ]
+                )
+            ).hexdigest()
+            for identity in self.role.identities
+            for allowed in identity["allowedIdentityIds"]
+        ]
+        if self.axes.dataset_id and self.row:
+            resource_keys.append(
+                sha256(
+                    canonical_bytes(
+                        [
+                            "data",
+                            self.source.assets[self.axes.dataset_id]["resourceId"],
+                            self.row["key"],
+                        ]
+                    )
+                ).hexdigest()
+            )
+        return resource_keys
+
+
+@dataclass(frozen=True)
+class _RunQueue:
+    """在调用方现有事务中保存用例执行、快照和测试任务，所有写入沿用同一运行的工作区和调度约束。"""
+
+    repo: ResourceRepository
+    run: Run
+    dispatch: _RunDispatch
+    data: dict[str, Any]
+    service_token_id: str | None
+
+    async def _freeze_role(self, role_key: str, document: dict[str, Any]) -> _RunRole:
+        """读取调度环境中的角色及所需夹具身份，核验身份适配器与站点范围后供本角色下的变体复用。"""
+        environment = self.dispatch.environment
+        selected_role = next((r for r in environment["roles"] if r["roleKey"] == role_key), None)
+        if not selected_role:
+            raise Problem(422, "ROLE_UNAVAILABLE", "Selected role is absent from Environment")
+        identities = [selected_role]
+        if document.get("fixtureVersionId"):
+            if not environment.get("fixtureIdentity"):
+                raise Problem(422, "FIXTURE_IDENTITY_REQUIRED", "Fixture identity is required")
+            identities.append(environment["fixtureIdentity"])
+        adapters = await IdentityRegistry().freeze(self.repo.session, self.repo.scope, identities)
+        validate_browser_sso_scope(environment, adapters)
+        return _RunRole(role_key, identities, adapters, uses_browser_sso(selected_role, adapters))
+
+    async def _store_manifest(
+        self, variant: _RunVariant, execution: CaseExecution, jid: str, snapshot_hash: str
+    ) -> str:
+        """为测试任务绑定刚保存的执行快照；编译结果尚未就绪时，清单保留后续可消费的原始验证任务编号。"""
+        manifest = {
+            "schemaVersion": "1.0",
+            "workspaceId": self.run.workspace_id,
+            "jobId": jid,
+            "kind": "TEST",
+            "snapshotSha256": snapshot_hash,
+            "engineVersion": variant.source.snapshot["engineVersion"],
+            "caseExecutionId": execution.id,
+            "executionSnapshotSha256": snapshot_hash,
+            "caseVersionId": variant.axes.case_id,
+        }
+        if variant.source.bundle_hash:
+            manifest["compiledBundleSha256"] = variant.source.bundle_hash
+        else:
+            manifest["pendingValidationJobId"] = variant.source.validation.id
+        return await self.repo.store(canonical_bytes(manifest))
+
+    async def _store_cleanup(self, variant: _RunVariant, frozen: dict[str, Any]) -> str | None:
+        """有夹具的变体必须在入队前保存清理快照，使用本次执行的命名空间、冻结环境和相同的适配器。"""
+        document = variant.source.assets[variant.axes.case_id]["document"]
+        if document.get("fixtureVersionId"):
+            cleanup_snapshot = {
+                "schemaVersion": "1.0",
+                "workspaceId": self.run.workspace_id,
+                "namespace": frozen["namespace"],
+                "fixtureVersionId": document["fixtureVersionId"],
+                "fixture": variant.source.assets[document["fixtureVersionId"]]["document"],
+                "environment": self.dispatch.environment,
+                "authAdapters": variant.role.adapters,
+                "engineVersion": variant.source.snapshot["engineVersion"],
+            }
+            return await self.repo.store(canonical_bytes(cleanup_snapshot))
+        return None
+
+    async def _enqueue(
+        self, variant: _RunVariant, published: bool, variables: dict[str, Any]
+    ) -> dict[str, Any]:
+        """先刷新执行外键，再依次保存执行快照、清单及可选清理快照；最后把对应的排队任务加入当前会话。"""
+        execution = variant.execution(self.run, published)
+        self.repo.session.add(execution)
+        await self.repo.session.flush()
+        frozen = variant.snapshot(execution, self.dispatch, variables)
+        snapshot_hash = await self.repo.store(canonical_bytes(frozen))
+        jid = str(uuid4())
+        manifest_hash = await self._store_manifest(variant, execution, jid, snapshot_hash)
+        resource_keys = variant.resource_keys(self.dispatch.environment_resource_id)
+        cleanup_hash = await self._store_cleanup(variant, frozen)
+        self.repo.session.add(
+            Job(
+                id=jid,
+                workspace_id=self.run.workspace_id,
+                kind="TEST",
+                subject_id=execution.id,
+                run_id=self.run.id,
+                case_execution_id=execution.id,
+                state="QUEUED",
+                snapshot_hash=snapshot_hash,
+                manifest_hash=manifest_hash,
+                requested_runtime_id=(
+                    self.dispatch.runtime_ids[0] if len(self.dispatch.runtime_ids) == 1 else None
+                ),
+                requested_location=self.dispatch.location,
+                max_retries=self.data.get("maxRetries", 0),
+                required_capabilities={
+                    "engineVersion": variant.source.snapshot["engineVersion"],
+                    **({"connectedDatasets": "2.0"} if frozen["schemaVersion"] == "2.0" else {}),
+                    **http_capabilities(variant.source.snapshot),
+                    "browser": variant.browser,
+                    "environmentVersionId": self.dispatch.environment_id,
+                    "resourceKeys": resource_keys,
+                    "runtimeIds": self.dispatch.runtime_ids,
+                    **({"cleanupSnapshotSha256": cleanup_hash} if cleanup_hash else {}),
+                    **(
+                        {"validationJobId": variant.source.validation.id}
+                        if not variant.source.bundle_hash
+                        else {}
+                    ),
+                },
+                requester_service_token_id=self.service_token_id,
+                created_by=self.run.created_by,
+                created_at=now(),
+            )
+        )
+        return {
+            "caseExecutionId": execution.id,
+            "snapshotSha256": snapshot_hash,
+            "provenance": execution.provenance,
+        }
+
+    async def enqueue_matrix(
+        self, entries: list[tuple[_MatrixSource, _CaseAxes]]
+    ) -> list[dict[str, Any]]:
+        """按来源、套件、角色、浏览器和数据行的原有顺序持久化变体，返回同序的运行快照索引。"""
+        matrix = []
+        variables = self.data.get("variables", {})
+        published_ids = await _published_matrix_cases(self.repo, entries)
+        for source, axes in entries:
+            document = source.assets[axes.case_id]["document"]
+            validate_initial_variables(document.get("initialVariables", {}), variables)
+            for role_key in axes.roles:
+                role = await self._freeze_role(role_key, document)
+                for browser in axes.browsers:
+                    if role.browser_sso and browser != "chromium":
+                        raise Problem(422, "SSO_SCOPE_UNAVAILABLE", "Browser SSO requires Chromium")
+                    for row in axes.rows:
+                        variant = _RunVariant(source, axes, role, browser, row)
+                        matrix.append(
+                            await self._enqueue(variant, axes.case_id in published_ids, variables)
+                        )
+        return matrix
+
+
 class RunService:
     """编排 Run 创建、用例展开与取消，所有写入限定 actor 已授权 Workspace，RunService 遵守本文件边界。RunService
     必须坚持 Workspace 归属与成员授权，
@@ -312,41 +621,9 @@ class RunService:
             raise Problem(404, "RUN_NOT_FOUND", "Run not found")
         return run
 
-    async def create(self, workspace_id: str, key: str, data: dict[str, Any]) -> dict[str, Any]:
-        """复用已验证发布来源冻结运行并展开用例矩阵，在创建任何变体前计算既有千条上限；主体权限、
-        设备选择和幂等摘要先行验证，服务账号仅保留创建者归因而不继承员工访问权。
-        """
-        await self.authorize(workspace_id)
-        if not key or len(key) > 160:
-            raise Problem(400, "IDEMPOTENCY_KEY_REQUIRED", "Bounded idempotency key required")
-        request_hash = sha256(
-            canonical_bytes(
-                {
-                    "actorId": (
-                        self.actor.token_id
-                        if isinstance(self.actor, ServicePrincipal)
-                        else self.actor.id
-                    ),
-                    "request": data,
-                }
-            )
-        ).hexdigest()
-        existing = (
-            await self.session.execute(
-                select(Run).where(Run.workspace_id == workspace_id, Run.idempotency_key == key)
-            )
-        ).scalar_one_or_none()
-        if existing:
-            if existing.request_hash != request_hash:
-                raise Problem(409, "IDEMPOTENCY_CONFLICT", "Run request changed")
-            return run_dto(existing)
-        if (
-            await self.session.execute(
-                select(func.count()).select_from(Run).where(Run.state != "FINISHED")
-            )
-        ).scalar_one() >= 10:
-            raise Problem(429, "RUN_LIMIT", "At most ten unfinished Runs are admitted")
-        repo = ResourceRepository(self.session, WorkspaceScope(workspace_id))
+    async def _dispatch(self, repo: ResourceRepository, data: dict[str, Any]) -> _RunDispatch:
+        """先验证选择形状，再核对每台设备的派发权限、执行位置和发布环境，沿用请求中声明的设备顺序。"""
+        workspace_id = repo.scope.workspace_id
         if (
             sum(k in data for k in ["caseVersionIds", "suiteVersionId", "draftValidationJobId"])
             != 1
@@ -384,64 +661,80 @@ class RunService:
         environment_version = await repo.version(data["environmentVersionId"])
         if environment_version.kind != "ENVIRONMENT":
             raise Problem(422, "ENVIRONMENT_REQUIRED", "Selected published Environment is required")
-        environment = environment_version.document_json["document"]
-        selections: list[tuple[dict[str, Any], dict[str, Any], Job, str | None]] = []
-        selected_rows: list[dict[str, Any]] | None = None
+        return _RunDispatch(
+            [runtime.id for runtime in runtimes],
+            location,
+            environment_version.id,
+            environment_version.resource_id,
+            environment_version.document_json["document"],
+        )
+
+    async def _selected_matrix(
+        self, repo: ResourceRepository, data: dict[str, Any]
+    ) -> list[tuple[_MatrixSource, _CaseAxes]]:
+        """从发布版本及其受管验证回执建立矩阵，保留重验证任务的派发主体，并在入库之前核算整批上限。"""
         if "draftValidationJobId" in data:
-            validation = await repo.job(data["draftValidationJobId"])
-            if validation.kind != "VALIDATE":
-                raise Problem(
-                    422, "INVALID_DRAFT_CANDIDATE", "Immutable validation candidate required"
-                )
-            source = json.loads((await repo.artifact(validation.snapshot_hash)).content)
-            target = source["validationTarget"]["versionId"]
-            root = next(a for a in source["assets"] if a["versionId"] == target)
-            if root["kind"] not in {"CASE", "SUITE"}:
-                raise Problem(422, "INVALID_DRAFT_CANDIDATE", "Candidate must select CASE or SUITE")
-            if data_row_keys is not None:
-                dataset_id = root["document"].get("datasetVersionId")
-                if root["kind"] != "CASE" or not dataset_id:
-                    raise Problem(
-                        422,
-                        "INVALID_DATA_ROW_SELECTION",
-                        "Rows require a draft CASE with a dataset",
-                    )
-                dataset_asset = next(
-                    (
-                        asset
-                        for asset in source["assets"]
-                        if asset["versionId"] == dataset_id and asset["kind"] == "DATASET"
+            return await _draft_matrix(repo, data)
+        selections = []
+        ids = [data["suiteVersionId"]] if "suiteVersionId" in data else data["caseVersionIds"]
+        for version_id in ids:
+            version = await repo.version(version_id)
+            if version.kind != ("SUITE" if "suiteVersionId" in data else "CASE"):
+                raise Problem(422, "INVALID_SELECTION", "Resource kind differs from selection")
+            validation, source, bundle, receipt = await validated_run_source(repo, version)
+            root = next(a for a in source["assets"] if a["versionId"] == version.id)
+            validation, bundle_hash = await revalidate_bundle(
+                repo,
+                validation,
+                source,
+                bundle,
+                receipt,
+                requester=self.attribution,
+                service_token=(
+                    self.actor.token_id if isinstance(self.actor, ServicePrincipal) else None
+                ),
+                plan_id=self.plan_id,
+            )
+            selections.append((root, source, validation, bundle_hash))
+        return _admit_matrix(selections, data, None)
+
+    async def create(self, workspace_id: str, key: str, data: dict[str, Any]) -> dict[str, Any]:
+        """复用已验证发布来源冻结运行并展开用例矩阵，在创建任何变体前计算既有千条上限；主体权限、
+        设备选择和幂等摘要先行验证，服务账号仅保留创建者归因而不继承员工访问权。
+        """
+        await self.authorize(workspace_id)
+        if not key or len(key) > 160:
+            raise Problem(400, "IDEMPOTENCY_KEY_REQUIRED", "Bounded idempotency key required")
+        request_hash = sha256(
+            canonical_bytes(
+                {
+                    "actorId": (
+                        self.actor.token_id
+                        if isinstance(self.actor, ServicePrincipal)
+                        else self.actor.id
                     ),
-                    None,
-                )
-                if dataset_asset is None:
-                    raise Problem(
-                        422, "INVALID_DATA_ROW_SELECTION", "Draft matrix dataset is not frozen"
-                    )
-                selected_rows = selected_dataset_rows(dataset_asset["document"], data_row_keys)
-            selections.append((root, source, validation, None))
-        else:
-            ids = [data["suiteVersionId"]] if "suiteVersionId" in data else data["caseVersionIds"]
-            for version_id in ids:
-                version = await repo.version(version_id)
-                if version.kind != ("SUITE" if "suiteVersionId" in data else "CASE"):
-                    raise Problem(422, "INVALID_SELECTION", "Resource kind differs from selection")
-                validation, source, bundle, receipt = await validated_run_source(repo, version)
-                root = next(a for a in source["assets"] if a["versionId"] == version.id)
-                validation, bundle_hash = await revalidate_bundle(
-                    repo,
-                    validation,
-                    source,
-                    bundle,
-                    receipt,
-                    requester=self.attribution,
-                    service_token=(
-                        self.actor.token_id if isinstance(self.actor, ServicePrincipal) else None
-                    ),
-                    plan_id=self.plan_id,
-                )
-                selections.append((root, source, validation, bundle_hash))
-        entries = _admit_matrix(selections, data, selected_rows)
+                    "request": data,
+                }
+            )
+        ).hexdigest()
+        existing = (
+            await self.session.execute(
+                select(Run).where(Run.workspace_id == workspace_id, Run.idempotency_key == key)
+            )
+        ).scalar_one_or_none()
+        if existing:
+            if existing.request_hash != request_hash:
+                raise Problem(409, "IDEMPOTENCY_CONFLICT", "Run request changed")
+            return run_dto(existing)
+        if (
+            await self.session.execute(
+                select(func.count()).select_from(Run).where(Run.state != "FINISHED")
+            )
+        ).scalar_one() >= 10:
+            raise Problem(429, "RUN_LIMIT", "At most ten unfinished Runs are admitted")
+        repo = ResourceRepository(self.session, WorkspaceScope(workspace_id))
+        dispatch = await self._dispatch(repo, data)
+        entries = await self._selected_matrix(repo, data)
         run = Run(
             id=str(uuid4()),
             workspace_id=workspace_id,
@@ -449,224 +742,21 @@ class RunService:
             idempotency_key=key,
             request_hash=request_hash,
             trigger_kind="DEBUG" if "draftValidationJobId" in data else "MANUAL",
-            source=location,
+            source=dispatch.location,
             state="QUEUED",
             snapshot_hash=await repo.store(canonical_bytes({"request": data})),
             created_at=now(),
         )
         self.session.add(run)
         await self.session.flush()
-        matrix: list[dict[str, Any]] = []
-        variables = data.get("variables", {})
-        published_ids = await _published_matrix_cases(repo, entries)
-        for selected_source, axes in entries:
-            document = selected_source.assets[axes.case_id]["document"]
-            validate_initial_variables(document.get("initialVariables", {}), variables)
-            for role_key in axes.roles:
-                selected_role = next(
-                    (r for r in environment["roles"] if r["roleKey"] == role_key), None
-                )
-                if not selected_role:
-                    raise Problem(
-                        422, "ROLE_UNAVAILABLE", "Selected role is absent from Environment"
-                    )
-                identities = [selected_role]
-                if document.get("fixtureVersionId"):
-                    if not environment.get("fixtureIdentity"):
-                        raise Problem(
-                            422, "FIXTURE_IDENTITY_REQUIRED", "Fixture identity is required"
-                        )
-                    identities.append(environment["fixtureIdentity"])
-                adapters = await IdentityRegistry().freeze(
-                    self.session, WorkspaceScope(workspace_id), identities
-                )
-                validate_browser_sso_scope(environment, adapters)
-                browser_sso = uses_browser_sso(selected_role, adapters)
-                for browser in axes.browsers:
-                    if browser_sso and browser != "chromium":
-                        raise Problem(422, "SSO_SCOPE_UNAVAILABLE", "Browser SSO requires Chromium")
-                    for row in axes.rows:
-                        provenance = {
-                            "selectionIndex": selected_source.selection_index,
-                            "suiteEntryIndex": axes.ordinal,
-                            "caseVersionId": axes.case_id,
-                            "datasetVersionId": axes.dataset_id,
-                            "rowKey": row["key"] if row else None,
-                            "roleKey": role_key,
-                            "browser": browser,
-                            "validationJobId": selected_source.validation.id,
-                        }
-                        execution = CaseExecution(
-                            id=str(uuid4()),
-                            workspace_id=workspace_id,
-                            run_id=run.id,
-                            case_version_id=axes.case_id,
-                            published_case_version_id=(
-                                axes.case_id if axes.case_id in published_ids else None
-                            ),
-                            candidate_version_id=(
-                                None if axes.case_id in published_ids else axes.case_id
-                            ),
-                            source_snapshot_hash=selected_source.validation.snapshot_hash,
-                            variant_key=sha256(canonical_bytes(provenance)).hexdigest(),
-                            provenance=provenance,
-                            state="QUEUED",
-                        )
-                        self.session.add(execution)
-                        await self.session.flush()
-                        frozen = {
-                            "schemaVersion": "1.0",
-                            "workspaceId": workspace_id,
-                            "runId": run.id,
-                            "caseExecutionId": execution.id,
-                            "caseVersionId": axes.case_id,
-                            "assetSourceHash": selected_source.snapshot["sourceHash"],
-                            "environmentVersionId": environment_version.id,
-                            "environment": environment,
-                            "roleKey": role_key,
-                            "browser": browser,
-                            "variables": variables,
-                            **(
-                                {"datasetBindings": document["datasetBindings"]}
-                                if document.get("datasetBindings")
-                                else {}
-                            ),
-                            "secretVersions": [
-                                {"secretRef": r["secretRef"], "versionId": r["secretVersionId"]}
-                                for r in identities
-                            ],
-                            "authAdapters": adapters,
-                            "namespace": "attempt_" + execution.id.replace("-", ""),
-                            "attemptNo": 1,
-                            "suiteEntryIndex": axes.ordinal,
-                            **(
-                                {
-                                    "dataRow": execution_data_row(row),
-                                    "datasetVersionId": axes.dataset_id,
-                                }
-                                if row
-                                else {}
-                            ),
-                        }
-                        if validate_schema("ExecutionSnapshotV1", frozen):
-                            raise Problem(
-                                422, "INVALID_SNAPSHOT", "Frozen execution context is invalid"
-                            )
-                        frozen = project_execution(frozen, selected_source.snapshot)
-                        snapshot_hash = await repo.store(canonical_bytes(frozen))
-                        jid = str(uuid4())
-                        manifest = {
-                            "schemaVersion": "1.0",
-                            "workspaceId": workspace_id,
-                            "jobId": jid,
-                            "kind": "TEST",
-                            "snapshotSha256": snapshot_hash,
-                            "engineVersion": selected_source.snapshot["engineVersion"],
-                            "caseExecutionId": execution.id,
-                            "executionSnapshotSha256": snapshot_hash,
-                            "caseVersionId": axes.case_id,
-                        }
-                        if selected_source.bundle_hash:
-                            manifest["compiledBundleSha256"] = selected_source.bundle_hash
-                        else:
-                            manifest["pendingValidationJobId"] = selected_source.validation.id
-                        manifest_hash = await repo.store(canonical_bytes(manifest))
-                        resource_keys = [
-                            sha256(
-                                canonical_bytes(
-                                    [
-                                        "identity",
-                                        environment_version.resource_id,
-                                        identity["secretRef"],
-                                        allowed,
-                                    ]
-                                )
-                            ).hexdigest()
-                            for identity in identities
-                            for allowed in identity["allowedIdentityIds"]
-                        ]
-                        if axes.dataset_id and row:
-                            resource_keys.append(
-                                sha256(
-                                    canonical_bytes(
-                                        [
-                                            "data",
-                                            selected_source.assets[axes.dataset_id]["resourceId"],
-                                            provenance["rowKey"],
-                                        ]
-                                    )
-                                ).hexdigest()
-                            )
-                        cleanup_hash = None
-                        if document.get("fixtureVersionId"):
-                            cleanup_snapshot = {
-                                "schemaVersion": "1.0",
-                                "workspaceId": workspace_id,
-                                "namespace": frozen["namespace"],
-                                "fixtureVersionId": document["fixtureVersionId"],
-                                "fixture": selected_source.assets[document["fixtureVersionId"]][
-                                    "document"
-                                ],
-                                "environment": environment,
-                                "authAdapters": adapters,
-                                "engineVersion": selected_source.snapshot["engineVersion"],
-                            }
-                            cleanup_hash = await repo.store(canonical_bytes(cleanup_snapshot))
-                        self.session.add(
-                            Job(
-                                id=jid,
-                                workspace_id=workspace_id,
-                                kind="TEST",
-                                subject_id=execution.id,
-                                run_id=run.id,
-                                case_execution_id=execution.id,
-                                state="QUEUED",
-                                snapshot_hash=snapshot_hash,
-                                manifest_hash=manifest_hash,
-                                requested_runtime_id=(
-                                    runtimes[0].id if len(runtimes) == 1 else None
-                                ),
-                                requested_location=location,
-                                max_retries=data.get("maxRetries", 0),
-                                required_capabilities={
-                                    "engineVersion": selected_source.snapshot["engineVersion"],
-                                    **(
-                                        {"connectedDatasets": "2.0"}
-                                        if frozen["schemaVersion"] == "2.0"
-                                        else {}
-                                    ),
-                                    **http_capabilities(selected_source.snapshot),
-                                    "browser": browser,
-                                    "environmentVersionId": environment_version.id,
-                                    "resourceKeys": resource_keys,
-                                    "runtimeIds": [r.id for r in runtimes],
-                                    **(
-                                        {"cleanupSnapshotSha256": cleanup_hash}
-                                        if cleanup_hash
-                                        else {}
-                                    ),
-                                    **(
-                                        {"validationJobId": selected_source.validation.id}
-                                        if not selected_source.bundle_hash
-                                        else {}
-                                    ),
-                                },
-                                requester_service_token_id=(
-                                    self.actor.token_id
-                                    if isinstance(self.actor, ServicePrincipal)
-                                    else None
-                                ),
-                                created_by=self.attribution,
-                                created_at=now(),
-                            )
-                        )
-                        matrix.append(
-                            {
-                                "caseExecutionId": execution.id,
-                                "snapshotSha256": snapshot_hash,
-                                "provenance": provenance,
-                            }
-                        )
+        queue = _RunQueue(
+            repo,
+            run,
+            dispatch,
+            data,
+            self.actor.token_id if isinstance(self.actor, ServicePrincipal) else None,
+        )
+        matrix = await queue.enqueue_matrix(entries)
         run.snapshot_hash = await repo.store(
             canonical_bytes({"runId": run.id, "request": data, "matrix": matrix})
         )

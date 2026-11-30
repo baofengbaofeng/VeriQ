@@ -281,7 +281,14 @@ async def test_suite_matrix_preserves_dataset_row_provenance_and_frozen_variable
         "SUITE",
         {
             "schemaVersion": "1.0",
-            "cases": [{"versionId": case, "datasetVersionId": dataset} for dataset in datasets],
+            "cases": [
+                {"versionId": case, "datasetVersionId": datasets[0]},
+                {
+                    "versionId": case,
+                    "datasetVersionId": datasets[1],
+                    "roleKeys": ["reader", "absent"],
+                },
+            ],
         },
     )
     data = {
@@ -296,6 +303,21 @@ async def test_suite_matrix_preserves_dataset_row_provenance_and_frozen_variable
     assert bad.status_code == 422, bad.text
     data["variables"] = {"initial": "frozen input"}
     key = str(uuid4())
+    # 第二个套件条目在已入队的正常角色后选中缺失角色，整批写入须回滚，同一个请求键仍可用于修正后的角色选择。
+    late_failure = await c.post(
+        endpoint, json={**data, "roleKeys": ["reader", "absent"]}, headers={"Idempotency-Key": key}
+    )
+    assert late_failure.status_code == 422, late_failure.text
+    assert late_failure.json()["code"] == "ROLE_UNAVAILABLE"
+    async with db.sessions() as session:
+        assert (
+            await session.scalar(select(CaseExecution.id).where(CaseExecution.workspace_id == ws))
+            is None
+        )
+        assert (
+            await session.scalar(select(Job.id).where(Job.workspace_id == ws, Job.kind == "TEST"))
+            is None
+        )
     response = await c.post(endpoint, json=data, headers={"Idempotency-Key": key})
     assert response.status_code == 202, response.text
     run = response.json()["data"]
