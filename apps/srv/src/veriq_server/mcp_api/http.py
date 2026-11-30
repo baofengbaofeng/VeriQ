@@ -163,7 +163,7 @@ def create_mcp_app(settings: Settings, db: Database) -> Starlette:
 
     @asynccontextmanager
     async def lifespan(_app: Starlette) -> AsyncIterator[None]:
-        """启动本地 Worker，关停时先关闭 MCP 会话，再回收编译进程。"""
+        """先启动本地编译 Worker 再接收协议会话，逆序退出确保会话结束后才停止领取和回收正在运行的编译。"""
         from ..services.server_compilation import embedded_compilers
 
         async with embedded_compilers(db, settings), manager.run():

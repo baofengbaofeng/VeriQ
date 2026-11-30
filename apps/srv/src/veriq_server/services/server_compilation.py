@@ -16,26 +16,31 @@ from hashlib import sha256
 from pathlib import Path
 from logging import WARNING
 from typing import Any
+from time import monotonic
 from uuid import uuid4
 
-from sqlalchemy import and_, case, or_, select, update
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy import and_, case, func, or_, select, update
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..log import log
+from ..log import NOTICE, log
 from ..logging_context import new_trace, use_trace
 from ..auth.authorization import Permission, WorkspaceScope
 from ..contracts import asset_source_hash, canonical_bytes, validate_schema
-from ..db import Attempt, Database, Job, User, ValidationReceipt
+from ..db import database_time, Attempt, Database, Job, User, ValidationReceipt
 from ..repositories.resource import ResourceRepository
-from ..server_compiler import ServerCompileError, compile_snapshot, local_release_available
+from ..server_compiler import (
+    ServerCompileError,
+    compile_snapshot,
+    compiler_tools_ready,
+    local_release_available,
+)
 from ..service import Problem, audit, lock_installation
 from ..settings import Settings
 from .connected_datasets import http_capabilities, project_source, upgrade_queued
 from .engines import ApprovedEngines, supports_validation
 from .execution_principal import ServicePrincipal
-from .jobs import database_time
 from .local_compiler import LocalCompiler
 from .resource import ResourceService
 from .workspace import WorkspaceRepository
@@ -43,6 +48,7 @@ from .workspace import WorkspaceRepository
 _LEASE = timedelta(minutes=5)
 _BUILD_LIMIT = 240
 _IDLE_POLL = 1
+_OBSERVE_INTERVAL = 30
 _MAX_DB_RETRY = 30
 # 各错误码对应 MySQL 的连接中断、死锁或锁等待超时，迁移缺失和权限配置故障不会在轮询中被隐藏。
 _TRANSIENT_MYSQL_ERRORS = (1205, 1213, 2002, 2003, 2006, 2013, 2055)
@@ -473,7 +479,7 @@ async def compile_next(db: Database, settings: Settings, *, node_id: str | None 
     try:
         return await _compile_claim(db, settings, claim)
     except asyncio.CancelledError:
-        # 正常关闭先回收本地子进程再归还领取，失联时仍由数据库围栏到期恢复。
+        # 正常关闭先回收编译子进程再按当前围栏归还领取，数据库不可达时由持久围栏到期后恢复。
         try:
             await _return_claim(db, claim)
         except DBAPIError:
@@ -482,7 +488,7 @@ async def compile_next(db: Database, settings: Settings, *, node_id: str | None 
 
 
 async def _compile_claim(db: Database, settings: Settings, claim: _Claim) -> bool:
-    """处理已有围栏并提交验证结论，基础设施异常归还当前领取且不生成失败回执。"""
+    """使用现有围栏完成编译和产物核验，本机发行或工具失效时归还该领取，以便其他合格节点再次处理。"""
     output = None
     error = None
     # 耗时编译在数据库事务外执行，进程总超时短于数据库围栏期限，留出核验产物及提交最终回执的时间。
@@ -520,7 +526,7 @@ async def _compile_claim(db: Database, settings: Settings, claim: _Claim) -> boo
 
 
 def _tool_paths(settings: Settings) -> tuple[str | None, ...]:
-    """返回独立和内置入口共用的 Node、npm、tsx 工具配置。"""
+    """集中读取独立和内置入口共用的 Node、npm、tsx 路径，保留缺省值供启动时统一检查。"""
     return (
         settings.server_compiler_node_path,
         settings.server_compiler_npm_cli_path,
@@ -529,7 +535,7 @@ def _tool_paths(settings: Settings) -> tuple[str | None, ...]:
 
 
 def _check_compiler(settings: Settings) -> None:
-    """只有本机存在批准发行及完整绝对工具路径才能接收编译作业。"""
+    """领取作业前检查本机是否具有批准发行，并拒绝缺失、相对路径或指向非普通文件的任一编译工具配置。"""
     if not _local_engines(settings) or any(
         not path or not Path(path).is_absolute() or not Path(path).is_file()
         for path in _tool_paths(settings)
@@ -537,6 +543,73 @@ def _check_compiler(settings: Settings) -> None:
         raise Problem(
             503, "SERVER_COMPILER_NOT_CONFIGURED", "Server compiler paths are unavailable"
         )
+
+
+async def _queue_observation(db: Database) -> dict[str, int]:
+    """以数据库时钟区分有效围栏和待接管作业，先按空间汇总再合成全局数字，仅扫描活动校验队列。"""
+    async with db.sessions() as session:
+        clock = await database_time(session)
+        active = and_(Job.state == "RUNNING", Job.server_compile_expires_at > clock)
+        waiting = or_(
+            Job.state == "QUEUED",
+            and_(Job.state == "RUNNING", Job.server_compile_expires_at <= clock),
+        )
+        spaces = (
+            select(
+                func.count(case((active, 1))).label("active"),
+                func.count(case((waiting, 1))).label("backlog"),
+                func.min(case((waiting, Job.created_at))).label("oldest"),
+            )
+            .where(Job.kind == "VALIDATE", Job.active_attempt_id.is_(None), or_(active, waiting))
+            .group_by(Job.workspace_id)
+            .subquery()
+        )
+        occupied, backlog, oldest, blocked = (
+            await session.execute(
+                select(
+                    func.sum(spaces.c.active),
+                    func.sum(spaces.c.backlog),
+                    func.min(spaces.c.oldest),
+                    func.sum(case((spaces.c.active > 0, spaces.c.backlog), else_=0)),
+                )
+            )
+        ).one()
+    return {
+        "active": int(occupied or 0),
+        "backlog": int(backlog or 0),
+        "oldest_wait_seconds": max(0, int((clock - oldest).total_seconds())) if oldest else 0,
+        "workspace_limited": int(blocked or 0),
+    }
+
+
+async def _observe_compiler(db: Database, settings: Settings, local: LocalCompiler) -> None:
+    """每个进程用一个观察任务检查工具、已配置发行和队列，常驻采样可在没有新作业时检测故障和修复。"""
+    while True:
+        tools_ready = await compiler_tools_ready(settings)
+        engines = await asyncio.to_thread(_local_engines, settings)
+        releases_ready = bool(engines) and local.versions <= engines.keys()
+        queue = {}
+        try:
+            async with asyncio.timeout(3):
+                queue = await _queue_observation(db)
+        except (SQLAlchemyError, TimeoutError):
+            pass
+        alive = sum(not task.done() for task in local.workers)
+        healthy = bool(queue) and tools_ready and releases_ready and alive == len(local.wakeups)
+        local.healthy_until = monotonic() + 3 * _OBSERVE_INTERVAL if healthy else 0
+        log(
+            "_undef",
+            "compiler.health",
+            level=NOTICE if healthy else WARNING,
+            workers=len(local.wakeups),
+            workers_alive=alive,
+            tools_ready=tools_ready,
+            releases_ready=releases_ready,
+            queue_ready=bool(queue),
+            global_limit=settings.compile_slots,
+            **queue,
+        )
+        await asyncio.sleep(_OBSERVE_INTERVAL)
 
 
 @asynccontextmanager
@@ -556,7 +629,7 @@ async def embedded_compilers(db: Database, settings: Settings) -> AsyncIterator[
     stop = asyncio.Event()
     try:
         async with asyncio.TaskGroup() as group:
-            workers = [
+            local.workers = [
                 group.create_task(
                     serve_compiler(
                         db, settings, stop, once=False, node_id=local.node_id, wakeup=wakeup
@@ -564,12 +637,14 @@ async def embedded_compilers(db: Database, settings: Settings) -> AsyncIterator[
                 )
                 for wakeup in local.wakeups
             ]
-            log("_undef", "compiler.embedded_started", workers=len(workers))
+            observer = group.create_task(_observe_compiler(db, settings, local))
+            log("_undef", "compiler.embedded_started", workers=len(local.workers))
             try:
                 yield
             finally:
                 stop.set()
-                for worker in workers:
+                observer.cancel()
+                for worker in local.workers:
                     worker.cancel()
     finally:
         db.sessions.configure(info=prior_info)
@@ -584,7 +659,7 @@ async def serve_compiler(
     node_id: str | None = None,
     wakeup: asyncio.Event | None = None,
 ) -> None:
-    """先处理本地通知，再以持久队列的轮询恢复历史任务、已过期的预留及已过期的围栏。"""
+    """同时使用本机提交唤醒和持久队列轮询，保证无通知的历史任务、已过期预留及已过期围栏仍可被领取。"""
     if node_id is None:
         await asyncio.to_thread(_check_compiler, settings)
     retry_pause = _IDLE_POLL

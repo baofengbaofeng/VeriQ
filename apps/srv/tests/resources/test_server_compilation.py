@@ -8,6 +8,9 @@ from concurrent.futures import ProcessPoolExecutor
 from copy import deepcopy
 from datetime import timedelta
 from hashlib import sha256
+from logging import INFO
+from pathlib import Path
+from threading import Event
 from uuid import uuid4
 
 import pytest
@@ -176,7 +179,7 @@ async def test_live_node_gets_first_claim_and_old_reservations_recover(queued_va
 async def test_embedded_workers_use_multiple_slots_and_return_claims_on_shutdown(
     queued_validation, monkeypatch
 ):
-    """两个本地槽可同时编译各自空间，服务退出后归还两项在途作业供新进程恢复。"""
+    """让两个本地槽同时领取不同空间的校验作业，关闭服务后检查两项在途任务回到队列并清除原有领取标识。"""
     db, actor, settings, _, _, first = queued_validation
     settings.server_compiler_workers = 2
     async with db.sessions.begin() as session:
@@ -188,7 +191,7 @@ async def test_embedded_workers_use_multiple_slots_and_return_claims_on_shutdown
     started = 0
 
     async def running_compile(*_args, **_kwargs):
-        """让已领取的编译等待真实生命周期取消，避免用固定休眠判断并发。"""
+        """等两个领取都进入替代编译函数后发出并发见证，再让真实生命周期取消它们，避免依赖固定休眠。"""
         nonlocal started
         started += 1
         if started == 2:
@@ -434,7 +437,7 @@ async def test_disjoint_workers_issue_one_receipt_per_engine(
 
 
 def _settings(tmp_path, version="0.1.0"):
-    """构造经过批准库存读取器校验的临时发行描述，工具夹具仅用于路径就绪检查且永远不会被启动。"""
+    """建立可通过批准库存校验的临时发行与工具目录，用只回答版本探测的程序检验空闲槽的运行状态。"""
     inventory = tmp_path / "inventory.json"
     fixed = ("package.json", "package-lock.json", "dependencies.json", "engine/compiler.tgz")
     files = []
@@ -446,6 +449,15 @@ def _settings(tmp_path, version="0.1.0"):
         files.append(descriptor(name, data))
     engine = {**_ENGINE_IDENTITY, "engineVersion": version, "files": files}
     inventory.write_bytes(canonical_bytes({"schemaVersion": "1.0", "engines": [engine]}))
+    node = tmp_path / "node"
+    node.write_text("#!/bin/sh\nprintf 'v24.0.0\\n'\n")
+    node.chmod(0o700)
+    npm = tmp_path / "npm-cli.js"
+    npm.touch()
+    tsx = tmp_path / "tsx/dist/loader.mjs"
+    tsx.parent.mkdir(parents=True, exist_ok=True)
+    tsx.touch()
+    (tsx.parent.parent / "package.json").write_text('{"name":"tsx","version":"4.23.15"}')
     return Settings(
         database_url="mysql+asyncmy://unused@localhost/veriq_test",
         public_url="https://veriq.example",
@@ -453,9 +465,9 @@ def _settings(tmp_path, version="0.1.0"):
         signing_key="b" * 64,
         approved_engine_inventory_path=str(inventory),
         server_compiler_release_dirs={version: str(tmp_path)},
-        server_compiler_node_path=str(inventory),
-        server_compiler_npm_cli_path=str(inventory),
-        server_compiler_tsx_path=str(inventory),
+        server_compiler_node_path=str(node),
+        server_compiler_npm_cli_path=str(npm),
+        server_compiler_tsx_path=str(tsx),
     )
 
 
@@ -487,3 +499,149 @@ async def test_server_compile_loop_recovers_from_disconnected_database(tmp_path,
         assert calls == 1
     finally:
         await db.close()
+
+
+async def test_compiler_observation_reports_queue_without_exposing_jobs_or_workspaces(
+    queued_validation, site, caplog
+):
+    """全局配额占满时，队列深度与最早等待仍可观测，公开 readiness 只携带本进程布尔能力。"""
+    db, actor, settings, scope, _, first = queued_validation
+    settings.compile_slots = 1
+    admitted = await _claim(db, settings)
+    assert admitted is not None and admitted.job_id == first["id"]
+    async with db.sessions.begin() as session:
+        await lock_installation(session)
+        _, waiting = await _enqueue(session, actor, settings, scope, "waiting")
+        row = await session.get(Job, waiting["id"])
+        row.created_at = await database_time(session) - timedelta(seconds=65)
+
+    client, _ = site
+    assert "compiler" not in (await client.get("/health/ready")).json()["data"]["checks"]
+    caplog.set_level(INFO, logger="veriq")
+    async with server_compilation.embedded_compilers(db, settings):
+        await _await_observation(caplog, lambda fields: fields.get("active") == 1)
+        observation = _observations(caplog)[-1]
+        assert observation["backlog"] == 1 and observation["oldest_wait_seconds"] >= 65
+        assert observation["global_limit"] == 1 and observation["workers"] == 1
+        assert observation["tools_ready"] and observation["releases_ready"]
+        assert observation["workspace_limited"] == 1
+        assert all(
+            value not in str(observation)
+            for value in (scope.workspace_id, first["id"], waiting["id"])
+        )
+        await _await_compiler_check(client, True)
+
+
+async def test_idle_compiler_detects_broken_tool_and_recovers_without_new_validation(
+    queued_validation, site, caplog, monkeypatch
+):
+    """作业输入损坏后应由编译器正常结案，空队列期间仍能检测本机工具与发行的故障，并在修复后恢复就绪。"""
+    db, _, settings, _, _, job = queued_validation
+    async with db.sessions.begin() as session:
+        row = await session.get(Job, job["id"])
+        row.manifest_hash = row.snapshot_hash
+    client, _ = site
+    monkeypatch.setattr(server_compilation, "_OBSERVE_INTERVAL", 0.25)
+    caplog.set_level(INFO, logger="veriq")
+    async with server_compilation.embedded_compilers(db, settings):
+        await _await_observation(caplog, lambda fields: fields.get("backlog") == 0)
+        async with db.sessions() as session:
+            row = await session.get(Job, job["id"])
+            assert row.server_compile_result["errorCode"] == "INVALID_COMPILED_SOURCE"
+        await _await_compiler_check(client, True)
+        tool = Path(settings.server_compiler_tsx_path)
+        previous = tool.read_bytes()
+        tool.unlink()
+        await _await_observation(caplog, lambda fields: fields.get("tools_ready") is False)
+        await _await_compiler_check(client, False)
+        caplog.clear()
+        tool.write_bytes(previous)
+        await _await_observation(caplog, lambda fields: fields.get("tools_ready"))
+        await _await_compiler_check(client, True)
+        caplog.clear()
+        release = Path(settings.server_compiler_release_dirs["0.1.0"]) / "engine/compiler.tgz"
+        previous = release.read_bytes()
+        release.write_bytes(b"damaged archive")
+        await _await_observation(caplog, lambda fields: fields.get("releases_ready") is False)
+        await _await_compiler_check(client, False)
+        caplog.clear()
+        release.write_bytes(previous)
+        await _await_observation(caplog, lambda fields: fields.get("releases_ready"))
+        await _await_compiler_check(client, True)
+
+
+def _observations(caplog):
+    """从同一进程的所有业务日志中选出编译器公开的结构化观测字段，避免把启动通知误判成一次健康采样。"""
+    return [r.veriq_fields for r in caplog.records if r.msg == "compiler.health"]
+
+
+async def _await_observation(caplog, predicate):
+    """等待工作进程自行写出符合条件的观测事件，保留生产轮询生命周期以验证没有新任务时仍会刷新状态。"""
+    async with asyncio.timeout(5):
+        while not any(predicate(fields) for fields in _observations(caplog)):
+            await asyncio.sleep(0.025)
+
+
+async def _await_compiler_check(client, ready):
+    """由真实 HTTP 响应判断编译能力何时转换，保留就绪缓存的正常行为以覆盖公开探针的实际读取路径。"""
+    async with asyncio.timeout(5):
+        while True:
+            response = await client.get("/health/ready")
+            if response.json()["data"]["checks"].get("compiler") == ready:
+                if not ready:
+                    assert response.status_code == 503
+                return
+            await asyncio.sleep(0.15)
+
+
+async def test_tool_probe_survives_broken_link_and_rejects_wrong_node_major(tmp_path):
+    """工具链接修复期间的环和不受支持的 Node 版本都应降级本次能力探测，后续修复可在同一进程检出。"""
+    settings = _settings(tmp_path)
+    node = Path(settings.server_compiler_node_path)
+    node.unlink()
+    node.symlink_to(node)
+    assert not await server_compilation.compiler_tools_ready(settings)
+    node.unlink()
+    node.write_text("#!/bin/sh\nprintf 'v22.1.0\\n'\n")
+    node.chmod(0o700)
+    assert not await server_compilation.compiler_tools_ready(settings)
+    node.write_text("#!/bin/sh\nprintf 'v24.0.3\\n'\n")
+    assert await server_compilation.compiler_tools_ready(settings)
+
+
+def test_rotating_release_link_does_not_terminate_idle_worker(tmp_path):
+    """运维切换批准发行的目录链接时若出现暂时的环，领取和观测都应报告本机缺发行并能在修复后重探。"""
+    settings = _settings(tmp_path)
+    link = tmp_path / "current"
+    link.symlink_to(link)
+    settings.server_compiler_release_dirs["0.1.0"] = str(link)
+    assert not server_compilation._local_engines(settings)
+    link.unlink()
+    link.symlink_to(tmp_path)
+    assert "0.1.0" in server_compilation._local_engines(settings)
+
+
+async def test_tool_permission_probe_leaves_service_event_loop_available(tmp_path, monkeypatch):
+    """工具盘检查权限期间由事件循环释放阻塞的文件访问，验证慢挂载不会阻塞同一进程中的 HTTP 响应。"""
+    settings = _settings(tmp_path)
+    npm = Path(settings.server_compiler_npm_cli_path)
+    loop = asyncio.get_running_loop()
+    reading = asyncio.Event()
+    release = Event()
+    original = os.access
+
+    def slow_access(path, mode, **kwargs):
+        """模拟指定 npm 文件的慢权限读取，只有服务事件循环能够推进时才交还真实权限检查的结果。"""
+        if path == npm and mode == os.R_OK:
+            loop.call_soon_threadsafe(reading.set)
+            if not release.wait(1):
+                return False
+        return original(path, mode, **kwargs)
+
+    monkeypatch.setattr(os, "access", slow_access)
+    probe = asyncio.create_task(server_compilation.compiler_tools_ready(settings))
+    try:
+        await asyncio.wait_for(reading.wait(), 3)
+    finally:
+        release.set()
+    assert await probe
