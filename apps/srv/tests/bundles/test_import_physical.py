@@ -155,7 +155,7 @@ async def test_actual_offline_browser_result_uploads_to_enrolled_mysql_import(
     config = json.loads(
         Path(
             os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
-        ).read_text()
+        ).read_text(encoding="utf-8")
     )
     approved = Path(config["approved_engine_inventory_path"])
     previous = approved.read_bytes() if approved.exists() else None
