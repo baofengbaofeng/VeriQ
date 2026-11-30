@@ -1,0 +1,42 @@
+"""核对启用独立 MCP 进程所用的部署模板、默认配置和 Shell 启动入口保持一致的进程选择语义。"""
+
+import json
+from pathlib import Path
+from subprocess import run
+
+ROOT = Path(__file__).resolve().parents[4]
+
+
+def test_release_ships_independent_mcp_process(tmp_path):
+    """检查系统服务、容器和示例配置中的 MCP 入口，并运行启动脚本核对传给 Python 的参数。"""
+    deploy = ROOT / "deploy"
+    service = (deploy / "veriq-mcp.service").read_text()
+    assert "After=network-online.target veriq-migrate.service" in service
+    assert "Requires=veriq-migrate.service" not in service
+    assert "serve-mcp" in service
+    assert (
+        "\n    mcp:\n        <<: *control\n        profiles: [mcp]"
+        in (deploy / "compose.yaml").read_text()
+    )
+    assert json.loads((deploy / "server.example.json").read_text())["mcp"] is None
+    for filename in ("install.sh", "start.sh"):
+        run(["bash", "-n", str(deploy / filename)], check=True)
+    executable = tmp_path / "bin/python"
+    executable.parent.mkdir()
+    executable.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    executable.chmod(0o700)
+    for kind in ("serve", "serve-mcp"):
+        selected = run(
+            ["bash", str(deploy / "start.sh"), str(tmp_path), "/example.json", kind],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert selected.stdout.splitlines() == [
+            "-B",
+            "-m",
+            "veriq_server",
+            "--config",
+            "/example.json",
+            kind,
+        ]

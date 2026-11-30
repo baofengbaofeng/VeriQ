@@ -1588,7 +1588,7 @@ test.each(["mismatched-fetch", "new-proven-resource", "new-document", "stop", "d
         try {
             await completeLanding(f);
             await f.verifyIdentity();
-            // 推进已开始的身份阶段，只为待配对资源保留原绝对截止时间的最后一百毫秒。
+            // 在身份阶段已开始后推进假时钟 9900 毫秒，资源配对只剩原绝对截止时间前的最后一百毫秒。
             await vi.advanceTimersByTimeAsync(9900);
             f.network();
             const authorization = Promise.resolve().then(() => f.guard.authorizeBusiness());

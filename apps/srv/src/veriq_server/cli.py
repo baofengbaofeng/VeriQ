@@ -140,6 +140,26 @@ async def run(args: argparse.Namespace) -> None:
         validate_rekey_request(services_stopped=args.services_stopped, limit=args.limit)
     db = Database(settings)
     try:
+        if args.command == "serve-mcp":
+            from uvicorn import Config, Server
+
+            from .mcp_api.http import create_mcp_app
+
+            if settings.mcp is None:
+                raise ValueError("MCP is not configured")
+            mcp_server = Server(
+                Config(
+                    create_mcp_app(settings, db),
+                    host=settings.mcp.host,
+                    port=settings.mcp.port,
+                    access_log=False,
+                    log_config=None,
+                )
+            )
+            await mcp_server.serve()
+            if not mcp_server.started:
+                raise ValueError("MCP failed to start")
+            return
         if args.command == "bind-file-volume" or (
             args.command == "serve" and settings.artifact_backend == "FILE"
         ):
@@ -308,6 +328,7 @@ def main() -> None:
     sub.add_parser("init")
     sub.add_parser("migrate")
     sub.add_parser("serve")
+    sub.add_parser("serve-mcp", help="Serve the employee MCP endpoint")
     sub.add_parser("doctor")
     sub.add_parser(
         "bind-file-volume", help="Verify historical FILE evidence and bind its original volume"

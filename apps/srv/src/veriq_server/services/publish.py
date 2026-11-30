@@ -9,7 +9,14 @@ from typing import Any
 from sqlalchemy import func, select
 from ..auth.authorization import Permission, WorkspaceScope
 from ..contracts import canonical_bytes, validate_schema
-from ..db import ResourceVersion, ResourceDependency, ValidationReceipt
+from ..db import (
+    Job,
+    Resource,
+    ResourceDraft,
+    ResourceVersion,
+    ResourceDependency,
+    ValidationReceipt,
+)
 from ..repositories.resource import ResourceRepository
 from ..service import Problem, audit, now, stamp
 from .compilation_provenance import compilation_identity_fields, validation_origin_matches
@@ -36,6 +43,21 @@ def receipt_dto(row: ValidationReceipt) -> dict[str, Any]:
     }
 
 
+async def validation_receipt(repo: ResourceRepository, job: Job) -> ValidationReceipt:
+    """根据工作区和作业标识读取回执，并核对实际完成的受管验证来源，供状态查询与发布预览共享。"""
+    receipt = await repo.session.scalar(
+        select(ValidationReceipt).where(
+            ValidationReceipt.workspace_id == job.workspace_id,
+            ValidationReceipt.job_id == job.id,
+        )
+    )
+    if receipt is None or not validation_origin_matches(job, receipt):
+        raise Problem(
+            409, "VALIDATION_RECEIPT_UNAVAILABLE", "No successful validation receipt is available"
+        )
+    return receipt
+
+
 class PublishService(ResourceService):
     """在回执门禁通过后冻结草稿为 ResourceVersion，并维护依赖边与最新指针，PublishService 遵守本文件 Workspace/事务边界
     。PublishService 属于发布/围栏相关逻辑：未满足设备、
@@ -43,13 +65,10 @@ class PublishService(ResourceService):
     租约或引擎清单条件时不得把排队当成已验证发布。
     """
 
-    async def publish(
+    async def check_publication(
         self, scope: WorkspaceScope, resource_id: str, draft_revision: int, receipt_id: str
-    ) -> dict[str, Any]:
-        """校验修订、回执与编译产物后写入不可变版本；冲突或回执失效返回 Problem，PublishService.publish 遵守本文件
-        Workspace/事务边界。
-        publish 属于发布/围栏相关逻辑：未满足设备、租约或引擎清单条件时不得把排队当成已验证发布。
-        """
+    ) -> tuple[Resource, ResourceDraft, ValidationReceipt, dict[str, Any]]:
+        """预览和提交同样要求回执匹配当前草稿修订、冻结源和引擎，并检查受管验证保存的编译文件完整性。"""
         resource = await self.editable(scope, resource_id, Permission.PUBLISH)
         repo = ResourceRepository(self.session, scope)
         draft = await repo.draft(resource_id)
@@ -119,6 +138,16 @@ class PublishService(ResourceService):
                 "INVALID_RECEIPT",
                 "Validation provenance or compiled bytes are missing or inconsistent",
             ) from None
+        return resource, draft, receipt, snapshot
+
+    async def publish(
+        self, scope: WorkspaceScope, resource_id: str, draft_revision: int, receipt_id: str
+    ) -> dict[str, Any]:
+        """验证发布回执后写入不可变版本和资源最新指针，重放已有修订时须与已发布编译结果及源一致。"""
+        resource, draft, receipt, snapshot = await self.check_publication(
+            scope, resource_id, draft_revision, receipt_id
+        )
+        repo = ResourceRepository(self.session, scope)
         existing = (
             await self.session.execute(
                 select(ResourceVersion).where(

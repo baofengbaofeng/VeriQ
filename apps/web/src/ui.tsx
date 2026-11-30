@@ -129,7 +129,7 @@ export function useAction() {
                         (() => {
                             if (current() && !options?.signal?.aborted) onDismiss();
                         });
-                    // 结果与关闭后的后续动作附在原等待条目上，避免重新开窗造成焦点圈和输入状态闪动。
+                    // 在原等待条目上呈现成功结果并附上关闭后执行的动作，避免重开弹窗造成焦点和表单输入状态闪动。
                     if (waiting) waiting.complete("success", message, undefined, continuation);
                     else feedback.showSuccess(message, continuation);
                     return true;

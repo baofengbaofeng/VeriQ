@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import sysconfig
 import os
 import json
 import zipfile
@@ -105,16 +106,9 @@ def test_editable_install_does_not_require_frontend(checkout: Path) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_wheel_verifier_checks_real_resources_and_rejects_tampering(
-    checkout: Path,
-) -> None:
-    """真实构建的 wheel 必须携带入口、图外资源和迁移，并由独立验证器检查 ZIP 内字节；随后改写一个资源而保留旧库存，
-    验证器必须拒绝该可解压但不一致的候选。
-
-    测试输入小而完整，不依赖前端构建缓存。迁移与合同必须同时存在，静态成功不能遮住资源遗漏。篡改后的 wheel 不安装，
-    避免污染任何 Python 环境。
-
-    """
+@pytest.fixture(name="server_wheel")
+def server_wheel_fixture(checkout: Path) -> Path:
+    """使用最小但完整的前端库存构建正式服务端包，让启动探测和篡改检查共享相同的独立构建条件和包入口。"""
     source = checkout / "apps/web/dist"
     (source / ".vite").mkdir(parents=True)
     (checkout / "package.json").write_text('{"version":"0.1.0"}')
@@ -151,7 +145,54 @@ def test_wheel_verifier_checks_real_resources_and_rejects_tampering(
         cwd=checkout,
         check=True,
     )
-    wheel = next((checkout / "wheels").glob("*.whl"))
+    return next((checkout / "wheels").glob("*.whl"))
+
+
+def test_installed_wheel_serves_static_routes_without_external_services(
+    server_wheel: Path, tmp_path: Path
+) -> None:
+    """把真实构建的 wheel 装入隔离解释器，借用冻结依赖且不接触索引，验证缺少外部服务时仍可完成生产静态探测。"""
+    environment = tmp_path / "installed"
+    subprocess.run(["uv", "venv", "--python", sys.executable, str(environment)], check=True)
+    python = environment / "bin/python"
+    subprocess.run(
+        [
+            "uv",
+            "pip",
+            "install",
+            "--link-mode",
+            "copy",
+            "--no-index",
+            "--no-deps",
+            "--python",
+            str(python),
+            str(server_wheel),
+        ],
+        check=True,
+    )
+    # 链接已锁定的第三方依赖目录。隔离环境优先从自己的安装目录读取服务端包，避免源码检出参与静态路由探测。
+    site_packages = next(environment.glob("lib/python*/site-packages"))
+    (site_packages / "frozen-dependencies.pth").write_text(
+        sysconfig.get_path("purelib") + "\n", encoding="utf-8"
+    )
+    result = subprocess.run(
+        [str(python), "-I", "-B", str(ROOT / "scripts/probe_install.py")],
+        cwd=tmp_path,
+        env={"PATH": "", "PYTHONDONTWRITEBYTECODE": "1"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    evidence = json.loads(result.stdout)
+    assert evidence["productionStartsWithoutNodeOrChrome"] is True
+    assert evidence["readOnlyPackage"] is True
+    assert evidence["externalDependenciesReady"] is False
+
+
+def test_wheel_verifier_checks_real_resources_and_rejects_tampering(server_wheel: Path) -> None:
+    """真实 wheel 必须携带入口、图外资源、合同和迁移。独立验证器须拒绝缺少清单或保留旧库存的可解压篡改包。"""
+    wheel = server_wheel
     with zipfile.ZipFile(wheel) as archive:
         assert "veriq_server/static/dist/index.html" in archive.namelist()
         assert "veriq_server/static/dist/worker.js" in archive.namelist()
@@ -164,6 +205,21 @@ def test_wheel_verifier_checks_real_resources_and_rejects_tampering(
     command = [sys.executable, str(ROOT / "scripts/verify_wheel.py"), str(wheel)]
     result = subprocess.run(command, capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr
+    manifest = "veriq_server/mcp_api/tools/workspaces.json"
+    assert manifest in records
+    record_path = next(name for name in records if name.endswith(".dist-info/RECORD"))
+    stripped = {name: content for name, content in records.items() if name != manifest}
+    stripped[record_path] = b"".join(
+        line
+        for line in records[record_path].splitlines(keepends=True)
+        if not line.startswith(manifest.encode() + b",")
+    )
+    with zipfile.ZipFile(wheel, "w") as archive:
+        for name, content in stripped.items():
+            archive.writestr(name, content)
+    rejected = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert rejected.returncode != 0
+    assert "Required server package resources are missing" in rejected.stderr
     records["veriq_server/static/dist/worker.js"] = b"changed"
     with zipfile.ZipFile(wheel, "w") as archive:
         for name, content in records.items():

@@ -15,6 +15,7 @@ from tornado.web import Application, RequestHandler
 from .db import Database
 from .log import request_log
 from .delivery import Delivery, ResetDispatcher, SMTPDelivery
+from .mcp_api.configuration import configured_approval_bindings
 from .settings import Settings
 from .readiness import ReadinessMonitor
 from .auth.oauth import OAuthVerifier
@@ -24,7 +25,7 @@ from .handlers.version_options import ResourceVersionOptionsAPI
 from .handlers.static import (
     BuildInfoAPI,
     PublishedFileHandler,
-    SPA_DATASET_DETAIL_PATTERN,
+    SPA_RESOURCE_DETAIL_PATTERN,
     SPA_PATHS,
     load_published_site,
 )
@@ -40,6 +41,7 @@ from .handlers.credential import CredentialAPI, CredentialResolveAPI, AuthAdapte
 from .handlers.service_account import ServiceAccountAPI
 from .handlers.execution import ExecutionAPI
 from .handlers.run import RunAPI, AttemptAuditAPI
+from .handlers.mcp_review import McpReviewAPI
 from .handlers.trigger import ExecutionPlanAPI, TriggerAPI, CIReportAPI
 from .handlers.report import ReportAPI
 from .handlers.notification import NotificationAPI, NotificationWatcher
@@ -119,6 +121,8 @@ def handler_for(action: str) -> type[API]:
     handler_for 实现于 apps/srv/src/veriq_server/app.py：请按该符号的输入校验、错误码与调用方契约阅读，
     勿假设通用成功默认值。
     """
+    if action in {"mcp-review", "mcp-decision"}:
+        return McpReviewAPI
     if action in {"version-options", "version-option"}:
         return ResourceVersionOptionsAPI
     if action in {"table-queries", "table-query", "table-import-preview"}:
@@ -286,6 +290,16 @@ def make_app(settings: Settings, db: Database, delivery: Delivery | None = None)
     delivery = delivery or (SMTPDelivery(settings) if settings.smtp_host else None)
     reset_dispatcher = ResetDispatcher(db, settings, delivery)
     routes = [
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/mcp-operations/([0-9a-fA-F-]{36})",
+            "mcp-review",
+            ("GET",),
+        ),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/mcp-operations/([0-9a-fA-F-]{36})/decision",
+            "mcp-decision",
+            ("POST",),
+        ),
         (
             "/api/v1/workspaces/([0-9a-fA-F-]{36})/table-queries/import-preview",
             "table-import-preview",
@@ -758,7 +772,7 @@ def make_app(settings: Settings, db: Database, delivery: Delivery | None = None)
         handlers.append((r"/(" + public_paths + r")", PublishedFileHandler, static_options))
         spa_options = {**static_options, "spa": True}
         handlers.extend((re.escape(path), PublishedFileHandler, spa_options) for path in SPA_PATHS)
-        handlers.append((SPA_DATASET_DETAIL_PATTERN, PublishedFileHandler, spa_options))
+        handlers.append((SPA_RESOURCE_DETAIL_PATTERN, PublishedFileHandler, spa_options))
     handlers.append((r"/.*", UnknownAPI, {"config": settings, "db": db}))
     application = _ControlApplication(
         handlers,
@@ -776,6 +790,7 @@ def make_app(settings: Settings, db: Database, delivery: Delivery | None = None)
         employee_oauth_verifier=(
             OAuthVerifier(settings.employee_oauth) if settings.employee_oauth else None
         ),
+        mcp_approval_bindings=configured_approval_bindings(settings),
         identity_reference_registry=IdentityRegistry(),
         bundle_export_slots=asyncio.Semaphore(2),
         attempt_proof_verifier=DatabaseAttemptProofVerifier(settings),

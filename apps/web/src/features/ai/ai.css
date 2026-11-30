@@ -291,7 +291,9 @@
     font-weight: 600;
 }
 
-/* Provider forms keep the directory in place and fit the shared centered dialog. */
+/*
+ * 供应商目录留在原页面，新增和编辑表单使用共享居中弹窗的边框与背景，避免在弹窗内再嵌套一层卡片。
+ */
 .vq-ai-provider-dialog .vq-ai-form {
     border: 0;
     background: transparent;

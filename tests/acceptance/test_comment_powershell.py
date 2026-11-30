@@ -4,6 +4,7 @@ import importlib
 import hashlib
 from collections.abc import Callable
 import json
+import os
 import subprocess
 from pathlib import Path
 import sys
@@ -352,7 +353,10 @@ def test_powershell_inherited_output_child_cannot_extend_deadline(
     child_pid = tmp_path / "child.pid"
     child.write_text(
         "import os, pathlib, sys, time\n"
-        "pathlib.Path(sys.argv[1]).write_text(str(os.getpid()))\n"
+        "pid_path = pathlib.Path(sys.argv[1])\n"
+        "pending_pid = pid_path.with_suffix('.tmp')\n"
+        "pending_pid.write_text(str(os.getpid()))\n"
+        "pending_pid.replace(pid_path)\n"
         "time.sleep(8)\n",
         encoding="utf-8",
     )
@@ -377,21 +381,35 @@ def test_powershell_inherited_output_child_cannot_extend_deadline(
         syntax().comment_ranges(b"#real", "powershell", "a.ps1")
     elapsed = time.monotonic() - started
     assert child_pid.exists(), "controlled child did not start; regression probe is inconclusive"
-    pid = int(child_pid.read_text())
-    state = subprocess.run(
-        [
-            runtime,
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            f"if (Get-Process -Id {pid} -ErrorAction SilentlyContinue) {{ exit 1 }}",
-        ],
-        capture_output=True,
-        timeout=10,
-        check=False,
-    )
     assert elapsed < 5, f"three-second parser budget took {elapsed:.3f} seconds"
-    assert state.returncode == 0, "parser child survived process cleanup"
+    pid = int(child_pid.read_text(encoding="utf-8"))
+    if os.name == "posix":
+        # 进程组终止后，容器的一号进程可能尚未回收僵尸记录；只允许已退出且无法继续使用输出文件的子进程。
+        state = subprocess.run(
+            ["/bin/ps", "-o", "stat=", "-p", str(pid)],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        status = state.stdout.strip()
+        stopped = (state.returncode == 1 and not status) or (
+            state.returncode == 0 and status.startswith(b"Z")
+        )
+    else:
+        state = subprocess.run(
+            [
+                runtime,
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                f"if (Get-Process -Id {pid} -ErrorAction SilentlyContinue) {{ exit 1 }}",
+            ],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        stopped = state.returncode == 0
+    assert stopped, "parser child survived process cleanup"
 
 
 @pytest.mark.parametrize("cleanup_complete", [True, False])

@@ -721,6 +721,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspaceId}/mcp-operations/{operationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 通过 VeriQ Web 审阅待确认的操作
+         */
+        get: operations["getMcpOperation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/mcp-operations/{operationId}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 批准或拒绝冻结的 MCP 操作
+         */
+        post: operations["decideMcpOperation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspaceId}/runs": {
         parameters: {
             query?: never;
@@ -5398,6 +5436,52 @@ export interface components {
              * @description Static matrix row keys for one frozen draft CASE; rows retain frozen order.
              */
             dataRowKeys?: components["schemas"]["Key"][];
+        };
+        McpOperationDecision: {
+            /**
+             * @enum {string}
+             */
+            decision: "APPROVE" | "REJECT";
+            payloadHash: components["schemas"]["Sha256"];
+        };
+        McpOperationReviewDTO: {
+            operationId: components["schemas"]["Id"];
+            action: string;
+            /**
+             * @enum {string}
+             */
+            status: "PENDING_APPROVAL" | "APPROVED" | "APPLIED" | "REJECTED" | "EXPIRED" | "STALE";
+            expiresAt: components["schemas"]["Timestamp"];
+            summary: string;
+            diff: {
+                path: string;
+                changeType: string;
+                before?: components["schemas"]["JsonValue"];
+                after?: components["schemas"]["JsonValue"];
+                redacted?: boolean;
+            }[];
+            referenceIds: components["schemas"]["Id"][];
+            payloadHash: components["schemas"]["Sha256"];
+            workspaceId: components["schemas"]["Id"];
+            workspaceName: string;
+            workspaceKey: components["schemas"]["Key"];
+        };
+        McpOperationReviewEnvelope: {
+            requestId: string;
+            data: components["schemas"]["McpOperationReviewDTO"];
+        };
+        McpOperationStateDTO: {
+            operationId: components["schemas"]["Id"];
+            action: string;
+            /**
+             * @enum {string}
+             */
+            status: "PENDING_APPROVAL" | "APPROVED" | "APPLIED" | "REJECTED" | "EXPIRED" | "STALE";
+            expiresAt: components["schemas"]["Timestamp"];
+        };
+        McpOperationStateEnvelope: {
+            requestId: string;
+            data: components["schemas"]["McpOperationStateDTO"];
         };
         RunDTO: {
             id: components["schemas"]["Id"];
@@ -13879,12 +13963,200 @@ export interface operations {
             };
         };
     };
+    getMcpOperation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                operationId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Success
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpOperationReviewEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON domain error
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON domain error
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON domain error
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON domain error
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON domain error
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON domain error
+             */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    decideMcpOperation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                operationId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["McpOperationDecision"];
+            };
+        };
+        responses: {
+            /**
+             * @description Success
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpOperationStateEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON domain error
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON domain error
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON domain error
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON domain error
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON domain error
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable JSON domain error
+             */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     listRuns: {
         parameters: {
             query?: {
                 page?: number;
                 size?: number;
                 q?: string;
+                order?: "ID_ASC" | "CREATED_DESC";
+                outcome?: components["schemas"]["Outcome"];
             };
             header?: never;
             path: {
@@ -24413,6 +24685,7 @@ export interface operations {
                 page?: number;
                 size?: number;
                 q?: string;
+                outcome?: components["schemas"]["Outcome"];
             };
             header?: never;
             path: {

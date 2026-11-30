@@ -12,7 +12,7 @@ from email.parser import BytesParser
 from hashlib import sha256
 import io
 import json
-from typing import Any, cast
+from typing import Any, TextIO, cast
 from pathlib import Path, PurePosixPath
 import stat
 import subprocess
@@ -22,7 +22,32 @@ import zipfile
 from release_processes import RunProcess
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps/srv"))
-from release_support import validate_static
+# 独立命令可从任意目录按路径执行，需要先定位与 Hatch 钩子共用的发布校验模块，再导入固定入口。
+from release_support import validate_static  # pylint: disable=wrong-import-position
+
+
+def _verify_record(archive: zipfile.ZipFile, names: set[str]) -> str:
+    """检查唯一的 RECORD、每个成员的真实字节及完整闭包，返回经过验证的包元数据目录供版本检查继续使用。"""
+    records = [name for name in names if name.endswith(".dist-info/RECORD")]
+    if len(records) != 1:
+        raise ValueError("Wheel RECORD missing or ambiguous")
+    record = records[0]
+    seen = set()
+    for name, digest, size in csv.reader(io.StringIO(archive.read(record).decode())):
+        if name in seen or name not in names:
+            raise ValueError("Wheel RECORD member mismatch")
+        seen.add(name)
+        if name == record and not digest and not size:
+            continue
+        content = archive.read(name)
+        expected = "sha256=" + base64.urlsafe_b64encode(sha256(content).digest()).decode().rstrip(
+            "="
+        )
+        if digest != expected or size != str(len(content)):
+            raise ValueError("Wheel RECORD content mismatch")
+    if seen != names:
+        raise ValueError("Wheel RECORD closure mismatch")
+    return record.removesuffix("RECORD")
 
 
 def verify_wheel(wheel: Path) -> dict[str, Any]:
@@ -50,30 +75,20 @@ def verify_wheel(wheel: Path) -> dict[str, Any]:
                 raise ValueError("Unsafe wheel member")
             if stat.S_IFMT(mode) not in {0, stat.S_IFREG}:
                 raise ValueError("Unsafe wheel member type")
-        records = [name for name in names if name.endswith(".dist-info/RECORD")]
-        if len(records) != 1:
-            raise ValueError("Wheel RECORD missing or ambiguous")
-        seen = set()
-        for name, digest, size in csv.reader(io.StringIO(archive.read(records[0]).decode())):
-            if name in seen or name not in names:
-                raise ValueError("Wheel RECORD member mismatch")
-            seen.add(name)
-            if name == records[0] and not digest and not size:
-                continue
-            content = archive.read(name)
-            expected = "sha256=" + base64.urlsafe_b64encode(
-                sha256(content).digest()
-            ).decode().rstrip("=")
-            if digest != expected or size != str(len(content)):
-                raise ValueError("Wheel RECORD content mismatch")
-        if seen != set(names):
-            raise ValueError("Wheel RECORD closure mismatch")
+        metadata_directory = _verify_record(archive, set(names))
         required = {
             "veriq_server/static/dist/index.html",
             "veriq_server/_openapi.json",
             "veriq_server/__init__.py",
             "veriq_server/__main__.py",
             "veriq_server/migrations/env.py",
+            "veriq_server/mcp_api/tools/workspaces.json",
+            "veriq_server/mcp_api/tools/approvals.json",
+            "veriq_server/mcp_api/tools/assets.json",
+            "veriq_server/mcp_api/tools/execution.json",
+            "veriq_server/mcp_api/tools/executions.json",
+            "veriq_server/mcp_api/tools/reports.json",
+            "veriq_server/mcp_api/tools/resources.json",
             "veriq_server/release/engine-inventory.json",
             "veriq_server/release/LICENSE",
             "veriq_server/release/NOTICE",
@@ -86,7 +101,7 @@ def verify_wheel(wheel: Path) -> dict[str, Any]:
             or not any(name.startswith("veriq_server/_schemas/") for name in names)
         ):
             raise ValueError("Required server package resources are missing")
-        metadata = records[0].removesuffix("RECORD") + "METADATA"
+        metadata = metadata_directory + "METADATA"
         version = BytesParser().parsebytes(archive.read(metadata))["Version"]
         archive.extractall(temporary)
         info = validate_static(Path(temporary) / "veriq_server/static/dist", version)
@@ -95,6 +110,31 @@ def verify_wheel(wheel: Path) -> dict[str, Any]:
             "sha256": sha256(wheel.read_bytes()).hexdigest(),
             "buildInfo": info,
         }
+
+
+def _installed_probe(
+    python: Path, root: Path, log: TextIO, evidence: Path, run_process: RunProcess
+) -> dict[str, Any]:
+    """使用安装解释器从隔离工作目录运行探测，并在成功或失败时保留生产服务诊断，方便区分启动和请求阶段的失败。"""
+    probe = Path(__file__).with_name("probe_install.py").read_text(encoding="utf-8")
+    try:
+        result = run_process(
+            [str(python), "-I", "-B", "-c", probe],
+            cwd=root,
+            env={"PATH": "", "PYTHONDONTWRITEBYTECODE": "1"},
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except subprocess.CalledProcessError as error:
+        log.write((error.stdout or "") + (error.stderr or ""))
+        raise
+    finally:
+        server_log = root / "server.log"
+        if server_log.exists():
+            (evidence / "installed-server.log").write_bytes(server_log.read_bytes())
+    log.write(result.stderr)
+    return cast(dict[str, Any], json.loads(result.stdout))
 
 
 def clean_install(
@@ -107,7 +147,7 @@ def clean_install(
     行为及进程退出任何一步失败都不能形成成功证明。
 
     临时环境验证后删除，避免占用发行构建机的有限空间。安装日志写入调用方指定证据目录，而非输出机密配置。
-    探测只使用合成配置，不读取实际签发者或业务凭证。不验证 MySQL 迁移，这个独立断言负责包安装与静态运行闭包。
+    探测使用合成的 S3 配置和回环占位端点，只核对安装后的静态运行与依赖缺失时的健康状态。数据库迁移独立验收。
     """
     evidence.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="veriq-clean-install-") as directory:
@@ -123,6 +163,8 @@ def clean_install(
                 "--python",
                 str(python),
                 "--no-index",
+                "--link-mode",
+                "copy",
                 "--find-links",
                 str(wheelhouse.resolve()),
                 str(wheel.resolve()),
@@ -131,25 +173,7 @@ def clean_install(
         with (evidence / "clean-install.log").open("w", encoding="utf-8") as log:
             for command in commands:
                 run_process(command, cwd=root, check=True, stdout=log, stderr=subprocess.STDOUT)
-            probe = Path(__file__).with_name("probe_install.py").read_text()
-            try:
-                result = run_process(
-                    [str(python), "-I", "-B", "-c", probe],
-                    cwd=root,
-                    env={"PATH": "", "PYTHONDONTWRITEBYTECODE": "1"},
-                    check=True,
-                    capture_output=True,
-                    text=True,
-                )
-            except subprocess.CalledProcessError as error:
-                log.write((error.stdout or "") + (error.stderr or ""))
-                raise
-            finally:
-                server_log = root / "server.log"
-                if server_log.exists():
-                    (evidence / "installed-server.log").write_bytes(server_log.read_bytes())
-            log.write(result.stderr)
-        report = cast(dict[str, Any], json.loads(result.stdout))
+            report = _installed_probe(python, root, log, evidence, run_process)
         run_process(
             [
                 sys.executable,

@@ -15,6 +15,7 @@ import { runtimesMessages } from "./locales/runtimes";
 import { plansMessages } from "./locales/plans";
 import { editorMessages } from "./locales/editor";
 import { interactionMessages } from "./locales/interaction";
+import { mcpMessages } from "./locales/mcp";
 import { notificationMessages } from "./locales/notifications";
 
 import { initialLanguage, normalizeLanguage as language, type AppLanguage } from "./locales/preference";
@@ -31,6 +32,7 @@ const messages = {
     ...editorMessages,
     ...interactionMessages,
     ...notificationMessages,
+    ...mcpMessages,
 };
 const aliases = new Map<string, string>();
 const zh: Record<string, string> = {};

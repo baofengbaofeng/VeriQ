@@ -695,7 +695,7 @@ test("seven resource menus expose creation only on demand and submit their own k
         const editor = page.getByRole("article");
         await expect(editor).toBeVisible();
         await closeResourceEditor(page);
-        // 独立详情通过面包屑回到列表；不再沿用关闭抽屉时的触发按钮焦点假设。
+        // 从独立详情经面包屑返回后，验证列表和创建入口恢复可见，资源行仍在且已提交的创建表单被卸载。
         await expect(start).toBeVisible();
         const rows = page.getByRole("table").getByRole("row");
         await expect(rows.nth(1)).toContainText(key);

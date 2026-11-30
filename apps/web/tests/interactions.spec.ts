@@ -2037,7 +2037,7 @@ test("step selectors retain an off-page value and scope late edits to the latest
     });
     await serveFormPages(page);
     await page.goto("/tests/interaction-fixture.html?binding-race&scope");
-    // 当前页只渲染正在编辑的步骤，也必须保留前一步产生的页外选择项。
+    // 搜索后只渲染当前编辑步骤，仍须按精确值查回前一步产生且不在选项首页的 tab26，保留当前绑定。
     await page.getByRole("searchbox", { name: "Steps", exact: true }).fill("2");
     await expect(page.getByRole("textbox", { name: "Step ID", exact: true })).toHaveCount(1);
     const active = page.getByRole("combobox", { name: /Action page/ }).last();

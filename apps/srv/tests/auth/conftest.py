@@ -3,9 +3,12 @@
 import os
 import re
 from collections.abc import Awaitable, Callable
+from urllib.parse import urlsplit
 
+import boto3
 import httpx
 import pytest
+from moto.server import ThreadedMotoServer
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from tornado.httpserver import HTTPServer
@@ -65,6 +68,7 @@ async def _clear_test_tables(db: Database) -> None:
             "veriq_users",
             "veriq_user_sessions",
             "veriq_oauth_grants",
+            "veriq_mcp_operations",
             "veriq_user_tokens",
             "veriq_audit_logs",
             "veriq_alembic_version",
@@ -123,36 +127,37 @@ def _response_hooks(
     return [guarded_response]
 
 
+def _start_storage(request, monkeypatch):
+    """只对指定对象存储的用例启动回环模拟服务并创建存储桶，将连接配置和服务实例交给站点夹具。"""
+    if getattr(request, "param", "FILE") != "S3":
+        return None, {}
+    for key, value in {
+        "AWS_ACCESS_KEY_ID": "synthetic-test",
+        "AWS_SECRET_ACCESS_KEY": "synthetic-test",
+        "AWS_EC2_METADATA_DISABLED": "true",
+    }.items():
+        monkeypatch.setenv(key, value)
+    moto = ThreadedMotoServer(ip_address="127.0.0.1", port=0, verbose=False)
+    moto.start()
+    host, port = moto.get_host_and_port()
+    endpoint = f"http://{host}:{port}"
+    boto3.client("s3", endpoint_url=endpoint, region_name="us-east-1").create_bucket(
+        Bucket="veriq-review"
+    )
+    return moto, {
+        "artifact_backend": "S3",
+        "artifact_s3_endpoint": endpoint,
+        "artifact_s3_bucket": "veriq-review",
+    }
+
+
 @pytest.fixture
 async def site(request, monkeypatch, site_environment):
     """重建表前核对测试数据库名称及现有表名单，再运行真实迁移并启动带契约校验的回环站点供当前用例独占。"""
     env = site_environment
     model_port = int(os.environ.get("VERIQ_TEST_MODEL_PORT", "18890"))
     assert make_url(env["mysql_dsn"]).database == "veriq_test"
-    storage = {}
-    moto = None
-    if getattr(request, "param", "FILE") == "S3":
-        import boto3
-        from moto.server import ThreadedMotoServer
-
-        for key, value in {
-            "AWS_ACCESS_KEY_ID": "synthetic-test",
-            "AWS_SECRET_ACCESS_KEY": "synthetic-test",
-            "AWS_EC2_METADATA_DISABLED": "true",
-        }.items():
-            monkeypatch.setenv(key, value)
-        moto = ThreadedMotoServer(ip_address="127.0.0.1", port=0, verbose=False)
-        moto.start()
-        host, port = moto.get_host_and_port()
-        endpoint = f"http://{host}:{port}"
-        boto3.client("s3", endpoint_url=endpoint, region_name="us-east-1").create_bucket(
-            Bucket="veriq-review"
-        )
-        storage = {
-            "artifact_backend": "S3",
-            "artifact_s3_endpoint": endpoint,
-            "artifact_s3_bucket": "veriq-review",
-        }
+    moto, storage = _start_storage(request, monkeypatch)
     settings = Settings(
         **storage,
         database_url=env["mysql_dsn"],
@@ -179,8 +184,6 @@ async def site(request, monkeypatch, site_environment):
     await _clear_test_tables(db)
     await migrate(settings)
     await provision_setup_secret(db, "operator-secret")
-    from urllib.parse import urlsplit
-
     sockets = bind_sockets(urlsplit(settings.public_url).port, "127.0.0.1")
     application = make_app(settings, db)
     server = HTTPServer(application, max_body_size=MAX_HTTP_BODY_BYTES)

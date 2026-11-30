@@ -164,7 +164,7 @@ test("workspace AI provider connection results are acknowledged and retained in 
     const save = panel.getByRole("button", { name: "Save provider", exact: true });
     await save.click();
     await acknowledgeOperation(page, "Provider saved");
-    // Wait for Radix to return focus before Escape targets the underlying provider form.
+    // 等 Radix 把焦点交还给底层供应商表单的保存按钮，再按 Escape 验证关闭的是该表单。
     await expect(save).toBeFocused();
     await save.press("Escape");
     await expect(panel).toBeHidden();
@@ -893,7 +893,9 @@ test("AI generation completion stays in its owning workspace", async ({ page }) 
     }
 });
 
-/** AI call filters share the directory menu while their HTTP enum values remain unchanged. */
+/**
+ * 从 AI 调用历史的公共目录筛选菜单选择状态，沿用既有 HTTP 枚举作为请求里的状态筛选值。
+ */
 async function chooseAiCallStatus(page: Page, status: string) {
     const section = page.getByRole("region", { name: "Call history", exact: true });
     await section.getByRole("button", { name: "Filter", exact: true }).click();

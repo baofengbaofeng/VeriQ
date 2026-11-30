@@ -356,7 +356,7 @@ function AgentModelControlsView({
 }
 
 /**
- * 顶栏维持同一个设置入口；读取拒绝后不再挂载状态和设置表单。
+ * 读取被拒绝时保留同一个顶栏设置按钮并禁用交互，调用方同时卸载工作区的模型状态与设置表单。
  */
 function ModelSettingsTrigger({ disabled, onClick }: { disabled: boolean; onClick?: () => void }) {
     return (

@@ -98,11 +98,12 @@ def audit(
     *,
     workspace_id: str | None = None,
     source_version_id: str | None = None,
+    record_id: str | None = None,
 ) -> str:
     """向当前事务追加一条审计行并返回其 ID，供提交后关联运维事件。审计行随调用方事务一起提交或回滚。
     audit 必须坚持 Workspace 归属与成员授权，嵌套资源引用不得跨空间隐式放行。
     """
-    audit_id = str(uuid4())
+    audit_id = record_id or str(uuid4())
     s.add(
         AuditLog(
             id=audit_id,

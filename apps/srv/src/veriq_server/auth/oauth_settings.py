@@ -4,7 +4,7 @@ from urllib.parse import urlsplit
 from uuid import UUID
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
 
 class EmployeeOAuthSettings(BaseModel):
@@ -58,3 +58,55 @@ class EmployeeOAuthSettings(BaseModel):
             "audience": self.audience,
             "scope": f"openid offline_access {self.scope}",
         }
+
+
+class McpSettings(BaseModel):
+    """为 MCP 单独配置资源受众和员工客户端范围，避免桌面令牌因共享员工映射而获得入口权限。"""
+
+    model_config = ConfigDict(extra="forbid")
+    resource_url: str
+    oauth: EmployeeOAuthSettings
+    allowed_client_ids: tuple[str, ...] = Field(default=(), max_length=20)
+    host: Literal["127.0.0.1", "::1", "0.0.0.0"] = "127.0.0.1"
+    port: int = Field(default=8890, ge=1, le=65535)
+    tool_manifest_dir: str | None = None
+    variable_keys: dict[str, tuple[str, ...]] = Field(default_factory=dict)
+    draft_debug_environments: dict[str, tuple[str, ...]] = Field(default_factory=dict)
+
+    @field_validator("variable_keys")
+    @classmethod
+    def workspace_variables(cls, value: dict[str, tuple[str, ...]]) -> dict[str, tuple[str, ...]]:
+        """先限制各工作区可公开的变量键格式和数量，再将工作区 UUID 转为服务端索引使用的规范拼写。"""
+        from ..contracts import validate_schema
+
+        if any(
+            len(keys) > 128 or any(validate_schema("Key", key) for key in keys)
+            for keys in value.values()
+        ):
+            raise ValueError("MCP workspace variable keys are invalid")
+        return {str(UUID(workspace)): keys for workspace, keys in value.items()}
+
+    @field_validator("draft_debug_environments")
+    @classmethod
+    def workspace_debug_environments(
+        cls, value: dict[str, tuple[str, ...]]
+    ) -> dict[str, tuple[str, ...]]:
+        """将工作区和已发布环境版本统一为 UUID 格式，运行时只按部署配置中的确切版本判断草稿调试资格。"""
+        return {
+            str(UUID(workspace)): tuple(str(UUID(environment)) for environment in environments)
+            for workspace, environments in value.items()
+        }
+
+    @model_validator(mode="after")
+    def validate_profile(self) -> "McpSettings":
+        """资源 URL 必须精确指向公开的 /mcp 路径并匹配令牌受众，开发环境沿用环回 HTTP 例外。"""
+        resource = EmployeeOAuthSettings.endpoint(self.resource_url)
+        url = urlsplit(resource)
+        if (
+            resource != self.resource_url
+            or url.path != "/mcp"
+            or self.oauth.audience != resource
+            or any(not client or len(client) > 256 for client in self.allowed_client_ids)
+        ):
+            raise ValueError("MCP OAuth audience must match the public /mcp resource URL")
+        return self

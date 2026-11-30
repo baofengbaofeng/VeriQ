@@ -29,6 +29,17 @@ from ..db import (
 from ..service import Problem, audit, digest, now, stamp
 from .workspace import WorkspaceRepository
 
+RUNTIME_ONLINE_WINDOW = timedelta(seconds=60)
+
+
+def runtime_status(runtime: Runtime, observed: datetime) -> str:
+    """撤销状态优先于心跳，在线判断使用调用方为整次查询提供的同一观察时刻，确保筛选和显示一致。"""
+    if runtime.trust_status == "REVOKED":
+        return "REVOKED"
+    if runtime.last_seen_at and runtime.last_seen_at > observed - RUNTIME_ONLINE_WINDOW:
+        return "ONLINE"
+    return "OFFLINE"
+
 
 class RuntimeService:
     """编排注册、审批、轮换、绑定、授权与凭据投递开关，区分人机与服务账号所有者，RuntimeService 遵守本文件边界。
@@ -581,16 +592,7 @@ class RuntimeService:
             "name": runtime.name,
             "location": runtime.location,
             "trustStatus": runtime.trust_status,
-            "status": (
-                "REVOKED"
-                if runtime.trust_status == "REVOKED"
-                else (
-                    "ONLINE"
-                    if runtime.last_seen_at
-                    and runtime.last_seen_at > observed - timedelta(seconds=60)
-                    else "OFFLINE"
-                )
-            ),
+            "status": runtime_status(runtime, observed),
             **({"lastSeenAt": stamp(runtime.last_seen_at)} if runtime.last_seen_at else {}),
             "capabilities": runtime.capabilities,
             "capabilitiesSource": "DEVICE_REPORTED",

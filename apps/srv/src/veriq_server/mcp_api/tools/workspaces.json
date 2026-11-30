@@ -1,0 +1,12 @@
+[
+    {
+        "name": "list_workspaces",
+        "description": "Find the workspaces visible to the current employee. Start with archived=false. Use total to distinguish one workspace from a partial page, and show the workspace name and key. If several candidates fit, ask the user to choose. When they switch workspaces, use the new workspace ID for subsequent calls.",
+        "operationId": "listWorkspaces",
+        "mode": "query",
+        "contractVersion": 1,
+        "inputs": ["page", "size", "q", "archived"],
+        "outputFields": ["items", "page", "size", "total"],
+        "itemFields": ["id", "key", "name", "role", "archived"]
+    }
+]

@@ -1,0 +1,54 @@
+[
+    {
+        "name": "prepare_resource_change",
+        "description": "Prepare CREATE, UPDATE_DRAFT or UPDATE_METADATA in the chosen workspace. Review the frozen change in VeriQ before calling commit_operation. Draft edits require the full current document and revision.",
+        "operationId": "createResource",
+        "mode": "approval",
+        "inputs": ["workspaceId", "clientRequestId", "change"],
+        "outputFields": [
+            "operationId",
+            "action",
+            "status",
+            "expiresAt",
+            "summary",
+            "diff",
+            "referenceIds",
+            "approvalUrl",
+            "receipt"
+        ]
+    },
+    {
+        "name": "validate_resource",
+        "description": "Queue the current draft revision for platform compilation. Poll get_validation with the returned jobId.",
+        "operationId": "validateResource",
+        "mode": "async",
+        "inputs": ["workspaceId", "resourceId", "revision"],
+        "outputFields": ["jobId", "resourceId", "revision", "sourceHash", "engineVersion", "state"]
+    },
+    {
+        "name": "get_validation",
+        "description": "Read the validation job state, protected diagnostics and successful managed receipt. A queued job may be waiting for a compiler worker.",
+        "operationId": "getJob",
+        "mode": "query",
+        "inputs": ["workspaceId", "jobId"],
+        "outputFields": ["jobId", "kind", "state", "outcome", "waitReason", "errorCode", "diagnostics", "receipt"]
+    },
+    {
+        "name": "prepare_publish_resource",
+        "description": "Prepare publication from a successful managed validation job for the exact draft revision. Obtain Web approval before commit_operation.",
+        "operationId": "publishResource",
+        "mode": "approval",
+        "inputs": ["workspaceId", "resourceId", "revision", "validationJobId", "clientRequestId"],
+        "outputFields": [
+            "operationId",
+            "action",
+            "status",
+            "expiresAt",
+            "summary",
+            "diff",
+            "referenceIds",
+            "approvalUrl",
+            "receipt"
+        ]
+    }
+]

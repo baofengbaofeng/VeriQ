@@ -11,7 +11,7 @@ RUN python -m pip install --no-index --find-links /opt/veriq/wheelhouse /opt/ver
 ENV PYTHONDONTWRITEBYTECODE=1
 USER 10001:10001
 WORKDIR /var/lib/veriq
-EXPOSE 8888
+EXPOSE 8888 8890
 HEALTHCHECK --interval=15s --timeout=3s CMD \
     python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8888/health/live', timeout=2)"
 ENTRYPOINT ["python", "-B", "-m", "veriq_server", "--config", "/etc/veriq/veriq.json"]

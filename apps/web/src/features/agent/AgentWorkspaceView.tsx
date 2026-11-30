@@ -32,7 +32,7 @@ import "./agent.css";
 import type { AgentNotificationTarget } from "../notifications/model";
 
 /**
- * 私有列表页沿用服务器条目与页码，活动与归档分别保存各自条件下的结果。
+ * 私有会话列表沿用服务端返回的分页结构，活动与归档分别用独立缓存键保存当前搜索条件下的结果。
  */
 type SessionPage = AgentSchemas["AgentSessionDTOPageEnvelope"]["data"];
 

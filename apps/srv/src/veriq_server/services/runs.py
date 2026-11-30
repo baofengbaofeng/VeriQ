@@ -9,12 +9,13 @@ from collections.abc import Sequence
 from hashlib import sha256
 from typing import Any
 from uuid import uuid4
-from sqlalchemy import select, func
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth.authorization import Permission, WorkspaceScope
-from ..contracts import canonical_bytes, validate_schema, asset_source_hash
+from ..contracts import _schema, canonical_bytes, validate_schema, asset_source_hash
 from ..credentials.registry import IdentityRegistry, uses_browser_sso, validate_browser_sso_scope
-from ..db import Run, CaseExecution, Job, User, ResourceVersion, Attempt
+from ..db import Run, CaseExecution, Job, User, ResourceVersion, Attempt, ValidationReceipt
+from ..pagination import Page
 from ..repositories.resource import ResourceRepository
 from ..service import Problem, now, stamp
 from .compilation_provenance import validation_origin_matches
@@ -50,6 +51,64 @@ def run_dto(run: Run) -> dict[str, Any]:
     }
 
 
+OUTCOMES: set[str] = set(_schema()["$defs"]["Outcome"]["enum"])
+RUN_ORDERS = {"ID_ASC", "CREATED_DESC"}
+
+
+async def list_runs(
+    session: AsyncSession,
+    workspace_id: str,
+    page: Page,
+    *,
+    order: str,
+    outcome: str | None = None,
+) -> dict[str, Any]:
+    """将结果和搜索条件限制在调用方已授权的工作区，以运行标识稳定排序或打破时间并列，再计数和分页。"""
+    query = select(Run).where(Run.workspace_id == workspace_id)
+    if outcome is not None:
+        query = query.where(Run.outcome == outcome)
+    ordering = (Run.created_at.desc(), Run.id.desc()) if order == "CREATED_DESC" else (Run.id,)
+    rows, total = await page.rows(
+        session,
+        query.order_by(*ordering),
+        Run.id,
+        Run.source,
+        Run.state,
+        Run.outcome,
+        case(
+            {
+                "MANAGED_CLOUD": "受管云端 Managed cloud",
+                "CONNECTED_LOCAL": "联网本地 Connected local",
+                "OFFLINE_IMPORT": "离线导入 Offline import",
+            },
+            value=Run.source,
+        ),
+        case(
+            {
+                "QUEUED": "排队中",
+                "RUNNING": "运行中",
+                "CANCEL_REQUESTED": "已请求取消 Cancellation requested",
+                "FINISHED": "已结束",
+            },
+            value=Run.state,
+        ),
+        case(
+            {
+                "PASSED": "通过",
+                "FAILED": "失败",
+                "ERROR": "错误",
+                "UNSTABLE": "不稳定",
+                "CANCELLED": "已取消",
+                "INCOMPLETE": "未完成",
+                "SKIPPED": "已跳过",
+            },
+            value=Run.outcome,
+            else_="待定 Pending",
+        ),
+    )
+    return page.result([run_dto(r) for (r,) in rows], total)
+
+
 async def cancel_queued_job(session: AsyncSession, job: Job) -> None:
     """把已结束尝试的结果与当前取消一起归约，使待重试用例保留既有失败，并使首次排队的用例归为取消。"""
     history = await session.scalars(
@@ -71,6 +130,61 @@ def selected_axes(
         b for b in variant.get("browsers", selection["browsers"]) if b in selection["browsers"]
     ]
     return roles, browsers
+
+
+async def validated_run_receipt(
+    repo: ResourceRepository, version: ResourceVersion
+) -> tuple[Job, ValidationReceipt]:
+    """确认发布版本、验证回执和受管作业的来源及修订一致，预览可完成来源复核而无需加载编译正文。"""
+    receipt = await repo.receipt(version.receipt_id)
+    if (
+        not receipt
+        or receipt.resource_id != version.resource_id
+        or receipt.revision != version.draft_revision
+        or receipt.engine_version != version.engine_version
+    ):
+        raise Problem(
+            409,
+            "COMPILED_PROVENANCE_REQUIRED",
+            "Published executable requires managed provenance",
+        )
+    validation = await repo.job(receipt.job_id)
+    if not validation_origin_matches(validation, receipt):
+        raise Problem(
+            409,
+            "COMPILED_PROVENANCE_REQUIRED",
+            "Published receipt no longer matches completed validation",
+        )
+    if receipt.source_hash != version.source_hash:
+        raise Problem(409, "COMPILED_PROVENANCE_REQUIRED", "Published source identity differs")
+    return validation, receipt
+
+
+async def validated_run_source(
+    repo: ResourceRepository, version: ResourceVersion
+) -> tuple[Job, dict[str, Any], dict[str, Any], ValidationReceipt]:
+    """创建 Run 时进一步校验冻结源摘要和编译描述的契约，再核对描述所列文件的实际大小。"""
+    validation, receipt = await validated_run_receipt(repo, version)
+    source = json.loads((await repo.artifact(validation.snapshot_hash)).content)
+    if (
+        asset_source_hash(source) != source["sourceHash"]
+        or source["sourceHash"] != receipt.source_hash
+    ):
+        raise Problem(409, "COMPILED_PROVENANCE_REQUIRED", "Published source identity differs")
+    bundle = json.loads((await repo.artifact(receipt.compiled_bundle_sha256)).content)
+    if (
+        validate_schema("CompiledAssetBundle", bundle)
+        or bundle["sourceHash"] != source["sourceHash"]
+    ):
+        raise Problem(
+            409,
+            "COMPILED_PROVENANCE_REQUIRED",
+            "Compiled descriptor differs from source",
+        )
+    for file in bundle["files"]:
+        if (await repo.artifact(file["sha256"])).size_bytes != file["sizeBytes"]:
+            raise Problem(409, "COMPILED_PROVENANCE_REQUIRED", "Compiled bytes differ")
+    return validation, source, bundle, receipt
 
 
 class RunService:
@@ -229,47 +343,7 @@ class RunService:
                 version = await repo.version(version_id)
                 if version.kind != ("SUITE" if "suiteVersionId" in data else "CASE"):
                     raise Problem(422, "INVALID_SELECTION", "Resource kind differs from selection")
-                receipt = await repo.receipt(version.receipt_id)
-                if (
-                    not receipt
-                    or receipt.resource_id != version.resource_id
-                    or receipt.revision != version.draft_revision
-                    or receipt.engine_version != version.engine_version
-                ):
-                    raise Problem(
-                        409,
-                        "COMPILED_PROVENANCE_REQUIRED",
-                        "Published executable requires managed provenance",
-                    )
-                validation = await repo.job(receipt.job_id)
-                if not validation_origin_matches(validation, receipt):
-                    raise Problem(
-                        409,
-                        "COMPILED_PROVENANCE_REQUIRED",
-                        "Published receipt no longer matches completed validation",
-                    )
-                source = json.loads((await repo.artifact(validation.snapshot_hash)).content)
-                if (
-                    asset_source_hash(source) != source["sourceHash"]
-                    or source["sourceHash"] != receipt.source_hash
-                    or receipt.source_hash != version.source_hash
-                ):
-                    raise Problem(
-                        409, "COMPILED_PROVENANCE_REQUIRED", "Published source identity differs"
-                    )
-                bundle = json.loads((await repo.artifact(receipt.compiled_bundle_sha256)).content)
-                if (
-                    validate_schema("CompiledAssetBundle", bundle)
-                    or bundle["sourceHash"] != source["sourceHash"]
-                ):
-                    raise Problem(
-                        409,
-                        "COMPILED_PROVENANCE_REQUIRED",
-                        "Compiled descriptor differs from source",
-                    )
-                for file in bundle["files"]:
-                    if (await repo.artifact(file["sha256"])).size_bytes != file["sizeBytes"]:
-                        raise Problem(409, "COMPILED_PROVENANCE_REQUIRED", "Compiled bytes differ")
+                validation, source, bundle, receipt = await validated_run_source(repo, version)
                 root = next(a for a in source["assets"] if a["versionId"] == version.id)
                 validation, bundle_hash = await revalidate_bundle(
                     repo,

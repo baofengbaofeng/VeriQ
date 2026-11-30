@@ -285,7 +285,7 @@ class NotificationAPI(API):  # pylint: disable=abstract-method
                         timeout=5 if self._oauth_identity else _HEARTBEAT_SECONDS,
                     )
                 except TimeoutError:
-                    await self.refresh_oauth()
+                    # 公共请求监控负责空闲流的 OAuth 复验，心跳只保活，避免两次并发查询在关闭连接后继续访问授权服务。
                     self.write(": keepalive\n\n")
                 else:
                     if self._disconnected:

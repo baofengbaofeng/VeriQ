@@ -1,0 +1,191 @@
+"""用临时目录扩展模型工具清单，通过 Web 审批，再验证两个 MCP 实例读取同一持久化回执。"""
+
+import asyncio
+import json
+from uuid import uuid4
+
+import pytest
+
+from test_auth import login
+import test_employee_oauth_http
+from test_lease_mysql import auth, claim_body
+from test_mcp_asset_changes import approve
+from test_mcp_execution_queries import mcp_queries
+from test_trigger import plan_assets
+from test_workspace import workspace
+
+from veriq_server import app
+from veriq_server.db import Database
+from veriq_server.mcp_api.catalog import manifest_entries
+from veriq_server.mcp_api.configuration import configured_approval_bindings
+from veriq_server.settings import McpSettings, Settings
+
+oauth_fixture = test_employee_oauth_http.oauth_fixture
+
+
+@pytest.fixture(name="manifest_candidate")
+def _manifest_candidate(tmp_path, monkeypatch, oauth_deployment):
+    """扩展临时工具清单并让 HTTP 站点读取对应审批绑定，原始目录仍可用于核对工具默认未公开。"""
+    manifest = list(manifest_entries())
+    manifest.extend(
+        (
+            {
+                "name": "version_candidates",
+                "description": "Find version choices",
+                "operationId": "listResourceVersionOptions",
+                "mode": "query",
+                "inputs": ["workspaceId", "kind", "size"],
+                "outputFields": ["items", "page", "size", "total"],
+                "itemFields": ["id", "kind", "resourceName"],
+            },
+            {
+                "name": "review_plan_rename",
+                "description": "Review an execution plan update",
+                "operationId": "updateExecutionPlan",
+                "mode": "approval",
+                "inputs": [
+                    "workspaceId",
+                    "action",
+                    "planId",
+                    "revision",
+                    "plan",
+                    "clientRequestId",
+                ],
+                "outputFields": [
+                    "operationId",
+                    "action",
+                    "status",
+                    "expiresAt",
+                    "summary",
+                    "diff",
+                    "referenceIds",
+                    "approvalUrl",
+                ],
+            },
+        )
+    )
+    (tmp_path / "tools.json").write_text(json.dumps(manifest))
+    endpoint = "http://127.0.0.1:18891/mcp"
+    oauth = oauth_deployment.configuration.model_dump()
+    oauth.update(audience=endpoint, client_id="test-mcp")
+    profile = McpSettings(resource_url=endpoint, oauth=oauth, tool_manifest_dir=str(tmp_path))
+    monkeypatch.setattr(
+        app,
+        "configured_approval_bindings",
+        lambda settings: configured_approval_bindings(settings.model_copy(update={"mcp": profile})),
+    )
+    return str(tmp_path)
+
+
+@pytest.mark.usefixtures("manifest_candidate")
+async def test_manifest_only_extension_and_two_instance_receipts(
+    oauth_deployment,
+    site,
+    manifest_candidate,
+):
+    """确认扩展工具只在指定目录中可发现，并核对两个共享数据库实例的审批提交、回执和计划修订。"""
+    web, db = site
+    _, owner = await test_employee_oauth_http.authorize(web, oauth_deployment)
+    ws = await workspace(web, "catalog-extension")
+    runtime, env, suite = await plan_assets(web, db, ws)
+    base = f"/api/v1/workspaces/{ws}"
+    plan = {
+        "name": "Initial",
+        "suiteVersionId": suite,
+        "environmentVersionId": env,
+        "roleKeys": ["reader"],
+        "browsers": ["chromium"],
+        "runtimeIds": [runtime["runnerId"]],
+        "overlapPolicy": "QUEUE",
+        "maxCaseRetries": 0,
+        "variables": {},
+    }
+    created = await web.post(base + "/execution-plans", json=plan)
+    assert created.status_code == 201, created.text
+    plan_id = created.json()["data"]["id"]
+    async with mcp_queries(web, db, oauth_deployment, owner["id"]) as absent:
+        names = {tool["name"] for tool in await absent()}
+        assert {"version_candidates", "review_plan_rename"}.isdisjoint(names)
+
+    endpoint = "http://127.0.0.1:18891/mcp"
+    token = oauth_deployment.issue(aud=endpoint, client_id="test-mcp", sub="member")
+    config = Settings(
+        database_url=db.engine.url.render_as_string(hide_password=False),
+        public_url=str(web.base_url),
+        master_key="a" * 64,
+        signing_key="b" * 64,
+        environment="development",
+    )
+    other = Database(config)
+    options = {"manifest_dir": manifest_candidate, "token": token}
+    try:
+        async with (
+            mcp_queries(web, db, oauth_deployment, owner["id"], **options) as first,
+            mcp_queries(web, other, oauth_deployment, owner["id"], **options) as second,
+        ):
+            assert {"version_candidates", "review_plan_rename"} <= {
+                tool["name"] for tool in await first()
+            }
+            choices = (await first("version_candidates", workspaceId=ws, kind="SUITE"))["data"]
+            assert choices["items"] == [{"id": suite, "kind": "SUITE", "resourceName": "suite"}]
+
+            change = await first(
+                "review_plan_rename",
+                workspaceId=ws,
+                action="UPDATE_PLAN",
+                planId=plan_id,
+                revision=1,
+                plan={**plan, "name": "Reviewed via manifest"},
+                clientRequestId=str(uuid4()),
+            )
+            reviewed = change["data"]
+            args = {"workspaceId": ws, "operationId": reviewed["operationId"]}
+            assert (await second("commit_operation", **args))["error"][
+                "code"
+            ] == "APPROVAL_REQUIRED"
+            await approve(web, ws, reviewed["operationId"])
+            results = await asyncio.gather(
+                first("commit_operation", **args), second("commit_operation", **args)
+            )
+            assert results[0]["data"] == results[1]["data"]
+            assert results[0]["data"]["receipt"] == {
+                "planId": plan_id,
+                "revision": 2,
+                "archived": False,
+            }
+            saved = await web.get(base + "/execution-plans/" + plan_id)
+            assert saved.json()["data"]["name"] == "Reviewed via manifest"
+
+            trigger = await first(
+                "prepare_execution",
+                workspaceId=ws,
+                action="TRIGGER_PLAN",
+                planId=plan_id,
+                revision=2,
+                clientRequestId=str(uuid4()),
+            )
+            await approve(web, ws, trigger["data"]["operationId"])
+            run = await second(
+                "commit_operation", workspaceId=ws, operationId=trigger["data"]["operationId"]
+            )
+            run_id = run["data"]["receipt"]["runId"]
+            revoked = await web.post("/api/v1/account/sessions/revoke", json={})
+            assert revoked.status_code == 200, revoked.text
+            denied = await asyncio.gather(
+                first("commit_operation", expected_status=401, **args),
+                second("commit_operation", expected_status=401, **args),
+            )
+            assert denied[0]["error"] == denied[1]["error"] == "OAUTH_REAUTHENTICATION_REQUIRED"
+        assert configured_approval_bindings(config) == {}
+        await login(web)
+        status = await web.get(base + f"/runs/{run_id}")
+        assert status.json()["data"]["state"] == "QUEUED"
+        claim = await web.post(
+            "/api/v1/runtime/jobs/claim",
+            headers=auth(runtime),
+            json=claim_body(runtime),
+        )
+        assert claim.status_code == 200, claim.text
+        assert claim.json()["data"]["jobKind"] == "TEST"
+    finally:
+        await other.close()

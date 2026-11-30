@@ -7,6 +7,7 @@ from typing import Any, Literal, TypedDict
 from uuid import uuid4
 from sqlalchemy import JSON, String, cast, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 from ..auth.authorization import Permission, WorkspaceScope
 from ..contracts import canonical_bytes
 from ..db import ExecutionPlan, Run, Attempt, Job, User
@@ -91,17 +92,10 @@ class ExecutionPlanService:
             raise Problem(404, "PLAN_NOT_FOUND", "Execution plan not found")
         return plan
 
-    async def write(
-        self,
-        workspace_id: str,
-        data: dict[str, Any],
-        plan_id: str | None = None,
-        *,
-        resolve: bool = False,
-    ) -> ExecutionPlan:
-        """管理写入验证真实已发布套件和环境、当前设备派发权与角色集合，更新以修订号防止覆盖并保留原序号；
-        计划只能引用本空间资源，变量和值会随触发复制到不可变运行快照。
-        """
+    async def check_write(
+        self, workspace_id: str, data: dict[str, Any], plan_id: str | None = None
+    ) -> ExecutionPlan | None:
+        """保存与预览共用计划准入检查，确认编辑权限、活动修订、发布版本及选定设备后返回当前计划记录。"""
         if isinstance(self.actor, ServicePrincipal):
             raise Problem(403, "PLAN_MANAGEMENT_FORBIDDEN", "Employee editor permission required")
         await WorkspaceRepository(self.session, WorkspaceScope(workspace_id)).authorize(
@@ -134,6 +128,19 @@ class ExecutionPlanService:
             await RuntimeService(self.session).require_dispatch(
                 self.actor, workspace_id, runtime_id
             )
+        return plan
+
+    async def write(
+        self,
+        workspace_id: str,
+        data: dict[str, Any],
+        plan_id: str | None = None,
+        *,
+        resolve: bool = False,
+    ) -> ExecutionPlan:
+        """通过计划准入后保存选择和新修订，调用方要求复用时先查找名称、工作区与完整选择一致的活动计划。"""
+        plan = await self.check_write(workspace_id, data, plan_id)
+        assert isinstance(self.actor, User)
         selection = {k: v for k, v in data.items() if k not in {"name", "revision"}}
         if resolve:
             # 安装锁内精确比较 MySQL JSON 值，忽略对象键顺序并保留数组顺序和类型。
@@ -153,6 +160,8 @@ class ExecutionPlanService:
                 return existing
         if plan:
             plan.name, plan.selection, plan.revision = data["name"], selection, plan.revision + 1
+            # 显式标记选择字段已修改，让 ORM 写入实际 JSON，避免布尔值和数值判为相等而漏存变量变更。
+            flag_modified(plan, "selection")
         else:
             plan = ExecutionPlan(
                 id=str(uuid4()),

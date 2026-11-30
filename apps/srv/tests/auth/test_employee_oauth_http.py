@@ -28,25 +28,39 @@ from veriq_server.settings import Settings
 from test_workspace import client, new_member, workspace
 
 
-@pytest.fixture
-async def oauth_deployment():
+@pytest.fixture(name="oauth_deployment")
+async def oauth_fixture():
     """授权服务使用独立随机监听与真实 RSA 签名，资源服务器必须实际发起 introspection 才能取得当前授权状态。"""
     sockets = bind_sockets(0, "127.0.0.1")
     origin = f"http://127.0.0.1:{sockets[0].getsockname()[1]}"
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     public = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key()))
     public.update(kid="fixture-one", alg="RS256", use="sig")
-    state = SimpleNamespace(tokens={}, inactive=set(), calls=0)
+    state = SimpleNamespace(tokens={}, inactive=set(), calls=0, introspection_available=True)
 
+    # Tornado 只对启用流式请求体的处理器调用 data_received，此处 GET 路由没有请求体。
+    # pylint: disable-next=abstract-method
     class Keys(RequestHandler):
+        """以本次用例生成的 RSA 公钥响应发现请求，让资源服务器实际验证传入令牌的签名及密钥标识。"""
+
         def get(self):
+            """返回当前授权服务唯一发布的公钥及其算法，供资源服务器根据令牌中的密钥标识完成选择。"""
             self.write({"keys": [public]})
 
+    # Tornado 未为此路由启用流式请求体，POST 处理器从已经读取完毕的 request.body 解析令牌。
+    # pylint: disable-next=abstract-method
     class Introspect(RequestHandler):
+        """模拟授权服务校验资源服务器身份并返回令牌状态，使测试能够检验撤销与服务不可用的行为。"""
+
         def post(self):
+            """校验资源服务器的凭据与模拟服务状态，再从当前用例签发的令牌中查找声明并计算是否有效。"""
             expected = "Basic " + base64.b64encode(b"veriq-resource:synthetic-only").decode()
             if self.request.headers.get("Authorization") != expected:
                 self.set_status(401)
+                self.finish()
+                return
+            if not state.introspection_available:
+                self.set_status(503)
                 self.finish()
                 return
             state.calls += 1
@@ -100,6 +114,7 @@ async def authorize(c, deployment):
 
 
 async def test_cookie_oauth_share_business_reads_writes_and_device_boundary(oauth_deployment, site):
+    """核对 OAuth 和 Cookie 读取同一账号及业务资源，并验证员工凭据与设备接口之间的访问边界。"""
     c, _ = site
     token, expected = await authorize(c, oauth_deployment)
     async with httpx.AsyncClient(
@@ -159,6 +174,7 @@ async def test_cookie_oauth_share_business_reads_writes_and_device_boundary(oaut
 
 
 async def test_local_revoke_preserves_grant_tombstone_and_rejects_refresh(oauth_deployment, site):
+    """撤销本地会话后检查数据库仍记录撤销标记，并验证重新签发的同一上游授权令牌无法恢复访问。"""
     c, db = site
     token, _ = await authorize(c, oauth_deployment)
     headers = {"Authorization": "Bearer " + token}
@@ -181,6 +197,7 @@ async def test_local_revoke_preserves_grant_tombstone_and_rejects_refresh(oauth_
 
 
 async def test_account_revoke_also_blocks_previously_unseen_grants(oauth_deployment, site):
+    """从账号层撤销员工授权，再用已使用和此前未见过的两份原始令牌分别请求同一受保护账号接口。"""
     c, _ = site
     token, _ = await authorize(c, oauth_deployment)
     unseen = oauth_deployment.issue()
@@ -196,6 +213,7 @@ async def test_account_revoke_also_blocks_previously_unseen_grants(oauth_deploym
 async def test_upstream_revoke_and_account_disable_do_not_fall_back_to_cookie(
     oauth_deployment, site
 ):
+    """先撤销上游令牌，再禁用本地账号，两步分别验证显式员工凭据和已有浏览器会话收到预期拒绝。"""
     c, db = site
     token, user = await authorize(c, oauth_deployment)
     assert (

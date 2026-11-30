@@ -62,7 +62,7 @@ const applicationEnvironment = Object.fromEntries(
         (entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== "DEBUG",
     ),
 );
-// 只有共享编辑器用例的专属回环签发夹具会收到本轮探针密钥。
+// 从桌面进程通用环境移除 OAuth 探针密钥，只为共享编辑器用例的专属回环签发夹具注入本轮密钥。
 delete applicationEnvironment.VERIQ_TEST_OAUTH_PROBE_KEY;
 // 运行模式只由本套件的专属有头档案显式选择，宿主环境残留的模式不能把其它新建档案暗中改成有头。
 delete applicationEnvironment.VERIQ_DESKTOP_BROWSER_MODE;

@@ -35,11 +35,14 @@ _SENSITIVE_SOURCES = {
     "botocore",
     "httpcore",
     "httpx",
+    "mcp",
     "openai",
     "s3transfer",
     "sqlalchemy",
     "tornado",
+    "starlette",
     "urllib3",
+    "uvicorn",
 }
 _EVENT_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}(?:\.[a-z][a-z0-9_]{0,63}){0,3}")
 _logger = logging.getLogger("veriq")

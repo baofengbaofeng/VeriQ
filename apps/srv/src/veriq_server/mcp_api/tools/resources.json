@@ -1,0 +1,55 @@
+[
+    {
+        "name": "search_resources",
+        "description": "Search the current workspace's VeriQ assets by name, key, kind, or status. Use this to find precise resource IDs before reading documents or planning changes.",
+        "operationId": "listResources",
+        "mode": "query",
+        "inputs": ["workspaceId", "page", "size", "q", "kind", "status", "key"],
+        "outputFields": ["items", "page", "size", "total"],
+        "itemFields": ["id", "kind", "key", "name", "status", "latestVersionId"]
+    },
+    {
+        "name": "get_resource",
+        "description": "Read asset metadata, the current draft or an exact published version. For VERSION, supply its versionId. If the document is withheld, use the VeriQ editor link instead of generating a full replacement from partial data.",
+        "operationId": "getResource",
+        "mode": "query",
+        "inputs": ["workspaceId", "resourceId", "view", "versionId"],
+        "outputFields": [
+            "id",
+            "kind",
+            "key",
+            "name",
+            "status",
+            "latestVersionId",
+            "resourceId",
+            "revision",
+            "documentHash",
+            "versionId",
+            "versionNo",
+            "sha256",
+            "publishedAt",
+            "contentStatus",
+            "content",
+            "resourceUrl",
+            "roleKeys"
+        ]
+    },
+    {
+        "name": "list_resource_versions",
+        "description": "List published version identifiers and checksums for one asset in the current workspace.",
+        "operationId": "listVersions",
+        "mode": "query",
+        "inputs": ["workspaceId", "resourceId", "page", "size", "q"],
+        "outputFields": ["items", "page", "size", "total"],
+        "itemFields": ["versionId", "resourceId", "versionNo", "sha256", "publishedAt"]
+    },
+    {
+        "name": "list_resource_dependents",
+        "description": "List other assets that use published versions of the specified asset, before changes or archival.",
+        "operationId": "listDependents",
+        "mode": "query",
+        "inputs": ["workspaceId", "resourceId", "page", "size", "q"],
+        "outputFields": ["items", "page", "size", "total"],
+        "itemFields": ["id", "kind", "key", "name", "status", "latestVersionId"]
+    }
+]

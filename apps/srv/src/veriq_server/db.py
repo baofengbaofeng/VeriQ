@@ -164,6 +164,44 @@ class Workspace(Base):
     created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
 
 
+class McpOperation(Base):
+    """审批记录以工作区、员工、授权家族、工具和请求标识去重，冻结输入与应用回执随业务事务持久化。"""
+
+    __tablename__ = "veriq_mcp_operations"
+    __table_args__ = (
+        UniqueConstraint(
+            "workspace_id",
+            "employee_id",
+            "grant_key",
+            "tool_name",
+            "client_request_id",
+            name="uq_mcp_operation_request",
+        ),
+        CheckConstraint(
+            "status IN ('PENDING_APPROVAL','APPROVED','APPLIED','REJECTED','EXPIRED','STALE')",
+            name="ck_mcp_operation_status",
+        ),
+    )
+    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_workspaces.id"))
+    employee_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.id"))
+    # MCP 授权指纹覆盖 issuer、subject、grant 和 client，刷新同一授权后仍可访问。
+    grant_key: Mapped[str] = mapped_column(hash_type)
+    tool_name: Mapped[str] = mapped_column(String(128, collation="ascii_bin"))
+    operation_name: Mapped[str] = mapped_column(String(128, collation="ascii_bin"))
+    contract_version: Mapped[int] = mapped_column(Integer)
+    client_request_id: Mapped[str] = mapped_column(uuid_type)
+    input_hash: Mapped[str] = mapped_column(hash_type)
+    payload_hash: Mapped[str] = mapped_column(hash_type)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(20, collation="ascii_bin"))
+    created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
+    expires_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
+    decided_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
+    applied_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
+    receipt: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+
+
 class WorkspaceMember(Base):
     """Workspace 成员关系以复合主键携带角色与状态，授权查询以此表为真源。status 区分邀请中与生效。status
     区分邀请中与已生效成员。WorkspaceMember 必须坚持 Workspace 归属与成员授权，

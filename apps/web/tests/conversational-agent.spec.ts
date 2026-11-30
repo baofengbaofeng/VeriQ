@@ -54,7 +54,7 @@ test.beforeAll(async ({ request }) => {
             model: "emulator",
             usage: { prompt_tokens: 40, completion_tokens: 20, total_tokens: 60 },
         };
-        // 非流式标题仍返回完整响应，当前轮的工具回执返回后才发送流式正文。
+        // 非流式标题请求仍返回完整响应，带提议的流式轮次先发工具调用，收到该轮工具回执后再发正文。
         if (input.stream) {
             const proposal = output.proposal && input.messages.at(-1)?.role !== "tool";
             const delta = proposal
@@ -1522,7 +1522,7 @@ for (const read of ["settings", "sessions"] as const) {
                         return fetch(input, options);
                     }
                     options.signal?.addEventListener("abort", observeAbort, { once: true });
-                    // 网络仍能交付已提交的应答，应用须丢弃已失效代次的结果。
+                    // 记录应用发出的取消信号，同时让已提交的设置写入仍可交付响应，验证应用会丢弃失效授权代次的结果。
                     return fetch(input, { ...options, signal: undefined });
                 };
             }, settingsPath);
@@ -1603,7 +1603,7 @@ for (const read of ["settings", "sessions"] as const) {
             await expect(save).toHaveCount(0);
             await expect.poll(() => cancelled).toBe(true);
             if (read === "sessions") {
-                // 目录拒绝返回时，设置读取还在门闩后面。设置与表单不能等自身拒绝才撤下。
+                // 会话目录的拒绝已使设置状态与表单撤下，此时设置读取仍被门闩阻挡，用来验证工作区内的联动撤销。
                 releaseSettingsRead.resolve();
             }
 

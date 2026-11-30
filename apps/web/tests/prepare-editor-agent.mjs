@@ -44,7 +44,7 @@ if (process.platform === "linux") {
         stdio: "inherit",
     });
 }
-// 缓存印记同时绑定源码与生成清单，随后核对清单中的每一份发行成员。
+// 缓存印记同时绑定源码指纹与发行清单摘要，复用前再逐一核对清单成员的真实路径、大小与哈希。
 function cachedReleaseMatches() {
     try {
         const directory = realpathSync(release);

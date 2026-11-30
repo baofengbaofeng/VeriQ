@@ -20,6 +20,24 @@ services:
                 condition: service_healthy
             migrate:
                 condition: service_completed_successfully
+    mcp:
+        <<: *control
+        profiles: [mcp]
+        ports:
+            - "127.0.0.1:${VERIQ_MCP_PORT:-8890}:8890"
+        command: ["serve-mcp"]
+        healthcheck:
+            test:
+                - CMD
+                - python
+                - -c
+                - |-
+                    import urllib.request
+                    urllib.request.urlopen(
+                        "http://127.0.0.1:8890/.well-known/oauth-protected-resource/mcp", timeout=2
+                    )
+            interval: 15s
+            timeout: 3s
     migrate:
         <<: *control
         restart: "no"

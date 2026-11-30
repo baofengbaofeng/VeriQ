@@ -7,9 +7,10 @@ from tornado.iostream import StreamClosedError
 from tornado.web import create_signed_value, decode_signed_value
 from ..auth.authorization import WorkspaceScope
 from ..contracts import canonical_bytes
-from ..pagination import Page
+from ..pagination import Page, enums
 from ..service import Problem, audit, lock_installation
 from ..services.report import ReportService
+from ..services.runs import OUTCOMES
 from ..services.report_stream import ReportStreamState, observe_report
 from ..services.artifact import ArtifactService, artifact_store, verify
 from .base import API
@@ -136,7 +137,12 @@ class ReportAPI(API):
             elif self.action == "report-header":
                 result = await service.header(scope, subject_id)
             elif self.action == "report-cases":
-                result = await service.case_page(scope, subject_id, Page.read(self))
+                result = await service.case_page(
+                    scope,
+                    subject_id,
+                    Page.read(self),
+                    outcome=next(iter(enums(self, "outcome", OUTCOMES)), None),
+                )
             elif self.action == "report-display":
                 result = await service.display(scope, subject_id, upload_id)
             elif self.action == "report-artifacts":
