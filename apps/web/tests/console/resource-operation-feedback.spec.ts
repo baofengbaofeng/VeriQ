@@ -776,5 +776,6 @@ test("wide provider values scroll inside their grid section", async ({ page }) =
     await expect(edit).toBeInViewport();
     expect(await scrollArea.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
     await edit.click();
-    await expect(panel.getByRole("textbox", { name: "Name", exact: true })).toHaveValue(name);
+    const editor = page.getByRole("dialog", { name: `Edit · ${name}`, exact: true });
+    await expect(editor.getByRole("textbox", { name: "Name", exact: true })).toHaveValue(name);
 });
