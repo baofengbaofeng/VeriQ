@@ -330,7 +330,7 @@ async def test_run_and_report_queries_use_authoritative_results(oauth_deployment
                 phase="FINISHED",
                 outcome="FAILED",
                 capacity_state="RELEASED",
-                facts={"errorCode": "CHECK_FAILED", "business": private},
+                facts={"errorCode": "ASSERTION_FAILED", "business": private},
                 finished_at=created,
                 last_sequence=21,
                 created_at=created,
@@ -415,7 +415,7 @@ async def test_run_and_report_queries_use_authoritative_results(oauth_deployment
                         "id": attempt_id,
                         "state": "FINISHED",
                         "outcome": "FAILED",
-                        "errorCode": "CHECK_FAILED",
+                        "errorCode": "ASSERTION_FAILED",
                     }
                 ],
             }
@@ -466,7 +466,7 @@ def test_case_projection_caps_attempt_history():
             "attemptNo": i,
             "phase": "FINISHED",
             "outcome": "FAILED",
-            "facts": {},
+            "facts": {"errorCode": "PRIVATE_IDENTIFIER_123"},
         }
         for i in range(1, 6)
     ]
@@ -479,4 +479,5 @@ def test_case_projection_caps_attempt_history():
     }
     result = _case_view(case)
     assert result["attemptsTruncated"] is True
+    assert all("errorCode" not in row for row in result["attempts"])
     assert [row["id"] for row in result["attempts"]] == [row["id"] for row in attempts[-3:]]

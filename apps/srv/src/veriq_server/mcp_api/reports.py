@@ -1,6 +1,5 @@
 """面向对话的 Run 列表、报告摘要及有界失败诊断。"""
 
-import re
 from urllib.parse import urlencode
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -64,7 +63,7 @@ _FAILURE_EVENT = object_schema(
     },
     ("sequence", "type", "status"),
 )
-_ERROR_CODE = re.compile(r"[A-Z][A-Z0-9_]{0,79}")
+_ERROR_CODES = frozenset(_DEFS["ProtectedExecutionErrorCode"]["enum"])
 
 
 def _case_view(case: JsonObject) -> JsonObject:
@@ -73,7 +72,7 @@ def _case_view(case: JsonObject) -> JsonObject:
     for row in history[-3:]:
         view = {"id": row["id"], "state": row["phase"], "outcome": row["outcome"]}
         code = row["facts"].get("errorCode")
-        if isinstance(code, str) and _ERROR_CODE.fullmatch(code):
+        if isinstance(code, str) and code in _ERROR_CODES:
             view["errorCode"] = code
         attempts.append(view)
     return {
