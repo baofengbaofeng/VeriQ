@@ -382,6 +382,7 @@ class JobService:
         if req["availableSlots"] == 0:
             return None
         capacity = CapacityService(self.session, self.settings)
+        last_verified_requester: tuple[str, str] | None = None
         async for job in self.candidates(
             binding.workspace_id, runtime.id, runtime.location, runtime.capabilities, current
         ):
@@ -408,10 +409,16 @@ class JobService:
                 if await earlier_plan_work(self.session, run.plan_id, run.plan_sequence):
                     job.wait_reason = "RESOURCE_LOCK"
                     continue
-            try:
-                await require_requester(self.session, job, runtime.id)
-            except Problem:
-                continue
+            # 安装护栏内同一空间和员工的派发授权可复用，服务令牌涉及具体计划或操作范围，逐项复核。
+            requester = (
+                None if job.requester_service_token_id else (job.workspace_id, job.created_by)
+            )
+            if requester is None or requester != last_verified_requester:
+                try:
+                    await require_requester(self.session, job, runtime.id)
+                except Problem:
+                    continue
+                last_verified_requester = requester
             if job.origin_attempt_id:
                 origin = await self.session.get(Attempt, job.origin_attempt_id)
                 if (
