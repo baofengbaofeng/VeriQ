@@ -54,7 +54,12 @@ def asset_operations(settings: Settings) -> list[BusinessOperation]:
         preview=service.preview,
         is_current=service.is_current,
         receipt_schema=object_schema(
-            {"resourceId": IDENTIFIER, "revision": INTEGER, "status": _STATUS},
+            {
+                "resourceId": IDENTIFIER,
+                "revision": INTEGER,
+                "status": _STATUS,
+                "documentHash": _schema()["$defs"]["Sha256"],
+            },
             ("resourceId",),
         ),
     )

@@ -10,6 +10,8 @@ from test_mcp_execution_queries import mcp_queries
 from test_trigger import plan_assets
 from test_workspace import workspace
 
+from veriq_server.db import AuditLog
+
 
 @pytest.mark.usefixtures("enable_mcp_review")
 async def test_reviewed_plan_and_run_actions(oauth_deployment, site):  # noqa: F811
@@ -53,22 +55,44 @@ async def test_reviewed_plan_and_run_actions(oauth_deployment, site):  # noqa: F
         assert result["receipt"]["revision"] == 1
         assert (await call("commit_operation", **create))["data"] == result
 
-        target = {"planId": plan_id, "revision": 1}
+        rest_plan = base + "/execution-plans/" + plan_id
+        saved = await web.put(
+            rest_plan,
+            json={
+                **plan,
+                "revision": 1,
+                "variables": {"privateExisting": "existing-private-value"},
+            },
+        )
+        assert saved.status_code == 200, saved.text
+        target = {"planId": plan_id, "revision": 2}
+        explicit = await prepare("UPDATE_PLAN", **target, plan={**plan, "variables": {}})
+        assert explicit["data"]["diff"] == [
+            {"path": "/unlistedVariableCount", "changeType": "SET", "before": 1, "after": 0}
+        ]
+        assert "privateExisting" not in str(explicit)
         old = await approved("TRIGGER_PLAN", **target)
         forbidden = await prepare(
             "UPDATE_PLAN", **target, plan={**plan, "variables": {"hidden": "value"}}
         )
         assert forbidden["error"]["code"] == "VARIABLE_NOT_ALLOWED"
         updated = await approved("UPDATE_PLAN", **target, plan={**plan, "name": "Second revision"})
-        assert (await call("commit_operation", **updated))["data"]["receipt"]["revision"] == 2
+        assert (await call("commit_operation", **updated))["data"]["receipt"]["revision"] == 3
         assert (await call("commit_operation", **old))["error"]["code"] == "PLAN_REVISION_CONFLICT"
+        assert (await web.get(rest_plan)).json()["data"]["variables"] == {
+            "privateExisting": "existing-private-value"
+        }
         assert (await web.get(base + "/runs")).json()["data"]["total"] == 0
 
-        target["revision"] = 2
+        target["revision"] = 3
         trigger = await approved("TRIGGER_PLAN", **target, buildSha="synthetic-build")
         first = (await call("commit_operation", **trigger))["data"]
         assert first["receipt"]["decision"] == "ENQUEUED"
         assert (await call("commit_operation", **trigger))["data"] == first
+        async with db.sessions() as session:
+            entry = await session.get(AuditLog, trigger["operationId"])
+            assert entry.target_id == first["receipt"]["runId"]
+            assert entry.workspace_id == ws
         skipped = await approved("TRIGGER_PLAN", **target)
         assert (await call("commit_operation", **skipped))["data"]["receipt"][
             "decision"

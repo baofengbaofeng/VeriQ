@@ -20,7 +20,7 @@ from .agent_resource_drafts import (
 )
 from .mcp_operations import ApprovalPreview, EmployeeCall, JsonObject, StaleApproval
 from .publish import PublishService, validation_receipt
-from .resource import ResourceService, asset_references, check_document, job_detail
+from .resource import ResourceService, asset_references, check_document, document_hash, job_detail
 from .workspace import WorkspaceRepository
 
 
@@ -145,7 +145,7 @@ class AssetChanges:
                         diff.append(
                             {"path": f"/document/{key}", "changeType": "ADD", "after": after[key]}
                         )
-                    elif before[key] != after[key]:
+                    elif canonical_bytes(before[key]) != canonical_bytes(after[key]):
                         diff.append(_diff(f"/document/{key}", before[key], after[key]))
             else:
                 if (change["expectedName"], change["expectedStatus"]) != (name, resource.status):
@@ -204,13 +204,22 @@ class AssetChanges:
         if action == "CREATE":
             request = {k: change[k] for k in ("kind", "key", "name", "content")}
             result = await service.create(scope, {**request, "clientDraftId": call.operation_id})
-            return {"resourceId": result["id"], "revision": 1, "status": result["status"]}
+            return {
+                "resourceId": result["id"],
+                "revision": 1,
+                "status": result["status"],
+                "documentHash": document_hash(change["content"]),
+            }
         resource_id = change["resourceId"]
         if action == "UPDATE_DRAFT":
             draft = await service.update_draft(
                 scope, resource_id, change["revision"], change["content"]
             )
-            return {"resourceId": resource_id, "revision": draft["revision"]}
+            return {
+                "resourceId": resource_id,
+                "revision": draft["revision"],
+                "documentHash": draft["documentHash"],
+            }
         metadata = {k: change[k] for k in ("name", "archived") if k in change}
         result = await service.update_metadata(scope, resource_id, metadata)
         return {"resourceId": resource_id, "status": result["status"]}

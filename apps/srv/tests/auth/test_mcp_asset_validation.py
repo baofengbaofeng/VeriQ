@@ -30,7 +30,9 @@ CATALOG = {
 async def compile_job(db):
     release = Path(".superpowers/cache/t11/release").resolve()
     test_env = json.loads(Path(os.environ["VERIQ_TEST_ENV_PATH"]).read_text())
-    Path(test_env["approved_engine_inventory_path"]).write_bytes((release / "inventory.json").read_bytes())
+    Path(test_env["approved_engine_inventory_path"]).write_bytes(
+        (release / "inventory.json").read_bytes()
+    )
     node, npm = shutil.which("node"), shutil.which("npm")
     assert node and npm
     settings = Settings(
@@ -99,3 +101,93 @@ async def test_validation_and_publish_reuse_worker_receipt(oauth_deployment, sit
             await web.put(f"{base}/{rid}/draft", json={"revision": 1, "content": CATALOG})
         ).status_code == 200
         assert (await prepare_publish(revision=2))["error"]["code"] == "INVALID_RECEIPT"
+
+        def case_document(target):
+            return {
+                "kind": "CASE",
+                "document": {
+                    "schemaVersion": "1.0",
+                    "caseKey": "validated-case",
+                    "title": "Reviewed CASE",
+                    "kind": "READ",
+                    "roleKey": "reader",
+                    "catalogVersionId": version["receipt"]["versionId"],
+                    "steps": [{"id": "click", "action": "click", "target": target}],
+                },
+            }
+
+        async def commit_asset(change):
+            preview = await call(
+                "prepare_resource_change",
+                workspaceId=ws,
+                clientRequestId=str(uuid4()),
+                change=change,
+            )
+            assert preview.get("data"), preview
+            op = preview["data"]["operationId"]
+            await approve(web, ws, op)
+            return (await call("commit_operation", workspaceId=ws, operationId=op))["data"][
+                "receipt"
+            ]
+
+        other = await workspace(web, "foreign-compile")
+        foreign = await call(
+            "prepare_resource_change",
+            workspaceId=other,
+            clientRequestId=str(uuid4()),
+            change={
+                "action": "CREATE",
+                "kind": "CASE",
+                "key": "validated-case",
+                "name": "Reviewed CASE",
+                "content": case_document("save"),
+            },
+        )
+        assert foreign["error"]["code"] == "AGENT_RESOURCE_REFERENCE_INVALID"
+        case = await commit_asset(
+            {
+                "action": "CREATE",
+                "kind": "CASE",
+                "key": "validated-case",
+                "name": "Reviewed CASE",
+                "content": case_document("missing-element"),
+            }
+        )
+        locator = {"workspaceId": ws, "resourceId": case["resourceId"], "revision": 1}
+        job = (await call("validate_resource", **locator))["data"]
+        await compile_job(db)
+        failed = (await call("get_validation", workspaceId=ws, jobId=job["jobId"]))["data"]
+        assert failed["outcome"] == "ERROR"
+        assert failed["diagnostics"][0]["code"] == "UNKNOWN_ELEMENT"
+        assert "message" not in failed["diagnostics"][0]
+        refused = await call(
+            "prepare_publish_resource",
+            **locator,
+            validationJobId=job["jobId"],
+            clientRequestId=str(uuid4()),
+        )
+        assert refused["error"]["code"] == "VALIDATION_RECEIPT_UNAVAILABLE"
+
+        updated = await commit_asset(
+            {
+                "action": "UPDATE_DRAFT",
+                "resourceId": case["resourceId"],
+                "revision": 1,
+                "content": case_document("save"),
+            }
+        )
+        assert updated["revision"] == 2
+        locator["revision"] = 2
+        fixed = (await call("validate_resource", **locator))["data"]
+        await compile_job(db)
+        publish = await call(
+            "prepare_publish_resource",
+            **locator,
+            validationJobId=fixed["jobId"],
+            clientRequestId=str(uuid4()),
+        )
+        assert publish.get("data"), publish
+        op = publish["data"]["operationId"]
+        await approve(web, ws, op)
+        exported = await call("commit_operation", workspaceId=ws, operationId=op)
+        assert exported["data"]["receipt"]["versionNo"] == 1

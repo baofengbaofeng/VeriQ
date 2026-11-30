@@ -12,6 +12,7 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 
 from ..auth.authorization import Permission, WorkspaceScope
 from ..contracts import canonical_bytes, asset_source_hash, validate_schema
@@ -548,6 +549,8 @@ class ResourceService:
             and draft.document_json.get("document", {}).get("source", {}).get("kind") == "HTTP"
         )
         draft.document_json, draft.updated_by, draft.updated_at = document, self.user.id, now()
+        # JSON 的布尔值与数值可能按 Python 相等，修订提交仍须写入实际新文档。
+        flag_modified(draft, "document_json")
         audit(
             self.session,
             "resource.draft_updated",

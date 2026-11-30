@@ -132,10 +132,10 @@ def selected_axes(
     return roles, browsers
 
 
-async def validated_run_source(
+async def validated_run_receipt(
     repo: ResourceRepository, version: ResourceVersion
-) -> tuple[Job, dict[str, Any], dict[str, Any], ValidationReceipt]:
-    """读取已发布用例的可信编译来源，供预览和真实准入共用。"""
+) -> tuple[Job, ValidationReceipt]:
+    """复用关联和受管来源约束，无需在预览中加载编译正文。"""
     receipt = await repo.receipt(version.receipt_id)
     if (
         not receipt
@@ -155,11 +155,20 @@ async def validated_run_source(
             "COMPILED_PROVENANCE_REQUIRED",
             "Published receipt no longer matches completed validation",
         )
+    if receipt.source_hash != version.source_hash:
+        raise Problem(409, "COMPILED_PROVENANCE_REQUIRED", "Published source identity differs")
+    return validation, receipt
+
+
+async def validated_run_source(
+    repo: ResourceRepository, version: ResourceVersion
+) -> tuple[Job, dict[str, Any], dict[str, Any], ValidationReceipt]:
+    """仅在创建 Run 时核对冻结源和编译文件的完整性。"""
+    validation, receipt = await validated_run_receipt(repo, version)
     source = json.loads((await repo.artifact(validation.snapshot_hash)).content)
     if (
         asset_source_hash(source) != source["sourceHash"]
         or source["sourceHash"] != receipt.source_hash
-        or receipt.source_hash != version.source_hash
     ):
         raise Problem(
             409, "COMPILED_PROVENANCE_REQUIRED", "Published source identity differs"

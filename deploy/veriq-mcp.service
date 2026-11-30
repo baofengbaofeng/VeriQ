@@ -1,7 +1,6 @@
 [Unit]
 Description=VeriQ employee MCP service
 After=network-online.target veriq-migrate.service
-Requires=veriq-migrate.service
 Wants=network-online.target
 
 [Service]

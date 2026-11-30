@@ -49,7 +49,10 @@ async def test_reviewed_asset_changes_recheck_revision_and_metadata(oauth_deploy
     base = f"/api/v1/workspaces/{ws}/resources"
     doc = {
         "kind": "ELEMENT_CATALOG",
-        "document": {"schemaVersion": "1.0", "elements": [{"key": "open", "locator": {"by": "veriqId", "value": "open"}}]},
+        "document": {
+            "schemaVersion": "1.0",
+            "elements": [{"key": "open", "locator": {"by": "veriqId", "value": "open"}}],
+        },
     }
     async with mcp_queries(web, db, oauth_deployment, owner["id"]) as call:
 
@@ -78,6 +81,8 @@ async def test_reviewed_asset_changes_recheck_revision_and_metadata(oauth_deploy
         assert (await commit(preview))["data"] == committed
         resource_id = committed["receipt"]["resourceId"]
         assert committed["receipt"]["revision"] == 1
+        draft = (await web.get(f"{base}/{resource_id}/draft")).json()["data"]
+        assert committed["receipt"]["documentHash"] == draft["documentHash"]
 
         change = {
             **doc,
@@ -119,3 +124,43 @@ async def test_reviewed_asset_changes_recheck_revision_and_metadata(oauth_deploy
         )
         assert locked["error"]["code"] == "RESOURCE_EDITOR_REQUIRED"
         assert "workspaceId=" in locked["error"]["message"]
+
+        def dataset(value):
+            return {
+                "kind": "DATASET",
+                "document": {
+                    "schemaVersion": "2.0",
+                    "shape": "TABLE",
+                    "fields": {"data": {"type": "object", "required": True, "nullable": False}},
+                    "source": {
+                        "kind": "STATIC",
+                        "rows": [{"key": "row", "values": {"data": {"flag": value}}}],
+                    },
+                },
+            }
+
+        data = await web.post(
+            base,
+            json={
+                "kind": "DATASET",
+                "name": "Draft data",
+                "key": "draft-data",
+                "content": dataset(True),
+            },
+        )
+        assert data.status_code == 201, data.text
+        updated = await prepare(
+            {
+                "action": "UPDATE_DRAFT",
+                "revision": 1,
+                "resourceId": data.json()["data"]["id"],
+                "content": dataset(1),
+            }
+        )
+        assert [d["path"] for d in updated["data"]["diff"]] == ["/document/source"]
+        await approve(web, ws, updated["data"]["operationId"])
+        applied = (await commit(updated["data"]))["data"]["receipt"]
+        saved = (await web.get(f"{base}/{applied['resourceId']}/draft")).json()["data"]
+        value = saved["content"]["document"]["source"]["rows"][0]["values"]["data"]["flag"]
+        assert type(value) is int and value == 1
+        assert applied["revision"] == 2 and applied["documentHash"] == saved["documentHash"]

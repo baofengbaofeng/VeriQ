@@ -10,7 +10,7 @@ from ..auth.authorization import Permission, WorkspaceScope
 from ..contracts import canonical_bytes
 from ..db import ExecutionPlan, User
 from ..repositories.resource import ResourceRepository
-from ..service import Problem
+from ..service import Problem, audit
 from ..settings import Settings
 from ..validation import validate_api
 from .agent_actions import current_selection
@@ -19,7 +19,7 @@ from .ai import sanitize
 from .execution_plan import ExecutionPlanService, TriggerService
 from .mcp_operations import ApprovalPreview, EmployeeCall, JsonObject, StaleApproval
 from .publish import validation_receipt
-from .runs import RunService, selected_axes, validated_run_source
+from .runs import RunService, selected_axes, validated_run_receipt
 from .runtime import RuntimeService
 from .snapshots import selected_dataset_rows, validate_initial_variables
 from .workspace import WorkspaceRepository
@@ -66,6 +66,25 @@ def _reference_ids(selection: JsonObject) -> list[str]:
             ]
         )
     )[:100]
+
+
+def _variable_diff(
+    before: JsonObject, after: JsonObject, public_keys: frozenset[str]
+) -> list[JsonObject]:
+    """即使新值与旧值使用同一键，也显示变更类型。历史私有键只显示移除数量。"""
+    changes = []
+    for key in sorted(public_keys & (before.keys() | after.keys())):
+        if key not in before:
+            changes.append({"key": key, "changeType": "ADD"})
+        elif key not in after:
+            changes.append({"key": key, "changeType": "REMOVE"})
+        elif canonical_bytes(before[key]) != canonical_bytes(after[key]):
+            changes.append({"key": key, "changeType": "UPDATE"})
+    diff = [_change("variableChanges", changes)] if changes else []
+    hidden = len(before.keys() - public_keys)
+    if hidden:
+        diff.append(_change("unlistedVariableCount", 0, hidden))
+    return diff
 
 
 class ExecutionActions:
@@ -124,7 +143,7 @@ class ExecutionActions:
             await current_selection(session, scope, user, {"type": "RUN_ONCE", "selection": data})
             ids = [data["suiteVersionId"]] if "suiteVersionId" in data else data["caseVersionIds"]
             for vid in ids:
-                await validated_run_source(repo, await repo.version(vid))
+                await validated_run_receipt(repo, await repo.version(vid))
             return "A published case matches the selected roles and browsers. Exact matrix is checked at submission."
 
         profile = self.settings.mcp
@@ -223,11 +242,12 @@ class ExecutionActions:
                 if key not in {"variables", "revision"} and prior.get(key) != value
             ]
             if "variables" in args["plan"]:
-                allowed = self._variable_keys(scope.workspace_id)
-                old_keys = sorted(
-                    allowed & (plan.selection.get("variables", {}).keys() if plan else set())
+                before = plan.selection.get("variables", {}) if plan else {}
+                diff.extend(
+                    _variable_diff(
+                        before, data["variables"], self._variable_keys(scope.workspace_id)
+                    )
                 )
-                diff.append(_change("variableKeys", sorted(data["variables"]), old_keys))
             references.extend(_reference_ids(data))
             summary = f"Save execution plan {data['name']}. A published case matches the reviewed selection."
         elif action == "ARCHIVE_PLAN":
@@ -336,5 +356,13 @@ class ExecutionActions:
             result = {"runId": run["id"], "state": run["state"], "reason": sanitize(args["reason"])}
             if "outcome" in run:
                 result["outcome"] = run["outcome"]
+        audit(
+            session,
+            f"mcp.execution.{action.lower()}",
+            call.user.id,
+            result["runId"],
+            workspace_id=workspace_id,
+            record_id=call.operation_id,
+        )
         query = urlencode({"workspaceId": workspace_id, "runId": result["runId"]})
         return {**result, "reportUrl": f"{self.settings.public_url}/reports?{query}"}

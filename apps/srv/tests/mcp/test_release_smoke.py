@@ -10,7 +10,8 @@ ROOT = Path(__file__).resolve().parents[4]
 def test_release_ships_independent_mcp_process(tmp_path):
     deploy = ROOT / "deploy"
     service = (deploy / "veriq-mcp.service").read_text()
-    assert "Requires=veriq-migrate.service" in service
+    assert "After=network-online.target veriq-migrate.service" in service
+    assert "Requires=veriq-migrate.service" not in service
     assert "serve-mcp" in service
     assert (
         "\n    mcp:\n        <<: *control\n        profiles: [mcp]"

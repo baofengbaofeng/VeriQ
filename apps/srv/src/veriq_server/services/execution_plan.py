@@ -7,6 +7,7 @@ from typing import Any, Literal, TypedDict
 from uuid import uuid4
 from sqlalchemy import JSON, String, cast, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 from ..auth.authorization import Permission, WorkspaceScope
 from ..contracts import canonical_bytes
 from ..db import ExecutionPlan, Run, Attempt, Job, User
@@ -159,6 +160,8 @@ class ExecutionPlanService:
                 return existing
         if plan:
             plan.name, plan.selection, plan.revision = data["name"], selection, plan.revision + 1
+            # 保存实际变量 JSON，避免同键的布尔值与数值变化被 ORM 相等判定忽略。
+            flag_modified(plan, "selection")
         else:
             plan = ExecutionPlan(
                 id=str(uuid4()),
