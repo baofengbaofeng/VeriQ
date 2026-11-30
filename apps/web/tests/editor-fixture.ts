@@ -113,12 +113,16 @@ export function resourceCreateForm(page: Page) {
     return page.locator("form").filter({ has: page.getByRole("button", { name: "Create resource", exact: true }) });
 }
 /**
- * 独立数据集和元素目录详情通过面包屑返回，抽屉使用关闭按钮；嵌套确认由对应操作处理。
+ * 独立资源详情通过对应的目录面包屑返回，等新页面出现再点击，避免误将旧页面的首页链接当作返回入口。
  */
 export async function closeResourceEditor(page: Page) {
     const detail = resourcePageAt(new URL(page.url()).pathname);
     if (detail) {
-        await page.getByRole("navigation", { name: "Breadcrumb", exact: true }).getByRole("link").last().click();
+        const back = page
+            .getByRole("navigation", { name: "Breadcrumb", exact: true })
+            .getByRole("link", { name: detail.label, exact: true });
+        await expect(back).toHaveAttribute("href", detail.path);
+        await back.click();
         await expect(page).toHaveURL(detail.path);
         return;
     }

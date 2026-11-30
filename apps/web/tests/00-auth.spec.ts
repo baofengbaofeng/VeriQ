@@ -303,6 +303,10 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     };
     page.on("framenavigated", recordPasswordNavigation);
     await page.getByRole("button", { name: "Change password and sign out" }).click();
+    await acknowledge(
+        "Operation succeeded",
+        "Password updated. Your previous sessions have been revoked. Sign in with your new password.",
+    );
     await expect(page.getByRole("heading", { name: "Sign in to VeriQ" })).toBeVisible();
     expect(passwordNavigations.filter((path) => path === "/login")).toHaveLength(1);
     page.off("framenavigated", recordPasswordNavigation);
