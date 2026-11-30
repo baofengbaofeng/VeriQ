@@ -1,12 +1,35 @@
 """通过历史 HTTP 端点导入离线结果及私有制品，检查重放、权限变化、上传到期和报告中离线事实的归属。"""
 
+import asyncio
+import io
 import json
 import sys
+import zipfile
+from datetime import timedelta
+from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
 import httpx
 import pytest
+from sqlalchemy import select
+
+from veriq_server.auth.authorization import WorkspaceScope
+from veriq_server.contracts import canonical_bytes
+from veriq_server.db import (
+    Artifact,
+    ArtifactPublication,
+    Attempt,
+    AttemptUpload,
+    CapacityPool,
+    OfflineAttempt,
+    OfflineImportUpload,
+    WorkspaceMember,
+)
+from veriq_server.repositories.resource import ResourceRepository
+from veriq_server.service import now
+from veriq_server.services.artifact import FileArtifactStore
+from veriq_server.services.publication import recover
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "execution"))
 
@@ -24,13 +47,9 @@ async def test_import_requires_authenticated_membership_before_payload(site):
 
 async def imported_fixture(approved_metadata, site):
     """将批准的依赖字节写入工作区，导出已发布用例并读取环境快照，组装与实际包标识及清单摘要相符的导入请求。"""
-    import io
-    import zipfile
     from test_auth import setup, login
     from test_workspace import workspace
     from test_export import published, environment
-    from veriq_server.repositories.resource import ResourceRepository
-    from veriq_server.auth.authorization import WorkspaceScope
 
     c, db = site
     await setup(c)
@@ -166,8 +185,6 @@ async def test_import_raw_bytes_use_private_authorized_transfer_and_scoped_repor
     approved_metadata, site
 ):
     """上传受限 HTML 制品并导入对应尝试，核对分页及跨工作区拒绝，下载须保留原字节并使用沙箱响应头。"""
-    from hashlib import sha256
-
     c, _, ws, payload, bundle = await imported_fixture(approved_metadata, site)
     raw = b"<html>private offline evidence</html>"
     file = {
@@ -223,12 +240,6 @@ async def test_offline_pending_publication_survives_recovery_until_its_reservati
     approved_metadata, site
 ):
     """建立有上传预留的待发布记录，先验证恢复流程保留该记录，再令预留到期，检查同一记录转入退役状态。"""
-    from datetime import timedelta
-    from hashlib import sha256
-    from veriq_server.db import Artifact, ArtifactPublication, OfflineImportUpload
-    from veriq_server.services.publication import recover
-    from veriq_server.service import now
-
     c, db, ws, payload, bundle = await imported_fixture(approved_metadata, site)
     raw = b"pending offline bytes"
     file = {
@@ -288,11 +299,6 @@ async def test_import_replay_reauthorizes_and_chunk_cannot_finish_after_permissi
     approved_metadata, site, monkeypatch
 ):
     """离线制品写盘后将成员降为只读，当前分块无法确认完成，已有结果的幂等重放也须重新检查权限。"""
-    from hashlib import sha256
-    from sqlalchemy import select
-    from veriq_server.db import WorkspaceMember
-    from veriq_server.services.artifact import FileArtifactStore
-
     c, db, ws, payload, bundle = await imported_fixture(approved_metadata, site)
     c.headers["Idempotency-Key"] = str(uuid4())
     route = f"/api/v1/workspaces/{ws}/result-imports"
@@ -341,11 +347,6 @@ async def test_import_replay_reauthorizes_and_chunk_cannot_finish_after_permissi
 
 async def test_import_rejects_execution_role_outside_signed_selection(approved_metadata, site):
     """在离线执行文档和变体摘要中同时替换签名选择的角色，即使两处互相吻合，导入端点仍须拒绝该尝试。"""
-    import io
-    import zipfile
-    from hashlib import sha256
-    from veriq_server.contracts import canonical_bytes
-
     c, _, ws, payload, bundle = await imported_fixture(approved_metadata, site)
     archive = zipfile.ZipFile(
         io.BytesIO(
@@ -385,8 +386,6 @@ async def test_import_rejects_execution_role_outside_signed_selection(approved_m
 
 async def test_completed_offline_chunk_replay_rejects_changed_bytes(approved_metadata, site):
     """完成分块上传后在同一上传地址及偏移量发送不同字节，服务应返回冲突以保护已经接收的内容。"""
-    from hashlib import sha256
-
     c, _, ws, payload, bundle = await imported_fixture(approved_metadata, site)
     raw = b"completed-upload"
     file = {
@@ -419,13 +418,8 @@ async def test_online_offline_shared_digest_aliases_preserve_live_bytes_both_dir
     approved_metadata, site
 ):
     """让在线尝试与离线上传引用同一摘要，分别先使其中一方到期，检查共享制品直到最后一条引用到期才过期。"""
-    from datetime import timedelta
-    from hashlib import sha256
-    from sqlalchemy import select
     from test_lease_mysql import queued_browser_jobs, device, auth, claim_body
     from test_completion_mysql import upload
-    from veriq_server.db import Attempt, AttemptUpload, OfflineImportUpload, Artifact
-    from veriq_server.service import now
 
     c, db, ws, _, bundle = await imported_fixture(approved_metadata, site)
     await queued_browser_jobs(c, db, ws, 1)
@@ -545,13 +539,6 @@ async def test_late_offline_writer_cannot_recreate_retired_publication(
     approved_metadata, site, monkeypatch
 ):
     """暂停即将写入的离线上传，维护批次先退役对应存储实例，再放行写入并核对文件空标记及退役状态。"""
-    import asyncio
-    from datetime import timedelta
-    from hashlib import sha256
-    from veriq_server.db import OfflineImportUpload, ArtifactPublication, Artifact
-    from veriq_server.services.artifact import FileArtifactStore
-    from veriq_server.service import now
-
     c, db, ws, payload, bundle = await imported_fixture(approved_metadata, site)
     raw = b"late offline writer bytes"
     file = {
@@ -629,8 +616,6 @@ async def test_imported_result_cannot_gain_new_artifacts_after_immutable_commit(
     approved_metadata, site
 ):
     """完成结果导入后再次为相同包、本地运行和尝试预留一个新下载文件，服务应返回冲突以冻结制品集合。"""
-    from hashlib import sha256
-
     c, _, ws, payload, bundle = await imported_fixture(approved_metadata, site)
     c.headers["Idempotency-Key"] = str(uuid4())
     assert (
@@ -659,10 +644,6 @@ async def test_unlisted_prestaged_and_inflight_evidence_cannot_attach_after_impo
     approved_metadata, site, monkeypatch
 ):
     """先暂存一个未列入结果的文件并暂停另一个上传，导入提交后两者都无法附加到报告，迟到的写入重试也会冲突。"""
-    import asyncio
-    from hashlib import sha256
-    from veriq_server.services.artifact import FileArtifactStore
-
     c, _, ws, payload, bundle = await imported_fixture(approved_metadata, site)
 
     async def reserve(name):
@@ -742,7 +723,6 @@ async def test_unlisted_prestaged_and_inflight_evidence_cannot_attach_after_impo
 
 async def test_native_import_concurrent_keys_reauthorize_device_replay(approved_metadata, site):
     """以三个幂等键并发导入同一设备结果应只得到一个运行标识，随后撤销设备，重放必须返回认证失败。"""
-    import asyncio
     from test_lease_mysql import device, auth
 
     c, _, ws, payload, _ = await imported_fixture(approved_metadata, site)
@@ -794,11 +774,6 @@ async def test_offline_expiry_pagination_preserves_limit_and_continuation(
     approved_metadata, site, with_online
 ):
     """按每批一条清理过期离线上传，在混有在线制品和仅有离线制品时分别核对游标、剩余标记与幂等重放。"""
-    from hashlib import sha256
-    from datetime import timedelta
-    from veriq_server.db import OfflineImportUpload
-    from veriq_server.service import now
-
     c, db, ws, payload, bundle = await imported_fixture(approved_metadata, site)
     for name in ["one.bin", "two.bin"]:
         response = await c.post(
@@ -823,7 +798,6 @@ async def test_offline_expiry_pagination_preserves_limit_and_continuation(
     if with_online:
         from test_lease_mysql import queued_browser_jobs, device, auth, claim_body
         from test_completion_mysql import upload
-        from veriq_server.db import Attempt
 
         await queued_browser_jobs(c, db, ws, 1)
         credential = await device(c, ws)
@@ -892,8 +866,6 @@ async def test_offline_expiry_pagination_preserves_limit_and_continuation(
 
 async def test_archived_workspace_blocks_import_replay_and_new_upload(approved_metadata, site):
     """先成功导入离线运行再归档工作区，已有运行的重放和新上传预留都应返回明确的工作区归档错误。"""
-    from hashlib import sha256
-
     c, _, ws, payload, bundle = await imported_fixture(approved_metadata, site)
     c.headers["Idempotency-Key"] = str(uuid4())
     route = f"/api/v1/workspaces/{ws}/result-imports"
@@ -931,9 +903,6 @@ async def test_import_preserves_declared_process_scope_without_inventing_history
     """将不同停止范围的离线结果送入真实导入端点并读取报告，校验原样保留实际提供的字段、旧结果保持缺字段，
     以及非官方可信门禁与在线容量始终未被提升或释放。
     """
-    from sqlalchemy import select
-    from veriq_server.db import OfflineAttempt, CapacityPool
-
     c, db, ws, payload, _ = await imported_fixture(approved_metadata, site)
     attempt = payload["attempts"][0]
     if scope is not None:

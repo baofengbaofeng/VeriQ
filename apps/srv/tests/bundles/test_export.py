@@ -1,13 +1,29 @@
 """通过历史导出路由检查签名归档的实际内容、幂等重放及下载授权，并对照已验证资源和未验证草稿的格式。"""
 
+import asyncio
+import io
+import json
+import subprocess
 import sys
-from uuid import uuid4
+import threading
+import zipfile
+from functools import partial
+from hashlib import sha256
 from pathlib import Path
-import pytest
+from uuid import uuid4
 
+import httpx
+import pytest
+from sqlalchemy import select
+
+import test_publish
+from test_auth import login, setup
+from test_workspace import client, new_member, workspace
+from veriq_server.auth.authorization import WorkspaceScope
+from veriq_server.bundles.issuer import Issuer
+from veriq_server.db import BundleExport, Job, SecretVersion
+from veriq_server.repositories.resource import ResourceRepository
 from veriq_server.services.bundle import BundleService
-from test_auth import setup, login
-from test_workspace import workspace
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "execution"))
 from test_runs_mysql import published, environment
@@ -22,8 +38,6 @@ async def test_published_selection_exports_secret_free_archive(
     await login(c)
     ws = await workspace(c)
     c.headers["Idempotency-Key"] = str(uuid4())
-    from veriq_server.repositories.resource import ResourceRepository
-    from veriq_server.auth.authorization import WorkspaceScope
 
     async with db.sessions.begin() as session:
         for body in approved_metadata.values():
@@ -96,8 +110,6 @@ async def test_published_selection_exports_secret_free_archive(
         missing_key.status_code == 400 and missing_key.json()["code"] == "IDEMPOTENCY_KEY_REQUIRED"
     )
     # 在没有 Web 登录会话的独立客户端使用正式签发的 Runtime 注册令牌，导出列表和创建请求均应返回 401。
-    import httpx
-
     accounts = f"/api/v1/workspaces/{ws}/service-accounts"
     account = (await c.post(accounts, json={"name": "bundle-negative"})).json()["data"]
     token = (
@@ -134,11 +146,6 @@ async def test_published_selection_exports_secret_free_archive(
     assert archive.status_code == 200, archive.text
     assert b"synthetic-business-secret" not in archive.content
 
-    import io
-    import zipfile
-    import json
-    from hashlib import sha256
-
     with zipfile.ZipFile(io.BytesIO(archive.content)) as z:
         names = z.namelist()
         for name in names:
@@ -171,10 +178,6 @@ async def test_published_selection_exports_secret_free_archive(
     assert (await c.get(native, headers=headers)).status_code == 401
 
     # 等归档组装完成后暂缓返回，先撤销发起导出的编辑者成员资格，再放行组装并检查导出请求返回 403。
-    import asyncio
-    import threading
-    from test_workspace import new_member, client
-
     editor_id = await new_member(c, ws, "export-editor@example.com", "EDITOR")
     started, release = threading.Event(), threading.Event()
     original = BundleService.assemble
@@ -232,9 +235,6 @@ async def test_published_selection_exports_secret_free_archive(
         assert denied.status_code == 403
     assert len((await c.get(f"/api/v1/workspaces/{ws}/bundles")).json()["data"]["items"]) == 1
     monkeypatch.setattr(BundleService, "assemble", staticmethod(original_assemble))
-    from veriq_server.bundles.issuer import Issuer
-    from veriq_server.db import BundleExport, SecretVersion
-    from sqlalchemy import select
 
     async with db.sessions.begin() as session:
         states = (await session.execute(select(BundleExport.state))).scalars().all()
@@ -276,14 +276,6 @@ async def test_published_selection_exports_secret_free_archive(
 
 async def test_no_runtime_debug_dsl_only_requires_explicit_status_and_editor(site, tmp_path):
     """对排队中的草稿显式请求未验证调试归档，检查快照与草稿目标一致、无编译产物，另用 Runtime 验包。"""
-    import io
-    import json
-    import zipfile
-    import subprocess
-    from test_publish import create, queue
-    from veriq_server.bundles.issuer import Issuer
-    from veriq_server.db import Job
-
     c, db = site
     await setup(c)
     await login(c)
@@ -301,7 +293,7 @@ async def test_no_runtime_debug_dsl_only_requires_explicit_status_and_editor(sit
             "elements": [{"key": "save", "locator": {"by": "veriqId", "value": "save"}}],
         },
     )
-    path = await create(
+    path = await test_publish.create(
         c,
         ws,
         "draft",
@@ -318,7 +310,7 @@ async def test_no_runtime_debug_dsl_only_requires_explicit_status_and_editor(sit
             },
         },
     )
-    _, job = await queue(c, path)
+    _, job = await test_publish.queue(c, path)
     endpoint = f"/api/v1/workspaces/{ws}/bundles"
     req = {
         "draftValidationJobId": job["id"],
@@ -401,9 +393,6 @@ async def test_no_runtime_debug_dsl_only_requires_explicit_status_and_editor(sit
 @pytest.mark.usefixtures("approved_metadata")
 async def test_bundle_selection_and_download_require_current_workspace_authority(site):
     """在另一工作区引用草稿或下载包均应隐藏其存在，执行者无权创建和下载调试归档，互斥选择也须被拒。"""
-    from test_workspace import new_member, client
-    from test_publish import create, queue
-
     c, db = site
     await setup(c)
     await login(c)
@@ -421,7 +410,7 @@ async def test_bundle_selection_and_download_require_current_workspace_authority
             "elements": [{"key": "save", "locator": {"by": "veriqId", "value": "save"}}],
         },
     )
-    path = await create(
+    path = await test_publish.create(
         c,
         ws,
         "draft",
@@ -438,7 +427,7 @@ async def test_bundle_selection_and_download_require_current_workspace_authority
             },
         },
     )
-    _, job = await queue(c, path)
+    _, job = await test_publish.queue(c, path)
     req = {
         "draftValidationJobId": job["id"],
         "environmentVersionId": env,
@@ -478,13 +467,6 @@ async def test_offline_export_rejects_v2_hidden_by_legacy_suite_override(
     approved_metadata, site, monkeypatch
 ):
     """套件使用旧版矩阵覆盖用例默认数据集时，导出仍会包含默认版本，必须在准备签名归档之前拒绝该依赖。"""
-    from functools import partial
-    import test_publish
-    from sqlalchemy import select
-    from veriq_server.auth.authorization import WorkspaceScope
-    from veriq_server.db import BundleExport
-    from veriq_server.repositories.resource import ResourceRepository
-
     monkeypatch.setattr(test_publish, "completed", partial(test_publish.completed, connected=True))
     c, db = site
     await setup(c)
