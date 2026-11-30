@@ -106,8 +106,8 @@ def test_editable_install_does_not_require_frontend(checkout: Path) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-@pytest.fixture
-def server_wheel(checkout: Path) -> Path:
+@pytest.fixture(name="server_wheel")
+def server_wheel_fixture(checkout: Path) -> Path:
     """使用最小但完整的前端库存构建正式服务端包，让启动探测和篡改检查共享相同的独立构建条件和包入口。"""
     source = checkout / "apps/web/dist"
     (source / ".vite").mkdir(parents=True)
@@ -160,10 +160,12 @@ def test_installed_wheel_serves_static_routes_without_external_services(
             "uv",
             "pip",
             "install",
-            "--python",
-            str(python),
+            "--link-mode",
+            "copy",
             "--no-index",
             "--no-deps",
+            "--python",
+            str(python),
             str(server_wheel),
         ],
         check=True,

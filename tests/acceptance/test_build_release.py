@@ -132,7 +132,10 @@ def test_build_cancellation_holds_lock_until_stage_descendants_stop(
         "        (root/'still-writable').write_text(str(time.monotonic())); time.sleep(0.01)\n"
         "    raise SystemExit(0)\n"
         "signal.signal(signal.SIGTERM,stop)\n"
-        "(root/'descendant.pid').write_text(str(os.getpid()))\n"
+        # 父进程以 PID 文件出现作为同步点，先写完临时文件再原子替换，避免观察到空白文件而误判进程未启动。
+        "pid_path = root/'descendant.pid.tmp'\n"
+        "pid_path.write_text(str(os.getpid()))\n"
+        "pid_path.replace(root/'descendant.pid')\n"
         "while True: time.sleep(0.01)\n"
     )
     tool = (

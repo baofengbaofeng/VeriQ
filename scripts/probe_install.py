@@ -14,13 +14,14 @@ import shutil
 import socket
 import subprocess
 import sys
+import sysconfig
 import time
 import urllib.error
 import urllib.request
 
 assert all(shutil.which(name) is None for name in ("node", "pnpm", "chromium", "google-chrome"))
-package = Path(str(files("veriq_server")))
-assert "site-packages" in str(package)
+package = Path(str(files("veriq_server"))).resolve()
+assert package == Path(sysconfig.get_path("purelib")).resolve() / "veriq_server"
 for path in package.rglob("*"):
     path.chmod(0o555 if path.is_dir() else 0o444)
 package.chmod(0o555)
@@ -93,12 +94,21 @@ with (
             ("/.vite/manifest.json", 404),
         ]:
             try:
-                response = urllib.request.urlopen(f"http://127.0.0.1:{port}{route}", timeout=2)
+                timeout = 5 if route == "/health/ready" else 2
+                response = urllib.request.urlopen(
+                    f"http://127.0.0.1:{port}{route}", timeout=timeout
+                )
             except urllib.error.HTTPError as error:
                 response = error
             with response:
                 assert response.status == expected, (route, response.status)
-                if expected == 404:
+                if route == "/health/ready":
+                    readiness = json.load(response)["data"]
+                    assert readiness["status"] == "degraded"
+                    checks = readiness["checks"]
+                    assert checks["static"] is True
+                    assert checks["database"] is False and checks["storage"] is False
+                elif expected == 404:
                     assert response.headers["Content-Type"].startswith("application/json")
         print(
             json.dumps(
