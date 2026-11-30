@@ -10,6 +10,7 @@ from uuid import uuid4
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..db import (
+    database_time,
     Artifact,
     ArtifactDeletion,
     ArtifactPublication,
@@ -18,7 +19,6 @@ from ..db import (
     Job,
     OfflineImportUpload,
 )
-from .jobs import database_time
 
 
 async def retire(

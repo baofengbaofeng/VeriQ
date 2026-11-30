@@ -15,6 +15,8 @@ import type { StoragePauseReason } from "../execution/storage-admission.ts";
 import type { DataCleanup } from "../execution/storage.ts";
 
 type S = PlatformComponents["schemas"];
+const pollIntervalMs = 10_000;
+const maxClaimBackoffMs = 60_000;
 
 /**
  * 领取状态只反映当前磁盘暂停和本机已知的暂存核对事项，供现有控制界面读取；不传递任务标识、路径或原生错误。
@@ -75,8 +77,8 @@ export async function claimLoop(options: {
         };
         options.onStateChange?.(state);
     };
-    const waitForPoll = () =>
-        timers.setTimeout(10000, undefined, { signal }).catch((error) => {
+    const waitForPoll = (delay = pollIntervalMs) =>
+        timers.setTimeout(delay, undefined, { signal }).catch((error) => {
             if (!signal.aborted) throw error;
         });
     const recovered = await withDiagnosticContext(() =>
@@ -87,6 +89,7 @@ export async function claimLoop(options: {
     // 恢复收据仍报告未停止进程时隔离本机容量，拒绝继续认领，以免未知执行与新任务同时占用设备。
     if (recovered.some((r) => !r.processStopped)) throw new Error("PROCESS_QUARANTINED");
     let checkRecoveredRequest = true;
+    let claimBackoffMs = pollIntervalMs;
     try {
         while (!signal.aborted) {
             const pausedReason = await waitForStorageAdmission(supervisor, signal);
@@ -128,6 +131,14 @@ export async function claimLoop(options: {
                         signal,
                     );
                 } catch (error) {
+                    // 空回执达到上限时尚未分配任务，常驻领取退避后重放持久请求，单次执行向调用方返回错误。
+                    if (
+                        !options.once &&
+                        error instanceof RuntimeError &&
+                        error.status === 429 &&
+                        error.code === "CLAIM_RECEIPT_LIMIT"
+                    )
+                        return "receipt-limit";
                     if (
                         !(error instanceof RuntimeError) ||
                         error.status !== 409 ||
@@ -158,6 +169,12 @@ export async function claimLoop(options: {
                 if (claim) await supervisor.archiveCompleted(claim);
                 return claim ? "claimed" : "empty";
             });
+            if (result === "receipt-limit") {
+                await waitForPoll(claimBackoffMs);
+                claimBackoffMs = Math.min(claimBackoffMs * 2, maxClaimBackoffMs);
+                continue;
+            }
+            claimBackoffMs = pollIntervalMs;
             if (result === "closed") continue;
             if (options.once) return;
             // 循环在空认领后先等十秒，纯空轮询每二十四小时最多产生八千六百四十条空回执，低于一万条上限。

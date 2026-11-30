@@ -5045,6 +5045,16 @@
                                 }
                             }
                         }
+                    },
+                    "503": {
+                        "description": "OPERATION_BINDING_UNAVAILABLE. Retry on an instance with a compatible binding before the existing expiry. If the binding is permanently removed, the pending operation expires on its original deadline.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -5140,6 +5150,16 @@
                     },
                     "410": {
                         "description": "Stable JSON domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "OPERATION_BINDING_UNAVAILABLE. Retry on an instance with a compatible binding before the existing expiry. If the binding is permanently removed, the pending operation expires on its original deadline.",
                         "content": {
                             "application/json": {
                                 "schema": {

@@ -95,7 +95,9 @@ export interface SupervisorOptions {
     releaseDirectory: string;
     browserExecutable: string;
     browserMode?: BrowserMode;
-    /** 在线服务启动时从已通过沙箱和交互检查的浏览器读取的版本。 */
+    /**
+     * 在线 Runtime 读取已通过沙箱交互自检的实际浏览器版本，只在启动测试型作业时传给运行进程。
+     */
     browserVersion?: string;
     storageLimit?: number;
     /**

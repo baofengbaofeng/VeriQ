@@ -8,13 +8,15 @@ import asyncio
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from logging import WARNING
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
     ForeignKey,
     event,
+    func,
+    select,
     Integer,
     String,
     Text,
@@ -30,14 +32,20 @@ from sqlalchemy import (
 from sqlalchemy.dialects.mysql import DATETIME, LONGBLOB
 from sqlalchemy.engine import Dialect, Engine, ExecutionContext
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, validates
 from sqlalchemy.pool import ConnectionPoolEntry
 
 from .log import log
 from .logging_context import new_trace, use_trace
 from .outbound import outbound
+from .provider_url import public_provider_config
 from .settings import Settings
+
+
+async def database_time(session: AsyncSession) -> datetime:
+    """以同一事务中的 MySQL UTC 微秒时间判断租约和调度期限，保证各节点在有效期边界上使用同一时钟。"""
+    return cast(datetime, (await session.execute(select(func.utc_timestamp(6)))).scalar_one())
 
 
 class Base(DeclarativeBase):
@@ -1308,8 +1316,6 @@ class AiProvider(Base):
     @validates("config")
     def project_base_url(self, _key: str, config: dict[str, Any]) -> dict[str, Any]:
         """写入配置时同步用于搜索的公开值；即使历史配置含凭据，计数和结果也只匹配 DTO 展示文字。"""
-        from .services.ai_endpoints import public_provider_config
-
         self.public_base_url = public_provider_config(config).get("baseURL")
         return config
 

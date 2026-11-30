@@ -47,6 +47,7 @@ export const runtimesMessages: Record<string, readonly [string, string]> = {
     ],
     "Load more devices": ["加载更多设备", "Load more devices"],
     "Members allowed to use this device": ["允许使用此设备的成员", "Members allowed to use this device"],
+    "Unavailable member ({id})": ["不可用成员（{id}）", "Unavailable member ({id})"],
     "Personal device": ["个人设备", "Personal device"],
     "Service account device": ["服务账号设备", "Service account device"],
     "Current trust:": ["当前信任状态：", "Current trust:"],

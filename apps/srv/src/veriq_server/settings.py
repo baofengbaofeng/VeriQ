@@ -40,7 +40,7 @@ class Settings(BaseModel):
     bundle_issuer_path: str | None = None
     bundle_lifetime_days: int = Field(default=30, ge=1, le=365)
     approved_engine_inventory_path: str | None = None
-    # 设置本机发行目录和工具路径后，服务进程随启动装配本地编译 Worker。
+    # 本机发行目录和程序路径启用服务内编译，启动时核查配置并按独立 Worker 数量限制进程内并发。
     server_compiler_release_dir: str | None = None
     server_compiler_release_dirs: dict[str, str] = Field(default_factory=dict)
     server_compiler_node_path: str | None = None

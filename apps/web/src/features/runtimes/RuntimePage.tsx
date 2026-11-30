@@ -1,4 +1,4 @@
-import { useCollectionPage, useSelectedOptions, CollectionControls } from "../../collection-page";
+import { useCollectionPage, CollectionControls } from "../../collection-page";
 /**
  * Runtime 管理页：在选定 Workspace 下列出设备、审批登记、配置授权/信任与服务账号令牌。离线 Agent 心跳状态只读展示。
  * 数据经 runtimeApi 与 api.workspaces；切换空间清空本地表单状态。
@@ -10,7 +10,7 @@ import { useContext, useEffect, useId, useRef, useState, type ReactNode } from "
 import { FormDialog } from "../../components/FormDialog";
 import { SettingsPanel, SettingsTabList } from "../workspaces/SettingsTabs";
 import { Navigate } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { api, runtimeApi, type Runtime, type Workspace } from "../../api";
 import { Auth } from "../../auth-context";
 import { Button, Field, Select, SelectItem } from "../../components";
@@ -278,14 +278,20 @@ function MemberShares({
         queryFn: ({ pageParam, signal }) =>
             api.members(ws, { ...pageParam, active: true, userDisabled: false }, signal),
     });
-    const choices = useSelectedOptions(
-        ["workspace", ws, "share-member"],
-        selected,
-        members.data?.items ?? [],
-        (row) => row.userId,
-        async (userId, signal) =>
-            (await api.members(ws, { userId, active: true, userDisabled: false, size: 1 }, signal)).items[0],
-    );
+    const rows = members.data?.items ?? [];
+    const shown = new Set(rows.map(({ userId }) => userId));
+    const missing = [...new Set(selected)].filter((id) => !shown.has(id));
+    // 页外授权按成员标识精确补读，成功返回空页时保留可移除的条目，避免把请求失败当成成员已停用。
+    const details = useQueries({
+        queries: missing.map((userId) => ({
+            queryKey: ["workspace", ws, "share-member", userId],
+            queryFn: async ({ signal }: { signal: AbortSignal }) =>
+                (await api.members(ws, { userId, active: true, userDisabled: false, size: 1 }, signal)).items[0] ??
+                null,
+            retry: false,
+        })),
+    });
+    const choices = [...rows, ...details.flatMap(({ isSuccess, data }) => (isSuccess && data ? [data] : []))];
     return (
         <fieldset>
             <legend>{tx("Members allowed to use this device")}</legend>
@@ -305,6 +311,14 @@ function MemberShares({
                     {m.displayName} ({m.email})
                 </label>
             ))}
+            {missing.map((id, index) =>
+                details[index]?.isSuccess && details[index].data === null ? (
+                    <label className="check" key={id}>
+                        <input type="checkbox" checked onChange={() => onChange(selected.filter((v) => v !== id))} />
+                        {tx("Unavailable member ({id})", { id })}
+                    </label>
+                ) : null,
+            )}
             <CollectionControls label={tx("Load more members")} view={members.view} busy={members.isFetching} />
         </fieldset>
     );

@@ -7,6 +7,7 @@ from typing import Any
 from sqlalchemy import select, func, case
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..db import (
+    database_time,
     Job,
     Attempt,
     AttemptEvent,
@@ -21,7 +22,6 @@ from ..db import (
     CapacityPool,
 )
 from ..service import stamp
-from .jobs import database_time
 
 
 async def workspace_metrics(session: AsyncSession, workspace_id: str) -> dict[str, Any]:

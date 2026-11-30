@@ -13,6 +13,7 @@ from sqlalchemy import select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..contracts import canonical_bytes
 from ..db import (
+    database_time,
     Attempt,
     Job,
     MaintenanceReceipt,
@@ -30,7 +31,6 @@ from ..auth.authorization import WorkspaceScope
 from ..repositories.resource import ResourceRepository
 from ..settings import Settings
 from .capacity import CapacityService
-from .jobs import database_time
 from .runs import cancel_queued_job
 from .runtime import RuntimeService
 from .process_stop import validate_process_stop_claim

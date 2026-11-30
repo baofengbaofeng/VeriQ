@@ -15,7 +15,8 @@ import httpx
 import pytest
 from sqlalchemy import select
 from test_auth import login, setup
-from test_completion_mysql import seed_historical_validation_attempt, upload
+from historical_validation import seed_historical_validation_attempt
+from test_completion_mysql import upload
 from test_http_datasets import REF, config, connection
 from test_lease_mysql import auth, claim_body, device
 from test_publish import create, queue

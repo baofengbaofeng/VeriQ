@@ -226,8 +226,9 @@ async def test_concurrent_commits_and_applied_replay(approval_setup, monkeypatch
     assert captured.value.code == "WORKSPACE_FORBIDDEN"
 
 
-async def test_binding_change_marks_unapplied_operation_stale(approval_setup):
-    """批准操作后更改业务契约版本，确认尚未执行的记录标为过期，且原工作区名称保持创建时的值。"""
+@pytest.mark.parametrize("method", ["get_operation", "commit_operation"])
+async def test_incompatible_mcp_binding_preserves_approved_operation(approval_setup, method):
+    """通过不同契约版本的节点读取或提交已批准操作时，返回可重试错误，原发布版本仍能应用同一冻结请求。"""
     db, call, ws = approval_setup
     binding = _binding()
     state = await _prepare(approval_setup, binding, str(uuid4()))
@@ -236,15 +237,68 @@ async def test_binding_change_marks_unapplied_operation_stale(approval_setup):
     incompatible = replace(binding, operation=replace(binding.operation, contract_version=2))
     async with db.sessions.begin() as session:
         service = ApprovalService(session, {binding.name: incompatible})
-        assert (await service.get_operation(call, ws, operation_id))["status"] == "STALE"
+        with pytest.raises(Problem) as unavailable:
+            await getattr(service, method)(call, ws, operation_id)
+        assert unavailable.value.status == 503
+        assert unavailable.value.code == "OPERATION_BINDING_UNAVAILABLE"
+    async with db.sessions() as session:
+        assert (await session.get(McpOperation, operation_id)).status == "APPROVED"
+        assert (await session.get(Workspace, ws)).name != "Updated"
     async with db.sessions.begin() as session:
         result = await ApprovalService(session, {binding.name: binding}).commit_operation(
             call, ws, operation_id
         )
-        assert result["status"] == "STALE"
+    assert result["status"] == "APPLIED"
+
+
+@pytest.mark.parametrize("method", ["GET", "POST"])
+async def test_web_node_without_binding_preserves_pending_operation(approval_setup, site, method):
+    """通过缺少扩展别名的网页节点读取或决定待审操作时，两个入口都应保留共享记录供正确节点继续办理。"""
+    db, call, ws = approval_setup
+    web, _ = site
+    binding = _binding()
+    operation_id = (await _prepare(approval_setup, binding, str(uuid4())))["operationId"]
     async with db.sessions() as session:
-        assert (await session.get(McpOperation, operation_id)).status == "STALE"
-        assert (await session.get(Workspace, ws)).name != "Updated"
+        payload_hash = (await session.get(McpOperation, operation_id)).payload_hash
+    endpoint = f"/api/v1/workspaces/{ws}/mcp-operations/{operation_id}"
+    response = (
+        await web.get(endpoint)
+        if method == "GET"
+        else await web.post(
+            endpoint + "/decision", json={"decision": "APPROVE", "payloadHash": payload_hash}
+        )
+    )
+    assert response.status_code == 503, response.text
+    assert response.json()["code"] == "OPERATION_BINDING_UNAVAILABLE"
+    async with db.sessions() as session:
+        assert (await session.get(McpOperation, operation_id)).status == "PENDING_APPROVAL"
+    await _approve(db, call, ws, binding, operation_id)
+    async with db.sessions.begin() as session:
+        service = ApprovalService(session, {binding.name: binding})
+        result = await service.commit_operation(call, ws, operation_id)
+    assert result["status"] == "APPLIED"
+
+
+@pytest.mark.parametrize(
+    ("original", "expected"), [("PENDING_APPROVAL", "EXPIRED"), ("STALE", "STALE")]
+)
+async def test_retired_binding_preserves_expiry_and_terminal_history(
+    approval_setup, original, expected
+):
+    """移除清单绑定后待审记录仍按数据库时钟正常到期，历史失效记录也应保持原有终态与可读取性。"""
+    db, call, ws = approval_setup
+    preview = await _prepare(approval_setup, _binding(), str(uuid4()))
+    operation_id = preview["operationId"]
+    async with db.sessions.begin() as session:
+        row = await session.get(McpOperation, operation_id)
+        row.status = original
+        row.expires_at = now() - timedelta(seconds=1)
+    async with db.sessions.begin() as session:
+        service = ApprovalService(session, {})
+        result = await service.get_operation(call, ws, operation_id)
+        assert result["status"] == expected
+    async with db.sessions() as session:
+        assert (await session.get(McpOperation, operation_id)).status == expected
 
 
 @pytest.fixture(name="review_binding")

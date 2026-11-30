@@ -131,15 +131,20 @@ const guidance: Record<string, readonly [string, string]> = {
 };
 
 /**
- * 桌面错误提示只从有限错误码选择可执行的中英文指引，保留机器代码供诊断但不回显异常中的路径、堆栈或系统原文；此模块没有
- * React、Electron 或 DOM 依赖，因此 main 与 renderer 可共享而不混淆宿主边界
- * 。
+ * 桌面异常可以直接携带稳定错误码，也可以由 Electron 包装，提取时只接受约定的固定结尾格式。
  */
-export function desktopErrorMessage(failure: unknown, language: "zh" | "en"): string {
+export function desktopErrorCode(failure: unknown): string {
     const message = failure instanceof Error ? failure.message : typeof failure === "string" ? failure : "";
     const direct = /^[A-Z][A-Z0-9_]{2,100}(?![\s\S])/.test(message) ? message : undefined;
     const wrapped = /(?:^|: )Error: ([A-Z][A-Z0-9_]{2,100})(?![\s\S])/.exec(message)?.[1];
-    const code = direct ?? wrapped ?? "DESKTOP_OPERATION_FAILED";
+    return direct ?? wrapped ?? "DESKTOP_OPERATION_FAILED";
+}
+
+/**
+ * 桌面错误提示按稳定错误码查找中英文指引，保留机器代码供诊断，并且避免显示目录、堆栈与系统原文。
+ */
+export function desktopErrorMessage(failure: unknown, language: "zh" | "en"): string {
+    const code = desktopErrorCode(failure);
     if (Object.hasOwn(credentialGuidance, code))
         return `${credentialGuidance[code as keyof typeof credentialGuidance]} (${code})`;
     const known = guidance[code];

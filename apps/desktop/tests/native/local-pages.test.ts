@@ -1,11 +1,63 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { cp } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import test from "node:test";
+import test, { before } from "node:test";
 import { _electron } from "playwright-core";
 import electronPath from "electron";
 import { build } from "vite";
 import { electronFixture } from "../support/electron-fixture.ts";
+
+let preparedDirectory: string;
+
+/**
+ * 夹具编译使用文件级预算，准备失败也清理产物。窗口测试复制已编译的文件到独立档案，由该用例负责取消和收回窗口。
+ */
+before(
+    async (t) => {
+        const fixture = electronFixture(t, "/tmp/vq-tables-build-");
+        const output = await fixture.directory;
+        for (const [entry, name] of [
+            ["src/preload/index.ts", "preload"],
+            ["tests/native/local-pages-app.ts", "fixture"],
+        ] as const) {
+            await fixture.prepare(() =>
+                build({
+                    configFile: false,
+                    logLevel: "silent",
+                    build: {
+                        target: "node24",
+                        outDir: output,
+                        emptyOutDir: false,
+                        lib: { entry: resolve(entry), formats: ["cjs"], fileName: () => name + ".cjs" },
+                        rollupOptions: { external: [/^node:/, "electron"] },
+                    },
+                }),
+            );
+        }
+        await fixture.prepare(() =>
+            build({
+                configFile: false,
+                logLevel: "silent",
+                esbuild: { jsx: "automatic" },
+                define: { "process.env.NODE_ENV": JSON.stringify("production") },
+                build: {
+                    outDir: output,
+                    emptyOutDir: false,
+                    rollupOptions: { output: { inlineDynamicImports: true } },
+                    lib: {
+                        entry: resolve("tests/native/choice-expiry.tsx"),
+                        formats: ["iife"],
+                        name: "choiceExpiry",
+                        fileName: () => "expiry.js",
+                    },
+                },
+            }),
+        );
+        preparedDirectory = output;
+    },
+    { timeout: 240_000 },
+);
 
 /**
  * 真实 Electron 与生产隔离 preload 只传输当前页，跨空间、失效修订和未经授权的云调用均在主进程被拒绝。
@@ -13,43 +65,7 @@ import { electronFixture } from "../support/electron-fixture.ts";
 test("Electron local-table IPC pages a preview without cloud transport", { timeout: 90000 }, async (t) => {
     const fixture = electronFixture(t, "/tmp/vq-tables-");
     const profile = await fixture.directory;
-    for (const [entry, name] of [
-        ["src/preload/index.ts", "preload"],
-        ["tests/native/local-pages-app.ts", "fixture"],
-    ] as const) {
-        await fixture.prepare(() =>
-            build({
-                configFile: false,
-                logLevel: "silent",
-                build: {
-                    target: "node24",
-                    outDir: profile,
-                    emptyOutDir: false,
-                    lib: { entry: resolve(entry), formats: ["cjs"], fileName: () => name + ".cjs" },
-                    rollupOptions: { external: [/^node:/, "electron"] },
-                },
-            }),
-        );
-    }
-    await fixture.prepare(() =>
-        build({
-            configFile: false,
-            logLevel: "silent",
-            esbuild: { jsx: "automatic" },
-            define: { "process.env.NODE_ENV": JSON.stringify("production") },
-            build: {
-                outDir: profile,
-                emptyOutDir: false,
-                rollupOptions: { output: { inlineDynamicImports: true } },
-                lib: {
-                    entry: resolve("tests/native/choice-expiry.tsx"),
-                    formats: ["iife"],
-                    name: "choiceExpiry",
-                    fileName: () => "expiry.js",
-                },
-            },
-        }),
-    );
+    await fixture.prepare(() => cp(preparedDirectory, profile, { recursive: true }));
     const app = await fixture.launch(() =>
         _electron.launch({
             executablePath: process.env.VERIQ_TEST_ELECTRON ?? String(electronPath),
@@ -171,10 +187,14 @@ test("Electron local-table IPC pages a preview without cloud transport", { timeo
                 workspaceId,
                 action: "create",
                 kind: "MESSAGE_TABLE",
-                rows: Array.from({ length: 88 }, (_, i) => ({
-                    id: String(i),
-                    value: { cells: [{ text: i % 2 ? "匹配&" : "other" }] },
-                })),
+                rows: new TextEncoder().encode(
+                    JSON.stringify(
+                        Array.from({ length: 88 }, (_, i) => ({
+                            id: String(i),
+                            value: { cells: [{ text: i % 2 ? "匹配&" : "other" }] },
+                        })),
+                    ),
+                ),
             }),
         workspaceId,
     )) as { id: string; revision: number };

@@ -114,6 +114,10 @@ def _bind(manifest: ToolManifest, operation: BusinessOperation) -> Tool:
         raise ValueError("MCP tool hides a required input")
     _selection(manifest.outputFields, operation.allowed_output_fields, "output")
     _selection(manifest.outputFields, source_output.get("properties", {}), "output")
+    if operation.effect == "approval" and not set(source_output.get("required", [])) <= set(
+        manifest.outputFields
+    ):
+        raise ValueError("MCP approval tool hides a required output")
     _selection(manifest.itemFields, operation.allowed_item_fields, "output item")
     output = _select_schema(source_output, manifest.outputFields)
     requires_items = "items" in manifest.outputFields and bool(operation.allowed_item_fields)

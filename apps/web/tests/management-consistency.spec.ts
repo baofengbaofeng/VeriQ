@@ -2,6 +2,7 @@
  * 浏览器走真实生产页面路由，测试在 HTTP 边界提供隔离的响应，以便脱离数据库验证控制台交互。
  */
 import { expect, test, type Page } from "@playwright/test";
+import type { Runtime } from "../src/api";
 const workspace = {
     id: "11111111-1111-4111-8111-111111111111",
     key: "example",
@@ -35,6 +36,65 @@ async function consoleFixture(page: Page, language = "en", role = "OWNER") {
         return route.fulfill({ json: { data } });
     });
 }
+
+/**
+ * 已选共享成员停用后仍可从真实设备表单中移除，保存仅提交剩余有效成员且不会自动增加授权。
+ */
+test("a device owner can remove a grant for an inactive member", async ({ page }) => {
+    await consoleFixture(page);
+    const inactive = "33333333-3333-4333-8333-333333333333";
+    const current = "44444444-4444-4444-8444-444444444444";
+    const id = "55555555-5555-4555-8555-555555555555";
+    const base = `/api/v1/workspaces/${workspace.id}`;
+    const member = {
+        userId: current,
+        role: "EDITOR",
+        status: "ACTIVE",
+        email: "current@example.com",
+        displayName: "Current member",
+        userDisabled: false,
+    };
+    let runtime: Runtime = {
+        id,
+        ownerId: user.id,
+        ownerType: "USER",
+        workspaceId: workspace.id,
+        name: "Test device",
+        location: "CONNECTED_LOCAL",
+        trustStatus: "USER_REGISTERED",
+        status: "OFFLINE",
+        capabilities: { os: "linux", arch: "x64", engineVersion: "1.0.0", browsers: [] },
+        capabilitiesSource: "DEVICE_REPORTED",
+        sharedWithWorkspace: false,
+        sharedWithUserIds: [inactive, current],
+        allowCredentialDelivery: false,
+        canManage: true,
+    };
+    await page.route(`**${base}/runtimes?*`, (route) => route.fulfill({ json: { data: pageData([runtime]) } }));
+    await page.route(`**${base}/members?*`, (route) => {
+        const query = new URL(route.request().url()).searchParams;
+        expect(query.get("active")).toBe("true");
+        expect(query.get("userDisabled")).toBe("false");
+        return route.fulfill({ json: { data: pageData(query.get("userId") === inactive ? [] : [member]) } });
+    });
+    await page.route(`**${base}/runtimes/${id}/grants`, (route) => {
+        const data = route.request().postDataJSON();
+        expect(data).toEqual({ workspaceId: workspace.id, userIds: [current], sharedWithWorkspace: false });
+        runtime = { ...runtime, sharedWithUserIds: data.userIds };
+        return route.fulfill({ json: { data: runtime } });
+    });
+    await page.goto(`/runtimes?workspaceId=${workspace.id}`);
+    await page.getByRole("button", { name: "Manage device" }).click();
+    const form = page.getByRole("dialog", { name: "Test device" });
+    await expect(form.getByRole("checkbox", { name: /Current member/ })).toBeChecked();
+    const unavailable = form.getByRole("checkbox", { name: /Unavailable member/ });
+    await expect(unavailable).toBeChecked({ timeout: 3000 });
+    await unavailable.click();
+    await expect(unavailable).toHaveCount(0);
+    await form.getByRole("button", { name: "Save sharing" }).click();
+    await expect(page.getByRole("dialog", { name: "Operation succeeded" })).toContainText("Sharing updated.");
+});
+
 for (const language of ["en", "zh"]) {
     test(`password editing is modal and preserves input after rejection (${language})`, async ({ page }) => {
         await consoleFixture(page, language);
@@ -103,11 +163,54 @@ test("provider directory opens creation in a modal and keeps rejected values", a
     await form.getByRole("button", { name: "Save provider", exact: true }).click();
     const result = page.locator(".vq-operation-result");
     await expect(result).toHaveAttribute("data-result", "failure");
-    await result.getByRole("button", { name: "OK", exact: true }).click();
+    await page.clock.install({ time: new Date("2026-11-29T00:00:00Z") });
+    await page.clock.pauseAt(new Date("2026-11-29T00:00:01Z"));
+    await result.getByRole("button", { name: "OK", exact: true }).press("Enter");
     await expect(form.getByLabel("Write-only API key", { exact: true })).toHaveValue("keep-on-failure");
     await page.keyboard.press("Escape");
+    await expect(form).toHaveCount(0);
+    await page.clock.runFor(1);
     await expect(trigger).toBeFocused();
 });
+/**
+ * 表单卸载后的回焦可能晚于用户的下次操作，分别核对筛选子菜单及搜索框中的焦点，并验证菜单逐层退出。
+ */
+test("closing a provider form preserves focus in a newly opened filter submenu and search field", async ({ page }) => {
+    await consoleFixture(page);
+    await page.goto("/workspaces?tab=ai-providers");
+    const panel = page.getByRole("tabpanel", { name: "AI providers", exact: true });
+    const create = panel.getByRole("button", { name: "New provider", exact: true });
+    const form = page.getByRole("dialog", { name: "New provider", exact: true });
+    const filter = panel.getByRole("button", { name: "Filter", exact: true });
+    await create.press("Enter");
+    await expect(form.getByRole("textbox", { name: "Name", exact: true })).toBeFocused();
+    await page.clock.install({ time: new Date("2026-11-29T00:00:00Z") });
+    await page.clock.pauseAt(new Date("2026-11-29T00:00:01Z"));
+    await page.keyboard.press("Escape");
+    await expect(form).toHaveCount(0);
+    await filter.press("Enter");
+    const adapter = page.getByRole("menuitem", { name: "Adapter", exact: true });
+    await adapter.press("ArrowRight");
+    const all = page.getByRole("menuitemradio", { name: "All", exact: true });
+    await expect(all).toBeFocused();
+    await page.clock.runFor(1);
+    await expect(all).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(adapter).toBeFocused();
+    await page.keyboard.press("Escape");
+    await page.clock.runFor(1);
+    await expect(filter).toBeFocused();
+
+    await create.press("Enter");
+    await expect(form.getByRole("textbox", { name: "Name", exact: true })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(form).toHaveCount(0);
+    const search = panel.getByRole("searchbox", { name: "Search providers", exact: true });
+    await search.fill("example");
+    await page.clock.runFor(1);
+    await expect(search).toBeFocused();
+});
+
 test("administrator creation uses a centered modal and restores focus", async ({ page }) => {
     await consoleFixture(page);
     await page.goto("/admin/users");

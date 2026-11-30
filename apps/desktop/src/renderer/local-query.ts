@@ -27,21 +27,22 @@ export function localTables(
     async function call<T>(command: Command, signal?: AbortSignal): Promise<T> {
         return submitLocalTable<T>(send, { ...command, workspaceId, ...(bundleId ? { bundleId } : {}) }, signal);
     }
+    // 共享编辑器已持有 JSON 快照，本机适配器只做一次字节编码，宿主直接转移缓冲区并由工作线程验证正文。
+    const rowBytes = (rows: Parameters<TemporaryTableTransport["create"]>[1]) =>
+        new TextEncoder().encode(typeof rows === "string" ? rows : JSON.stringify(rows));
     return {
+        acceptsRowSnapshot: true,
         create: (kind, rows, signal) =>
             call(
                 {
                     action: "create",
                     kind: !bundleId && kind === "MESSAGE_TABLE" ? "RECORDING_CHOICES" : kind,
-                    rows: rows as Extract<TableCommand, { action: "create" }>["rows"],
+                    rows: rowBytes(rows),
                 },
                 signal,
             ),
         replace: (id, revision, rows, signal) =>
-            call(
-                { action: "replace", id, revision, rows: rows as Extract<TableCommand, { action: "replace" }>["rows"] },
-                signal,
-            ),
+            call({ action: "replace", id, revision, rows: rowBytes(rows) }, signal),
         query: (id, revision, page, size, q, signal, selector) =>
             call({ action: "query", id, revision, query: { page, size, q, ...selector } }, signal),
         close: (id) => call({ action: "close", id }),

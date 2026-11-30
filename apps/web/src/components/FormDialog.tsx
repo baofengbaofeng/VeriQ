@@ -4,6 +4,7 @@
 import { useId, useRef, type ReactNode, type RefObject } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { tx } from "../locale";
+import { modalPageFocusFallback, useModalEscape } from "../modal-escape";
 
 export function FormDialog({
     open,
@@ -27,6 +28,10 @@ export function FormDialog({
     const trigger = useRef<HTMLElement | null>(null);
     const descriptionId = useId();
     const content = useRef<HTMLDivElement>(null);
+    const dismiss = () => {
+        if (!busy) onOpenChange(false);
+    };
+    useModalEscape(content, open ? dismiss : undefined);
     return (
         <Dialog.Root
             open={open}
@@ -59,7 +64,14 @@ export function FormDialog({
                     onPointerDownOutside={(event) => event.preventDefault()}
                     onCloseAutoFocus={(event) => {
                         event.preventDefault();
-                        if (trigger.current?.isConnected) trigger.current.focus({ preventScroll: true });
+                        // 已关闭的结果框可能先聚焦主区。只有文档或临时回退位置仍持有焦点时，表单才将焦点归还入口。
+                        const active = document.activeElement;
+                        if (
+                            trigger.current?.isConnected &&
+                            (active === document.body || active === modalPageFocusFallback())
+                        ) {
+                            trigger.current.focus({ preventScroll: true });
+                        }
                         onAfterClose?.();
                     }}
                 >

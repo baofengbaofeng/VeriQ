@@ -21,7 +21,7 @@ import subprocess
 import sys
 import tarfile
 import time
-from typing import Any
+from typing import Any, cast
 import uuid
 import xml.etree.ElementTree as ET
 
@@ -31,6 +31,7 @@ from stage_examples import stage_examples
 from verify_wheel import verify_wheel, clean_install
 from wheelhouse import wheelhouse
 from npm_sbom import npm_sbom
+from release_admission import EMERGENCY_STATUS, NORMAL_STATUS, read_admitted_manifest
 from release_processes import RunProcess, process_scope
 from release_support import safe_path
 
@@ -73,19 +74,15 @@ def source_binding(root: Path, run_process: RunProcess = subprocess.run) -> dict
     }
 
 
-def publish(candidate: Path, output: Path) -> None:
+def publish(candidate: Path, output: Path, *, emergency: bool = False) -> None:
     """候选具备验证状态与摘要清单后才移动到不可变目录并原子替换 server 符号链接；任何前置校验失败都保留旧指针，
     已有普通目录不会被递归清理或静默覆盖。
 
     版本目录与指针位于同一文件系统，os.replace 提供单次切换。旧版本保留供运维审查和回滚，构建器不自动删除历史发行。
-    发布前核对 sha256sums，防止最后阶段的文件修改被遗漏。
+    发布前核对 sha256sums。应急版本进入独立子目录并保留不可变版本，不读取或替换正式指针。
     """
     safe_path(candidate)
-    manifest = json.loads((candidate / "release.json").read_bytes())
-    if manifest.get("status") != "VERIFIED" or not (candidate / "sha256sums").is_file():
-        raise ValueError("Only fully verified releases can be published")
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,120}", manifest.get("buildId", "")):
-        raise ValueError("Unsafe release build identity")
+    manifest = read_admitted_manifest(candidate / "release.json", emergency=emergency)
     listed = set()
     for line in (candidate / "sha256sums").read_text().splitlines():
         digest, name = line.split("  ", 1)
@@ -106,26 +103,28 @@ def publish(candidate: Path, output: Path) -> None:
     }
     if actual != listed:
         raise ValueError("Release checksum closure mismatch")
-    safe_path(output)
-    output.mkdir(parents=True, exist_ok=True)
+    channel = output / "emergency" if emergency else output
+    safe_path(channel)
+    channel.mkdir(parents=True, exist_ok=True)
     current = output / "server"
-    if current.exists() and not current.is_symlink():
+    if not emergency and current.exists() and not current.is_symlink():
         raise ValueError("Existing output/server must be migrated explicitly")
-    destination = output / ("server-" + manifest["buildId"])
-    if destination.exists():
+    destination = channel / ("server-" + manifest["buildId"])
+    if destination.exists() or destination.is_symlink():
         raise ValueError("Immutable release destination already exists")
     candidate.rename(destination)
-    pointer = output / (".server-" + uuid.uuid4().hex)
-    try:
-        pointer.symlink_to(destination.name, target_is_directory=True)
-        os.replace(pointer, current)
-        fd = os.open(output, os.O_DIRECTORY)
+    if not emergency:
+        pointer = output / (".server-" + uuid.uuid4().hex)
         try:
-            os.fsync(fd)
+            pointer.symlink_to(destination.name, target_is_directory=True)
+            os.replace(pointer, current)
         finally:
-            os.close(fd)
+            pointer.unlink(missing_ok=True)
+    fd = os.open(channel, os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
     finally:
-        pointer.unlink(missing_ok=True)
+        os.close(fd)
 
 
 def _phase_environment(
@@ -144,6 +143,44 @@ def _phase_environment(
         paths = environment.get("PYTHONPATH", "").split(os.pathsep)
         environment["PYTHONPATH"] = os.pathsep.join([str(root), *filter(None, paths)])
     return environment
+
+
+def _release_tool_versions(run_process: RunProcess) -> dict[str, str]:
+    """探测实际构建工具版本，接受稳定的 Node 24 补丁版本并继续核对固定的 pnpm 和 uv。"""
+    versions: dict[str, str] = {}
+    for tool, expected in (("node", ""), ("pnpm", "11.25.0"), ("uv", "uv 0.13.5")):
+        actual = run_process(
+            [tool, "--version"], text=True, check=True, stdout=subprocess.PIPE
+        ).stdout.strip()
+        compatible = (
+            re.fullmatch(r"v24\.(?:0|[1-9][0-9]{0,8})\.(?:0|[1-9][0-9]{0,8})", actual) is not None
+            if tool == "node"
+            else actual.startswith(expected)
+        )
+        if not compatible:
+            raise ValueError(f"Unsupported release tool version: {tool}")
+        versions[tool] = actual
+    return versions
+
+
+def _clean_commit(root: Path, run_process: RunProcess) -> str:
+    """读取本次发行绑定的 Git 提交，发现暂存、未暂存或未忽略的改动时在安装依赖前停止构建。"""
+    head = run_process(
+        ["git", "rev-parse", "HEAD"],
+        cwd=root,
+        text=True,
+        check=True,
+        stdout=subprocess.PIPE,
+    )
+    status = run_process(
+        ["git", "status", "--porcelain", "--untracked-files=normal"],
+        cwd=root,
+        check=True,
+        stdout=subprocess.PIPE,
+    )
+    if status.stdout.strip():
+        raise ValueError("Normal release requires a clean committed source tree")
+    return cast(str, head.stdout).strip()
 
 
 def build_release(options: BuildOptions) -> ReleaseManifest:
@@ -178,9 +215,8 @@ def build_release(options: BuildOptions) -> ReleaseManifest:
                 argv 是数组，不经 shell 插值。记录仅包含公开命令参数，不读取机密环境值。
                 """
                 started = time.time()
-                interrupted: BaseException | None = None
                 result_code = None
-                with (run / f"{name}.log").open("w") as log:
+                with (run / f"{name}.log").open("w", encoding="utf-8") as log:
                     try:
                         result_code = managed.run(
                             argv,
@@ -189,65 +225,32 @@ def build_release(options: BuildOptions) -> ReleaseManifest:
                             stderr=subprocess.STDOUT,
                             env=_phase_environment(root, name, os.environ),
                         ).returncode
-                    except BaseException as error:
-                        interrupted = error
-                        if managed.records:
+                    finally:
+                        if result_code is None and managed.records:
                             result_code = managed.records[-1]["exitCode"]
-                records.append(
-                    {
-                        "name": name,
-                        "argv": argv,
-                        "cwd": str(root),
-                        "started": started,
-                        "finished": time.time(),
-                        "exitCode": result_code,
-                        "cancelled": managed.cancel_signal is not None,
-                        "signal": managed.cancel_signal,
-                    }
-                )
-                (run / "commands.json").write_text(json.dumps(records, indent=2) + "\n")
-                if interrupted is not None:
-                    raise interrupted
+                        records.append(
+                            {
+                                "name": name,
+                                "argv": argv,
+                                "cwd": str(root),
+                                "started": started,
+                                "finished": time.time(),
+                                "exitCode": result_code,
+                                "cancelled": managed.cancel_signal is not None,
+                                "signal": managed.cancel_signal,
+                            }
+                        )
+                        (run / "commands.json").write_text(
+                            json.dumps(records, indent=2) + "\n", encoding="utf-8"
+                        )
                 if result_code:
                     raise RuntimeError(f"Release phase failed: {name}; see {run / (name + '.log')}")
 
             if sys.version_info[:2] != (3, 12) or platform.machine() != "x86_64":
                 raise ValueError("Release requires Python 3.12 and Linux x64")
-            tool_versions = {}
-            for tool, expected in [
-                ("node", ""),
-                ("pnpm", "11.25.0"),
-                ("uv", "uv 0.13.5"),
-            ]:
-                actual = managed.run(
-                    [tool, "--version"], text=True, check=True, stdout=subprocess.PIPE
-                ).stdout.strip()
-                # Node 兼容条件只接受有限位数的规范稳定二十四主版本，不能把建议的大版本字符串写成实测身份；
-                # 其余工具继续沿用原有版本门禁，探测成功后才形成候选构建记录。
-                compatible = (
-                    re.fullmatch(r"v24\.(?:0|[1-9][0-9]{0,8})\.(?:0|[1-9][0-9]{0,8})", actual)
-                    is not None
-                    if tool == "node"
-                    else actual.startswith(expected)
-                )
-                if not compatible:
-                    raise ValueError(f"Unsupported release tool version: {tool}")
-                tool_versions[tool] = actual
+            tool_versions = _release_tool_versions(managed.run)
             (run / "tool-versions.json").write_text(json.dumps(tool_versions, indent=2) + "\n")
-            commit = managed.run(
-                ["git", "rev-parse", "HEAD"],
-                cwd=root,
-                text=True,
-                check=True,
-                stdout=subprocess.PIPE,
-            ).stdout.strip()
-            if managed.run(
-                ["git", "status", "--porcelain", "--untracked-files=normal"],
-                cwd=root,
-                check=True,
-                stdout=subprocess.PIPE,
-            ).stdout.strip():
-                raise ValueError("Normal release requires a clean committed source tree")
+            commit = _clean_commit(root, managed.run)
             binding = source_binding(root, managed.run)
             (run / "source-binding.json").write_text(
                 json.dumps(binding, sort_keys=True, indent=2) + "\n"
@@ -489,6 +492,7 @@ def build_release(options: BuildOptions) -> ReleaseManifest:
             candidate.mkdir()
             shutil.copy2(wheel, candidate / wheel.name)
             shutil.copytree(root / "deploy", candidate / "deploy")
+            shutil.copy2(root / "scripts/release_admission.py", candidate / "deploy")
             shutil.copytree(house, candidate / "wheelhouse")
             shutil.copytree(engine, candidate / "engine")
             shutil.copy2(root / "THIRD_PARTY_NOTICES.md", candidate / "NOTICE")
@@ -508,14 +512,14 @@ def build_release(options: BuildOptions) -> ReleaseManifest:
             )
             engine_metadata = json.loads((engine / "inventory.json").read_bytes())["engines"][0]
             manifest = {
-                "status": "VERIFIED",
+                "status": EMERGENCY_STATUS if options.skip_tests else NORMAL_STATUS,
                 "version": info["version"],
                 "buildId": identifier,
                 "commit": commit,
                 "tools": tool_versions,
                 "staticManifestHash": info["staticManifestHash"],
                 "testsSkipped": options.skip_tests,
-                "skipReason": options.reason,
+                "skipReason": options.reason if options.skip_tests else None,
                 "engineVersion": options.engine_version,
                 "compilerVersion": engine_metadata["compilerVersion"],
                 "runnerSdkVersion": engine_metadata["runnerSdkVersion"],
@@ -547,14 +551,14 @@ def build_release(options: BuildOptions) -> ReleaseManifest:
                 )
 
             (candidate / "sha256sums").write_text(checksums())
-            with tarfile.open(
-                candidate / f"veriq-server-{info['version']}-linux-x64.tar.gz", "w:gz"
-            ) as archive:
+            channel_suffix = "-emergency" if options.skip_tests else ""
+            archive_name = f"veriq-server-{info['version']}-linux-x64{channel_suffix}.tar.gz"
+            with tarfile.open(candidate / archive_name, "w:gz") as archive:
                 for path in sorted(candidate.iterdir()):
                     if not path.name.endswith(".tar.gz"):
                         archive.add(path, arcname=path.name)
             (candidate / "sha256sums").write_text(checksums())
-            publish(candidate, root / "output")
+            publish(candidate, root / "output", emergency=options.skip_tests)
             return manifest
 
 

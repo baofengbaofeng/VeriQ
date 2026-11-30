@@ -13,7 +13,7 @@ from ..repositories.resource import ResourceRepository
 from ..service import Problem, audit
 from ..settings import Settings
 from ..validation import validate_api
-from .agent_actions import current_selection
+from .agent_selection import current_selection
 from .agent_context import safe_plan
 from .ai import sanitize
 from .execution_plan import ExecutionPlanService, TriggerService

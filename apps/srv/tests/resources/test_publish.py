@@ -2,6 +2,7 @@ import asyncio
 import copy
 import json
 from hashlib import sha256
+from pathlib import Path
 from uuid import uuid4
 
 import httpx
@@ -558,8 +559,6 @@ async def test_large_document_bounded_lists_and_small_auth_limit(site):
 
 
 async def test_all_eight_kinds_share_publication_rules(site, monkeypatch):
-    from pathlib import Path
-
     c, db = site
     await setup(c)
     await login(c)
@@ -723,7 +722,6 @@ async def test_version_pages_receipt_polling_and_current_membership(site):
 
 
 async def test_resource_migration_preserves_workspace_and_members(site):
-    from pathlib import Path
     from alembic import command
     from alembic.config import Config
     from veriq_server import migrate

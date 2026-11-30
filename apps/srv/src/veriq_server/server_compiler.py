@@ -109,10 +109,15 @@ def _verified_release(
     return True
 
 
+def _resolve_path(path: Path) -> Path:
+    """让缺文件和轮换中出现的链接环都返回操作系统错误，调用方可归入同一发行或工具不可用分支。"""
+    return Path(os.path.realpath(path, strict=True))
+
+
 def local_release_available(settings: Settings, engine: dict[str, Any]) -> bool:
     """使用编译阶段的有界读取和摘要校验确认本机具备完整发行，编译时还会重新验证实际复制的字节。"""
     try:
-        root = configured_release_path(settings, engine["engineVersion"]).resolve(strict=True)
+        root = _resolve_path(configured_release_path(settings, engine["engineVersion"]))
         identities = []
         for member in engine["files"]:
             stat_result = root.joinpath(*_relative_parts(member["path"])).stat()
@@ -231,17 +236,19 @@ def configured_release_path(settings: Settings, engine_version: str) -> Path:
 def _tools(settings: Settings) -> tuple[Path, Path, Path]:
     """解析操作员指定的工具路径并检查已锁定的加载器包，确保控制服务不会通过全局路径偶然获得编译能力。"""
     try:
-        node = _absolute_path(settings.server_compiler_node_path).resolve(strict=True)
-        npm = _absolute_path(settings.server_compiler_npm_cli_path).resolve(strict=True)
-        tsx = _absolute_path(settings.server_compiler_tsx_path).resolve(strict=True)
+        node = _resolve_path(_absolute_path(settings.server_compiler_node_path))
+        npm = _resolve_path(_absolute_path(settings.server_compiler_npm_cli_path))
+        tsx = _resolve_path(_absolute_path(settings.server_compiler_tsx_path))
         manifest = json.loads(_regular_bytes(tsx.parent.parent, "package.json", 64 * 1024))
     except (OSError, ValueError) as error:
         raise ServerCompileError("SERVER_COMPILER_TOOL_UNAVAILABLE") from error
     if not (
         node.is_file()
         and npm.is_file()
+        and os.access(npm, os.R_OK)
         and npm.name == "npm-cli.js"
         and tsx.is_file()
+        and os.access(tsx, os.R_OK)
         and tsx.name == "loader.mjs"
         and isinstance(manifest, dict)
         and manifest.get("name") == "tsx"
@@ -319,11 +326,11 @@ def _collect_output(work: Path, archive: bytes) -> tuple[bytes, dict[str, bytes]
 def _prepare_workspace(
     work: Path, settings: Settings, engine: dict[str, Any], snapshot: dict[str, Any]
 ) -> bytes:
-    """核验、展开批准发行并写入冻结输入及编译入口，所有副作用限制在调用方私有目录。"""
+    """在调用方的私有目录核验发行及依赖锁，展开通过校验的归档后写入冻结快照、发行清单和编译入口。"""
     if snapshot.get("engineVersion") != engine.get("engineVersion"):
         raise ServerCompileError("ENGINE_NOT_APPROVED")
     try:
-        root = configured_release_path(settings, engine["engineVersion"]).resolve(strict=True)
+        root = _resolve_path(configured_release_path(settings, engine["engineVersion"]))
     except OSError as error:
         raise ServerCompileError("ENGINE_RELEASE_UNAVAILABLE") from error
     archive = _stage_release(root, work, engine)
@@ -340,7 +347,7 @@ def _prepare_workspace(
 
 
 async def _workspace_io[T](operation: Callable[[], T]) -> T:
-    """将归档读写移出服务事件循环，取消时先等线程退出再允许调用方删除私有目录。"""
+    """让归档读写在线程中执行且不阻塞服务事件循环，取消时等待线程退出，防止读写与私有目录回收交错。"""
     task = asyncio.create_task(asyncio.to_thread(operation))
     try:
         return await asyncio.shield(task)
@@ -365,18 +372,34 @@ async def compile_snapshot(
         raise ServerCompileError("COMPILATION_FAILED") from error
 
 
-async def _execute_tools(work: Path, settings: Settings, connected: bool) -> None:
-    """检查运维指定的 Node 版本，在隔离环境完成离线依赖安装及静态编译，命令不访问其他进程的配置或缓存。"""
-    node, npm, tsx = _tools(settings)
-    (work / "user.npmrc").touch(mode=0o600)
-    (work / "global.npmrc").touch(mode=0o600)
-    # 从空环境构造命令输入，禁止把服务端数据库、密钥、Node 注入选项或系统 npm 用户配置传入子进程。
-    env = {"PATH": f"{node.parent}:/usr/bin:/bin", "HOME": str(work), "TMPDIR": str(work)}
+async def _check_node_version(node: Path, work: Path, env: dict[str, str]) -> None:
+    """实际启动已配置的 Node 并核对稳定版主版本，使空闲期探测与执行编译使用同一版本和退出码规则。"""
     version = await _run(
         [str(node), "--version"], work, env, "SERVER_COMPILER_NODE_REQUIRED", capture=True
     )
     if not re.fullmatch(rb"v24\.\d+\.\d+\n?", version):
         raise ServerCompileError("SERVER_COMPILER_NODE_REQUIRED")
+
+
+async def compiler_tools_ready(settings: Settings) -> bool:
+    """在工作线程检查工具文件，另用干净环境运行两秒限时的 Node 版本探测，慢挂载只占用本轮采样。"""
+    try:
+        node, _, _ = await asyncio.to_thread(_tools, settings)
+        async with asyncio.timeout(2):
+            await _check_node_version(node, Path("/"), {})
+    except (ServerCompileError, TimeoutError, OSError):
+        return False
+    return True
+
+
+async def _execute_tools(work: Path, settings: Settings, connected: bool) -> None:
+    """检查运维指定的 Node 版本，在隔离环境完成离线依赖安装及静态编译，命令不访问其他进程的配置或缓存。"""
+    node, npm, tsx = await asyncio.to_thread(_tools, settings)
+    (work / "user.npmrc").touch(mode=0o600)
+    (work / "global.npmrc").touch(mode=0o600)
+    # 从空环境构造命令输入，禁止把服务端数据库、密钥、Node 注入选项或系统 npm 用户配置传入子进程。
+    env = {"PATH": f"{node.parent}:/usr/bin:/bin", "HOME": str(work), "TMPDIR": str(work)}
+    await _check_node_version(node, work, env)
     # 发行内的依赖全部使用经过审核的本地归档，安装不访问注册表、不处理生命周期脚本，也不共享缓存。
     await _run(
         [

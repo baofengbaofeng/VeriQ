@@ -9,6 +9,8 @@ export default defineConfig({
     workers: 1,
     retries: 0,
     timeout: 60000,
-    outputDir: process.env.VERIQ_DESKTOP_EVIDENCE ?? "../../.superpowers/employee-oauth/e2e-results",
+    outputDir: process.env.VERIQ_DESKTOP_EVIDENCE
+        ? `${process.env.VERIQ_DESKTOP_EVIDENCE}/oauth-results`
+        : "../../.superpowers/employee-oauth/e2e-results",
     reporter: [["line"]],
 });

@@ -15,6 +15,7 @@ from ..db import Resource, ResourceDependency, ResourceVersion, Run, User
 from ..repositories.resource import ResourceRepository
 from ..service import Problem
 from ..validation import validate_api
+from .agent_selection import current_selection
 from .report import ReportService
 from .runs import RunService
 
@@ -248,8 +249,6 @@ async def _repeat_selection(
     ):
         raise _not_repeatable()
     # 确认入口由动作分派模块调用，延迟导入以复用同一发布选择校验，避免双向模块初始化或两套归档规则。
-    from .agent_actions import current_selection
-
     await _require_active_dependencies(session, scope, selection)
     await current_selection(session, scope, user, {"type": "RUN_ONCE", "selection": selection})
     return selection

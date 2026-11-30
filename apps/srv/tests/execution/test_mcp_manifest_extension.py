@@ -77,6 +77,13 @@ def _manifest_candidate(tmp_path, monkeypatch, oauth_deployment):
     return str(tmp_path)
 
 
+async def _assert_binding_unavailable(call, args):
+    for action in ("get_operation", "commit_operation"):
+        unavailable = await call(action, **args)
+        assert unavailable.get("error", {}).get("code") == "OPERATION_BINDING_UNAVAILABLE"
+        assert unavailable["error"]["retryable"] is True
+
+
 @pytest.mark.usefixtures("manifest_candidate")
 async def test_manifest_only_extension_and_two_instance_receipts(
     oauth_deployment,
@@ -122,6 +129,7 @@ async def test_manifest_only_extension_and_two_instance_receipts(
         async with (
             mcp_queries(web, db, oauth_deployment, owner["id"], **options) as first,
             mcp_queries(web, other, oauth_deployment, owner["id"], **options) as second,
+            mcp_queries(web, other, oauth_deployment, owner["id"], token=token) as old,
         ):
             assert {"version_candidates", "review_plan_rename"} <= {
                 tool["name"] for tool in await first()
@@ -144,6 +152,7 @@ async def test_manifest_only_extension_and_two_instance_receipts(
                 "code"
             ] == "APPROVAL_REQUIRED"
             await approve(web, ws, reviewed["operationId"])
+            await _assert_binding_unavailable(old, args)
             results = await asyncio.gather(
                 first("commit_operation", **args), second("commit_operation", **args)
             )

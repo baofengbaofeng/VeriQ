@@ -79,12 +79,12 @@ export type TableCommand = TableSource &
         | {
               action: "create";
               kind: S["TableQueryCreate"]["kind"] | "RECORDING_CHOICES";
-              rows: S["TableQueryCreate"]["rows"];
+              rows: S["TableQueryCreate"]["rows"] | Uint8Array;
           }
         | { action: "source"; source: RecordingChoiceSource }
         | { action: "choices"; id: string; revision: number; query: PageQuery; selector?: ChoiceSelector }
         | { action: "choice"; id: string; revision: number; rowId: string; versionId: string }
-        | { action: "replace"; id: string; revision: number; rows: S["TableQueryCreate"]["rows"] }
+        | { action: "replace"; id: string; revision: number; rows: S["TableQueryCreate"]["rows"] | Uint8Array }
         | { action: "query"; id: string; revision: number; query: TablePageQuery }
         | { action: "close"; id: string }
         | { action: "preflight"; data: S["TableImportPreviewRequest"] }

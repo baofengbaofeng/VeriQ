@@ -1,28 +1,293 @@
-"""容器独立验收等待真实已启动的控制镜像响应并检查深链接和缺失资源边界，超时或任何错误状态都会让 CI 失败；
-此程序不启动替代服务，也不把宿主 Python 测试当作镜像验收。
+"""用独立 Compose 项目验收解包发行，核对真实数据库、控制面就绪和制品在容器替换后的可读性。"""
 
-重试仅用于有界启动就绪检查，不重跑失败的功能断言。探测使用合成无数据库配置，因此不声称完成数据库迁移验收。
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+from secrets import token_urlsafe
+import subprocess
+from tempfile import TemporaryDirectory
+from time import monotonic, sleep
+from typing import Any, cast
+from urllib.error import HTTPError
+from urllib.request import ProxyHandler, build_opener
+from uuid import uuid4
+
+from release_admission import read_admitted_manifest, verify_installation
+
+_HTTP = build_opener(ProxyHandler({}))
+_ARTIFACT_PROBE = """
+import asyncio
+from hashlib import sha256
+import json
+from pathlib import Path
+import shutil
+import sys
+
+from veriq_server.db import Database
+from veriq_server.service import lock_installation
+from veriq_server.services.artifact import artifact_store
+from veriq_server.settings import load_settings
+
+async def main():
+    assert all(shutil.which(name) is None for name in ("node", "chromium", "google-chrome"))
+    payload = b"veriq-compose-artifact-fixture"
+    workspace = "11111111-1111-4111-8111-111111111111"
+    digest = sha256(payload).hexdigest()
+    settings = load_settings(Path("/etc/veriq/veriq.json"))
+    database = Database(settings)
+    try:
+        async with database.sessions.begin() as session:
+            installation = await lock_installation(session)
+            store = await artifact_store(session, installation, settings, "FILE")
+            if sys.argv[1] == "write":
+                await store.put(workspace, digest, payload)
+            assert await store.read(workspace, digest, len(payload)) == payload
+            assert installation.file_volume_id
+            print(json.dumps({"volumeId": installation.file_volume_id, "sha256": digest}))
+    finally:
+        await database.close()
+
+asyncio.run(main())
 """
 
-import time
-import urllib.error
-import urllib.request
 
-deadline = time.monotonic() + 30
-while True:
+class _Compose:
+    """使构建、容器和命名卷属于一次验收，通过唯一项目名和镜像标签隔离并发任务与用户部署。"""
+
+    def __init__(self, context: Path, private: Path) -> None:
+        self.name = "veriq-smoke-" + uuid4().hex[:12]
+        self.image = self.name + ":candidate"
+        override = private / "compose-smoke.yaml"
+        override.write_text(
+            "services:\n"
+            f"    api:\n        image: {self.image}\n"
+            '        ports: !override ["127.0.0.1::8888"]\n'
+            f"    migrate:\n        image: {self.image}\n"
+            f"    bootstrap:\n        image: {self.image}\n",
+            encoding="utf-8",
+        )
+        self.command = [
+            "docker",
+            "compose",
+            "--ansi",
+            "never",
+            "-p",
+            self.name,
+            "-f",
+            str(context / "deploy/compose.yaml"),
+            "-f",
+            str(override),
+        ]
+        self.env = _fixture_environment(private)
+
+    def run(self, *args: str, capture: bool = False, contents: str | None = None) -> str:
+        """执行当前项目的 Compose 命令并限制等待时间，结构化结果只在确实需要解析的调用中捕获。"""
+        result = subprocess.run(
+            [*self.command, *args],
+            env=self.env,
+            capture_output=capture,
+            input=contents,
+            check=True,
+            text=True,
+            timeout=360,
+        )
+        return result.stdout.strip() if capture else ""
+
+    def api_url(self) -> str:
+        """从本次发布端口读取宿主访问地址，拒绝使用非环回映射，容器重建后重新查询动态分配的端口。"""
+        address = self.run("port", "api", "8888", capture=True)
+        if not re.fullmatch(r"127\.0\.0\.1:[0-9]+", address):
+            raise ValueError("Expected a private API port")
+        return "http://" + address
+
+    def identity(self) -> tuple[str, str]:
+        """读取运行中的控制面与数据库容器标识，区分原容器重启和仍沿用同一命名卷的新容器重建。"""
+        return (
+            self.run("ps", "--quiet", "api", capture=True),
+            self.run("ps", "--quiet", "database", capture=True),
+        )
+
+    def artifact(self, mode: str) -> dict[str, Any]:
+        """在实际安装的服务镜像内调用制品存储实现，按数据库绑定的卷标识写入或复验固定合成字节。"""
+        result = self.run(
+            "exec", "-T", "api", "python", "-I", "-B", "-c", _ARTIFACT_PROBE, mode, capture=True
+        )
+        return cast(dict[str, Any], json.loads(result))
+
+    def clean(self) -> None:
+        """只清理本次生成的 Compose 网络、容器和卷，并回收独占镜像标签，避免触及安装环境。"""
+        self.run("down", "--volumes", "--remove-orphans")
+        subprocess.run(
+            ["docker", "image", "rm", self.image],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+            timeout=30,
+        )
+
+
+def _fixture_environment(private: Path) -> dict[str, str]:
+    """用私有临时目录保存合成配置和数据库口令，容器服务账户仅能通过已声明挂载使用本次配置。"""
+    password = token_urlsafe(24)
+    paths = {}
+    for name, value in (("password", password), ("root-password", token_urlsafe(24))):
+        path = private / name
+        path.write_text(value + "\n", encoding="utf-8")
+        path.chmod(0o600)
+        paths[name] = str(path)
+    config = private / "configuration"
+    config.mkdir()
+    config.chmod(0o777)
+    path = config / "veriq.json"
+    path.write_text(
+        json.dumps(
+            {
+                "database_url": f"mysql+asyncmy://veriq:{password}@database:3306/veriq",
+                "public_url": "https://veriq.example.com",
+                "host": "0.0.0.0",
+                "artifact_directory": "/var/lib/veriq/artifacts",
+            }
+        ),
+        encoding="utf-8",
+    )
+    path.chmod(0o644)
+    return {
+        **os.environ,
+        "COMPOSE_DISABLE_ENV_FILE": "1",
+        "COMPOSE_PROFILES": "",
+        "VERIQ_CONFIG_DIRECTORY": str(config),
+        "VERIQ_DB_PASSWORD_FILE": paths["password"],
+        "VERIQ_DB_ROOT_PASSWORD_FILE": paths["root-password"],
+    }
+
+
+def _request(url: str, path: str, status: int) -> bytes:
     try:
-        with urllib.request.urlopen("http://127.0.0.1:18888/health/live", timeout=2) as response:
-            assert response.status == 200
-        break
-    except (OSError, urllib.error.URLError):
-        if time.monotonic() >= deadline:
-            raise SystemExit("Container did not become live") from None
-        time.sleep(0.2)
-for path, status in [("/reports", 200), ("/api/v1/missing", 404), ("/assets/missing.js", 404)]:
-    try:
-        result = urllib.request.urlopen("http://127.0.0.1:18888" + path, timeout=3)
-    except urllib.error.HTTPError as error:
-        result = error
-    with result:
-        assert result.status == status
-print("Pinned control container HTTP checks passed")
+        response = _HTTP.open(url + path, timeout=6)
+    except HTTPError as error:
+        response = error
+    with response:
+        if response.status != status:
+            raise ValueError(f"{path} returned unexpected status {response.status}")
+        return cast(bytes, response.read(65536))
+
+
+def _ready(url: str) -> dict[str, bool]:
+    """等待真实就绪端点同时通过数据库、迁移、静态资源和存储检查，存活成功无法替代此门禁。"""
+    expected = {"database", "mysqlVersion", "schema", "static", "storage"}
+    deadline = monotonic() + 45
+    while monotonic() < deadline:
+        try:
+            ready = json.loads(_request(url, "/health/ready", 200))["data"]
+        except (OSError, ValueError):
+            sleep(0.25)
+            continue
+        checks = ready["checks"]
+        if (
+            ready["status"] != "ok"
+            or not expected <= checks.keys()
+            or any(value is not True for value in checks.values())
+        ):
+            raise ValueError("Compose readiness is incomplete")
+        return cast(dict[str, bool], checks)
+    raise ValueError("Compose API did not become ready")
+
+
+def _probe(project: _Compose, build: dict[str, Any]) -> dict[str, bool]:
+    """核对实时生产路由及其发行身份，并从已初始化的数据库读取状态，足以发现重启时丢失数据库卷。"""
+    url = project.api_url()
+    checks = _ready(url)
+    _request(url, "/health/live", 200)
+    _request(url, "/reports", 200)
+    _request(url, "/api/v1/missing", 404)
+    _request(url, "/assets/missing.js", 404)
+    actual = json.loads(_request(url, "/api/v1/build-info", 200))["data"]
+    if actual != build:
+        raise ValueError("Compose API build identity differs from the release wheel")
+    setup = json.loads(_request(url, "/api/v1/setup", 200))["data"]
+    if setup["initialized"] is not True:
+        raise ValueError("Compose database lost its initialized installation")
+    return checks
+
+
+def _exercise(project: _Compose, build: dict[str, Any]) -> dict[str, Any]:
+    """在同一发行镜像上执行迁移、初始化和有界启动探测，重启与重建后分别复核原持久数据及字节摘要。"""
+    config = json.loads(project.run("config", "--format", "json", capture=True))
+    mysql = config["services"]["database"]["image"]
+    if not re.fullmatch(r"mysql:8\.4\.\d+@sha256:[0-9a-f]{64}", mysql):
+        raise ValueError("Compose database must use a pinned MySQL 8.4 image")
+    project.run("build", "api")
+    project.run("up", "--wait", "--wait-timeout", "120", "database")
+    project.run("run", "--no-deps", "--rm", "-T", "bootstrap")
+    password = token_urlsafe(24)
+    project.run(
+        "run",
+        "--no-deps",
+        "--rm",
+        "-T",
+        "bootstrap",
+        "create-admin",
+        "--email",
+        "compose-smoke@example.com",
+        "--display-name",
+        "Compose smoke",
+        contents=f"{password}\n{password}\n",
+    )
+    project.run("up", "--no-build", "--wait", "--wait-timeout", "120", "api")
+    checks = {"initial": _probe(project, build)}
+    artifact = project.artifact("write")
+    initial = project.identity()
+    project.run("restart", "api")
+    checks["restart"] = _probe(project, build)
+    if project.identity() != initial or project.artifact("read") != artifact:
+        raise ValueError("Compose restart did not retain the original containers and artifact")
+    project.run("down", "--remove-orphans")
+    project.run("up", "--no-build", "--wait", "--wait-timeout", "120", "api")
+    checks["recreate"] = _probe(project, build)
+    recreated = project.identity()
+    if any(before == after for before, after in zip(initial, recreated, strict=True)):
+        raise ValueError("Compose recreation must replace both API and database containers")
+    if project.artifact("read") != artifact:
+        raise ValueError("Compose recreation did not retain the registered volume and artifact")
+    return {
+        "mysqlImage": mysql,
+        "mysqlVersion": project.run("exec", "-T", "database", "mysqld", "--version", capture=True),
+        "readiness": checks,
+        "artifactSha256": artifact["sha256"],
+        "apiRestarted": True,
+        "apiAndDatabaseRecreated": True,
+    }
+
+
+def main() -> None:
+    """从解包发行建立隔离的验收项目，清理完成后另存 Compose 证据，保留正式发布记录及其签发边界。"""
+    parser = argparse.ArgumentParser()
+    parser.add_argument("release", type=Path)
+    parser.add_argument("--evidence", type=Path, required=True)
+    args = parser.parse_args()
+    context = args.release.resolve()
+    verify_installation(context)
+    manifest = read_admitted_manifest(context / "release.json")
+    with TemporaryDirectory(prefix="veriq-compose-smoke-") as directory:
+        project = _Compose(context, Path(directory))
+        try:
+            report = _exercise(project, manifest["wheel"]["buildInfo"])
+        except (OSError, ValueError, subprocess.SubprocessError):
+            project.run("logs", "--tail", "30", "database", "migrate", "api")
+            raise
+        finally:
+            project.clean()
+    report.update(
+        scope="compose-runtime-smoke",
+        buildId=manifest["buildId"],
+        wheelSha256=manifest["wheel"]["sha256"],
+    )
+    args.evidence.parent.mkdir(parents=True, exist_ok=True)
+    args.evidence.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print("Pinned Compose release runtime checks passed")
+
+
+if __name__ == "__main__":
+    main()

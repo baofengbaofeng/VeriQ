@@ -303,6 +303,10 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     };
     page.on("framenavigated", recordPasswordNavigation);
     await page.getByRole("button", { name: "Change password and sign out" }).click();
+    await acknowledge(
+        "Operation succeeded",
+        "Password updated. Your previous sessions have been revoked. Sign in with your new password.",
+    );
     await expect(page.getByRole("heading", { name: "Sign in to VeriQ" })).toBeVisible();
     expect(passwordNavigations.filter((path) => path === "/login")).toHaveLength(1);
     page.off("framenavigated", recordPasswordNavigation);
@@ -633,12 +637,17 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     };
     await expect(sessionLimits).toBeEnabled();
     await expect(sessionLimits).toContainText("25");
-    await page.getByRole("button", { name: "Change password", exact: true }).click();
+    const changePassword = page.getByRole("button", { name: "Change password", exact: true });
+    await changePassword.click();
+    const passwordDialog = page.getByRole("dialog", { name: "Change password", exact: true });
     page.on("request", recordIdle);
-    await page.getByLabel("Current password").fill("Second password 123!");
-    await page.locator('input[name="newPassword"]').fill("Unsubmitted password 123!");
+    await passwordDialog.getByLabel("Current password").fill("Second password 123!");
+    await passwordDialog.locator('input[name="newPassword"]').fill("Unsubmitted password 123!");
     expect(idleReads).toHaveLength(0);
     page.off("request", recordIdle);
+    await page.keyboard.press("Escape");
+    await expect(passwordDialog).toBeHidden();
+    await expect(changePassword).toBeFocused();
     await page.getByRole("link", { name: "Users", exact: true }).click();
     await page
         .getByRole("row", { name: "browser-admin@example.com" })

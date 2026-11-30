@@ -22,6 +22,19 @@ const ttl = 30 * 60 * 1000;
 const capacity = 64 * 1024 * 1024;
 
 /**
+ * 二进制工作副本在工作线程中解码，先限制传输字节再执行与数组输入相同的完整验证及原子替换规则。
+ */
+function decodeRows(input: unknown): unknown {
+    if (!(input instanceof Uint8Array)) return input;
+    if (input.byteLength > capacity) throw new Error("TABLE_QUERY_CAPACITY");
+    try {
+        return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(input));
+    } catch {
+        throw new Error("INVALID_TABLE_ROWS");
+    }
+}
+
+/**
  * 按工作副本的业务类型选择可搜索的显示列，映射表中尚未识别的列优先，并保留原表内各组的相对顺序。
  */
 function searchText(kind: string, value: unknown) {
@@ -112,8 +125,9 @@ export class LocalTables {
     sweep() {
         for (const [id, entry] of this.entries) if (entry.expires <= this.now()) this.entries.delete(id);
     }
-    private prepare(owner: string, kind: string, input: unknown, previous?: Entry) {
+    private prepare(owner: string, kind: string, snapshot: unknown, previous?: Entry) {
         this.sweep();
+        const input = decodeRows(snapshot);
         if (
             ![
                 "FORM_ROWS",
@@ -253,14 +267,24 @@ export class LocalTables {
             entry.editor ? ["choiceField", "stepIndex", "exactChoice"] : [],
         );
         if (entry.editor) return { revision, ...pageEditorChoices(entry.editor, query, page, size, q) };
-        const rows = q ? entry.rows.filter((_, i) => entry.terms[i]!.includes(q)) : entry.rows;
+        const start = (page - 1) * size;
+        const end = start + size;
+        const items = q ? [] : entry.rows.slice(start, end);
+        let total = q ? 0 : entry.rows.length;
+        // 搜索只保留请求页的匹配项并累计同一份结果总数，超出最后一页时仍返回已计算的真实总数。
+        if (q)
+            for (const [index, row] of entry.rows.entries()) {
+                if (!entry.terms[index]?.includes(q)) continue;
+                if (total >= start && total < end) items.push(row);
+                total++;
+            }
         return {
             revision,
             page,
             size,
-            total: rows.length,
-            totalPages: Math.ceil(rows.length / size),
-            items: rows.slice((page - 1) * size, page * size),
+            total,
+            totalPages: Math.ceil(total / size),
+            items,
         };
     }
     close(owner: string, id: string) {

@@ -686,6 +686,9 @@ test("Workspace create fields keep their default fill for pointer and keyboard f
         const fill = mode === "dark" ? "rgb(16, 24, 40)" : "rgb(255, 255, 255)";
         if (mode === "dark") await header.getByRole("button", { name: "Dark mode" }).click();
         await header.getByRole("button", { name: "Add workspace" }).press("Enter");
+        await expect(dialog.getByLabel("Key")).toBeFocused();
+        await page.keyboard.press("Shift+Tab");
+        await expect(dialog.getByRole("button", { name: "Close", exact: true })).toBeFocused();
         for (const field of [dialog.getByLabel("Key"), dialog.getByLabel("Name")]) {
             const label = field.locator("xpath=preceding-sibling::label").locator(".vq-field-label");
             await expect(label).toHaveCSS("font-weight", "550");
@@ -1062,9 +1065,15 @@ test("TailAdmin header sizes and nested language choices preserve the resource d
             const width = (await picker.boundingBox())?.width;
             expect(width).toBeGreaterThan(100);
             expect(width).toBeLessThanOrEqual(182);
-            await page.getByRole("button", { name: "New fixture", exact: true }).click();
-            await page.getByLabel("Name", { exact: true }).fill("Keep draft across languages");
-            const draftNode = await page.getByLabel("Name", { exact: true }).elementHandle();
+            await createResource(page, "FIXTURE", `layout_fixture_${randomUUID()}`);
+            const draftUrl = new URL(page.url());
+            draftUrl.searchParams.set("section", "assets");
+            draftUrl.hash = "draft";
+            await page.goto(draftUrl.href);
+            const draft = page.getByRole("textbox", { name: "Prepare path", exact: true });
+            const unsavedPath = "/keep-draft-across-languages";
+            await draft.fill(unsavedPath);
+            const draftNode = await draft.elementHandle();
             await user.press("Enter");
             await expect(page.getByRole("menu")).toBeVisible();
             await page.keyboard.press("Escape");
@@ -1153,9 +1162,9 @@ test("TailAdmin header sizes and nested language choices preserve the resource d
             await expectWorkspaceRow(page);
             await expect(page.getByRole("menu")).toHaveCount(0);
             await expect(picker).toHaveAttribute("data-workspace-id", scope.workspaceId);
-            await expect(page).toHaveURL("/resources/fixtures?section=assets#draft");
+            await expect(page).toHaveURL(draftUrl.href);
             expect(await draftNode?.evaluate((input) => input.isConnected && (input as HTMLInputElement).value)).toBe(
-                "Keep draft across languages",
+                unsavedPath,
             );
             await page.setViewportSize({ width: 1280, height: 900 });
             await user.click();

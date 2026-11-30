@@ -10,27 +10,28 @@ from dataclasses import dataclass, field
 from collections.abc import AsyncIterator
 from datetime import timedelta, datetime
 from hashlib import sha256
-from typing import Any, cast
+from typing import Any
 from uuid import uuid4, UUID
 from sqlalchemy import func, select, or_, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..contracts import canonical_bytes
 from ..auth.authorization import WorkspaceScope
+from ..repositories.plan_work import earlier_plan_work
 from ..repositories.resource import ResourceRepository
 from ..db import (
+    database_time,
     Attempt,
     ClaimReceipt,
     Job,
-    User,
     ValidationReceipt,
     Run,
     CaseExecution,
-    ServiceToken,
-    ServiceAccount,
-    RuntimeBinding,
 )
 from ..service import Problem, audit, digest, stamp
 from ..settings import Settings
+from .lease_evidence import has_execution_record, unactivated_lease
+from .execution_principal import require_requester
+from .completion import CompletionService
 from .capacity import CapacityService
 from .compilation_provenance import validation_origin_matches
 from .runtime import RuntimeService
@@ -56,100 +57,6 @@ class ClosedClaim:
     """携带安装锁内已确认终止的原领取请求标识，供接口层在事务提交后回送设备，使设备能核对并清除对应请求。"""
 
     client_request_id: str
-
-
-def has_execution_record(attempt: Attempt) -> bool:
-    """检查激活时间、执行来源、事件序号及完成回执，任意已有记录都排除未启动证明，防止错误释放执行容量。"""
-    return (
-        attempt.activated_at is not None
-        or attempt.execution_provenance is not None
-        or attempt.last_sequence != 0
-        or attempt.finish_hash is not None
-        or attempt.finish_receipt is not None
-    )
-
-
-def unactivated_lease(job: Job, attempt: Attempt) -> bool:
-    """只有原 Job 仍持有同一围栏、容量且无任何执行记录时，过期回收才能证明未启动。"""
-    return (
-        job.active_attempt_id == attempt.id
-        and job.fence == attempt.fencing_token
-        and job.state in {"LEASED", "CANCEL_REQUESTED"}
-        and attempt.phase == "LEASED"
-        and attempt.capacity_state == "HELD"
-        and not has_execution_record(attempt)
-        and attempt.finished_at is None
-        and attempt.outcome is None
-        and not attempt.facts
-    )
-
-
-async def database_time(session: AsyncSession) -> datetime:
-    """读取数据库 UTC 当前时间，作为租约与过期判断的权威时钟，避免节点时钟漂移，database_time 遵守本文件边界。
-    database_time 实现于 apps/srv/src/veriq_server/services/jobs.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
-    """
-    return cast(datetime, (await session.execute(select(func.utc_timestamp(6)))).scalar_one())
-
-
-async def require_requester(session: AsyncSession, job: Job, runtime_id: str) -> User | None:
-    """每次领取、续租和结果提交都重验最初请求者的当前权限，执行令牌必须匹配冻结运行关联并保有计划与设备派发权；
-    维护令牌继续走清理专用范围，普通用户仍通过原有成员和所有者检查。
-    """
-    if (
-        job.requester_service_token_id
-        and job.kind == "VALIDATE"
-        and job.required_capabilities.get("revalidationPlanId")
-    ):
-        from .execution_principal import ServicePrincipal
-
-        await ServicePrincipal(job.requester_service_token_id, job.created_by).runtime(
-            session, job.workspace_id, job.required_capabilities["revalidationPlanId"], runtime_id
-        )
-        return None
-    if job.requester_service_token_id and job.kind == "TEST":
-        from .execution_principal import ServicePrincipal
-
-        run = await session.get(Run, job.run_id)
-        if (
-            not run
-            or not run.plan_id
-            or run.requester_service_token_id != job.requester_service_token_id
-        ):
-            raise Problem(403, "REQUESTER_REVOKED", "Frozen service plan association required")
-        await ServicePrincipal(job.requester_service_token_id, job.created_by).runtime(
-            session, job.workspace_id, run.plan_id, runtime_id
-        )
-        return None
-    if job.requester_service_token_id:
-        token = await session.get(ServiceToken, job.requester_service_token_id)
-        account = await session.get(ServiceAccount, token.service_account_id) if token else None
-        binding = await session.get(RuntimeBinding, (runtime_id, job.workspace_id))
-        if (
-            job.kind != "CLEANUP"
-            or not token
-            or token.purpose != "MAINTENANCE"
-            or token.revoked_at
-            or token.expires_at <= await database_time(session)
-            or "fixture-cleanups/reconcile" not in (token.operation_scopes or [])
-            or not account
-            or account.disabled
-            or account.workspace_id != job.workspace_id
-            or not binding
-            or not binding.active
-            or not binding.shared_with_workspace
-        ):
-            raise Problem(
-                403,
-                "REQUESTER_REVOKED",
-                "Current scoped maintenance grant and shared Runtime required",
-            )
-        return None
-    actor = await session.get(User, job.created_by)
-    if not actor or actor.disabled:
-        raise Problem(403, "REQUESTER_REVOKED", "Execution requester authorization is inactive")
-    await RuntimeService(session).require_dispatch(actor, job.workspace_id, runtime_id)
-    return actor
 
 
 class JobService:
@@ -253,8 +160,6 @@ class JobService:
                 case.state, case.outcome = "FINISHED", "ERROR"
             if invalid_source:
                 run.reason_code = "COMPILED_PROVENANCE_REQUIRED"
-            from .completion import CompletionService
-
             await CompletionService(self.session, self.settings).aggregate_run(run.id)
 
     async def prepare_candidate(
@@ -340,8 +245,6 @@ class JobService:
     async def close_expired_claim(self, job: Job, attempt: Attempt, current: datetime) -> None:
         """在原领取回执已核验且租约确已过期时关闭未激活尝试，或核对已有终态及释放记录；不能证明安全时拒绝重放。"""
         if unactivated_lease(job, attempt):
-            from .completion import CompletionService
-
             closed = await CompletionService(self.session, self.settings).expire_lease(
                 job, attempt, current
             )
@@ -479,6 +382,7 @@ class JobService:
         if req["availableSlots"] == 0:
             return None
         capacity = CapacityService(self.session, self.settings)
+        last_verified_requester: tuple[str, str] | None = None
         async for job in self.candidates(
             binding.workspace_id, runtime.id, runtime.location, runtime.capabilities, current
         ):
@@ -502,15 +406,19 @@ class JobService:
             ):
                 continue
             if run and run.plan_id:
-                from .execution_plan import earlier_plan_work
-
                 if await earlier_plan_work(self.session, run.plan_id, run.plan_sequence):
                     job.wait_reason = "RESOURCE_LOCK"
                     continue
-            try:
-                await require_requester(self.session, job, runtime.id)
-            except Problem:
-                continue
+            # 安装护栏内同一空间和员工的派发授权可复用，服务令牌涉及具体计划或操作范围，逐项复核。
+            requester = (
+                None if job.requester_service_token_id else (job.workspace_id, job.created_by)
+            )
+            if requester is None or requester != last_verified_requester:
+                try:
+                    await require_requester(self.session, job, runtime.id)
+                except Problem:
+                    continue
+                last_verified_requester = requester
             if job.origin_attempt_id:
                 origin = await self.session.get(Attempt, job.origin_attempt_id)
                 if (

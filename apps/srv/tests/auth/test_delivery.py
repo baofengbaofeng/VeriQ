@@ -7,6 +7,7 @@ import re
 from unittest.mock import AsyncMock
 
 import httpx
+import pytest
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 from tornado.httpserver import HTTPServer
@@ -19,8 +20,13 @@ from veriq_server.settings import Settings
 from test_auth import setup, login
 
 
-async def test_local_smtp_delivery_and_private_failure(site, caplog):
-    """捕获真实邮件并使用其中的重置链接，再让邮件服务器拒绝投递，检查公开响应与日志中的私密字段。"""
+@pytest.mark.parametrize(
+    "quit_reply",
+    [b"221 goodbye\r\n", b"451 SMTP-private-quit-marker\r\n"],
+    ids=["clean-quit", "quit-rejected-after-data"],
+)
+async def test_local_smtp_delivery_and_private_failure(site, caplog, quit_reply):
+    """使用真实 SMTP 验证接收邮件后即使退出应答失败也能改密，再检查拒收分支撤销令牌且日志脱敏。"""
     c, db = site
     await setup(c)
     messages = []
@@ -53,7 +59,7 @@ async def test_local_smtp_delivery_and_private_failure(site, caplog):
                 messages.append(b"".join(parts))
                 writer.write(b"250 stored\r\n")
             elif command.startswith(b"QUIT"):
-                writer.write(b"221 goodbye\r\n")
+                writer.write(quit_reply)
                 await writer.drain()
                 break
             else:
@@ -135,6 +141,7 @@ async def test_local_smtp_delivery_and_private_failure(site, caplog):
                     "reset.requested",
                 ]
             assert "mail.delivery_failed" in caplog.text
+            assert "SMTP-private-quit-marker" not in caplog.text
             assert "SMTP-secret-error-marker" not in caplog.text and token not in caplog.text
     finally:
         await dispatcher.close()

@@ -73,9 +73,7 @@ class SMTPDelivery:
             await asyncio.to_thread(self._send, message)
 
     def _send(self, message: EmailMessage) -> None:
-        """同步建立 SMTP 会话，按配置执行 TLS/STARTTLS 与 login，然后 send_message，SMTPDelivery._send
-        的失败路径返回稳定错误。
-        """
+        """按配置完成 SMTP 握手和认证，以服务器接受消息正文为成功界线，之后的会话关闭错误保留接受结果。"""
         host = self.config.smtp_host
         assert host is not None
         context = ssl.create_default_context()
@@ -86,15 +84,21 @@ class SMTPDelivery:
             )
         else:
             client = smtplib.SMTP(host, self.config.smtp_port, timeout=self.config.smtp_timeout)
-        with client:
-            if self.config.smtp_security == "starttls":
-                client.starttls(context=context)
-            if self.config.smtp_username and self.config.smtp_password:
-                client.login(
-                    self.config.smtp_username.get_secret_value(),
-                    self.config.smtp_password.get_secret_value(),
-                )
-            client.send_message(message)
+        accepted = False
+        try:
+            with client:
+                if self.config.smtp_security == "starttls":
+                    client.starttls(context=context)
+                if self.config.smtp_username and self.config.smtp_password:
+                    client.login(
+                        self.config.smtp_username.get_secret_value(),
+                        self.config.smtp_password.get_secret_value(),
+                    )
+                client.send_message(message)
+                accepted = True
+        except OSError:
+            if not accepted:
+                raise
 
 
 class ResetDispatcher:

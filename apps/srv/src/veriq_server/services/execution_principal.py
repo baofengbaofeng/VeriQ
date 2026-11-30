@@ -6,7 +6,19 @@ import json
 from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from ..db import ServiceToken, ServiceAccount, Workspace, ExecutionPlan, Runtime, Run, Artifact
+from ..db import (
+    database_time,
+    Job,
+    RuntimeBinding,
+    User,
+    ServiceToken,
+    ServiceAccount,
+    Workspace,
+    ExecutionPlan,
+    Runtime,
+    Run,
+    Artifact,
+)
 from ..service import Problem, digest, now
 from .runtime import RuntimeService
 
@@ -125,3 +137,59 @@ async def authenticate_execution(session: AsyncSession, authorization: str) -> S
     if not token or not account or account.disabled:
         raise Problem(401, "SERVICE_TOKEN_INVALID", "Current execution token required")
     return ServicePrincipal(token.id, account.created_by)
+
+
+async def require_requester(session: AsyncSession, job: Job, runtime_id: str) -> User | None:
+    """每次领取、续租和结果提交都重验最初请求者的当前权限，执行令牌必须匹配冻结运行关联并保有计划与设备派发权；
+    维护令牌继续走清理专用范围，普通用户仍通过原有成员和所有者检查。
+    """
+    if (
+        job.requester_service_token_id
+        and job.kind == "VALIDATE"
+        and job.required_capabilities.get("revalidationPlanId")
+    ):
+        await ServicePrincipal(job.requester_service_token_id, job.created_by).runtime(
+            session, job.workspace_id, job.required_capabilities["revalidationPlanId"], runtime_id
+        )
+        return None
+    if job.requester_service_token_id and job.kind == "TEST":
+        run = await session.get(Run, job.run_id)
+        if (
+            not run
+            or not run.plan_id
+            or run.requester_service_token_id != job.requester_service_token_id
+        ):
+            raise Problem(403, "REQUESTER_REVOKED", "Frozen service plan association required")
+        await ServicePrincipal(job.requester_service_token_id, job.created_by).runtime(
+            session, job.workspace_id, run.plan_id, runtime_id
+        )
+        return None
+    if job.requester_service_token_id:
+        token = await session.get(ServiceToken, job.requester_service_token_id)
+        account = await session.get(ServiceAccount, token.service_account_id) if token else None
+        binding = await session.get(RuntimeBinding, (runtime_id, job.workspace_id))
+        if (
+            job.kind != "CLEANUP"
+            or not token
+            or token.purpose != "MAINTENANCE"
+            or token.revoked_at
+            or token.expires_at <= await database_time(session)
+            or "fixture-cleanups/reconcile" not in (token.operation_scopes or [])
+            or not account
+            or account.disabled
+            or account.workspace_id != job.workspace_id
+            or not binding
+            or not binding.active
+            or not binding.shared_with_workspace
+        ):
+            raise Problem(
+                403,
+                "REQUESTER_REVOKED",
+                "Current scoped maintenance grant and shared Runtime required",
+            )
+        return None
+    actor = await session.get(User, job.created_by)
+    if not actor or actor.disabled:
+        raise Problem(403, "REQUESTER_REVOKED", "Execution requester authorization is inactive")
+    await RuntimeService(session).require_dispatch(actor, job.workspace_id, runtime_id)
+    return actor

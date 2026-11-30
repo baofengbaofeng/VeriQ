@@ -5,7 +5,9 @@ import * as policy from "../src/browser-policy.ts";
 import { doctor } from "../src/doctor.ts";
 import { ExecutionSupervisor, type SupervisorOptions } from "../src/execution/supervisor.ts";
 
-/** 源码自配浏览器只允许同一构建的当前或更新补丁，随包浏览器仍须精确命中钉选版本。 */
+/**
+ * 用补丁升降、不同构建号和非正规版本号验证本机兼容范围，并确认随包浏览器仍要求精确版本。
+ */
 test("Chromium version policy accepts newer patches only in the pinned build", () => {
     const pinned = "158.0.8127.18";
     assert.equal(policy.chromiumVersionAllowed(pinned, "pinned"), true);
@@ -25,7 +27,9 @@ test("Chromium version policy accepts newer patches only in the pinned build", (
         assert.equal(policy.chromiumVersionAllowed(version, "local-patch"), false, version);
 });
 
-/** 自检读取实际启动接口的版本，匹配版本仍须通过沙箱页面交互才会记录为就绪。 */
+/**
+ * 在版本匹配、版本拒绝和页面交互失败的情况下检查实际启动回调，只有沙箱页面自检成功才报告就绪。
+ */
 test("doctor applies its version policy to the sandboxed browser probe", async (t) => {
     let interactionWorks = true;
     const launch = t.mock.method(chromium, "launch", async () => {

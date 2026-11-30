@@ -361,14 +361,32 @@ test("execution environments link to Workspace authentication and credentials", 
     const form = resourceCreateForm(page);
     await form.getByLabel("Key", { exact: true }).fill("identity-environment");
     await form.getByLabel("Name", { exact: true }).fill("Identity environment");
+    const created = page.waitForResponse(
+        (response) =>
+            new URL(response.url()).pathname === `/api/v1/workspaces/${workspaceId}/resources` &&
+            response.request().method() === "POST",
+    );
     await form.getByRole("button", { name: "Create resource" }).click();
+    const response = await created;
+    expect(response.status()).toBe(201);
+    const { id } = (await response.json()).data;
+    const detailPath = `/resources/environments/${id}?workspaceId=${workspaceId}`;
     await acknowledgeOperation(page, "Resource created");
     const authLink = page.getByRole("link", { name: "Manage authentication and credentials" });
     await expect(authLink).toBeVisible();
     expect(identityRequests).toEqual([]);
+    await page.getByRole("link", { name: "Environments", exact: true }).click();
+    const details = page.getByRole("link", {
+        name: "Details for Identity environment (identity-environment)",
+        exact: true,
+    });
+    await expect(details).toHaveAttribute("href", detailPath);
+    await details.click();
+    await expect(page).toHaveURL(detailPath);
     await page.reload();
-    await chooseWorkspace(page, workspaceId);
-    await page.getByRole("button", { name: "Identity environment", exact: true }).click();
+    await expect(authLink).toBeVisible();
+    await expect(page).toHaveURL(detailPath);
+    expect(identityRequests).toEqual([]);
     const authenticationPath = `/workspaces?tab=auth-credentials&workspaceId=${workspaceId}`;
     await expect(authLink).toHaveAttribute("href", authenticationPath);
     await authLink.click();

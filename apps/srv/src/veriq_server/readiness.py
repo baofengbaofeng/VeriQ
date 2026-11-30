@@ -24,6 +24,7 @@ from .outbound import s3_operation
 from .service import Problem
 from .handlers.static import PublishedSite, load_published_site
 from .settings import Settings
+from .services.local_compiler import compiler_checks
 
 
 def packaged_heads() -> tuple[str, ...]:
@@ -107,11 +108,11 @@ class ReadinessMonitor:
         if self._closed:
             return dict.fromkeys(("database", "mysqlVersion", "schema", "static", "storage"), False)
         if self._result is not None and monotonic() - self._completed < 1:
-            return dict(self._result)
+            return {**self._result, **compiler_checks(self.db)}
         if self._flight is None or self._flight.done():
             with use_trace(new_trace()):
                 self._flight = asyncio.create_task(self._check())
-        return dict(await asyncio.shield(self._flight))
+        return {**await asyncio.shield(self._flight), **compiler_checks(self.db)}
 
     async def _database(self) -> dict[str, bool]:
         result = {"database": False, "mysqlVersion": False, "schema": False}

@@ -23,6 +23,10 @@ export type EditorChoiceField = NonNullable<
 >;
 export type EditorChoiceFilter = { choiceField: EditorChoiceField; stepIndex?: number; exactChoice?: string };
 export type TemporaryRow<Row> = { id: string; value: Row };
+/**
+ * 传输可以使用已持有的完整 JSON 行快照，宿主在应用替换前仍需校验实际内容、范围、修订和容量预算。
+ */
+export type TemporaryTableRows = TemporaryRow<unknown>[] | string;
 export type TemporaryContext = { id: string; revision: number; expiresAt: string };
 export type TemporaryPage<Row> = {
     items: TemporaryRow<Row>[];
@@ -37,6 +41,7 @@ export type TemporaryPage<Row> = {
  * Web 默认通过服务端查询；桌面本地视图注入主进程适配器，同一界面不会以 renderer 本地筛选作为后备。
  */
 export interface TemporaryTableTransport {
+    readonly acceptsRowSnapshot?: true;
     preflight(
         dataset: Pick<DatasetV2, "schemaVersion" | "shape" | "fields"> & {
             source: { kind: "STATIC"; rows: DataRowV2[] };
@@ -44,13 +49,8 @@ export interface TemporaryTableTransport {
         columns: { header: string; field: string; type: DataFieldV2["type"] }[],
         signal: AbortSignal,
     ): Promise<{ issues: { row: number; field: string; code: string }[] }>;
-    create(kind: TemporaryTableKind, rows: TemporaryRow<unknown>[], signal: AbortSignal): Promise<TemporaryContext>;
-    replace(
-        id: string,
-        revision: number,
-        rows: TemporaryRow<unknown>[],
-        signal: AbortSignal,
-    ): Promise<TemporaryContext>;
+    create(kind: TemporaryTableKind, rows: TemporaryTableRows, signal: AbortSignal): Promise<TemporaryContext>;
+    replace(id: string, revision: number, rows: TemporaryTableRows, signal: AbortSignal): Promise<TemporaryContext>;
     query<Row>(
         id: string,
         revision: number,
@@ -92,8 +92,15 @@ function cloudTransport(workspaceId: string): TemporaryTableTransport {
     return {
         preflight: (dataset, columns, signal) =>
             request(`${base}/import-preview`, "POST", { dataset, columns }, signal),
-        create: (kind, rows, signal) => request(base, "POST", { kind, rows }, signal),
-        replace: (id, revision, rows, signal) => request(`${base}/${id}`, "PUT", { revision, rows }, signal),
+        create: (kind, rows, signal) =>
+            request(base, "POST", { kind, rows: typeof rows === "string" ? JSON.parse(rows) : rows }, signal),
+        replace: (id, revision, rows, signal) =>
+            request(
+                `${base}/${id}`,
+                "PUT",
+                { revision, rows: typeof rows === "string" ? JSON.parse(rows) : rows },
+                signal,
+            ),
         query: (id, revision, page, size, q, signal, selector) =>
             request(
                 `${base}/${id}?${new URLSearchParams({
@@ -205,7 +212,9 @@ export function useTemporaryTable<Row>(
             lifetime.worker = latestTask({
                 run: async ({ source, version, retry }) => {
                     if (!active() || lifetime.retry !== retry) return;
-                    const currentRows = JSON.parse(source) as TemporaryRow<unknown>[];
+                    const currentRows = lifetime.transport.acceptsRowSnapshot
+                        ? source
+                        : (JSON.parse(source) as TemporaryRow<unknown>[]);
                     const context = lifetime.context
                         ? await lifetime.transport.replace(
                               lifetime.context.id,

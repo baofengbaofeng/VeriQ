@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth.authorization import Permission, WorkspaceScope
 from ..contracts import _schema, canonical_bytes
-from ..db import AgentSession, User, AgentTurn, AiGeneration
+from ..db import database_time, AgentSession, User, AgentTurn, AiGeneration
 from ..infrastructure.providers import (
     AGENT_ROUND_INPUT_LIMIT,
     ModelReply,
@@ -26,7 +26,8 @@ from ..infrastructure.providers import (
 )
 from ..service import Problem, audit, lock_installation
 from ..validation import validate_api
-from .agent_actions import apply_proposal, current_selection, proposal_preview
+from .agent_selection import current_selection
+from .agent_actions import apply_proposal, proposal_preview
 from .agent_attachments import ATTACHMENT_PROMPT, read_attachments
 from .agent_capabilities import CAPABILITY_IDS, workspace_form_card
 from .agent_context import UUID_IN_TEXT, build_context, run_summary
@@ -51,7 +52,6 @@ from .agent_tools import (
     sanitize_proposal_output,
 )
 from .ai import AGENT_PURPOSE, micros, priced, sanitize
-from .jobs import database_time
 from .notification_events import record_agent_reply
 from .report import ReportService
 from .workspace import WorkspaceRepository

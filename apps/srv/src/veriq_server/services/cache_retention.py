@@ -12,10 +12,9 @@ from uuid import uuid4
 
 from sqlalchemy import JSON, select, update, func
 from sqlalchemy.ext.asyncio import AsyncSession
-from ..db import Artifact, Base, AuditLog
+from ..db import database_time, Artifact, Base, AuditLog
 from ..settings import Settings
 from ..service import Problem
-from .jobs import database_time
 
 DIGEST = re.compile(r"(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])")
 REFERENCE_COLUMNS = {
