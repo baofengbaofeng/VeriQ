@@ -2006,7 +2006,7 @@ test("dataset JSON publishes after real compilation and stops on unsafe drafts",
     const succeeded = page.getByRole("dialog", { name: "Operation succeeded", exact: true });
     const compiler = await managedCompiler(page, scope, "dataset-json-autopublish");
     const queued = page.waitForResponse((response) => response.url().endsWith(`${source}/validate`));
-    // 从点击开始记录发布，等待编译完成后再检查成功与实际 HTTP 响应。
+    // 点击前监听实际发布响应，确认验证排队时只写验证请求，编译完成后才收到唯一的 HTTP 发布响应。
     const publications: Response[] = [];
     const recordPublication = (response: Response) => {
         if (response.request().method() === "POST" && response.url().endsWith(`${source}/publish`)) {

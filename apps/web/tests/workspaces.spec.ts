@@ -9,7 +9,7 @@ import {
 import { expect } from "@playwright/test";
 import { withCleanup } from "./support/case-profile-cleanup";
 
-// 邀请链接是一次性交付，自动证据不记录浏览器中的令牌。
+// 邀请链接在浏览器中一次性交付，关闭截图、追踪与视频，防止测试自动采集的证据保存链接中的令牌。
 test.use({ screenshot: "off", trace: "off", video: "off" });
 
 test("real Workspace selection, invitation acceptance and member permissions", async ({ page, browser }, testInfo) => {

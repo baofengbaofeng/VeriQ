@@ -130,7 +130,7 @@ test("localizes plan policy options and preserves the draft choice", async ({ pa
     await expect(page.getByText("Suite version", { exact: true })).toHaveCSS("white-space", "nowrap");
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: testInfo.outputPath("plan-en.png") });
-    // 另一真实页签修改全局语言，当前模态保留尚未提交的策略选择。
+    // 在同一浏览器上下文的另一页签切换全局语言，验证仍打开的创建弹窗翻译了选项并保留未提交的策略。
     const preferences = await page.context().newPage();
     try {
         await preferences.goto("/account");

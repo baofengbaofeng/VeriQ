@@ -9,7 +9,7 @@ import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// 仅记录 CLI 的固定错误码，不把可能包含验证码或注册凭据的进程输出写进报告。
+// 测试报告只提取符合 CLI 固定格式的错误码，避免把可能含验证码或注册凭据的原始进程输出写入报告。
 function runtimeFailureCode(stderr: string) {
     return /^VeriQ: ([A-Z][A-Z0-9_]{2,99})\. Check doctor, connectivity and current authorization, then retry\.$/m.exec(
         stderr,

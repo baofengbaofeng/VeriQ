@@ -1,5 +1,5 @@
 /**
- * Real production routes with isolated HTTP responses; no database is contacted.
+ * 浏览器走真实生产页面路由，测试在 HTTP 边界提供隔离的响应，以便脱离数据库验证控制台交互。
  */
 import { expect, test, type Page } from "@playwright/test";
 const workspace = {
@@ -434,7 +434,7 @@ test("AI accepted generation remains pending until its confirmed terminal state"
 });
 test("AI unresolved progress is dismissed when its workspace view leaves", async ({ page }) => {
     await consoleFixture(page);
-    // Bound the browser observation deadline while leaving the production lifecycle and HTTP calls intact.
+    // 仅缩短生成状态的观察期限，验证轮询结束仍有待处理提示，再由真实工作区离开流程收起提示。
     await page.addInitScript(() => {
         const nativeTimeout = AbortSignal.timeout.bind(AbortSignal);
         AbortSignal.timeout = (milliseconds) => nativeTimeout(milliseconds === 40_000 ? 20 : milliseconds);

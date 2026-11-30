@@ -1122,7 +1122,7 @@ function ServiceAccounts({
                                                 signal,
                                             );
                                             if (signal.aborted) return;
-                                            // 共享回执只持有无秘密的标识。
+                                            // 共享回执仅关联令牌 ID，首次交付的 secret 暂存于本地 delivery 状态。
                                             // 确认后再按当前令牌标识公开暂存的一次性值。
                                             setDelivery({ id, secret: token, visible: false });
                                             complete("Service token issued.", () => {
@@ -1347,7 +1347,7 @@ function ServiceAccounts({
 }
 
 /**
- * Agent 能力表单保留直接填写入口，控制台中的同一表单由受控弹窗承载。
+ * Agent 执行能力入口直接渲染表单，控制台用受控弹窗包裹同一表单，并透传令牌交付所需的关闭回调。
  */
 function ServiceFormContainer({
     title,

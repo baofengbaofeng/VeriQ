@@ -385,7 +385,7 @@ export function AiWorkspaceView({
                                             ...current,
                                             reviewedRequest: undefined,
                                         }));
-                                        // 受理态继续在原弹窗等待；有界观察结束仍保留处理中。
+                                        // 有界观察结束后，RUNNING 仍保留在原弹窗，并继续显示 pending 提示。
                                         // 后续查看和取消入口由历史记录提供。
                                         if (g.status === "FAILED") {
                                             feedback.complete("failure", g.errorCode ?? t("generationFailed"));

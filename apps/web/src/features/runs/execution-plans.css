@@ -196,7 +196,7 @@ form.vq-plan-section {
 }
 
 /*
- * 计划包含双列版本选择与变量编辑，保留短表单外壳并按内容提供足够的可用宽度。
+ * 计划表单复用共享弹窗外壳，宽度上限给双列版本选择与变量编辑留出空间，并为窄视口保留两侧边距。
  */
 .vq-workspace-dialog:has(> form.vq-plan-section) {
     width: min(880px, calc(100vw - 32px));

@@ -1,5 +1,5 @@
 /**
- * 授权快照与真实查询缓存共享工作区边界，已失效的请求不能撤销或恢复另一代许可。
+ * 使用真实查询缓存验证工作区与所有者的隔离，并确认失效的授权快照不能撤销或恢复另一代许可。
  */
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
