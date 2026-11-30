@@ -61,7 +61,7 @@ async function processStat(pid: number): Promise<{ raw: string; uid: number } | 
 }
 
 /**
- * 同一 Attempt 的持久记录与同代 worker、guardian 证明进程归属。编译完成的 READY 回执还必须存在，才开始观察真实业务请求。
+ * 同一 Attempt 的日志和同代 worker、guardian 证明进程归属。读到编译 READY 回执后开始观察业务请求。
  */
 export async function observeAttemptReadiness(
     profile: string,
