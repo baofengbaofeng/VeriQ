@@ -49,7 +49,7 @@ class _ToolRegistration(Protocol):
 
 
 def create_mcp_app(settings: Settings, db: Database) -> Starlette:
-    """装配单独的 MCP ASGI 服务，HTTP 请求逐次认证且不启动 Web 或后台队列。"""
+    """装配独立的 MCP ASGI 服务，逐次认证请求并管理该进程的本地编译 Worker。"""
     profile = settings.mcp
     if profile is None:
         raise ValueError("MCP is not configured")
@@ -163,8 +163,10 @@ def create_mcp_app(settings: Settings, db: Database) -> Starlette:
 
     @asynccontextmanager
     async def lifespan(_app: Starlette) -> AsyncIterator[None]:
-        """流会话管理器随 ASGI 实例启动和关闭，所有经过认证的请求共享该实例持有的 SDK 管理器。"""
-        async with manager.run():
+        """启动本地 Worker，关停时先关闭 MCP 会话，再回收编译进程。"""
+        from ..services.server_compilation import embedded_compilers
+
+        async with embedded_compilers(db, settings), manager.run():
             yield
 
     return Starlette(

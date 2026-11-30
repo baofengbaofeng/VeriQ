@@ -40,12 +40,13 @@ class Settings(BaseModel):
     bundle_issuer_path: str | None = None
     bundle_lifetime_days: int = Field(default=30, ge=1, le=365)
     approved_engine_inventory_path: str | None = None
-    # 独立编译进程的路径只供 Worker 接入锁定引擎使用，主控制服务启动无需安装或读取这些 Node 工具。
+    # 设置本机发行目录和工具路径后，服务进程随启动装配本地编译 Worker。
     server_compiler_release_dir: str | None = None
     server_compiler_release_dirs: dict[str, str] = Field(default_factory=dict)
     server_compiler_node_path: str | None = None
     server_compiler_npm_cli_path: str | None = None
     server_compiler_tsx_path: str | None = None
+    server_compiler_workers: int = Field(default=1, ge=1, le=100)
     # 验证引擎选择只影响此后创建的快照，默认保留既有开发版本；生产运维必须先晋升完整新发行再切换配置，旧 Job、
     # 签名包与发布回执继续携带冻结时的版本身份。
     validation_engine_version: str = Field(

@@ -1,4 +1,4 @@
-"""独立编译进程处理已冻结的校验作业，短事务领取与核验回执，耗时的 Node 编译在事务及控制服务进程之外进行。
+"""节点本地 Worker 处理已冻结的校验作业，短事务领取与核验回执，Node 编译在独立子进程中运行。
 
 数据库期限和独立围栏只授权当前服务端编译结果，历史设备尝试仍拥有原有的独立回执路径。
 """
@@ -8,6 +8,8 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 from hashlib import sha256
@@ -16,7 +18,7 @@ from logging import WARNING
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import and_, case, or_, select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -34,6 +36,7 @@ from .connected_datasets import http_capabilities, project_source, upgrade_queue
 from .engines import ApprovedEngines, supports_validation
 from .execution_principal import ServicePrincipal
 from .jobs import database_time
+from .local_compiler import LocalCompiler
 from .resource import ResourceService
 from .workspace import WorkspaceRepository
 
@@ -261,12 +264,12 @@ def _eligible(engine: dict[str, Any]) -> ColumnElement[bool]:
     return eligible
 
 
-async def _claim(db: Database, settings: Settings) -> _Claim | None:
+async def _claim(db: Database, settings: Settings, *, node_id: str | None = None) -> _Claim | None:
     """领取待校验作业或替换过期的服务端围栏，已转交旧设备的在途执行仍按既有设备协议保持租约并结案。
 
     全局安装锁串行化设备旧租约和新 Worker 领取。只在事务内读取权威工作区、批准库存和冻结内容。
     """
-    engines = _local_engines(settings)
+    engines = await asyncio.to_thread(_local_engines, settings)
     if not engines:
         return None
     async with db.sessions.begin() as session:
@@ -283,11 +286,23 @@ async def _claim(db: Database, settings: Settings) -> _Claim | None:
         ).all()
         if len(occupied_workspaces) >= settings.compile_slots:
             return None
+        available = or_(
+            Job.server_compile_preferred_until.is_(None),
+            Job.server_compile_preferred_until <= clock,
+        )
+        priority: tuple[ColumnElement[int], ...] = ()
+        if node_id is not None:
+            local = Job.server_compile_preferred_node == node_id
+            available = or_(available, local)
+            priority = (
+                case((and_(local, Job.server_compile_preferred_until > clock), 0), else_=1),
+            )
         job = (
             await session.execute(
                 select(Job)
                 .where(
                     Job.kind == "VALIDATE",
+                    available,
                     Job.workspace_id.not_in(occupied_workspaces),
                     or_(*(_eligible(engine) for engine in engines.values())),
                     Job.active_attempt_id.is_(None),
@@ -307,7 +322,7 @@ async def _claim(db: Database, settings: Settings) -> _Claim | None:
                         ),
                     ),
                 )
-                .order_by(Job.created_at, Job.id)
+                .order_by(*priority, Job.created_at, Job.id)
                 .limit(1)
                 .with_for_update()
             )
@@ -329,6 +344,7 @@ async def _claim(db: Database, settings: Settings) -> _Claim | None:
         # 在同一数据库事务中改换围栏，将已过期的领取与本次领取永久区分，阻止旧进程覆盖本次作业结论。
         job.server_compilation_id = str(uuid4())
         job.server_compile_expires_at = clock + _LEASE
+        job.server_compile_preferred_node = job.server_compile_preferred_until = None
         job.server_compile_result = None
         job.state, job.outcome, job.wait_reason = "RUNNING", None, None
         repo = ResourceRepository(session, WorkspaceScope(job.workspace_id))
@@ -449,11 +465,24 @@ async def _return_claim(db: Database, claim: _Claim) -> None:
         )
 
 
-async def compile_next(db: Database, settings: Settings) -> bool:
+async def compile_next(db: Database, settings: Settings, *, node_id: str | None = None) -> bool:
     """领取并编译一个待校验资源，失败写结构化作业终态，等待超时或产物核验失败从不生成可信回执。"""
-    claim = await _claim(db, settings)
+    claim = await _claim(db, settings, node_id=node_id)
     if claim is None:
         return False
+    try:
+        return await _compile_claim(db, settings, claim)
+    except asyncio.CancelledError:
+        # 正常关闭先回收本地子进程再归还领取，失联时仍由数据库围栏到期恢复。
+        try:
+            await _return_claim(db, claim)
+        except DBAPIError:
+            log("_undef", "compiler.shutdown_claim_pending", level=WARNING)
+        raise
+
+
+async def _compile_claim(db: Database, settings: Settings, claim: _Claim) -> bool:
+    """处理已有围栏并提交验证结论，基础设施异常归还当前领取且不生成失败回执。"""
     output = None
     error = None
     # 耗时编译在数据库事务外执行，进程总超时短于数据库围栏期限，留出核验产物及提交最终回执的时间。
@@ -462,7 +491,9 @@ async def compile_next(db: Database, settings: Settings) -> bool:
             output = await compile_snapshot(
                 settings, claim.engine, claim.snapshot, connected=claim.connected
             )
-        verify_compiled_output(claim.snapshot, claim.engine, *output, connected=claim.connected)
+        await asyncio.to_thread(
+            verify_compiled_output, claim.snapshot, claim.engine, *output, connected=claim.connected
+        )
     except ServerCompileError as problem:
         if not problem.diagnostics and problem.code in {
             "ENGINE_RELEASE_UNAVAILABLE",
@@ -488,26 +519,82 @@ async def compile_next(db: Database, settings: Settings) -> bool:
     return True
 
 
-async def serve_compiler(
-    db: Database, settings: Settings, stop: asyncio.Event, *, once: bool
-) -> None:
-    """按受管部署轮询待编译作业，停止信号到达后不领取下一项，已开始编译仍按有界围栏完成。"""
-    tool_paths = (
+def _tool_paths(settings: Settings) -> tuple[str | None, ...]:
+    """返回独立和内置入口共用的 Node、npm、tsx 工具配置。"""
+    return (
         settings.server_compiler_node_path,
         settings.server_compiler_npm_cli_path,
         settings.server_compiler_tsx_path,
     )
+
+
+def _check_compiler(settings: Settings) -> None:
+    """只有本机存在批准发行及完整绝对工具路径才能接收编译作业。"""
     if not _local_engines(settings) or any(
-        not path or not Path(path).is_absolute() or not Path(path).is_file() for path in tool_paths
+        not path or not Path(path).is_absolute() or not Path(path).is_file()
+        for path in _tool_paths(settings)
     ):
         raise Problem(
             503, "SERVER_COMPILER_NOT_CONFIGURED", "Server compiler paths are unavailable"
         )
+
+
+@asynccontextmanager
+async def embedded_compilers(db: Database, settings: Settings) -> AsyncIterator[None]:
+    """为配置本机编译器的 Web 或 MCP 服务装配进程内 Worker 并随服务回收。"""
+    if not (
+        settings.server_compiler_release_dir
+        or settings.server_compiler_release_dirs
+        or any(_tool_paths(settings))
+    ):
+        yield
+        return
+    await asyncio.to_thread(_check_compiler, settings)
+    local = LocalCompiler(settings)
+    prior_info = db.sessions.kw.get("info")
+    db.sessions.configure(info={**(prior_info or {}), **local.session_info})
+    stop = asyncio.Event()
+    try:
+        async with asyncio.TaskGroup() as group:
+            workers = [
+                group.create_task(
+                    serve_compiler(
+                        db, settings, stop, once=False, node_id=local.node_id, wakeup=wakeup
+                    )
+                )
+                for wakeup in local.wakeups
+            ]
+            log("_undef", "compiler.embedded_started", workers=len(workers))
+            try:
+                yield
+            finally:
+                stop.set()
+                for worker in workers:
+                    worker.cancel()
+    finally:
+        db.sessions.configure(info=prior_info)
+
+
+async def serve_compiler(
+    db: Database,
+    settings: Settings,
+    stop: asyncio.Event,
+    *,
+    once: bool,
+    node_id: str | None = None,
+    wakeup: asyncio.Event | None = None,
+) -> None:
+    """先处理本地通知，再以持久队列的轮询恢复历史任务、已过期的预留及已过期的围栏。"""
+    if node_id is None:
+        await asyncio.to_thread(_check_compiler, settings)
     retry_pause = _IDLE_POLL
     while not stop.is_set():
+        if wakeup is not None:
+            wakeup.clear()
+        signal = wakeup if wakeup is not None else stop
         with use_trace(new_trace()):
             try:
-                processed = await compile_next(db, settings)
+                processed = await compile_next(db, settings, node_id=node_id)
             except DBAPIError as error:
                 args = error.orig.args if error.orig is not None else ()
                 transient = error.connection_invalidated or (
@@ -519,6 +606,14 @@ async def serve_compiler(
                 log("_undef", "compiler.database_unavailable", level=WARNING)
                 delay = retry_pause
                 retry_pause = min(retry_pause * 2, _MAX_DB_RETRY)
+                signal = stop
+            except Problem as problem:
+                if node_id is None or problem.status != 503:
+                    raise
+                log("_undef", "compiler.tools_unavailable", level=WARNING, code=problem.code)
+                delay = retry_pause
+                retry_pause = min(retry_pause * 2, _MAX_DB_RETRY)
+                signal = stop
             else:
                 if once:
                     return
@@ -527,6 +622,6 @@ async def serve_compiler(
                     continue
                 delay = _IDLE_POLL
         try:
-            await asyncio.wait_for(stop.wait(), timeout=delay)
+            await asyncio.wait_for(signal.wait(), timeout=delay)
         except TimeoutError:
             continue

@@ -142,6 +142,70 @@ async def _enqueue(session, actor, settings, scope, key):
     return resource, job
 
 
+async def test_live_node_gets_first_claim_and_old_reservations_recover(queued_validation):
+    """独立连接的外部 Worker 跳过新提交的本地校验，接收节点领取后，过期预留仍可恢复。"""
+    from veriq_server.services.local_compiler import LocalCompiler
+
+    db, actor, settings, scope, _, existing = queued_validation
+    local = LocalCompiler(settings)
+    db.sessions.configure(info=local.session_info)
+    async with db.sessions.begin() as session:
+        await lock_installation(session)
+        async with session.begin_nested():
+            _, preferred = await _enqueue(session, actor, settings, scope, "local")
+        assert not local.wakeups[0].is_set()
+    assert local.wakeups[0].is_set()
+    claim = await _claim(db, settings, node_id=local.node_id)
+    assert claim is not None and claim.job_id == preferred["id"]
+    await _finalize(db, settings, claim, None, {"errorCode": "TEST_FINISHED"})
+
+    async with db.sessions.begin() as session:
+        await lock_installation(session)
+        recovery_scope = await _workspace(session, actor, "recovery")
+        _, waiting = await _enqueue(session, actor, settings, recovery_scope, "waiting")
+    peer = await _claim(db, settings)
+    assert peer is not None and peer.job_id == existing["id"]
+    assert await _claim(db, settings) is None
+    async with db.sessions.begin() as session:
+        job = await session.get(Job, waiting["id"])
+        job.server_compile_preferred_until = await database_time(session) - timedelta(seconds=1)
+    recovered = await _claim(db, settings)
+    assert recovered is not None and recovered.job_id == waiting["id"]
+
+
+async def test_embedded_workers_use_multiple_slots_and_return_claims_on_shutdown(
+    queued_validation, monkeypatch
+):
+    """两个本地槽可同时编译各自空间，服务退出后归还两项在途作业供新进程恢复。"""
+    db, actor, settings, _, _, first = queued_validation
+    settings.server_compiler_workers = 2
+    async with db.sessions.begin() as session:
+        await lock_installation(session)
+        second_scope = await _workspace(session, actor, "concurrent")
+        _, second = await _enqueue(session, actor, settings, second_scope, "another")
+    both_started = asyncio.Event()
+    pending = asyncio.Event()
+    started = 0
+
+    async def running_compile(*_args, **_kwargs):
+        """让已领取的编译等待真实生命周期取消，避免用固定休眠判断并发。"""
+        nonlocal started
+        started += 1
+        if started == 2:
+            both_started.set()
+        await pending.wait()
+
+    monkeypatch.setattr(server_compilation, "compile_snapshot", running_compile)
+    async with server_compilation.embedded_compilers(db, settings):
+        await asyncio.wait_for(both_started.wait(), 5)
+    async with db.sessions() as session:
+        rows = (
+            await session.scalars(select(Job).where(Job.id.in_([first["id"], second["id"]])))
+        ).all()
+        assert len(rows) == 2
+        assert all(job.state == "QUEUED" and job.server_compilation_id is None for job in rows)
+
+
 def _claim_in_worker(settings, ready):
     """新进程独立建立连接池并仅尝试领取一次，进程退出后未完成的领取必须仍被后续轮询计入。"""
 
@@ -403,7 +467,7 @@ async def test_server_compile_loop_recovers_from_disconnected_database(tmp_path,
     db = Database(settings)
     calls = 0
 
-    async def interrupted_claim(*_args):
+    async def interrupted_claim(*_args, **_kwargs):
         """首次模拟数据库主动关闭连接，随后进入下一轮领取再发送停止信号，以确认是轮询恢复而不是退出。"""
         nonlocal calls
         calls += 1

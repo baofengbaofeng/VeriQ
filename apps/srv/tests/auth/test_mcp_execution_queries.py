@@ -31,7 +31,9 @@ oauth_fixture = test_employee_oauth_http.oauth_fixture
 
 
 @asynccontextmanager
-async def mcp_queries(web, db, deployment, user_id, *, manifest_dir=None, token=None):
+async def mcp_queries(
+    web, db, deployment, user_id, *, manifest_dir=None, token=None, compiler_settings=None
+):
     """以真实员工令牌启动 MCP 应用并交出工具调用入口，支持指定清单目录和跨实例复用同一令牌。"""
     deployment.configuration.subjects["member"] = user_id
     endpoint = "http://127.0.0.1:18891/mcp"
@@ -44,6 +46,7 @@ async def mcp_queries(web, db, deployment, user_id, *, manifest_dir=None, token=
         signing_key="b" * 64,
         environment="development",
         mcp={"resource_url": endpoint, "oauth": oauth, "tool_manifest_dir": manifest_dir},
+        **(compiler_settings or {}),
     )
     token = token or deployment.issue(aud=endpoint, client_id="test-mcp", sub="member")
     app = create_mcp_app(settings, db)

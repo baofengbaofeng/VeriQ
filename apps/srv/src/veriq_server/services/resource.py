@@ -25,6 +25,7 @@ from ..db import Resource, ResourceDraft, ResourceVersion, User, Job, Attempt
 from ..repositories.resource import ResourceRepository
 from ..service import Problem, audit, now, stamp
 from .agent_form_receipts import record_form_receipt
+from .local_compiler import queue_validation
 from .snapshots import case_step_lists
 from .workspace import WorkspaceRepository
 
@@ -773,7 +774,7 @@ class ResourceService:
             created_by=self.user.id,
             created_at=now(),
         )
-        self.session.add(job)
+        await queue_validation(self.session, job)
         audit(
             self.session,
             "resource.validation_queued",

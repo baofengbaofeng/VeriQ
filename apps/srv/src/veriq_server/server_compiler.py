@@ -8,6 +8,7 @@ import re
 import signal
 import stat
 import tarfile
+from collections.abc import Callable
 from contextlib import ExitStack, suppress
 from functools import lru_cache
 from importlib import resources
@@ -315,31 +316,51 @@ def _collect_output(work: Path, archive: bytes) -> tuple[bytes, dict[str, bytes]
     return bundle, files
 
 
-async def compile_snapshot(
-    settings: Settings, engine: dict[str, Any], snapshot: dict[str, Any], *, connected: bool
-) -> tuple[bytes, dict[str, bytes]]:
-    """运行已批准引擎上的静态分析和确定性编译，产物只来自本次私有工作目录，控制服务不承担 Node 环境依赖。"""
+def _prepare_workspace(
+    work: Path, settings: Settings, engine: dict[str, Any], snapshot: dict[str, Any]
+) -> bytes:
+    """核验、展开批准发行并写入冻结输入及编译入口，所有副作用限制在调用方私有目录。"""
     if snapshot.get("engineVersion") != engine.get("engineVersion"):
         raise ServerCompileError("ENGINE_NOT_APPROVED")
     try:
         root = configured_release_path(settings, engine["engineVersion"]).resolve(strict=True)
     except OSError as error:
         raise ServerCompileError("ENGINE_RELEASE_UNAVAILABLE") from error
+    archive = _stage_release(root, work, engine)
+    _verify_lock(work, engine)
+    _extract_compiler(work)
+    frozen = canonical_bytes(snapshot)
+    if len(frozen) > _SNAPSHOT_LIMIT:
+        raise ServerCompileError("SNAPSHOT_TOO_LARGE")
+    (work / "snapshot.json").write_bytes(frozen)
+    (work / "release.json").write_bytes(canonical_bytes(engine))
+    bridge = resources.files("veriq_server").joinpath("server_compile_entry.mjs")
+    (work / "compile.mjs").write_bytes(bridge.read_bytes())
+    return archive
+
+
+async def _workspace_io[T](operation: Callable[[], T]) -> T:
+    """将归档读写移出服务事件循环，取消时先等线程退出再允许调用方删除私有目录。"""
+    task = asyncio.create_task(asyncio.to_thread(operation))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        await asyncio.gather(task, return_exceptions=True)
+        raise
+
+
+async def compile_snapshot(
+    settings: Settings, engine: dict[str, Any], snapshot: dict[str, Any], *, connected: bool
+) -> tuple[bytes, dict[str, bytes]]:
+    """运行已批准引擎上的静态分析和确定性编译，产物只来自本次私有工作目录内的本机工具子进程。"""
     try:
         with TemporaryDirectory(prefix="veriq-server-compiler-") as directory:
             work = Path(directory)
-            archive = _stage_release(root, work, engine)
-            _verify_lock(work, engine)
-            _extract_compiler(work)
-            frozen = canonical_bytes(snapshot)
-            if len(frozen) > _SNAPSHOT_LIMIT:
-                raise ServerCompileError("SNAPSHOT_TOO_LARGE")
-            (work / "snapshot.json").write_bytes(frozen)
-            (work / "release.json").write_bytes(canonical_bytes(engine))
-            bridge = resources.files("veriq_server").joinpath("server_compile_entry.mjs")
-            (work / "compile.mjs").write_bytes(bridge.read_bytes())
+            archive = await _workspace_io(
+                lambda: _prepare_workspace(work, settings, engine, snapshot)
+            )
             await _execute_tools(work, settings, connected)
-            return _collect_output(work, archive)
+            return await _workspace_io(lambda: _collect_output(work, archive))
     except (OSError, ValueError, TypeError, KeyError) as error:
         raise ServerCompileError("COMPILATION_FAILED") from error
 

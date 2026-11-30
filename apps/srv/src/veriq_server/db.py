@@ -707,6 +707,8 @@ class Job(Base):
     # 服务端编译的围栏独立于设备租约，完成后保留同一标识作为回执来源，作业终态不保留活动期限。
     server_compilation_id: Mapped[str | None] = mapped_column(uuid_type)
     server_compile_expires_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
+    server_compile_preferred_node: Mapped[str | None] = mapped_column(uuid_type)
+    server_compile_preferred_until: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
     server_compile_result: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     run_id: Mapped[str | None] = mapped_column(uuid_type)
     case_execution_id: Mapped[str | None] = mapped_column(uuid_type)
