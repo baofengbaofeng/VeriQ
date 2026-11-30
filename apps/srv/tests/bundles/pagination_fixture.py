@@ -16,6 +16,7 @@ from veriq_server.db import ResourceVersion
 
 
 async def main() -> None:
+    """仅在专用测试库中把指定的首发版本移至第三十一号，再创建前三十条历史记录以供浏览器跨页选择。"""
     dsn = json.loads(
         Path(
             os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")

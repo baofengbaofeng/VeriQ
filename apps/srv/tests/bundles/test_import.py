@@ -1,3 +1,5 @@
+"""通过历史 HTTP 端点导入离线结果及私有制品，检查重放、权限变化、上传到期和报告中离线事实的归属。"""
+
 import json
 import sys
 from pathlib import Path
@@ -10,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "execution"))
 
 
 async def test_import_requires_authenticated_membership_before_payload(site):
+    """对随机工作区提交空导入正文和有效形式的幂等键，未登录请求应优先收到身份认证失败的响应。"""
     client, _ = site
     response = await client.post(
         f"/api/v1/workspaces/{uuid4()}/result-imports",
@@ -20,6 +23,7 @@ async def test_import_requires_authenticated_membership_before_payload(site):
 
 
 async def imported_fixture(approved_metadata, site):
+    """将批准的依赖字节写入工作区，导出已发布用例并读取环境快照，组装与实际包标识及清单摘要相符的导入请求。"""
     import io
     import zipfile
     from test_auth import setup, login
@@ -115,6 +119,7 @@ async def imported_fixture(approved_metadata, site):
 async def test_idempotent_import_preserves_claimed_facts_but_never_promotes_gate(
     approved_metadata, site
 ):
+    """用相同及不同幂等键重放同一离线运行均返回原标识，改变事实则冲突，并核对报告与事件流中的非官方结论。"""
 
     c, _, ws, payload, _ = await imported_fixture(approved_metadata, site)
     c.headers["Idempotency-Key"] = str(uuid4())
@@ -160,6 +165,7 @@ async def assert_import_stream(c, run_path, report):
 async def test_import_raw_bytes_use_private_authorized_transfer_and_scoped_report(
     approved_metadata, site
 ):
+    """上传受限 HTML 制品并导入对应尝试，核对分页及跨工作区拒绝，下载须保留原字节并使用沙箱响应头。"""
     from hashlib import sha256
 
     c, _, ws, payload, bundle = await imported_fixture(approved_metadata, site)
@@ -216,6 +222,7 @@ async def test_import_raw_bytes_use_private_authorized_transfer_and_scoped_repor
 async def test_offline_pending_publication_survives_recovery_until_its_reservation_expires(
     approved_metadata, site
 ):
+    """建立有上传预留的待发布记录，先验证恢复流程保留该记录，再令预留到期，检查同一记录转入退役状态。"""
     from datetime import timedelta
     from hashlib import sha256
     from veriq_server.db import Artifact, ArtifactPublication, OfflineImportUpload
@@ -280,6 +287,7 @@ async def test_offline_pending_publication_survives_recovery_until_its_reservati
 async def test_import_replay_reauthorizes_and_chunk_cannot_finish_after_permission_revocation(
     approved_metadata, site, monkeypatch
 ):
+    """离线制品写盘后将成员降为只读，当前分块无法确认完成，已有结果的幂等重放也须重新检查权限。"""
     from hashlib import sha256
     from sqlalchemy import select
     from veriq_server.db import WorkspaceMember
@@ -310,6 +318,7 @@ async def test_import_replay_reauthorizes_and_chunk_cannot_finish_after_permissi
     original = FileArtifactStore.put
 
     async def put_and_revoke(self, *args, **kwargs):
+        """在制品存储写入真实字节后用独立事务将当前成员降为查看者，使上传确认阶段观察到权限已经变更。"""
         await original(self, *args, **kwargs)
         async with db.sessions.begin() as session:
             member = (
@@ -331,6 +340,7 @@ async def test_import_replay_reauthorizes_and_chunk_cannot_finish_after_permissi
 
 
 async def test_import_rejects_execution_role_outside_signed_selection(approved_metadata, site):
+    """在离线执行文档和变体摘要中同时替换签名选择的角色，即使两处互相吻合，导入端点仍须拒绝该尝试。"""
     import io
     import zipfile
     from hashlib import sha256
@@ -374,6 +384,7 @@ async def test_import_rejects_execution_role_outside_signed_selection(approved_m
 
 
 async def test_completed_offline_chunk_replay_rejects_changed_bytes(approved_metadata, site):
+    """完成分块上传后在同一上传地址及偏移量发送不同字节，服务应返回冲突以保护已经接收的内容。"""
     from hashlib import sha256
 
     c, _, ws, payload, bundle = await imported_fixture(approved_metadata, site)
@@ -407,6 +418,7 @@ async def test_completed_offline_chunk_replay_rejects_changed_bytes(approved_met
 async def test_online_offline_shared_digest_aliases_preserve_live_bytes_both_directions(
     approved_metadata, site
 ):
+    """让在线尝试与离线上传引用同一摘要，分别先使其中一方到期，检查共享制品直到最后一条引用到期才过期。"""
     from datetime import timedelta
     from hashlib import sha256
     from sqlalchemy import select
@@ -444,6 +456,7 @@ async def test_online_offline_shared_digest_aliases_preserve_live_bytes_both_dir
         online_path = f"/api/v1/workspaces/{ws}/attempts/{claim['attemptId']}/artifacts/{online.id}"
 
     async def offline_alias():
+        """以登记设备身份预留并写入与在线制品相同的字节，返回新的离线上传标识，以便单独调整该引用的到期时间。"""
         file = {
             "path": "shared.bin",
             "sha256": sha256(raw).hexdigest(),
@@ -485,6 +498,7 @@ async def test_online_offline_shared_digest_aliases_preserve_live_bytes_both_dir
     ).json()["data"]["token"]
 
     async def expire():
+        """以具有制品到期操作权限的维护令牌运行工作区清理，每次使用独立幂等键，使各阶段均重新判断引用状态。"""
         response = await c.post(
             "/internal/v1/maintenance/artifacts/expire",
             json={"workspaceId": ws, "limit": 100},
@@ -530,6 +544,7 @@ async def test_online_offline_shared_digest_aliases_preserve_live_bytes_both_dir
 async def test_late_offline_writer_cannot_recreate_retired_publication(
     approved_metadata, site, monkeypatch
 ):
+    """暂停即将写入的离线上传，维护批次先退役对应存储实例，再放行写入并核对文件空标记及退役状态。"""
     import asyncio
     from datetime import timedelta
     from hashlib import sha256
@@ -572,6 +587,7 @@ async def test_late_offline_writer_cannot_recreate_retired_publication(
     seen = []
 
     async def paused(self, *args):
+        """记录即将写入的存储对象并在调用真实写入前暂停，使测试能先退役该实例，再读取同一路径上的文件。"""
         seen.append(self)
         started.set()
         await release.wait()
@@ -612,6 +628,7 @@ async def test_late_offline_writer_cannot_recreate_retired_publication(
 async def test_imported_result_cannot_gain_new_artifacts_after_immutable_commit(
     approved_metadata, site
 ):
+    """完成结果导入后再次为相同包、本地运行和尝试预留一个新下载文件，服务应返回冲突以冻结制品集合。"""
     from hashlib import sha256
 
     c, _, ws, payload, bundle = await imported_fixture(approved_metadata, site)
@@ -641,6 +658,7 @@ async def test_imported_result_cannot_gain_new_artifacts_after_immutable_commit(
 async def test_unlisted_prestaged_and_inflight_evidence_cannot_attach_after_import(
     approved_metadata, site, monkeypatch
 ):
+    """先暂存一个未列入结果的文件并暂停另一个上传，导入提交后两者都无法附加到报告，迟到的写入重试也会冲突。"""
     import asyncio
     from hashlib import sha256
     from veriq_server.services.artifact import FileArtifactStore
@@ -648,6 +666,7 @@ async def test_unlisted_prestaged_and_inflight_evidence_cannot_attach_after_impo
     c, _, ws, payload, bundle = await imported_fixture(approved_metadata, site)
 
     async def reserve(name):
+        """为同一离线运行及尝试预留具名下载文件，以文件名推导原始字节和摘要，同时返回上传地址和待写内容。"""
         raw = name.encode()
         response = await c.post(
             f"/api/v1/workspaces/{ws}/result-import-uploads",
@@ -680,6 +699,7 @@ async def test_unlisted_prestaged_and_inflight_evidence_cannot_attach_after_impo
     original = FileArtifactStore.put
 
     async def paused(self, *args):
+        """在真正落盘前向导入协程发出就绪信号，待导入结果提交后才放行写入，以覆盖证据迟到的并发时序。"""
         started.set()
         await release.wait()
         return await original(self, *args)
@@ -721,6 +741,7 @@ async def test_unlisted_prestaged_and_inflight_evidence_cannot_attach_after_impo
 
 
 async def test_native_import_concurrent_keys_reauthorize_device_replay(approved_metadata, site):
+    """以三个幂等键并发导入同一设备结果应只得到一个运行标识，随后撤销设备，重放必须返回认证失败。"""
     import asyncio
     from test_lease_mysql import device, auth
 
@@ -747,6 +768,7 @@ async def test_native_import_concurrent_keys_reauthorize_device_replay(approved_
 
 
 async def test_import_envelope_reaches_schema_above_three_mib_and_keeps_chunk_limit(site):
+    """向导入端点提交超过三 MiB 的无效正文以触发模式校验，单次分块超过一 MiB 则应直接收到体积超限响应。"""
     from test_auth import setup, login
 
     c, _ = site
@@ -771,6 +793,7 @@ async def test_import_envelope_reaches_schema_above_three_mib_and_keeps_chunk_li
 async def test_offline_expiry_pagination_preserves_limit_and_continuation(
     approved_metadata, site, with_online
 ):
+    """按每批一条清理过期离线上传，在混有在线制品和仅有离线制品时分别核对游标、剩余标记与幂等重放。"""
     from hashlib import sha256
     from datetime import timedelta
     from veriq_server.db import OfflineImportUpload
@@ -846,6 +869,7 @@ async def test_offline_expiry_pagination_preserves_limit_and_continuation(
     ).json()["data"]["token"]
 
     async def expire(cursor=None):
+        """以同一游标及幂等键重复提交单条清理批次，对照两次响应后返回第一页或续页结果供外层核对。"""
         kwargs = {
             "json": {"workspaceId": ws, "limit": 1, **({"cursor": cursor} if cursor else {})},
             "headers": {"Authorization": "Bearer " + token, "Idempotency-Key": str(uuid4())},
@@ -867,6 +891,7 @@ async def test_offline_expiry_pagination_preserves_limit_and_continuation(
 
 
 async def test_archived_workspace_blocks_import_replay_and_new_upload(approved_metadata, site):
+    """先成功导入离线运行再归档工作区，已有运行的重放和新上传预留都应返回明确的工作区归档错误。"""
     from hashlib import sha256
 
     c, _, ws, payload, bundle = await imported_fixture(approved_metadata, site)

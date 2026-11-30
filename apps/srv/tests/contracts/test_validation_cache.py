@@ -44,6 +44,7 @@ def test_repeated_validation_loads_each_resource_once(
         monkeypatch.setattr(isolated_validation, "files", lambda unused: package)
 
     def count(path, *args, **kwargs):
+        """按资源文件名累计实际文本读取次数并调用原读取方法，供源码树与安装包布局核对缓存命中情况。"""
         counts[path.name] += 1
         return read(path, *args, **kwargs)
 

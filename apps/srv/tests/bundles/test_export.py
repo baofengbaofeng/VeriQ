@@ -1,3 +1,5 @@
+"""通过历史导出路由检查签名归档的实际内容、幂等重放及下载授权，并对照已验证资源和未验证草稿的格式。"""
+
 import sys
 from uuid import uuid4
 from pathlib import Path
@@ -14,6 +16,7 @@ from test_runs_mysql import published, environment
 async def test_published_selection_exports_secret_free_archive(
     approved_metadata, site, monkeypatch, tmp_path
 ):
+    """解压已发布用例的归档逐项核对摘要和大小，检查重放复用原归档，以及撤权或签发密钥变化时的处理。"""
     c, db = site
     await setup(c)
     await login(c)
@@ -65,6 +68,7 @@ async def test_published_selection_exports_secret_free_archive(
     dto = response.json()["data"]
 
     def must_not_assemble(_prepared):
+        """若相同请求的重放再次进入归档组装则立即中止测试，用于区分复用已存结果与重新生成相同内容。"""
         raise AssertionError("Replay must not regenerate an archive")
 
     original_assemble = BundleService.assemble
@@ -176,6 +180,7 @@ async def test_published_selection_exports_secret_free_archive(
     original = BundleService.assemble
 
     def held(prepared):
+        """等真实组装结束再通知测试线程，在成员撤权完成前扣住返回值，以检查导出提交前会重新核验权限。"""
         result = original(prepared)
         started.set()
         assert release.wait(10), "Test did not release archive assembly"
@@ -248,6 +253,7 @@ async def test_published_selection_exports_secret_free_archive(
     assert (await c.post(f"/api/v1/workspaces/{ws}/bundles", json=request)).json()["data"] == dto
 
     def rotates_after_assembly(prepared):
+        """在真实组装完成后轮换签发器的活动密钥，使同一导出请求在提交归档时观察到签发状态已经变化。"""
         output = original_assemble(prepared)
         Issuer(tmp_path / "issuer/keys.json").rotate()
         return output
@@ -269,6 +275,7 @@ async def test_published_selection_exports_secret_free_archive(
 
 
 async def test_no_runtime_debug_dsl_only_requires_explicit_status_and_editor(site, tmp_path):
+    """对排队中的草稿显式请求未验证调试归档，检查快照与草稿目标一致、无编译产物，另用 Runtime 验包。"""
     import io
     import json
     import zipfile
@@ -393,6 +400,7 @@ async def test_no_runtime_debug_dsl_only_requires_explicit_status_and_editor(sit
 
 @pytest.mark.usefixtures("approved_metadata")
 async def test_bundle_selection_and_download_require_current_workspace_authority(site):
+    """在另一工作区引用草稿或下载包均应隐藏其存在，执行者无权创建和下载调试归档，互斥选择也须被拒。"""
     from test_workspace import new_member, client
     from test_publish import create, queue
 
