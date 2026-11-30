@@ -5,6 +5,7 @@ from pathlib import Path
 from ..services.mcp_approval import ApprovalBinding
 from ..settings import Settings
 from .approvals import approval_operations
+from .assets import asset_operations
 from .catalog import Tool, load_catalog, manifest_entries
 from .execution import execution_operations
 from .reports import report_operations
@@ -24,6 +25,7 @@ def configured_tools(settings: Settings) -> dict[str, Tool]:
             *execution_operations(),
             *report_operations(settings),
             *approval_operations(),
+            *asset_operations(settings),
         ],
     )
 

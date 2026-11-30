@@ -2,21 +2,18 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 import hmac
-import re
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from ..auth.authorization import Permission, WorkspaceScope
+from ..auth.authorization import WorkspaceScope
 from ..contracts import canonical_bytes
 from ..services.table_query import TableQueryService
 from ..datasets.bindings import authorize_dataset
 from ..datasets.policy import DatasetBinding
 from ..datasets.request import fetch_rows, masked_preview, verify_signature
-from ..db import ValidationReceipt, Attempt, User
+from ..db import User
 from ..pagination import Page, enums, identifier_filter, text_filter
 from ..repositories.resource import ResourceRepository
 from ..service import Problem, audit, lock_installation
 from ..services.agent_form_receipts import FORM_ORIGIN_HEADER
-from ..services.compilation_provenance import validation_origin_matches
 from ..services.workspace import WorkspaceRepository
 from ..services.resource_queries import (
     ResourceFilters,
@@ -31,9 +28,9 @@ from ..services.resource import (
     resource_dto,
     draft_dto,
     version_dto,
-    job_dto,
+    job_detail,
 )
-from ..services.publish import PublishService, receipt_dto
+from ..services.publish import PublishService, receipt_dto, validation_receipt
 from .base import API
 
 _RESOURCE_BODY_LIMIT = DOCUMENT_LIMIT + 4096
@@ -128,50 +125,9 @@ class ResourceAPI(API):
                 assert resource_id
                 job = await repo.job(resource_id)
                 if self.action == "job":
-                    dto = job_dto(job)
-                    facts = {}
-                    # 服务端失败事实只能来自已经关闭的编译租约，旧设备事实仍由工作区及作业归属检查决定可见性。
-                    if (
-                        job.kind == "VALIDATE"
-                        and job.state == "FINISHED"
-                        and job.outcome == "ERROR"
-                        and job.server_compilation_id is not None
-                        and job.server_compile_expires_at is None
-                        and job.active_attempt_id is None
-                        and isinstance(job.server_compile_result, dict)
-                    ):
-                        facts = job.server_compile_result
-                    if job.active_attempt_id:
-                        attempt = await s.get(Attempt, job.active_attempt_id)
-                        # 仅当 Attempt 仍属本 Workspace/作业时才投影诊断，防止串租户事实。
-                        if (
-                            attempt
-                            and attempt.workspace_id == workspace_id
-                            and attempt.job_id == job.id
-                        ):
-                            facts = attempt.facts
-                    code = facts.get("errorCode")
-                    if isinstance(code, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{0,79}", code):
-                        dto["errorCode"] = code
-                    if facts.get("diagnostics"):
-                        dto["diagnostics"] = facts["diagnostics"]
-                    self.respond(dto)
-                    return
-                receipt = (
-                    await s.execute(
-                        select(ValidationReceipt).where(
-                            ValidationReceipt.workspace_id == workspace_id,
-                            ValidationReceipt.job_id == job.id,
-                        )
-                    )
-                ).scalar_one_or_none()
-                if receipt is None or not validation_origin_matches(job, receipt):
-                    raise Problem(
-                        409,
-                        "VALIDATION_RECEIPT_UNAVAILABLE",
-                        "No successful validation receipt is available",
-                    )
-                self.respond(receipt_dto(receipt))
+                    self.respond(await job_detail(s, job))
+                else:
+                    self.respond(receipt_dto(await validation_receipt(repo, job)))
                 return
             if self.action in {"compiled-source", "compiled-files"}:
                 from ..services.resource_source import compiled_source
@@ -432,20 +388,5 @@ class ResourceAPI(API):
         async with self.db.sessions.begin() as s:
             await lock_installation(s)
             user, _ = await self.identity(s)
-            await WorkspaceRepository(s, scope).authorize(user, Permission.EDIT, write=True)
-            resource = await ResourceRepository(s, scope).resource(resource_id)
-            service = self.service(s, user)
-            await service.authorize(scope, resource.kind)
-            previous = (resource.name, resource.status)
-            resource.name = data["name"]
-            if "archived" in data:
-                if data["archived"]:
-                    resource.status = "ARCHIVED"
-                else:
-                    resource.status = "PUBLISHED" if resource.latest_version_id else "DRAFT"
-            audit(s, "resource.updated", user.id, resource.id, workspace_id=workspace_id)
-            if service.form_origin is not None and previous != (resource.name, resource.status):
-                draft = await ResourceRepository(s, scope).draft(resource.id)
-                await service.record_draft_form(draft, "resource.updated")
-            result = resource_dto(resource)
+            result = await self.service(s, user).update_metadata(scope, resource_id, data)
         self.respond(result)

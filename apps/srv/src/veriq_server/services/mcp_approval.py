@@ -1,7 +1,7 @@
 """可信 Web 审批与 MCP 原授权提交共用的持久状态机。"""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from hashlib import sha256
 from hmac import compare_digest
@@ -16,7 +16,13 @@ from ..auth.authorization import WorkspaceScope
 from ..contracts import canonical_bytes, validate_schema
 from ..db import McpOperation, User, Workspace
 from ..service import Problem, audit, lock_installation, stamp
-from .mcp_operations import ApprovalPolicy, BusinessOperation, EmployeeCall, JsonObject
+from .mcp_operations import (
+    ApprovalPolicy,
+    BusinessOperation,
+    EmployeeCall,
+    JsonObject,
+    StaleApproval,
+)
 from .workspace import WorkspaceRepository
 
 _PENDING_TTL = timedelta(minutes=30)
@@ -316,10 +322,22 @@ class ApprovalService:
             return _view(row, status)
         policy = operation.approval
         assert isinstance(policy, ApprovalPolicy)
-        if not await policy.is_current(self.session, call, args, row.payload["baseRevisions"]):
+        base = row.payload["baseRevisions"]
+        try:
+            current = await policy.is_current(self.session, call, args, base)
+        except StaleApproval as stale:
+            row.status = "STALE"
+            return {
+                **_view(row, row.status),
+                "staleCode": stale.code,
+                "staleMessage": stale.message,
+            }
+        if not current:
             row.status = "STALE"
             return _view(row, row.status)
-        result = await operation.execute(self.session, call, args)
+        result = await operation.execute(
+            self.session, replace(call, operation_id=row.id, approval_base=base), args
+        )
         receipt = {key: result[key] for key in policy.receipt_schema["properties"] if key in result}
         if not Draft202012Validator(policy.receipt_schema).is_valid(receipt):
             raise Problem(500, "UNAVAILABLE", "Operation receipt is unavailable")

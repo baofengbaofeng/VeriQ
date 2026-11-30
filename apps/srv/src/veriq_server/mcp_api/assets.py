@@ -1,0 +1,149 @@
+"""资产生命周期的静态绑定，工具清单控制公开入口。"""
+
+from ..contracts import _schema
+from ..services.mcp_asset_operations import (
+    AssetChanges,
+    AssetValidation,
+    authorize_asset_change,
+    authorize_asset_publication,
+    authorize_asset_validation,
+)
+from ..services.mcp_operations import ApprovalPolicy, BusinessOperation
+from ..settings import Settings
+from .approvals import APPROVAL_PREVIEW_SCHEMA
+from .queries import IDENTIFIER, INTEGER, KEY, WORKSPACE, object_schema, query_operation
+
+_KINDS = _schema()["$defs"]["ResourceKind"]
+_NAME = {"type": "string", "minLength": 1, "maxLength": 160, "pattern": r"\S"}
+_STATUS = {"enum": ["DRAFT", "PUBLISHED", "ARCHIVED"]}
+_CONTENT = object_schema({"kind": _KINDS, "document": {"type": "object"}}, ("kind", "document"))
+_CREATE = {
+    "action": {"const": "CREATE"},
+    "kind": _KINDS,
+    "key": KEY,
+    "name": _NAME,
+    "content": _CONTENT,
+}
+_DRAFT = {
+    "action": {"const": "UPDATE_DRAFT"},
+    "resourceId": IDENTIFIER,
+    "revision": INTEGER,
+    "content": _CONTENT,
+}
+_METADATA = {
+    "action": {"const": "UPDATE_METADATA"},
+    "resourceId": IDENTIFIER,
+    "expectedName": _NAME,
+    "expectedStatus": _STATUS,
+    "name": _NAME,
+    "archived": {"type": "boolean"},
+}
+_CHANGES = [
+    object_schema(_CREATE, tuple(_CREATE)),
+    object_schema(_DRAFT, tuple(_DRAFT)),
+    {
+        **object_schema(_METADATA, ("action", "resourceId", "expectedName", "expectedStatus")),
+        "anyOf": [{"required": ["name"]}, {"required": ["archived"]}],
+    },
+]
+
+
+def asset_operations(settings: Settings) -> list[BusinessOperation]:
+    service = AssetChanges(settings)
+    policy = ApprovalPolicy(
+        preview=service.preview,
+        is_current=service.is_current,
+        receipt_schema=object_schema(
+            {"resourceId": IDENTIFIER, "revision": INTEGER, "status": _STATUS},
+            ("resourceId",),
+        ),
+    )
+    changes = [
+        BusinessOperation(
+            operation_id=operation_id,
+            effect="approval",
+            input_schema=object_schema({**WORKSPACE, "change": change}, ("workspaceId", "change")),
+            output_schema=APPROVAL_PREVIEW_SCHEMA,
+            allowed_output_fields=frozenset(APPROVAL_PREVIEW_SCHEMA["properties"]),
+            authorize=authorize_asset_change,
+            execute=service.execute,
+            mcp_eligible=True,
+            approval=policy,
+        )
+        for operation_id, change in (
+            ("createResource", {"oneOf": _CHANGES}),
+            ("updateDraft", _CHANGES[1]),
+            ("updateResource", _CHANGES[2]),
+        )
+    ]
+    return [*changes, *_validation_operations(settings)]
+
+
+def _validation_operations(settings: Settings) -> list[BusinessOperation]:
+    from dataclasses import replace
+
+    service = AssetValidation(settings)
+    string = {"type": "string"}
+    document = {"resourceId": IDENTIFIER, "revision": INTEGER}
+    source = {"sourceHash": _schema()["$defs"]["Sha256"], "engineVersion": string}
+    validate = query_operation(
+        "validateResource",
+        service.validate,
+        inputs=document,
+        required=tuple(document),
+        outputs={**document, **source, "jobId": IDENTIFIER, "state": string},
+    )
+    lookup = query_operation(
+        "getJob",
+        service.progress,
+        inputs={"jobId": IDENTIFIER},
+        required=("jobId",),
+        outputs={
+            "jobId": IDENTIFIER,
+            "kind": {"const": "VALIDATE"},
+            "state": string,
+            "outcome": _schema()["$defs"]["Outcome"],
+            "waitReason": string,
+            "errorCode": string,
+            "diagnostics": {
+                "type": "array",
+                "maxItems": 20,
+                "items": object_schema(
+                    {"code": string, "path": string, "pathStatus": {"enum": ["EXACT", "REDACTED"]}},
+                    ("code", "path", "pathStatus"),
+                ),
+            },
+            "receipt": object_schema({"id": IDENTIFIER, **document, **source}),
+        },
+    )
+    return [
+        replace(validate, effect="async", authorize=authorize_asset_validation),
+        lookup,
+        replace(lookup, operation_id="getValidationReceipt"),
+        BusinessOperation(
+            operation_id="publishResource",
+            effect="approval",
+            input_schema=object_schema(
+                {**WORKSPACE, **document, "validationJobId": IDENTIFIER},
+                ("workspaceId", *document, "validationJobId"),
+            ),
+            output_schema=APPROVAL_PREVIEW_SCHEMA,
+            allowed_output_fields=frozenset(APPROVAL_PREVIEW_SCHEMA["properties"]),
+            authorize=authorize_asset_publication,
+            execute=service.publish,
+            mcp_eligible=True,
+            approval=ApprovalPolicy(
+                preview=service.preview,
+                is_current=service.is_current,
+                receipt_schema=object_schema(
+                    {
+                        "resourceId": IDENTIFIER,
+                        "versionId": IDENTIFIER,
+                        "versionNo": INTEGER,
+                        "sha256": _schema()["$defs"]["Sha256"],
+                    },
+                    ("resourceId", "versionId", "versionNo", "sha256"),
+                ),
+            ),
+        ),
+    ]

@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth.oauth import OAuthIdentity
 from ..db import User
+from ..service import Problem
 
 type JsonObject = dict[str, Any]
 type Effect = Literal["query", "approval", "async"]
@@ -22,6 +23,8 @@ class EmployeeCall:
     user: User
     request_id: str
     grant: OAuthIdentity
+    operation_id: str | None = None
+    approval_base: JsonObject | None = None
 
 
 type AuthorizeOperation = Callable[[AsyncSession, User, JsonObject], Awaitable[None]]
@@ -63,3 +66,10 @@ class BusinessOperation:
     mcp_eligible: bool = False
     contract_version: int = 1
     approval: ApprovalPolicy | None = None
+
+
+class StaleApproval(Problem):
+    """审批基准已改变，提交事务持久关闭原操作。"""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(409, code, message)

@@ -30,14 +30,14 @@ def _invalid() -> Problem:
     )
 
 
-def _source_allowed(content: dict[str, Any]) -> bool:
+def draft_content_is_model_safe(content: dict[str, Any]) -> bool:
     """连接数据集含凭据及端点，其他文档中敏感字段也可能承载原始业务数据，所以由资源编辑器单独处理。"""
     return bool(
         content["document"].get("source", {}).get("kind") != "HTTP" and sanitize(content) == content
     )
 
 
-async def _require_references(
+async def require_draft_version_references(
     s: AsyncSession, scope: WorkspaceScope, content: dict[str, Any]
 ) -> None:
     """一次查询校验文档中的直接依赖均为当前空间的活动发布版本，既有发布流程仍负责递归冻结及编译。"""
@@ -98,13 +98,13 @@ async def _exact_draft_projection(
 ) -> dict[str, Any]:
     """单个草稿即使匹配查找目标，也只在范围、数据类型和保护值检查通过时向当前模型投递有界的结构。"""
     content = (await ResourceRepository(s, scope).draft(rid)).document_json
-    if not _source_allowed(content) or sanitize(content, protected) != content:
+    if not draft_content_is_model_safe(content) or sanitize(content, protected) != content:
         return {}
     projection = _draft_projection(content)
     if len(canonical_bytes(projection)) > MAX_DRAFT_PROJECTION_BYTES:
         return {}
     if "content" in projection:
-        await _require_references(s, scope, content)
+        await require_draft_version_references(s, scope, content)
         context.setdefault("configurationDraftVersions", []).extend(
             v for v, _ in asset_references(content)
         )
@@ -197,7 +197,7 @@ async def prepare_resource_draft(
     resource = value["resource"]
     kind, content = resource["kind"], resource["content"]
     check_document(kind, content)
-    if not resource["name"].strip() or not _source_allowed(content):
+    if not resource["name"].strip() or not draft_content_is_model_safe(content):
         raise _invalid()
     if context is not None:
         resources, versions = _candidate_ids(context)
@@ -218,10 +218,10 @@ async def prepare_resource_draft(
             raise _invalid()
         draft = await ResourceRepository(s, scope).draft(rid)
         service.require_revision(draft, value["revision"])
-        if not _source_allowed(draft.document_json):
+        if not draft_content_is_model_safe(draft.document_json):
             raise _invalid()
         value = {**value, "resourceId": rid}
-    await _require_references(s, scope, content)
+    await require_draft_version_references(s, scope, content)
     return value
 
 

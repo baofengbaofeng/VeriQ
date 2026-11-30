@@ -4,6 +4,7 @@
 PublishService 接续。所有突变要求 Workspace 编辑权限并持安装护栏至提交。
 """
 
+import re
 from copy import deepcopy
 from hashlib import sha256
 from typing import Any, Protocol
@@ -19,7 +20,7 @@ from ..datasets.bindings import authorize_dataset
 from ..datasets.connection import literal_header
 from ..datasets.policy import scoped_connection
 from ..settings import Settings
-from ..db import Resource, ResourceDraft, ResourceVersion, User, Job
+from ..db import Resource, ResourceDraft, ResourceVersion, User, Job, Attempt
 from ..repositories.resource import ResourceRepository
 from ..service import Problem, audit, now, stamp
 from .agent_form_receipts import record_form_receipt
@@ -260,6 +261,28 @@ def job_dto(row: Job) -> dict[str, Any]:
     return result
 
 
+async def job_detail(session: AsyncSession, job: Job) -> dict[str, Any]:
+    """共享 REST 作业事实的来源和归属检查。"""
+    result = job_dto(job)
+    facts = {}
+    if (
+        job.kind == "VALIDATE" and job.state == "FINISHED" and job.outcome == "ERROR"
+        and job.server_compilation_id is not None and job.server_compile_expires_at is None
+        and job.active_attempt_id is None and isinstance(job.server_compile_result, dict)
+    ):
+        facts = job.server_compile_result
+    if job.active_attempt_id:
+        attempt = await session.get(Attempt, job.active_attempt_id)
+        if attempt and attempt.workspace_id == job.workspace_id and attempt.job_id == job.id:
+            facts = attempt.facts
+    code = facts.get("errorCode")
+    if isinstance(code, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{0,79}", code):
+        result["errorCode"] = code
+    if facts.get("diagnostics"):
+        result["diagnostics"] = facts["diagnostics"]
+    return result
+
+
 class ResourceService:
     """编排资源创建、草稿更新、快照与校验投递，强制租户与修订并发控制，ResourceService 遵守本文件边界，失败返回稳定
     Problem。
@@ -475,6 +498,30 @@ class ResourceService:
             workspace_id=scope.workspace_id,
         )
         await self.record_draft_form(draft, "dataset.copied" if copied else "resource.created")
+        return resource_dto(resource)
+
+    async def update_metadata(
+        self, scope: WorkspaceScope, resource_id: str, data: dict[str, Any]
+    ) -> dict[str, Any]:
+        """复用 REST 的重命名、归档、恢复和表单回执规则。"""
+        await WorkspaceRepository(self.session, scope).authorize(
+            self.user, Permission.EDIT, write=True
+        )
+        repo = ResourceRepository(self.session, scope)
+        resource = await repo.resource(resource_id)
+        await self.authorize(scope, resource.kind)
+        previous = (resource.name, resource.status)
+        resource.name = data.get("name", resource.name)
+        if "archived" in data:
+            if data["archived"]:
+                resource.status = "ARCHIVED"
+            else:
+                resource.status = "PUBLISHED" if resource.latest_version_id else "DRAFT"
+        audit(
+            self.session, "resource.updated", self.user.id, resource.id, workspace_id=scope.workspace_id
+        )
+        if self.form_origin is not None and previous != (resource.name, resource.status):
+            await self.record_draft_form(await repo.draft(resource.id), "resource.updated")
         return resource_dto(resource)
 
     async def update_draft(

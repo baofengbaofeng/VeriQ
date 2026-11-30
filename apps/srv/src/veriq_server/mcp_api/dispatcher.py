@@ -51,9 +51,9 @@ async def dispatch_tool(
         return _failure(request_id, "TOOL_NOT_FOUND", "Tool is not available")
     if not Draft202012Validator(tool.input_schema).is_valid(args):
         return _failure(request_id, "INVALID_ARGUMENTS", "Arguments do not match the tool schema")
-    if tool.operation.effect == "async":
+    if tool.operation.effect == "async" and tool.operation.operation_id != "validateResource":
         return _failure(request_id, "TOOL_NOT_AVAILABLE", "The operation is not available")
-    write = tool.operation.effect == "approval" or tool.operation.operation_id == GET_MCP_OPERATION
+    write = tool.operation.effect != "query" or tool.operation.operation_id == GET_MCP_OPERATION
     try:
         async with db.sessions.begin() if write else db.page_sessions() as session:
             if write:
@@ -65,7 +65,7 @@ async def dispatch_tool(
             response = await _invoke(session, tool, call, args, approvals, public_url)
             result = {"requestId": request_id, "data": tool.project(response)}
             if tool.operation.operation_id == COMMIT_MCP_OPERATION:
-                result = _commit_result(request_id, result, response["status"])
+                result = _commit_result(request_id, result, response)
             if not Draft202012Validator(tool.output_schema).is_valid(result):
                 raise ValueError("Operation returned an invalid projection")
         db.record_session_activity(employee_session.id, now())
@@ -112,8 +112,9 @@ async def _invoke(
     return await operation.execute(session, call, args)
 
 
-def _commit_result(request_id: str, output: JsonObject, status: str) -> JsonObject:
+def _commit_result(request_id: str, output: JsonObject, response: JsonObject) -> JsonObject:
     """通过返回值报告拒绝状态，让过期或基准失效可以在当前事务保存。"""
+    status = response["status"]
     if status == "APPLIED":
         return output
     code, message = {
@@ -122,4 +123,6 @@ def _commit_result(request_id: str, output: JsonObject, status: str) -> JsonObje
         "REJECTED": ("OPERATION_REJECTED", "Operation was rejected"),
         "STALE": ("OPERATION_STALE", "Prepare a new operation using the current state"),
     }[status]
-    return _failure(request_id, code, message)
+    return _failure(
+        request_id, response.get("staleCode", code), response.get("staleMessage", message)
+    )

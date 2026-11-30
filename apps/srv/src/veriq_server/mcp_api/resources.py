@@ -1,7 +1,5 @@
 """面向模型的资产搜索、精确详情和版本查询，不把未获准的正文作为工具结果。"""
 
-from urllib.parse import quote, urlencode
-
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth.authorization import WorkspaceScope
@@ -11,6 +9,7 @@ from ..service import Problem
 from ..services.ai import sanitize
 from ..services.mcp_operations import BusinessOperation, EmployeeCall, JsonObject
 from ..services.resource import draft_dto, resource_dto, version_dto
+from ..services.mcp_asset_operations import resource_editor_url
 from ..services.resource_queries import (
     VERSION_OPTION_KINDS,
     ResourceFilters,
@@ -39,16 +38,6 @@ _VERSION = {
     "versionNo": INTEGER,
     "sha256": _STRING,
     "publishedAt": _STRING,
-}
-_RESOURCE_PATHS = {
-    "ELEMENT_CATALOG": "element-catalogs",
-    "DATASET": "datasets",
-    "FIXTURE": "fixtures",
-    "ASSERTION_TEMPLATE": "assertion",
-    "ENVIRONMENT": "environments",
-    "FLOW": "flows",
-    "CASE": "cases",
-    "SUITE": "suites",
 }
 _DOCUMENT_LIMIT = 64 * 1024
 
@@ -138,9 +127,7 @@ def resource_operations(settings: Settings) -> list[BusinessOperation]:
             raise Problem(400, "INVALID_ARGUMENTS", "versionId is required for VERSION only")
         if view == "METADATA":
             return resource_dto(asset)
-        path = _RESOURCE_PATHS[asset.kind]
-        query = urlencode({"workspaceId": workspace})
-        url = f"{settings.public_url}/resources/{path}/{quote(resource_id, safe='')}?{query}"
+        url = resource_editor_url(settings, workspace, asset.kind, resource_id)
         if view == "DRAFT":
             data = draft_dto(await repo.draft(resource_id))
         else:
