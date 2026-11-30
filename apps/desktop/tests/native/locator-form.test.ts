@@ -77,7 +77,7 @@ test(
         try {
             const page = await app.firstWindow();
             await page.waitForFunction(
-                () => document.querySelector("button") || Reflect.get(window, "fixtureErrors").length,
+                () => document.querySelector("button") || Reflect.get(window, "fixtureErrors")?.length,
             );
             assert.deepEqual(await page.evaluate(() => Reflect.get(window, "fixtureErrors")), []);
             const add = page.getByRole("button", { name: "Add locator", exact: true });
