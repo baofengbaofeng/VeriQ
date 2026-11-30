@@ -149,6 +149,15 @@ jobs:
                   set -o pipefail
                   test -x apps/runtime/build/veriq_runner
                   pnpm --filter @veriq/runtime exec node --import tsx --test tests/browser-policy.test.ts tests/browser-launch-policy.test.ts tests/physical.test.ts tests/runtime.test.ts tests/renewal.test.ts tests/distribution.test.ts tests/offline-store.test.ts tests/supervisor.test.ts tests/vault-envelope.test.ts tests/vault-integration.test.ts tests/vault-history.test.ts tests/vault-deletion.test.ts tests/restricted-file.test.ts tests/restricted-operation.test.ts 2>&1 | tee "$VERIQ_DESKTOP_EVIDENCE/runtime-affected.log"
+            - name: Build the source-workbench for desktop OAuth acceptance
+              run: pnpm --filter @veriq/desktop exec electron-vite build --mode source-workbench
+            - name: Run desktop OAuth and native IPC regressions
+              run: |
+                  set -o pipefail
+                  python tests/e2e/cookie_session.py xvfb-run -a -s '-screen 0 1280x800x24 -nolisten tcp' bash -ec '
+                      pnpm --filter @veriq/desktop test:e2e:oauth
+                      pnpm --filter @veriq/desktop exec node --import tsx --test tests/native/local-pages.test.ts tests/native/locator-form.test.ts
+                  ' 2>&1 | tee "$VERIQ_DESKTOP_EVIDENCE/desktop-focused.log"
             - name: Run the composed actual GUI suite with visible Chromium acceptance
               env:
                   DEBUG: pw:browser

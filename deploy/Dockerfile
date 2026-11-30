@@ -3,7 +3,10 @@
 FROM python:3.12.14-slim-bookworm@sha256:392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e
 COPY wheelhouse /opt/veriq/wheelhouse
 COPY veriq_server-*.whl /opt/veriq/
-RUN python -m pip install --no-index --find-links /opt/veriq/wheelhouse /opt/veriq/veriq_server-*.whl \
+COPY release.json /opt/veriq/release.json
+COPY deploy/release_admission.py /opt/veriq/release_admission.py
+RUN python -I -B /opt/veriq/release_admission.py /opt/veriq \
+    && python -m pip install --no-index --find-links /opt/veriq/wheelhouse /opt/veriq/veriq_server-*.whl \
     && groupadd --gid 10001 veriq \
     && useradd --uid 10001 --gid veriq --no-create-home veriq \
     && mkdir -p /var/lib/veriq/artifacts /var/lib/veriq/issuer \

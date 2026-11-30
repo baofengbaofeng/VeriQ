@@ -1,6 +1,7 @@
 import { test, expect, _electron } from "@playwright/test";
 import { mkdtemp, rm } from "node:fs/promises";
-import { resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { startOAuthIssuer } from "./support/oauth-issuer";
 
 /**
@@ -9,9 +10,11 @@ import { startOAuthIssuer } from "./support/oauth-issuer";
 for (const language of ["zh", "en"] as const) {
     test(`desktop browser sign-in protects credentials (${language})`, async () => {
         const issuer = await startOAuthIssuer();
-        const profile = await mkdtemp("/private/tmp/veriq-oauth-gui-");
+        const profile = await mkdtemp(join(tmpdir(), "veriq-oauth-gui-"));
         const electron = await _electron.launch({
             args: [resolve("out-source/main/index.js")],
+            executablePath: process.env.VERIQ_TEST_ELECTRON,
+            chromiumSandbox: true,
             env: { ...process.env, VERIQ_DESKTOP_PROFILE: profile, VERIQ_SOURCE_CONTROL_ORIGIN: issuer.origin },
         });
         try {

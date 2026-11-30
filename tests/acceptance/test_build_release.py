@@ -75,7 +75,7 @@ def test_atomic_publish_preserves_previous_release_on_rejection(tmp_path: Path) 
     else:
         raise AssertionError("Unverified release was published")
     assert (output / "server/release.json").read_text() == '{"buildId":"old"}'
-    raw = json.dumps({"buildId": "new", "status": "VERIFIED"})
+    raw = json.dumps({"buildId": "new", "status": "VERIFIED", "testsSkipped": False})
     (candidate / "release.json").write_text(raw)
     (candidate / "sha256sums").write_text("0" * 64 + "  release.json\n")
     with pytest.raises(ValueError, match="checksum"):
@@ -210,14 +210,17 @@ def test_build_cancellation_holds_lock_until_stage_descendants_stop(
         assert (tmp_path / "termination-seen").exists()
         assert (tmp_path / "still-writable").exists()
         unrelated = int((tmp_path / "unrelated.pid").read_text())
-        assert Path(f"/proc/{unrelated}/stat").read_text().split(") ", 1)[1][0] != "Z"
+        state = Path(f"/proc/{unrelated}/stat").read_text(encoding="utf-8")
+        assert state.split(") ", 1)[1][0] != "Z"
         parent.send_signal(signal.SIGINT if signum == signal.SIGTERM else signal.SIGTERM)
         if not force_kill:
             (tmp_path / "allow-exit").touch()
         assert parent.wait(timeout=15 if force_kill else 5) != 0
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         state = Path(f"/proc/{descendant}/stat")
-        assert not state.exists() or state.read_text().split(") ", 1)[1].startswith("Z")
+        assert not state.exists() or state.read_text(encoding="utf-8").split(") ", 1)[1].startswith(
+            "Z"
+        )
         records = json.loads(next((sandbox / "work").glob("release-*/processes.json")).read_bytes())
         assert any(item["cancelled"] and item["signal"] == signum for item in records)
     finally:
@@ -291,7 +294,7 @@ def test_supervisor_loss_quarantines_build_before_another_tool_starts(tmp_path):
                         stderr=subprocess.DEVNULL,
                     )
         orphan = int(pid_file.read_text())
-        assert Path(f"/proc/{orphan}/stat").read_text().split(") ", 1)[1][0] != "Z"
+        assert Path(f"/proc/{orphan}/stat").read_text(encoding="utf-8").split(") ", 1)[1][0] != "Z"
         with pytest.raises(ValueError, match="quarantined"):
             build_release(BuildOptions(tmp_path))
         assert not (tmp_path / "output/server").exists()
@@ -318,7 +321,7 @@ def test_sync_tail_cancellation_keeps_previous_output_pointer(tmp_path):
     (output / "server").symlink_to("old")
     candidate = tmp_path / "candidate"
     candidate.mkdir()
-    raw = '{"buildId":"new","status":"VERIFIED"}'
+    raw = '{"buildId":"new","status":"VERIFIED","testsSkipped":false}'
     (candidate / "release.json").write_text(raw)
     (candidate / "sha256sums").write_text(sha256(raw.encode()).hexdigest() + "  release.json\n")
     program = (
