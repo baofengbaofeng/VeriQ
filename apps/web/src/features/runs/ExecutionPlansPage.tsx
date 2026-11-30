@@ -1346,7 +1346,9 @@ function ServiceAccounts({
     );
 }
 
-/** Agent 能力表单保留直接填写入口，控制台中的同一表单由受控弹窗承载。 */
+/**
+ * Agent 能力表单保留直接填写入口，控制台中的同一表单由受控弹窗承载。
+ */
 function ServiceFormContainer({
     title,
     direct,

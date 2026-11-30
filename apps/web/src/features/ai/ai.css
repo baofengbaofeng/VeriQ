@@ -291,7 +291,9 @@
     font-weight: 600;
 }
 
-/* Provider forms keep the directory in place and fit the shared centered dialog. */
+/*
+ * Provider forms keep the directory in place and fit the shared centered dialog.
+ */
 .vq-ai-provider-dialog .vq-ai-form {
     border: 0;
     background: transparent;

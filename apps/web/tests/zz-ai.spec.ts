@@ -893,7 +893,9 @@ test("AI generation completion stays in its owning workspace", async ({ page }) 
     }
 });
 
-/** AI call filters share the directory menu while their HTTP enum values remain unchanged. */
+/**
+ * AI call filters share the directory menu while their HTTP enum values remain unchanged.
+ */
 async function chooseAiCallStatus(page: Page, status: string) {
     const section = page.getByRole("region", { name: "Call history", exact: true });
     await section.getByRole("button", { name: "Filter", exact: true }).click();
