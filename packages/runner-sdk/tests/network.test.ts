@@ -110,12 +110,16 @@ it.each([
             },
             { page, apiBaseURL: origin, allowedOrigins: [origin], registry },
         );
-        await page.evaluate(async (bodies) => {
-            for (const body of bodies) await fetch("/save", { method: "POST", body: JSON.stringify(body) });
-        }, bodies);
-        if (error) await expect(h.finalize()).rejects.toThrow(error);
-        else expect((await h.finalize()).matchedCount).toBe(2);
-        h.dispose();
+        try {
+            // 在同一次浏览器动作中发出全部候选；前一个响应的耗时不应决定下一个请求能否进入固定窗口。
+            await page.evaluate(async (bodies) => {
+                await Promise.all(bodies.map((body) => fetch("/save", { method: "POST", body: JSON.stringify(body) })));
+            }, bodies);
+            if (error) await expect(h.finalize()).rejects.toThrow(error);
+            else expect((await h.finalize()).matchedCount).toBe(2);
+        } finally {
+            h.dispose();
+        }
         expect(registry.activeCount()).toBe(0);
     },
 );
@@ -143,10 +147,16 @@ it("proves zero matches over a fixed window without requiring a first response",
         },
         { page, apiBaseURL: origin, allowedOrigins: [origin], registry },
     );
-    const result = await h.finalize();
-    expect(result.matchedCount).toBe(0);
-    expect(result.durationMs).toBeGreaterThanOrEqual(100);
-    h.dispose();
+    try {
+        const result = await h.finalize();
+        expect(result.matchedCount).toBe(0);
+        expect(result.durationMs).toBeGreaterThanOrEqual(100);
+        // 窗口结束后维持监听并等待 Playwright 交付同路径请求，再核对它不会改变计数。
+        await Promise.all([page.waitForRequest(origin + "/never"), page.evaluate(() => fetch("/never"))]);
+        expect((await h.finalize()).matchedCount).toBe(0);
+    } finally {
+        h.dispose();
+    }
     expect(registry.activeCount()).toBe(0);
 });
 it("detects a late candidate after a first response through the full fixed window", async () => {
