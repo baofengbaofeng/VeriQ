@@ -13,7 +13,7 @@ test("an empty queue is a successful 204, not an invalid JSON response", async (
         assert(address && typeof address !== "string");
         assert.equal(
             await new RuntimeClient(`http://127.0.0.1:${address.port}`).request(
-                "/internal/v1/jobs/claim",
+                "/api/v1/runtime/jobs/claim",
                 "POST",
                 {},
                 "test",

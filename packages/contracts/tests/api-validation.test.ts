@@ -243,7 +243,7 @@ test("inert API errors preserve rejected expressions verbatim", () => {
 });
 
 test("claim, manifest, frozen subject, compiled bundle and files have exact-byte device addresses", () => {
-    const route = "/internal/v1/workspaces/{workspaceId}/attempts/{attemptId}/content/{sha256}";
+    const route = "/api/v1/runtime/workspaces/{workspaceId}/attempts/{attemptId}/content/{sha256}";
     const operation = api.paths[route]?.get;
     expect(operation).toBeDefined();
     const sample = (name: string) => structuredClone(fixtures.find((x: { name: string }) => x.name === name).value);

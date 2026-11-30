@@ -155,6 +155,7 @@ async function nativeDoctor(options: { server?: string; browserExecutable?: stri
             ...options,
             executablePath: options.browserExecutable,
             browserMode: executionBrowserMode,
+            browserVersionPolicy: options.browserExecutable === undefined ? "pinned" : "local-patch",
             signal: controller.signal,
         });
     if (options.browserExecutable && options.browserExecutable !== installed.browserExecutable)
@@ -360,7 +361,7 @@ const runtime = program.command("runtime").description("Run and control the onli
 runtime
     .command("start")
     .option("--release-dir <path>", "Operator-approved fixed engine release directory")
-    .option("--browser-executable <path>", "Pinned Playwright browser executable")
+    .option("--browser-executable <path>", "Chromium for source Runtime, supporting newer patches of the pinned build")
     .option("--once", "Process at most one claim, then stop")
     .action(async (options: { releaseDir: string; browserExecutable: string; once?: boolean }) => {
         const installed = await installedDistribution();
@@ -427,7 +428,7 @@ runtime
             const transport = new AgentClient(session);
             const info =
                 await transport.request<import("@veriq/contracts").PlatformComponents["schemas"]["RuntimeDTO"]>(
-                    "/internal/v1/runtime",
+                    "/api/v1/runtime/self",
                 );
             if (info.capabilities.engineVersion !== diagnostics.capabilities.engineVersion)
                 throw new Error("RUNTIME_CAPABILITY_MISMATCH_REENROLL");
@@ -438,6 +439,7 @@ runtime
                 browserExecutable,
                 browserMode: executionBrowserMode,
                 ...(installed ? { execution: installed.execution } : {}),
+                ...(diagnostics.browserVersion ? { browserVersion: diagnostics.browserVersion } : {}),
                 ...(await installedDarwinExecution(installed, profile.directory)),
             });
             await claimLoop({

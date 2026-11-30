@@ -6,8 +6,7 @@ import { browserMode, requireBrowserExecutableMode, type BrowserMode } from "./b
 import { offlineWorkerEnvironment } from "./offline/worker-environment.ts";
 
 /**
- * Doctor 按执行端所选模式真实启动沙箱浏览器，环境只含既有窄白名单，取消或沙箱不可用直接失败；业务任务的浏览器准入
- * 由同一 Attempt 内的受控 Playwright 夹具完成，不调用此函数另起诊断窗口，也不重试禁用沙箱。
+ * 自检按执行端所选模式启动沙箱浏览器，环境只含既有窄白名单，取消或沙箱不可用直接失败。
  */
 export async function browserReadiness(options: {
     executablePath: string;
@@ -37,8 +36,18 @@ export async function browserReadiness(options: {
         options.signal?.addEventListener("abort", cancel, { once: true });
         options.signal?.throwIfAborted();
         const page = await browser.newPage();
-        await page.setContent("<title>VeriQ doctor</title>", { timeout: 5_000 });
-        const result = { version: browser.version(), rendered: (await page.title()) === "VeriQ doctor" };
+        await page.setContent(
+            "<title>VeriQ doctor</title><button onclick=\"this.textContent = 'Complete'\">Check</button>",
+            { timeout: 5_000 },
+        );
+        const button = page.getByRole("button", { name: "Check" });
+        await button.click({ timeout: 5_000 });
+        const result = {
+            version: browser.version(),
+            rendered:
+                (await page.title()) === "VeriQ doctor" &&
+                (await page.getByRole("button").textContent({ timeout: 5_000 })) === "Complete",
+        };
         options.signal?.throwIfAborted();
         return result;
     } finally {

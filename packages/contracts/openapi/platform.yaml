@@ -5820,7 +5820,7 @@
                 }
             }
         },
-        "/api/v1/runtime-enrollments": {
+        "/api/v1/runtime/enrollments": {
             "post": {
                 "operationId": "requestEnrollment",
                 "tags": ["runtime-enrollments"],
@@ -5884,7 +5884,7 @@
                 }
             }
         },
-        "/api/v1/runtime-enrollments/{enrollmentId}/approve": {
+        "/api/v1/runtime/enrollments/{enrollmentId}/approve": {
             "post": {
                 "operationId": "approveEnrollment",
                 "tags": ["runtime-enrollments"],
@@ -5956,7 +5956,7 @@
                 }
             }
         },
-        "/api/v1/runtime-enrollments/poll": {
+        "/api/v1/runtime/enrollments/poll": {
             "post": {
                 "operationId": "pollEnrollment",
                 "tags": ["runtime-enrollments"],
@@ -6841,7 +6841,7 @@
                 "description": "Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range pages return empty items and the actual total. Invalid pagination or filter values return 400."
             }
         },
-        "/internal/v1/jobs/claim": {
+        "/api/v1/runtime/jobs/claim": {
             "post": {
                 "operationId": "claimJob",
                 "tags": ["runtimes"],
@@ -6904,7 +6904,7 @@
                 }
             }
         },
-        "/internal/v1/attempts/{attemptId}/heartbeat": {
+        "/api/v1/runtime/attempts/{attemptId}/heartbeat": {
             "post": {
                 "operationId": "heartbeat",
                 "tags": ["attempts"],
@@ -6973,7 +6973,7 @@
                 }
             }
         },
-        "/internal/v1/attempts/{attemptId}/events": {
+        "/api/v1/runtime/attempts/{attemptId}/events": {
             "post": {
                 "operationId": "appendEvents",
                 "tags": ["attempts"],
@@ -7044,7 +7044,7 @@
                 }
             }
         },
-        "/internal/v1/attempts/{attemptId}/finish": {
+        "/api/v1/runtime/attempts/{attemptId}/finish": {
             "post": {
                 "operationId": "finishAttempt",
                 "tags": ["attempts"],
@@ -7114,7 +7114,7 @@
                 "description": "Upload exact CompletionManifestV1 bytes first. The server verifies current device/requester, active lease/fence and retained evidence. VALIDATE success requires a compiled descriptor; VALIDATE ERROR prohibits a descriptor and requires a bounded failureCode, approved engineInventorySha256 and verified nonempty LOG evidence. Failure never creates a ValidationReceipt. Exact completed manifest replay returns the original receipt under current identity."
             }
         },
-        "/internal/v1/attempts/{attemptId}/reconcile": {
+        "/api/v1/runtime/attempts/{attemptId}/reconcile": {
             "post": {
                 "operationId": "reconcileAttempt",
                 "tags": ["attempts"],
@@ -7183,7 +7183,7 @@
                 }
             }
         },
-        "/internal/v1/attempts/{attemptId}/datasets/http": {
+        "/api/v1/runtime/attempts/{attemptId}/datasets/http": {
             "post": {
                 "operationId": "fetchHttpDataset",
                 "tags": ["attempts"],
@@ -7338,7 +7338,7 @@
                 "summary": "Read a frozen HTTP dataset with current Attempt proof"
             }
         },
-        "/internal/v1/attempts/{attemptId}/datasets/static": {
+        "/api/v1/runtime/attempts/{attemptId}/datasets/static": {
             "post": {
                 "operationId": "fetchStaticDataset",
                 "tags": ["attempts"],
@@ -7474,7 +7474,7 @@
                 "summary": "Fetch canonical frozen bytes with current Attempt proof"
             }
         },
-        "/internal/v1/attempts/{attemptId}/credentials/resolve": {
+        "/api/v1/runtime/attempts/{attemptId}/credentials/resolve": {
             "post": {
                 "operationId": "resolveCredentials",
                 "tags": ["attempts"],
@@ -7560,7 +7560,7 @@
                 "description": "Deny by default until T08/T09 inject a server verifier for authenticated device, active assignment, membership/grants, lease and fence. Never accepts caller trust labels as proof."
             }
         },
-        "/internal/v1/attempts/{attemptId}/artifact-uploads": {
+        "/api/v1/runtime/attempts/{attemptId}/artifact-uploads": {
             "post": {
                 "operationId": "createArtifactUpload",
                 "tags": ["attempts"],
@@ -7992,7 +7992,7 @@
                 "description": "Authorize current caller Workspace membership/service scope and job/resource ownership. Only a successful VALIDATE job returns its immutable receipt; pending, failed, cancelled or other-kind jobs return 409 VALIDATION_RECEIPT_UNAVAILABLE. Unknown/inaccessible Workspace/job returns 404. The receipt is bound to Workspace/job/resource/revision/sourceHash/engineVersion/compiledBundleSha256; publish rechecks these bindings against current draft and authorization."
             }
         },
-        "/internal/v1/workspaces/{workspaceId}/attempts/{attemptId}/content/{sha256}": {
+        "/api/v1/runtime/workspaces/{workspaceId}/attempts/{attemptId}/content/{sha256}": {
             "get": {
                 "operationId": "downloadAttemptContent",
                 "tags": ["attempts"],
@@ -10172,7 +10172,7 @@
                 }
             }
         },
-        "/api/v1/runtime-enrollments/inspect": {
+        "/api/v1/runtime/enrollments/inspect": {
             "post": {
                 "operationId": "inspectEnrollment",
                 "tags": ["runtime-enrollments"],
@@ -10238,7 +10238,7 @@
                 }
             }
         },
-        "/internal/v1/runtime": {
+        "/api/v1/runtime/self": {
             "get": {
                 "operationId": "getDeviceRuntime",
                 "tags": ["runtime-enrollments"],
@@ -10296,7 +10296,7 @@
                 }
             }
         },
-        "/internal/v1/runtime/token/rotate": {
+        "/api/v1/runtime/token/rotate": {
             "post": {
                 "operationId": "rotateDeviceToken",
                 "tags": ["runtime-enrollments"],
@@ -10362,7 +10362,7 @@
                 }
             }
         },
-        "/internal/v1/runtime/logout": {
+        "/api/v1/runtime/logout": {
             "post": {
                 "operationId": "logoutDevice",
                 "tags": ["runtime-enrollments"],
@@ -10424,7 +10424,7 @@
                 }
             }
         },
-        "/internal/v1/runtime-enrollments/service": {
+        "/api/v1/runtime/enrollments/service": {
             "post": {
                 "operationId": "enrollServiceRuntime",
                 "tags": ["runtime-enrollments"],
@@ -10731,7 +10731,7 @@
                 "description": "Current Workspace OWNER/ADMIN approves credential delivery only after independent system-admin MANAGED trust and owner sharing consent. Does not grant hardware trust."
             }
         },
-        "/internal/v1/attempts/{attemptId}/activate": {
+        "/api/v1/runtime/attempts/{attemptId}/activate": {
             "post": {
                 "operationId": "activateAttempt",
                 "tags": ["attempts"],
@@ -10879,7 +10879,7 @@
                 }
             }
         },
-        "/internal/v1/attempts/{attemptId}/artifact-uploads/{uploadId}": {
+        "/api/v1/runtime/attempts/{attemptId}/artifact-uploads/{uploadId}": {
             "put": {
                 "operationId": "uploadArtifactChunk",
                 "tags": ["attempts"],
@@ -11588,7 +11588,7 @@
                 }
             }
         },
-        "/internal/v1/issuer": {
+        "/api/v1/runtime/issuer": {
             "get": {
                 "operationId": "getIssuerTrust",
                 "tags": ["runtime-enrollments"],

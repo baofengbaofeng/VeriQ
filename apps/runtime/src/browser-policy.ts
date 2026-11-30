@@ -3,6 +3,27 @@ import { realpath } from "node:fs/promises";
 import { readPrivate, updatePrivate } from "./offline/config.ts";
 
 export type BrowserMode = "headless" | "headed";
+export type ChromiumVersionPolicy = "pinned" | "local-patch";
+
+const PINNED_CHROMIUM_VERSION = "158.0.8127.18";
+const [pinnedMajor, pinnedMinor, pinnedBuild, pinnedPatch] = PINNED_CHROMIUM_VERSION.split(".");
+
+/** 本机浏览器只接受同一构建的同版或更高补丁，安装发行仍须精确匹配。 */
+export function chromiumVersionAllowed(version: string, policy: ChromiumVersionPolicy): boolean {
+    if (policy !== "local-patch") return version === PINNED_CHROMIUM_VERSION;
+    const parts = version.split(".");
+    const [major, minor, build, patch] = parts;
+    return (
+        parts.length === 4 &&
+        major === pinnedMajor &&
+        minor === pinnedMinor &&
+        build === pinnedBuild &&
+        patch !== undefined &&
+        /^(?:0|[1-9][0-9]*)(?![\s\S])/.test(patch) &&
+        Number.isSafeInteger(Number(patch)) &&
+        Number(patch) >= Number(pinnedPatch)
+    );
+}
 
 /**
  * 浏览器模式只由可信 Runtime 宿主设置且默认无头，显式配置必须精确匹配枚举；作业快照与资源内容不能覆盖本机显示策略。

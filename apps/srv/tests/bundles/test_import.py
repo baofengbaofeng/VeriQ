@@ -420,13 +420,13 @@ async def test_online_offline_shared_digest_aliases_preserve_live_bytes_both_dir
     credential = await device(c, ws)
     claim = (
         await c.post(
-            "/internal/v1/jobs/claim", json=claim_body(credential), headers=auth(credential)
+            "/api/v1/runtime/jobs/claim", json=claim_body(credential), headers=auth(credential)
         )
     ).json()["data"]
     proof = {k: claim[k] for k in ["leaseToken", "fencingToken"]}
     assert (
         await c.post(
-            f"/internal/v1/attempts/{claim['attemptId']}/activate",
+            f"/api/v1/runtime/attempts/{claim['attemptId']}/activate",
             json=proof,
             headers=auth(credential),
         )
@@ -500,7 +500,7 @@ async def test_online_offline_shared_digest_aliases_preserve_live_bytes_both_dir
     second = await offline_alias()
     assert (
         await c.post(
-            f"/internal/v1/attempts/{claim['attemptId']}/reconcile",
+            f"/api/v1/runtime/attempts/{claim['attemptId']}/reconcile",
             json={
                 "fencingToken": claim["fencingToken"],
                 "processStopped": True,
@@ -806,13 +806,13 @@ async def test_offline_expiry_pagination_preserves_limit_and_continuation(
         credential = await device(c, ws)
         claim = (
             await c.post(
-                "/internal/v1/jobs/claim", json=claim_body(credential), headers=auth(credential)
+                "/api/v1/runtime/jobs/claim", json=claim_body(credential), headers=auth(credential)
             )
         ).json()["data"]
         proof = {k: claim[k] for k in ["leaseToken", "fencingToken"]}
         assert (
             await c.post(
-                f"/internal/v1/attempts/{claim['attemptId']}/activate",
+                f"/api/v1/runtime/attempts/{claim['attemptId']}/activate",
                 json=proof,
                 headers=auth(credential),
             )
@@ -820,7 +820,7 @@ async def test_offline_expiry_pagination_preserves_limit_and_continuation(
         await upload(c, credential, claim, b"online page", "online.bin", "DOWNLOAD")
         assert (
             await c.post(
-                f"/internal/v1/attempts/{claim['attemptId']}/reconcile",
+                f"/api/v1/runtime/attempts/{claim['attemptId']}/reconcile",
                 json={
                     "fencingToken": claim["fencingToken"],
                     "processStopped": True,

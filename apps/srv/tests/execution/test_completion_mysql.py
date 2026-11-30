@@ -74,7 +74,7 @@ async def seed_historical_validation_attempt(db, job_id, runtime_id, public_url)
 
 async def upload(c, credential, claim, content, filename, kind="SOURCE"):
     proof = {k: claim[k] for k in ["leaseToken", "fencingToken"]}
-    base = f"/internal/v1/attempts/{claim['attemptId']}"
+    base = f"/api/v1/runtime/attempts/{claim['attemptId']}"
     digest = sha256(content).hexdigest()
     response = await c.post(
         base + "/artifact-uploads",
@@ -208,7 +208,7 @@ async def test_managed_real_compilation_finishes_once_and_can_publish(site, tmp_
     )
     # 更新获准库存后，两类设备领取都返回空；已有设备租约由旧部署留下，继续覆盖原有上传和终结协议。
     assert (
-        await c.post("/internal/v1/jobs/claim", json=claim_body(d), headers=auth(d))
+        await c.post("/api/v1/runtime/jobs/claim", json=claim_body(d), headers=auth(d))
     ).status_code == 204
     consent = await c.put(
         f"/api/v1/workspaces/{ws}/runtimes/{d['runnerId']}/grants",
@@ -220,11 +220,11 @@ async def test_managed_real_compilation_finishes_once_and_can_publish(site, tmp_
         json={"trustStatus": "MANAGED", "allowCredentialDelivery": False},
     )
     assert trust.status_code == 200, trust.text
-    claimed = await c.post("/internal/v1/jobs/claim", json=claim_body(d), headers=auth(d))
+    claimed = await c.post("/api/v1/runtime/jobs/claim", json=claim_body(d), headers=auth(d))
     assert claimed.status_code == 204, claimed.text
     claim = await seed_historical_validation_attempt(db, job_id, d["runnerId"], str(c.base_url))
     proof = {k: claim[k] for k in ["leaseToken", "fencingToken"]}
-    endpoint = f"/internal/v1/attempts/{claim['attemptId']}"
+    endpoint = f"/api/v1/runtime/attempts/{claim['attemptId']}"
     assert (await c.post(endpoint + "/activate", json=proof, headers=auth(d))).status_code == 200
     if compiler_error:
         await exercise_compiler_failure(c, db, ws, d, claim, records, output, base, preview, job_id)
@@ -445,11 +445,11 @@ async def exercise_test_protocol(
     run_id = response.json()["data"]["id"]
     for index, status in enumerate(["PASSED"] if missing_artifact_event else ["FAILED", "PASSED"]):
         claim_response = await c.post(
-            "/internal/v1/jobs/claim", json=claim_body(d), headers=auth(d)
+            "/api/v1/runtime/jobs/claim", json=claim_body(d), headers=auth(d)
         )
         assert claim_response.status_code == 200, claim_response.text
         claim = claim_response.json()["data"]
-        endpoint = f"/internal/v1/attempts/{claim['attemptId']}"
+        endpoint = f"/api/v1/runtime/attempts/{claim['attemptId']}"
         proof = {k: claim[k] for k in ["leaseToken", "fencingToken"]}
         headers = {
             **auth(d),
@@ -458,7 +458,8 @@ async def exercise_test_protocol(
         }
         manifest = (await c.get(claim["snapshotUrl"], headers=headers)).json()
         snapshot_response = await c.get(
-            f"/internal/v1/workspaces/{ws}/attempts/{claim['attemptId']}/content/{manifest['executionSnapshotSha256']}",
+            f"/api/v1/runtime/workspaces/{ws}"
+            f"/attempts/{claim['attemptId']}/content/{manifest['executionSnapshotSha256']}",
             headers=headers,
         )
         assert snapshot_response.status_code == 200, snapshot_response.text
@@ -616,7 +617,7 @@ async def exercise_test_protocol(
                     == 1
                 )
             assert (
-                await c.post("/internal/v1/jobs/claim", json=claim_body(d), headers=auth(d))
+                await c.post("/api/v1/runtime/jobs/claim", json=claim_body(d), headers=auth(d))
             ).status_code == 204
             return
     run = (await c.get(f"/api/v1/workspaces/{ws}/runs/{run_id}")).json()["data"]
@@ -657,7 +658,7 @@ async def exercise_compiler_failure(c, db, ws, d, claim, records, output, base, 
         ).scalar_one()
         upload_id = record.id
     proof = {k: claim[k] for k in ["leaseToken", "fencingToken"]}
-    endpoint = f"/internal/v1/attempts/{claim['attemptId']}"
+    endpoint = f"/api/v1/runtime/attempts/{claim['attemptId']}"
     entry = {
         "path": "compiler.log",
         "sha256": log_hash,
@@ -721,7 +722,7 @@ async def exercise_compiler_failure(c, db, ws, d, claim, records, output, base, 
     )
     assert rejected.status_code == 409, rejected.text
     assert (
-        await c.post("/internal/v1/jobs/claim", json=claim_body(d), headers=auth(d))
+        await c.post("/api/v1/runtime/jobs/claim", json=claim_body(d), headers=auth(d))
     ).status_code == 204
     ended = (await c.get(f"/api/v1/workspaces/{ws}/runs/{pending_run}")).json()["data"]
     assert ended["state"] == "FINISHED" and ended["outcome"] == "ERROR"

@@ -60,8 +60,26 @@ async def test_openapi_matches_registered_production_methods_and_authentication(
     app = make_app(config, db)
     try:
         routes = [rule for rule in app.wildcard_router.rules if rule.target is not UnknownAPI]
+        contract = api_document()["paths"]
+        runtime_paths = {
+            "/api/v1/runtime/jobs/claim": "/internal/v1/jobs/claim",
+            "/api/v1/runtime/attempts/{attemptId}/heartbeat": "/internal/v1/attempts/{attemptId}/heartbeat",
+            "/api/v1/runtime/enrollments": "/api/v1/runtime-enrollments",
+            "/api/v1/runtime/enrollments/poll": "/api/v1/runtime-enrollments/poll",
+            "/api/v1/runtime/enrollments/inspect": "/api/v1/runtime-enrollments/inspect",
+            "/api/v1/runtime/enrollments/{enrollmentId}/approve": "/api/v1/runtime-enrollments/{enrollmentId}/approve",
+            "/api/v1/runtime/self": "/internal/v1/runtime",
+        }
+        for current, legacy in runtime_paths.items():
+            assert legacy not in contract, f"Stale Runtime operation at {legacy}"
+            assert current in contract, f"Missing canonical Runtime operation at {current}"
+        assert all(
+            path.startswith("/internal/v1/maintenance/")
+            for path in contract
+            if path.startswith("/internal/v1/")
+        )
         matched = set()
-        for path, operations in api_document()["paths"].items():
+        for path, operations in contract.items():
             sample = re.sub(
                 r"\{\w+\}",
                 "00000000-0000-4000-8000-000000000001",

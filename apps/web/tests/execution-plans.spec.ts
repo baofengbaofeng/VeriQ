@@ -29,7 +29,7 @@ test("plan lifecycle, scoped tokens and report history through actual GUI", asyn
         data: { purpose: "RUNTIME_ENROLLMENT" },
     });
     expect(enrollment.status()).toBe(201);
-    const registered = await page.request.post("/internal/v1/runtime-enrollments/service", {
+    const registered = await page.request.post("/api/v1/runtime/enrollments/service", {
         headers: { Authorization: `Bearer ${(await enrollment.json()).data.token}` },
         data: {
             name: "Plan browser fixture",

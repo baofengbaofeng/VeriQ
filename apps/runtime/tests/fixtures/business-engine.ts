@@ -960,7 +960,7 @@ export async function onlineBusiness(
                 serverTime: new Date().toISOString(),
                 leaseDurationMs: 60000,
                 activationRequired: true,
-                snapshotUrl: `/internal/v1/workspaces/${id(99)}/attempts/${id(80 + run)}/content/${manifestHash}`,
+                snapshotUrl: `/api/v1/runtime/workspaces/${id(99)}/attempts/${id(80 + run)}/content/${manifestHash}`,
                 snapshotSha256: manifestHash,
             };
             previous = claim;

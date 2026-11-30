@@ -605,7 +605,7 @@ test("R08 optional journal failure preserves the committed online completion and
             },
         });
         const { attemptId, fencingToken, leaseToken, snapshotSha256 } = fixture.claim;
-        const url = `/internal/v1/attempts/${attemptId}`;
+        const url = `/api/v1/runtime/attempts/${attemptId}`;
         const count = await failJournalSync(context, root, attemptId, [
             {
                 state: "STOPPED",

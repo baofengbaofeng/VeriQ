@@ -905,7 +905,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/runtime-enrollments": {
+    "/api/v1/runtime/enrollments": {
         parameters: {
             query?: never;
             header?: never;
@@ -921,7 +921,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/runtime-enrollments/{enrollmentId}/approve": {
+    "/api/v1/runtime/enrollments/{enrollmentId}/approve": {
         parameters: {
             query?: never;
             header?: never;
@@ -937,7 +937,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/runtime-enrollments/poll": {
+    "/api/v1/runtime/enrollments/poll": {
         parameters: {
             query?: never;
             header?: never;
@@ -1097,7 +1097,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/internal/v1/jobs/claim": {
+    "/api/v1/runtime/jobs/claim": {
         parameters: {
             query?: never;
             header?: never;
@@ -1113,7 +1113,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/internal/v1/attempts/{attemptId}/heartbeat": {
+    "/api/v1/runtime/attempts/{attemptId}/heartbeat": {
         parameters: {
             query?: never;
             header?: never;
@@ -1129,7 +1129,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/internal/v1/attempts/{attemptId}/events": {
+    "/api/v1/runtime/attempts/{attemptId}/events": {
         parameters: {
             query?: never;
             header?: never;
@@ -1145,7 +1145,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/internal/v1/attempts/{attemptId}/finish": {
+    "/api/v1/runtime/attempts/{attemptId}/finish": {
         parameters: {
             query?: never;
             header?: never;
@@ -1168,7 +1168,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/internal/v1/attempts/{attemptId}/reconcile": {
+    "/api/v1/runtime/attempts/{attemptId}/reconcile": {
         parameters: {
             query?: never;
             header?: never;
@@ -1184,7 +1184,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/internal/v1/attempts/{attemptId}/datasets/http": {
+    "/api/v1/runtime/attempts/{attemptId}/datasets/http": {
         parameters: {
             query?: never;
             header?: never;
@@ -1205,7 +1205,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/internal/v1/attempts/{attemptId}/datasets/static": {
+    "/api/v1/runtime/attempts/{attemptId}/datasets/static": {
         parameters: {
             query?: never;
             header?: never;
@@ -1226,7 +1226,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/internal/v1/attempts/{attemptId}/credentials/resolve": {
+    "/api/v1/runtime/attempts/{attemptId}/credentials/resolve": {
         parameters: {
             query?: never;
             header?: never;
@@ -1246,7 +1246,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/internal/v1/attempts/{attemptId}/artifact-uploads": {
+    "/api/v1/runtime/attempts/{attemptId}/artifact-uploads": {
         parameters: {
             query?: never;
             header?: never;
@@ -1356,7 +1356,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/internal/v1/workspaces/{workspaceId}/attempts/{attemptId}/content/{sha256}": {
+    "/api/v1/runtime/workspaces/{workspaceId}/attempts/{attemptId}/content/{sha256}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1851,7 +1851,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/runtime-enrollments/inspect": {
+    "/api/v1/runtime/enrollments/inspect": {
         parameters: {
             query?: never;
             header?: never;
@@ -1867,7 +1867,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/internal/v1/runtime": {
+    "/api/v1/runtime/self": {
         parameters: {
             query?: never;
             header?: never;
@@ -1883,7 +1883,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/internal/v1/runtime/token/rotate": {
+    "/api/v1/runtime/token/rotate": {
         parameters: {
             query?: never;
             header?: never;
@@ -1899,7 +1899,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/internal/v1/runtime/logout": {
+    "/api/v1/runtime/logout": {
         parameters: {
             query?: never;
             header?: never;
@@ -1915,7 +1915,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/internal/v1/runtime-enrollments/service": {
+    "/api/v1/runtime/enrollments/service": {
         parameters: {
             query?: never;
             header?: never;
@@ -1983,7 +1983,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/internal/v1/attempts/{attemptId}/activate": {
+    "/api/v1/runtime/attempts/{attemptId}/activate": {
         parameters: {
             query?: never;
             header?: never;
@@ -2015,7 +2015,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/internal/v1/attempts/{attemptId}/artifact-uploads/{uploadId}": {
+    "/api/v1/runtime/attempts/{attemptId}/artifact-uploads/{uploadId}": {
         parameters: {
             query?: never;
             header?: never;
@@ -2179,7 +2179,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/internal/v1/issuer": {
+    "/api/v1/runtime/issuer": {
         parameters: {
             query?: never;
             header?: never;
@@ -4345,6 +4345,10 @@ export interface components {
             type: "ATTEMPT_STARTED";
             payload: {
                 engineVersion: components["schemas"]["Version"];
+                /**
+                 * @description Chromium version observed during the online Runtime's startup check.
+                 */
+                browserVersion?: string;
                 sourceHash: components["schemas"]["Sha256"];
             };
         } | {

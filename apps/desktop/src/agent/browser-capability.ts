@@ -1,6 +1,10 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { browserDistribution, requireBrowserExecutableMode } from "../../../runtime/src/browser-policy.ts";
+import {
+    browserDistribution,
+    chromiumVersionAllowed,
+    requireBrowserExecutableMode,
+} from "../../../runtime/src/browser-policy.ts";
 import { access } from "node:fs/promises";
 import { constants } from "node:fs";
 
@@ -40,7 +44,7 @@ export async function probeBrowser(
         });
         const version = /\b(\d+\.\d+\.\d+\.\d+)\b/.exec(result.stdout)?.[1];
         return {
-            available: version === "158.0.8127.18",
+            available: version !== undefined && chromiumVersionAllowed(version, "pinned"),
             ...(version ? { version } : {}),
             source: shell ? "Installed headless shell" : "Configured Chromium distribution",
         };

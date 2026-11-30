@@ -54,7 +54,7 @@ export class EventBuffer {
                 const events = this.queue.slice(0, 100);
                 const reply = await this.client.request<{
                     acceptedThrough: number;
-                }>(`/internal/v1/attempts/${this.claim.attemptId}/events`, "POST", {
+                }>(`/api/v1/runtime/attempts/${this.claim.attemptId}/events`, "POST", {
                     leaseToken: this.claim.leaseToken,
                     fencingToken: this.claim.fencingToken,
                     events,

@@ -14,7 +14,7 @@ test("native enrollment client persists a private credential and logout revokes 
     const server = createServer((req, res) => {
         assert.equal(req.headers.cookie, undefined);
         res.setHeader("Content-Type", "application/json");
-        if (req.url === "/internal/v1/runtime/logout") {
+        if (req.url === "/api/v1/runtime/logout") {
             assert.equal(req.headers.authorization, "Bearer synthetic-test-token");
             revoked = true;
             res.end(JSON.stringify({ data: {}, requestId: "test" }));
@@ -218,14 +218,14 @@ for (const code of ["DEVICE_UNAUTHORIZED", "DEVICE_REVOKED"]) {
             enrolled = 0;
         const server = createServer((req, res) => {
             res.setHeader("Content-Type", "application/json");
-            if (req.url === "/internal/v1/runtime/logout") {
+            if (req.url === "/api/v1/runtime/logout") {
                 logoutCalls++;
                 assert.equal(req.headers.authorization, "Bearer " + recoveryReceipt.deviceToken);
                 res.writeHead(401);
                 res.end(JSON.stringify({ code, message: recoveryReceipt.deviceToken }));
             } else if (req.url === "/api/v1/health/live") {
                 res.end(JSON.stringify({ data: { alive: true } }));
-            } else if (req.url === "/internal/v1/runtime-enrollments/service") {
+            } else if (req.url === "/api/v1/runtime/enrollments/service") {
                 enrolled++;
                 assert.equal(req.headers.authorization, "Bearer " + bootstrap);
                 res.writeHead(201);

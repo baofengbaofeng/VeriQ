@@ -95,6 +95,8 @@ export interface SupervisorOptions {
     releaseDirectory: string;
     browserExecutable: string;
     browserMode?: BrowserMode;
+    /** 在线服务启动时从已通过沙箱和交互检查的浏览器读取的版本。 */
+    browserVersion?: string;
     storageLimit?: number;
     /**
      * 本机可信调用方可设定正安全整数下限，未设定时每卷保留五百一十二 MiB；任务内容无法更改这项准入。
@@ -542,7 +544,7 @@ export class ExecutionSupervisor {
     }
     private reconcile(claim: Claim, stop: StopReceipt, cleanupStatus: CleanupStatus) {
         return this.options.client.request<PlatformComponents["schemas"]["ReconcileDTO"]>(
-            `/internal/v1/attempts/${claim.attemptId}/reconcile`,
+            `/api/v1/runtime/attempts/${claim.attemptId}/reconcile`,
             "POST",
             {
                 fencingToken: claim.fencingToken,
@@ -670,7 +672,7 @@ export class ExecutionSupervisor {
         heartbeat.start();
         let flushTimer: ReturnType<typeof setInterval> | undefined;
         const content = (hash: string) =>
-            `/internal/v1/workspaces/${manifest!.workspaceId}/attempts/${claim.attemptId}/content/${hash}`;
+            `/api/v1/runtime/workspaces/${manifest!.workspaceId}/attempts/${claim.attemptId}/content/${hash}`;
         const write = async (path: string, bytes: Uint8Array) => {
             if (
                 path.startsWith("/") ||
@@ -820,7 +822,7 @@ export class ExecutionSupervisor {
                 )
                     throw new Error("DATASET_NOT_ASSIGNED");
                 return client.binary(
-                    `/internal/v1/attempts/${claim.attemptId}/datasets/http`,
+                    `/api/v1/runtime/attempts/${claim.attemptId}/datasets/http`,
                     claim,
                     signal,
                     undefined,
@@ -852,7 +854,7 @@ export class ExecutionSupervisor {
                         let bytes: Uint8Array;
                         try {
                             bytes = await client.binary(
-                                `/internal/v1/attempts/${claim.attemptId}/datasets/static`,
+                                `/api/v1/runtime/attempts/${claim.attemptId}/datasets/static`,
                                 claim,
                                 controller.signal,
                                 undefined,
@@ -1001,7 +1003,7 @@ export class ExecutionSupervisor {
             record.state = "ACTIVATING";
             await commit();
             await client.request(
-                `/internal/v1/attempts/${claim.attemptId}/activate`,
+                `/api/v1/runtime/attempts/${claim.attemptId}/activate`,
                 "POST",
                 { leaseToken: claim.leaseToken, fencingToken: claim.fencingToken },
                 controller.signal,
@@ -1014,6 +1016,9 @@ export class ExecutionSupervisor {
                 type: "ATTEMPT_STARTED",
                 payload: {
                     engineVersion: manifest.engineVersion,
+                    ...(manifest.kind === "TEST" && this.options.browserVersion
+                        ? { browserVersion: this.options.browserVersion }
+                        : {}),
                     sourceHash:
                         manifest.kind === "VALIDATE"
                             ? manifest.sourceHash
@@ -1324,7 +1329,7 @@ export class ExecutionSupervisor {
             });
             await events.flush();
             const receipt = await client.request<PlatformComponents["schemas"]["FinishDTO"]>(
-                `/internal/v1/attempts/${claim.attemptId}/finish`,
+                `/api/v1/runtime/attempts/${claim.attemptId}/finish`,
                 "POST",
                 {
                     leaseToken: claim.leaseToken,
@@ -1418,7 +1423,7 @@ export class ExecutionSupervisor {
             const response = await diagnosticFetch(
                 fetch,
                 "runtime.credential_resolve",
-                `${config.server}/internal/v1/attempts/${claim.attemptId}/credentials/resolve`,
+                `${config.server}/api/v1/runtime/attempts/${claim.attemptId}/credentials/resolve`,
                 {
                     method: "POST",
                     redirect: "error",
@@ -1460,7 +1465,7 @@ export class ExecutionSupervisor {
         const reply = await this.options.client.request<{
             artifactId: string;
             uploadUrl: string;
-        }>(`/internal/v1/attempts/${claim.attemptId}/artifact-uploads`, "POST", {
+        }>(`/api/v1/runtime/attempts/${claim.attemptId}/artifact-uploads`, "POST", {
             leaseToken: claim.leaseToken,
             fencingToken: claim.fencingToken,
             kind: evidence.kind,

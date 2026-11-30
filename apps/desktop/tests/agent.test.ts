@@ -138,9 +138,9 @@ test("online disk pause preserves another error and keeps retained scratch visib
         return { type: 0n, bsize: 4096n, blocks: 400000n, bfree: capacity, bavail: capacity, files: 1n, ffree: 1n };
     });
     t.mock.method(AgentClient.prototype, "request", async (path: string) => {
-        if (path === "/internal/v1/runtime") return { capabilities };
+        if (path === "/api/v1/runtime/self") return { capabilities };
         if (path.endsWith("/reconcile")) return {};
-        assert.equal(path, "/internal/v1/jobs/claim");
+        assert.equal(path, "/api/v1/runtime/jobs/claim");
         claimCount++;
         claimed();
     });

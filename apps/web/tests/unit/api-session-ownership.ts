@@ -100,7 +100,7 @@ test("transport side effects belong to the current session and request lifetime"
             async (t) => {
                 let code = "INVALID_CREDENTIALS";
                 t.mock.method(globalThis, "fetch", async () => envelope({ ...expired, code }, 401));
-                for (const path of ["/auth/login", "/runtime-enrollments/inspect", "/service-account-check"]) {
+                for (const path of ["/auth/login", "/runtime/enrollments/inspect", "/service-account-check"]) {
                     await assert.rejects(request(path, "POST", {}), ApiError);
                 }
                 assert.equal(expiries, 0);

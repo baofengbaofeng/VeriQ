@@ -44,8 +44,8 @@ const pending: Schemas["ClaimRequest"] = {
     availableSlots: 1,
 };
 const pendingBytes = `${JSON.stringify(pending, null, 4)}\n`;
-const claimPath = "/internal/v1/jobs/claim";
-const reconcilePath = `/internal/v1/attempts/${claim.attemptId}/reconcile`;
+const claimPath = "/api/v1/runtime/jobs/claim";
+const reconcilePath = `/api/v1/runtime/attempts/${claim.attemptId}/reconcile`;
 const auditId = "55555555-5555-4555-8555-555555555555";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -122,7 +122,7 @@ function runChild(f: Fixture, phase: "work" | "second-staging" | "journal-error"
         const { ExecutionSupervisor } = await import("./src/execution/supervisor.ts");
         const client = {
             async request(path, method, body) {
-                assert.equal(path, "/internal/v1/jobs/claim");
+                assert.equal(path, "/api/v1/runtime/jobs/claim");
                 assert.equal(method, "POST");
                 assert.deepEqual(body, pending);
                 if (phase === "journal-error") {

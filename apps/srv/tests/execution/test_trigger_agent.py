@@ -36,7 +36,7 @@ async def test_real_service_plan_agent_ci_is_independent_of_creator_login(site, 
     )
     assert issued.status_code == 201, issued.text
     enrollment = await c.post(
-        "/internal/v1/runtime-enrollments/service",
+        "/api/v1/runtime/enrollments/service",
         json={"name": "Actual CI Agent", "capabilities": CAPABILITIES, "sharedWithWorkspace": True},
         headers={"Authorization": "Bearer " + issued.json()["data"]["token"]},
     )

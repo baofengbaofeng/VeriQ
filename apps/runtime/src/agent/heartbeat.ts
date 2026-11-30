@@ -40,7 +40,7 @@ export class Heartbeat {
         const sent = performance.now();
         try {
             const grant = await this.client.request<PlatformComponents["schemas"]["HeartbeatDTO"]>(
-                `/internal/v1/attempts/${this.claim.attemptId}/heartbeat`,
+                `/api/v1/runtime/attempts/${this.claim.attemptId}/heartbeat`,
                 "POST",
                 {
                     leaseToken: this.claim.leaseToken,

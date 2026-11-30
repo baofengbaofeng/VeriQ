@@ -267,7 +267,7 @@ test("real CLI enrollment, owner consent, trust and revocation in Runtime UI", a
         await acknowledgeOperation(page, "Runtime revoked");
         await expect(settings).toHaveCount(0);
         await expect(card.getByText("Current trust:")).toContainText("Revoked");
-        const rejected = await page.request.get("/internal/v1/runtime", {
+        const rejected = await page.request.get("/api/v1/runtime/self", {
             headers: { Authorization: "Bearer " + config.deviceToken },
         });
         expect(rejected.status()).toBe(401);
@@ -393,7 +393,7 @@ test("deployment account UI registers a real service Runtime through CLI stdin a
         expect((await run(["logout"])).status).toBe(0);
         expect(
             (
-                await page.request.get("/internal/v1/runtime", {
+                await page.request.get("/api/v1/runtime/self", {
                     headers: { Authorization: "Bearer " + config.deviceToken },
                 })
             ).status(),

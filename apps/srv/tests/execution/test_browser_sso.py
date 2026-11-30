@@ -96,10 +96,12 @@ async def test_sso_execution_evidence_is_bound_to_the_selected_frozen_role(site,
     await queued_browser_jobs(c, db, ws, 1)
     credential = await device(c, ws)
     headers = auth(credential)
-    claimed = await c.post("/internal/v1/jobs/claim", json=claim_body(credential), headers=headers)
+    claimed = await c.post(
+        "/api/v1/runtime/jobs/claim", json=claim_body(credential), headers=headers
+    )
     assert claimed.status_code == 200, claimed.text
     claim = claimed.json()["data"]
-    endpoint = f"/internal/v1/attempts/{claim['attemptId']}"
+    endpoint = f"/api/v1/runtime/attempts/{claim['attemptId']}"
     proof = {name: claim[name] for name in ("leaseToken", "fencingToken")}
     activated = await c.post(endpoint + "/activate", json=proof, headers=headers)
     assert activated.status_code == 200, activated.text

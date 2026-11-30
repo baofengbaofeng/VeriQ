@@ -55,6 +55,7 @@ async function main() {
     if (config.distributionRoot && config.distributionRoot !== installed?.root)
         throw new Error("RUNTIME_CONFIGURATION_MISMATCH");
     if (installed) {
+        config.distributionRoot = installed.root;
         config.engineDirectory = installed.engineDirectory;
         config.engineVersion = installed.engineVersion;
         config.browserExecutable = installed.browserExecutable;

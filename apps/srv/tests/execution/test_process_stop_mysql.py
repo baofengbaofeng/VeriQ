@@ -39,7 +39,7 @@ async def test_reconcile_scope_rejects_before_capacity_release(
     ws = await workspace(c)
     d = await device(c, ws)
     await queued_browser_jobs(c, db, ws, 1)
-    response = await c.post("/internal/v1/jobs/claim", json=claim_body(d), headers=auth(d))
+    response = await c.post("/api/v1/runtime/jobs/claim", json=claim_body(d), headers=auth(d))
     assert response.status_code == 200, response.text
     claim = response.json()["data"]
     async with db.sessions.begin() as session:
@@ -58,7 +58,7 @@ async def test_reconcile_scope_rejects_before_capacity_release(
     }
     if scope is not None:
         facts["processStopScope"] = scope
-    base = f"/internal/v1/attempts/{claim['attemptId']}/reconcile"
+    base = f"/api/v1/runtime/attempts/{claim['attemptId']}/reconcile"
     stale = await c.post(
         base, json={**facts, "fencingToken": claim["fencingToken"] + 1}, headers=auth(d)
     )
@@ -91,7 +91,7 @@ async def test_unknown_darwin_stop_preserves_facts_and_quarantine(site, finished
     ws = await workspace(c)
     d = await device(c, ws)
     await queued_browser_jobs(c, db, ws, 1)
-    response = await c.post("/internal/v1/jobs/claim", json=claim_body(d), headers=auth(d))
+    response = await c.post("/api/v1/runtime/jobs/claim", json=claim_body(d), headers=auth(d))
     assert response.status_code == 200, response.text
     claim = response.json()["data"]
     async with db.sessions.begin() as session:
@@ -114,7 +114,7 @@ async def test_unknown_darwin_stop_preserves_facts_and_quarantine(site, finished
     if scope is not None:
         facts["processStopScope"] = scope
     result = await c.post(
-        f"/internal/v1/attempts/{claim['attemptId']}/reconcile", json=facts, headers=auth(d)
+        f"/api/v1/runtime/attempts/{claim['attemptId']}/reconcile", json=facts, headers=auth(d)
     )
     assert result.status_code == 200, result.text
     assert result.json()["data"]["capacityReleased"] is False
@@ -139,7 +139,7 @@ async def test_legacy_completed_replay_preserves_missing_scope(site):
     ws = await workspace(c)
     d = await device(c, ws)
     await queued_browser_jobs(c, db, ws, 1)
-    claimed = await c.post("/internal/v1/jobs/claim", json=claim_body(d), headers=auth(d))
+    claimed = await c.post("/api/v1/runtime/jobs/claim", json=claim_body(d), headers=auth(d))
     assert claimed.status_code == 200, claimed.text
     claim = claimed.json()["data"]
     digest = "a" * 64
@@ -165,7 +165,7 @@ async def test_legacy_completed_replay_preserves_missing_scope(site):
         "lastSequence": 0,
         "cleanupStatus": "NOT_REQUIRED",
     }
-    endpoint = f"/internal/v1/attempts/{claim['attemptId']}/finish"
+    endpoint = f"/api/v1/runtime/attempts/{claim['attemptId']}/finish"
     replay = await c.post(endpoint, json=finish, headers=auth(d))
     assert replay.status_code == 200 and replay.json()["data"] == receipt, replay.text
     changed = await c.post(endpoint, json={**finish, "manifestSha256": "b" * 64}, headers=auth(d))

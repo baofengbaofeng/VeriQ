@@ -155,8 +155,8 @@ async def test_published_selection_exports_secret_free_archive(
 
     credentials = await device(c, ws)
     headers = {"Authorization": "Bearer " + credentials["deviceToken"]}
-    assert (await c.get("/internal/v1/issuer")).status_code == 401
-    trust = await c.get("/internal/v1/issuer", headers=headers)
+    assert (await c.get("/api/v1/runtime/issuer")).status_code == 401
+    trust = await c.get("/api/v1/runtime/issuer", headers=headers)
     assert trust.status_code == 200 and trust.json()["data"]["keys"]
     native = f"/internal/v1/workspaces/{ws}/bundles/{dto['id']}/download"
     assert (await c.get(native)).status_code == 401

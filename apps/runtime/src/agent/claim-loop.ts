@@ -121,7 +121,12 @@ export async function claimLoop(options: {
                 const requestStarted = performance.now();
                 let claim: Claim | undefined;
                 try {
-                    claim = await client.request<Claim | undefined>("/internal/v1/jobs/claim", "POST", request, signal);
+                    claim = await client.request<Claim | undefined>(
+                        "/api/v1/runtime/jobs/claim",
+                        "POST",
+                        request,
+                        signal,
+                    );
                 } catch (error) {
                     if (
                         !(error instanceof RuntimeError) ||

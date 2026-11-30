@@ -16,11 +16,11 @@ async def test_revocation_during_real_file_staging_never_commits_upload(site, mo
     credential = await device(c, ws)
     claim = (
         await c.post(
-            "/internal/v1/jobs/claim", json=claim_body(credential), headers=auth(credential)
+            "/api/v1/runtime/jobs/claim", json=claim_body(credential), headers=auth(credential)
         )
     ).json()["data"]
     proof = {k: claim[k] for k in ["leaseToken", "fencingToken"]}
-    endpoint = f"/internal/v1/attempts/{claim['attemptId']}"
+    endpoint = f"/api/v1/runtime/attempts/{claim['attemptId']}"
     assert (
         await c.post(endpoint + "/activate", json=proof, headers=auth(credential))
     ).status_code == 200

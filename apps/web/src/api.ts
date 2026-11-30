@@ -315,9 +315,9 @@ export const runtimeApi = {
             signal,
         ),
     inspect: (userCode: string, signal?: AbortSignal) =>
-        request<Schemas["EnrollmentPreview"]>("/runtime-enrollments/inspect", "POST", { userCode }, signal),
+        request<Schemas["EnrollmentPreview"]>("/runtime/enrollments/inspect", "POST", { userCode }, signal),
     approve: (id: string, data: Schemas["EnrollmentApprove"], signal?: AbortSignal) =>
-        request<Runtime>(`/runtime-enrollments/${id}/approve`, "POST", data, signal),
+        request<Runtime>(`/runtime/enrollments/${id}/approve`, "POST", data, signal),
     grants: (ws: string, id: string, data: Schemas["RuntimeGrantWrite"], signal?: AbortSignal) =>
         request<Runtime>(`/workspaces/${ws}/runtimes/${id}/grants`, "PUT", data, signal),
     trust: (ws: string, id: string, data: Schemas["RuntimeTrustWrite"], signal?: AbortSignal) =>

@@ -1126,7 +1126,8 @@ export function App() {
                                         {state?.diagnostics && <pre>{JSON.stringify(state.diagnostics, null, 2)}</pre>}
                                         <p>
                                             VeriQ {state?.version} · Node24 Agent {agent?.node ?? "unavailable"} ·{" "}
-                                            {agent?.browser.version ?? "Browser unavailable"} · {agent?.browser.source}
+                                            离线浏览器 / Offline browser {agent?.browser.version ?? "unknown"} ·{" "}
+                                            {agent?.browser.source}
                                         </p>
                                     </section>
                                 </>

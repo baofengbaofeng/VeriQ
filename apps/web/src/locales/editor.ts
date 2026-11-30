@@ -544,6 +544,7 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     Run: ["运行", "Run"],
     "· Runtime": ["· 运行时", "· Runtime"],
     "Attempt details": ["尝试详情", "Attempt details"],
+    "Chromium version at Runtime startup": ["Runtime 启动时的 Chromium 版本", "Chromium version at Runtime startup"],
     "[REDACTED]": ["[已脱敏]", "[REDACTED]"],
     "bytes ·": ["字节 ·", "bytes ·"],
     "打开 Trace / Open Trace": ["打开 Trace", "Open Trace"],

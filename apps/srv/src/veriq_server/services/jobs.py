@@ -184,8 +184,8 @@ class JobService:
             ),
             "activationRequired": True,
             "snapshotUrl": (
-                f"{self.settings.public_url}/internal/v1/workspaces/{job.workspace_id}/attempts/{attempt.id}/content/"
-                f"{job.manifest_hash}"
+                f"{self.settings.public_url}/api/v1/runtime/workspaces/{job.workspace_id}"
+                f"/attempts/{attempt.id}/content/{job.manifest_hash}"
             ),
             "snapshotSha256": job.manifest_hash,
         }

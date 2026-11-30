@@ -36,13 +36,13 @@ CAPABILITIES = {"engineVersion": "0.1.0", "os": "linux", "arch": "x64", "browser
 
 async def device(c, ws):
     enrollment = await c.post(
-        "/api/v1/runtime-enrollments",
+        "/api/v1/runtime/enrollments",
         json={"name": "Queue worker", "location": "CONNECTED_LOCAL", "capabilities": CAPABILITIES},
     )
     assert enrollment.status_code == 201, enrollment.text
     request = enrollment.json()["data"]
     approval = await c.post(
-        f"/api/v1/runtime-enrollments/{request['id']}/approve",
+        f"/api/v1/runtime/enrollments/{request['id']}/approve",
         json={
             "userCode": request["userCode"],
             "workspaceId": ws,
@@ -52,7 +52,7 @@ async def device(c, ws):
     )
     assert approval.status_code == 200, approval.text
     token = await c.post(
-        "/api/v1/runtime-enrollments/poll", json={"deviceCode": request["deviceCode"]}
+        "/api/v1/runtime/enrollments/poll", json={"deviceCode": request["deviceCode"]}
     )
     assert token.status_code == 200, token.text
     return token.json()["data"]
@@ -169,7 +169,10 @@ async def test_twenty_http_claimers_atomically_respect_global_and_workspace_capa
         await queued_browser_jobs(c, db, ws, 10)
         devices.extend([await device(c, ws) for _ in range(10)])
     replies = await asyncio.gather(
-        *[c.post("/internal/v1/jobs/claim", json=claim_body(d), headers=auth(d)) for d in devices]
+        *[
+            c.post("/api/v1/runtime/jobs/claim", json=claim_body(d), headers=auth(d))
+            for d in devices
+        ]
     )
     assert [r.status_code for r in replies].count(200) == 4, [r.text for r in replies]
     assert [r.status_code for r in replies].count(204) == 16
@@ -196,12 +199,14 @@ async def test_claim_recovery_rotates_fence_and_activation_cannot_be_repeated_as
     d = await device(c, ws)
     await queued_browser_jobs(c, db, ws, 2)
     data = claim_body(d)
-    first = (await c.post("/internal/v1/jobs/claim", json=data, headers=auth(d))).json()["data"]
-    recovered = (await c.post("/internal/v1/jobs/claim", json=data, headers=auth(d))).json()["data"]
+    first = (await c.post("/api/v1/runtime/jobs/claim", json=data, headers=auth(d))).json()["data"]
+    recovered = (await c.post("/api/v1/runtime/jobs/claim", json=data, headers=auth(d))).json()[
+        "data"
+    ]
     assert recovered["attemptId"] == first["attemptId"]
     assert recovered["fencingToken"] > first["fencingToken"]
     assert recovered["leaseToken"] != first["leaseToken"]
-    endpoint = f"/internal/v1/attempts/{first['attemptId']}"
+    endpoint = f"/api/v1/runtime/attempts/{first['attemptId']}"
 
     def proof(claim):
         return {k: claim[k] for k in ["leaseToken", "fencingToken"]}
@@ -211,7 +216,7 @@ async def test_claim_recovery_rotates_fence_and_activation_cannot_be_repeated_as
     assert (
         await c.post(endpoint + "/activate", json=proof(recovered), headers=auth(d))
     ).status_code == 200
-    repeated = await c.post("/internal/v1/jobs/claim", json=data, headers=auth(d))
+    repeated = await c.post("/api/v1/runtime/jobs/claim", json=data, headers=auth(d))
     assert repeated.status_code == 409 and repeated.json()["code"] == "ATTEMPT_ALREADY_ACTIVATED"
     async with db.sessions.begin() as session:
         a = (await session.execute(select(Attempt))).scalar_one()
@@ -235,11 +240,11 @@ async def test_scoped_maintenance_quarantines_unknown_process_until_stop_confirm
     ws = await workspace(c)
     d = await device(c, ws)
     await queued_browser_jobs(c, db, ws, 1)
-    claim = (await c.post("/internal/v1/jobs/claim", json=claim_body(d), headers=auth(d))).json()[
-        "data"
-    ]
+    claim = (
+        await c.post("/api/v1/runtime/jobs/claim", json=claim_body(d), headers=auth(d))
+    ).json()["data"]
     proof = {k: claim[k] for k in ["leaseToken", "fencingToken"]}
-    base = f"/internal/v1/attempts/{claim['attemptId']}"
+    base = f"/api/v1/runtime/attempts/{claim['attemptId']}"
     assert (await c.post(base + "/activate", json=proof, headers=auth(d))).status_code == 200
 
     partial = await c.post(
@@ -342,11 +347,11 @@ async def test_bounded_chunk_upload_retains_exact_large_bytes_and_rejects_wrong_
     ws = await workspace(c)
     d = await device(c, ws)
     await queued_browser_jobs(c, db, ws, 1)
-    claim = (await c.post("/internal/v1/jobs/claim", json=claim_body(d), headers=auth(d))).json()[
-        "data"
-    ]
+    claim = (
+        await c.post("/api/v1/runtime/jobs/claim", json=claim_body(d), headers=auth(d))
+    ).json()["data"]
     proof = {k: claim[k] for k in ["leaseToken", "fencingToken"]}
-    base = f"/internal/v1/attempts/{claim['attemptId']}"
+    base = f"/api/v1/runtime/attempts/{claim['attemptId']}"
     assert (await c.post(base + "/activate", json=proof, headers=auth(d))).status_code == 200
     content = b"large-real-upload-content\x00" * 140000
     digest = sha256(content).hexdigest()
@@ -432,7 +437,7 @@ async def test_actual_dropped_http_response_recovers_only_the_unactivated_attemp
             )
             body = await reader.readexactly(length)
             reply = await c.post(
-                "/internal/v1/jobs/claim",
+                "/api/v1/runtime/jobs/claim",
                 content=body,
                 headers={**auth(d), "Content-Type": "application/json"},
             )
@@ -451,7 +456,7 @@ async def test_actual_dropped_http_response_recovers_only_the_unactivated_attemp
         async with httpx.AsyncClient(trust_env=False) as downstream:
             with pytest.raises(httpx.RemoteProtocolError):
                 await downstream.post(
-                    f"http://127.0.0.1:{port}/internal/v1/jobs/claim", json=data, headers=auth(d)
+                    f"http://127.0.0.1:{port}/api/v1/runtime/jobs/claim", json=data, headers=auth(d)
                 )
         assert await committed == 200
     finally:
@@ -464,11 +469,11 @@ async def test_actual_dropped_http_response_recovers_only_the_unactivated_attemp
                     "UPDATE veriq_attempts SET lease_expires_at=UTC_TIMESTAMP(6)-INTERVAL 1 SECOND"
                 )
             )
-        closed = await reconcile_on_peer(c, db, "/internal/v1/jobs/claim", data, auth(d))
+        closed = await reconcile_on_peer(c, db, "/api/v1/runtime/jobs/claim", data, auth(d))
         assert closed.status_code == 409 and closed.json()["code"] == "UNACTIVATED_CLAIM_CLOSED"
         assert closed.json()["details"] == {"clientRequestId": data["clientRequestId"]}
         return
-    recovered = await c.post("/internal/v1/jobs/claim", json=data, headers=auth(d))
+    recovered = await c.post("/api/v1/runtime/jobs/claim", json=data, headers=auth(d))
     assert recovered.status_code == 200, recovered.text
     async with db.sessions() as session:
         attempts = (await session.execute(select(Attempt))).scalars().all()
@@ -486,9 +491,9 @@ async def test_admin_audit_release_preserves_lost_outcome_and_requires_workspace
     ws = await workspace(c)
     d = await device(c, ws)
     await queued_browser_jobs(c, db, ws, 1)
-    claim = (await c.post("/internal/v1/jobs/claim", json=claim_body(d), headers=auth(d))).json()[
-        "data"
-    ]
+    claim = (
+        await c.post("/api/v1/runtime/jobs/claim", json=claim_body(d), headers=auth(d))
+    ).json()["data"]
     async with db.sessions.begin() as session:
         await session.execute(
             text(
@@ -519,10 +524,10 @@ async def test_page_cleanup_authority_requires_explicit_cancel_and_live_lease(si
     runtime = await device(c, ws)
     await queued_browser_jobs(c, db, ws, 1)
     claim = (
-        await c.post("/internal/v1/jobs/claim", json=claim_body(runtime), headers=auth(runtime))
+        await c.post("/api/v1/runtime/jobs/claim", json=claim_body(runtime), headers=auth(runtime))
     ).json()["data"]
     proof = {k: claim[k] for k in ["leaseToken", "fencingToken"]}
-    endpoint = f"/internal/v1/attempts/{claim['attemptId']}"
+    endpoint = f"/api/v1/runtime/attempts/{claim['attemptId']}"
     async with db.sessions() as session:
         run_id = (await session.scalars(select(Run.id))).one()
     assert (
@@ -583,10 +588,10 @@ async def test_current_requester_revocation_blocks_content_while_device_owner_re
         )
         assert shared.status_code == 200, shared.text
         claim = (
-            await c.post("/internal/v1/jobs/claim", json=claim_body(d), headers=auth(d))
+            await c.post("/api/v1/runtime/jobs/claim", json=claim_body(d), headers=auth(d))
         ).json()["data"]
         proof = {k: claim[k] for k in ["leaseToken", "fencingToken"]}
-        endpoint = f"/internal/v1/attempts/{claim['attemptId']}"
+        endpoint = f"/api/v1/runtime/attempts/{claim['attemptId']}"
         assert (
             await c.post(endpoint + "/activate", json=proof, headers=auth(d))
         ).status_code == 200
@@ -596,7 +601,7 @@ async def test_current_requester_revocation_blocks_content_while_device_owner_re
         )
         assert removed.status_code == 200, removed.text
         # 发起人降为只读成员后，设备查询仍然成功，但该执行尝试的快照访问已被拒绝，心跳也会要求取消。
-        assert (await c.get("/internal/v1/runtime", headers=auth(d))).status_code == 200
+        assert (await c.get("/api/v1/runtime/self", headers=auth(d))).status_code == 200
         headers = {
             **auth(d),
             "X-VeriQ-Lease-Token": proof["leaseToken"],
@@ -611,7 +616,7 @@ async def test_current_requester_revocation_blocks_content_while_device_owner_re
         assert heartbeat.status_code == 200 and heartbeat.json()["data"]["cancelRequested"] is True
         assert "pageCleanupAllowed" not in heartbeat.json()["data"]
         assert (
-            await c.post("/internal/v1/jobs/claim", json=claim_body(d), headers=auth(d))
+            await c.post("/api/v1/runtime/jobs/claim", json=claim_body(d), headers=auth(d))
         ).status_code == 204
 
 
@@ -623,11 +628,11 @@ async def test_unknown_process_revokes_live_authority_and_stop_aggregates_run(si
     ws = await workspace(c)
     d = await device(c, ws)
     await queued_browser_jobs(c, db, ws, 1)
-    claim = (await c.post("/internal/v1/jobs/claim", json=claim_body(d), headers=auth(d))).json()[
-        "data"
-    ]
+    claim = (
+        await c.post("/api/v1/runtime/jobs/claim", json=claim_body(d), headers=auth(d))
+    ).json()["data"]
     proof = {k: claim[k] for k in ["leaseToken", "fencingToken"]}
-    base = f"/internal/v1/attempts/{claim['attemptId']}"
+    base = f"/api/v1/runtime/attempts/{claim['attemptId']}"
     assert (await c.post(base + "/activate", json=proof, headers=auth(d))).status_code == 200
     facts = {
         "fencingToken": claim["fencingToken"],
@@ -703,7 +708,7 @@ async def test_timeout_and_cancel_reduce_failed_retry_with_unclaimed_case(
     if retry:
         d = await device(c, ws)
         claim = (
-            await c.post("/internal/v1/jobs/claim", json=claim_body(d), headers=auth(d))
+            await c.post("/api/v1/runtime/jobs/claim", json=claim_body(d), headers=auth(d))
         ).json()["data"]
         async with db.sessions.begin() as session:
             attempt = await session.get(Attempt, claim["attemptId"])
@@ -776,7 +781,7 @@ async def test_claim_scans_past_multiple_pages_of_ineligible_older_jobs(site):
             "runtimeIds": [eligible["runnerId"]],
         }
     reply = await c.post(
-        "/internal/v1/jobs/claim", json=claim_body(eligible), headers=auth(eligible)
+        "/api/v1/runtime/jobs/claim", json=claim_body(eligible), headers=auth(eligible)
     )
     assert reply.status_code == 200, reply.text
     assert reply.json()["data"]["jobId"] == newer[0]
@@ -793,7 +798,7 @@ async def test_expired_unactivated_claim_closes_once_across_api_nodes(site, main
     ws = await workspace(c)
     d = await device(c, ws)
     await queued_browser_jobs(c, db, ws, 1)
-    data, path = claim_body(d), "/internal/v1/jobs/claim"
+    data, path = claim_body(d), "/api/v1/runtime/jobs/claim"
     first = (await c.post(path, json=data, headers=auth(d))).json()["data"]
     async with db.sessions.begin() as session:
         await session.execute(
@@ -857,7 +862,7 @@ async def test_expired_unactivated_claim_closes_once_across_api_nodes(site, main
         assert set(await session.scalars(select(ResourceLease.state))) == {"RELEASED"}
         assert set(await session.scalars(select(CapacityPool.used))) == {0}
     activate = await c.post(
-        f"/internal/v1/attempts/{first['attemptId']}/activate",
+        f"/api/v1/runtime/attempts/{first['attemptId']}/activate",
         json={k: first[k] for k in ("leaseToken", "fencingToken")},
         headers=auth(d),
     )
@@ -883,7 +888,7 @@ async def test_reaper_isolates_inconsistent_claim_without_rolling_back_other_exp
     ws = await workspace(c)
     one, two = await device(c, ws), await device(c, ws)
     await queued_browser_jobs(c, db, ws, 2)
-    path, req = "/internal/v1/jobs/claim", claim_body(one)
+    path, req = "/api/v1/runtime/jobs/claim", claim_body(one)
     first = (await c.post(path, json=req, headers=auth(one))).json()["data"]
     second = (await c.post(path, json=claim_body(two), headers=auth(two))).json()["data"]
     key = f"02/runtime/{one['runnerId']}"

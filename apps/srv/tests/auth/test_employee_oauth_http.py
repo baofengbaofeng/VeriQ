@@ -129,9 +129,9 @@ async def test_cookie_oauth_share_business_reads_writes_and_device_boundary(oaut
             response = await native.get(path + suffix)
             assert response.status_code == 200, response.text
         for path, method, body in [
-            ("/internal/v1/runtime", "GET", None),
+            ("/api/v1/runtime/self", "GET", None),
             (
-                "/internal/v1/jobs/claim",
+                "/api/v1/runtime/jobs/claim",
                 "POST",
                 {
                     "runnerId": str(uuid4()),

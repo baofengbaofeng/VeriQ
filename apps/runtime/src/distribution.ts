@@ -380,7 +380,7 @@ export async function diagnoseRelease(options: {
         ...(options.server ? { server: options.server } : {}),
         ...(options.signal ? { signal: options.signal } : {}),
         distribution: release.entry,
-        expectedBrowserVersion: "158.0.8127.18",
+        browserVersionPolicy: options.runtime ? "pinned" : "local-patch",
         ...(options.runtime ? { runtime: options.runtime } : {}),
         ...(options.darwinSource ? { darwinSource: options.darwinSource } : {}),
     });

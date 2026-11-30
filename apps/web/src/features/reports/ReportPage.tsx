@@ -594,6 +594,13 @@ function AttemptDetails({
     }, [adapter, attemptId, active]);
     const display = metadata.data?.display;
     const authentication = reportAuthentication(events);
+    const started = events.find((event) => event.type === "ATTEMPT_STARTED")?.payload;
+    const observedVersion =
+        started && typeof started === "object" && !Array.isArray(started) ? started.browserVersion : undefined;
+    const browserVersion =
+        typeof observedVersion === "string" && /^[0-9]+(?:\.[0-9]+){3}$/.test(observedVersion)
+            ? observedVersion
+            : undefined;
     // 仅当前尝试可以反馈显式打开或下载证据的失败，历史查询错误则继续保留在步骤区，供用户判断是否重新载入。
     const evidenceFailed = (failure: unknown) => {
         if (!active.aborted) feedback.showFailure(failure instanceof Error ? failure.message : t("evidenceFailed"));
@@ -669,6 +676,11 @@ function AttemptDetails({
     return (
         <section aria-label={tx("Attempt details")}>
             <HistoryPageLoader key={generation} load={load} />
+            {browserVersion && (
+                <p>
+                    {tx("Chromium version at Runtime startup")} · <code>{browserVersion}</code>
+                </p>
+            )}
             {authentication && (
                 <section aria-label={t("authentication")}>
                     <h3>{t("authentication")}</h3>

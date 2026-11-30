@@ -5010,6 +5010,12 @@
                                 "engineVersion": {
                                     "$ref": "#/$defs/Version"
                                 },
+                                "browserVersion": {
+                                    "description": "Chromium version observed during the online Runtime's startup check.",
+                                    "type": "string",
+                                    "maxLength": 32,
+                                    "pattern": "^(?:0|[1-9][0-9]*)(?:\\.(?:0|[1-9][0-9]*)){3}(?![\\s\\S])"
+                                },
                                 "sourceHash": {
                                     "$ref": "#/$defs/Sha256"
                                 }

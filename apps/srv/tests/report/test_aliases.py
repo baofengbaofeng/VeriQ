@@ -26,12 +26,12 @@ async def test_live_alias_pins_bytes_and_old_delete_cannot_remove_rehydrated_upl
 
     async def capture():
         response = await c.post(
-            "/internal/v1/jobs/claim", json=claim_body(credential), headers=auth(credential)
+            "/api/v1/runtime/jobs/claim", json=claim_body(credential), headers=auth(credential)
         )
         assert response.status_code == 200, response.text
         claim = response.json()["data"]
         proof = {k: claim[k] for k in ["leaseToken", "fencingToken"]}
-        target = f"/internal/v1/attempts/{claim['attemptId']}"
+        target = f"/api/v1/runtime/attempts/{claim['attemptId']}"
         assert (
             await c.post(target + "/activate", json=proof, headers=auth(credential))
         ).status_code == 200
@@ -61,7 +61,7 @@ async def test_live_alias_pins_bytes_and_old_delete_cannot_remove_rehydrated_upl
         return claim, path
 
     async def terminal(claim, days):
-        target = f"/internal/v1/attempts/{claim['attemptId']}/reconcile"
+        target = f"/api/v1/runtime/attempts/{claim['attemptId']}/reconcile"
         assert (
             await c.post(
                 target,
