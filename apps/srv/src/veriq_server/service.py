@@ -22,8 +22,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .db import AuditLog, Database, Installation, User, UserSession, UserToken
 
 password_hasher = PasswordHasher()
-# 账号不存在时仍校验随机材料生成的占位摘要，保持同等密码哈希工作量，同时确保占位材料不对应任何真实账户口令。
-dummy_hash = password_hasher.hash(secrets.token_urlsafe(32))
+# 空账户的占位摘要由随机输入预先生成，只用于承担与真实账户相同的 Argon2 校验工作。
+# 本进程只有在平台默认参数发生变化时才重新派生摘要；启动其他 CLI 命令也不必重复支付这次密码计算的成本。
+dummy_hash = (
+    "$argon2id$v=19$m=65536,t=3,p=4$fA6lnXiGCBmC4d4l5ASLmQ$"
+    "hXCGKuhCOqhBjyGFmYVY1FmImDMy6+FkP65Lonp6wV8"
+)
+if password_hasher.check_needs_rehash(dummy_hash):
+    dummy_hash = password_hasher.hash(secrets.token_urlsafe(32))
 
 
 def now() -> datetime:
