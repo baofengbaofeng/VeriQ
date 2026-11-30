@@ -70,7 +70,9 @@ export function EditorChoices({ source, children }: { source: string; children: 
         }
         const sync = latestTask<string>({
             run: async (snapshot) => {
-                const rows = [{ id: "editor", value: JSON.parse(snapshot) }];
+                const rows = transport.acceptsRowSnapshot
+                    ? `[{"id":"editor","value":${snapshot}}]`
+                    : [{ id: "editor", value: JSON.parse(snapshot) }];
                 const next = context
                     ? await transport.replace(context.id, context.revision, rows, controller.signal)
                     : await transport.create("EDITOR_CHOICES", rows, controller.signal);

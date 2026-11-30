@@ -2,6 +2,7 @@
  * 浏览器走真实生产页面路由，测试在 HTTP 边界提供隔离的响应，以便脱离数据库验证控制台交互。
  */
 import { expect, test, type Page } from "@playwright/test";
+import type { Runtime } from "../src/api";
 const workspace = {
     id: "11111111-1111-4111-8111-111111111111",
     key: "example",
@@ -35,6 +36,65 @@ async function consoleFixture(page: Page, language = "en", role = "OWNER") {
         return route.fulfill({ json: { data } });
     });
 }
+
+/**
+ * 已选共享成员停用后仍可从真实设备表单中移除，保存仅提交剩余有效成员且不会自动增加授权。
+ */
+test("a device owner can remove a grant for an inactive member", async ({ page }) => {
+    await consoleFixture(page);
+    const inactive = "33333333-3333-4333-8333-333333333333";
+    const current = "44444444-4444-4444-8444-444444444444";
+    const id = "55555555-5555-4555-8555-555555555555";
+    const base = `/api/v1/workspaces/${workspace.id}`;
+    const member = {
+        userId: current,
+        role: "EDITOR",
+        status: "ACTIVE",
+        email: "current@example.com",
+        displayName: "Current member",
+        userDisabled: false,
+    };
+    let runtime: Runtime = {
+        id,
+        ownerId: user.id,
+        ownerType: "USER",
+        workspaceId: workspace.id,
+        name: "Test device",
+        location: "CONNECTED_LOCAL",
+        trustStatus: "USER_REGISTERED",
+        status: "OFFLINE",
+        capabilities: { os: "linux", arch: "x64", engineVersion: "1.0.0", browsers: [] },
+        capabilitiesSource: "DEVICE_REPORTED",
+        sharedWithWorkspace: false,
+        sharedWithUserIds: [inactive, current],
+        allowCredentialDelivery: false,
+        canManage: true,
+    };
+    await page.route(`**${base}/runtimes?*`, (route) => route.fulfill({ json: { data: pageData([runtime]) } }));
+    await page.route(`**${base}/members?*`, (route) => {
+        const query = new URL(route.request().url()).searchParams;
+        expect(query.get("active")).toBe("true");
+        expect(query.get("userDisabled")).toBe("false");
+        return route.fulfill({ json: { data: pageData(query.get("userId") === inactive ? [] : [member]) } });
+    });
+    await page.route(`**${base}/runtimes/${id}/grants`, (route) => {
+        const data = route.request().postDataJSON();
+        expect(data).toEqual({ workspaceId: workspace.id, userIds: [current], sharedWithWorkspace: false });
+        runtime = { ...runtime, sharedWithUserIds: data.userIds };
+        return route.fulfill({ json: { data: runtime } });
+    });
+    await page.goto(`/runtimes?workspaceId=${workspace.id}`);
+    await page.getByRole("button", { name: "Manage device" }).click();
+    const form = page.getByRole("dialog", { name: "Test device" });
+    await expect(form.getByRole("checkbox", { name: /Current member/ })).toBeChecked();
+    const unavailable = form.getByRole("checkbox", { name: /Unavailable member/ });
+    await expect(unavailable).toBeChecked({ timeout: 3000 });
+    await unavailable.click();
+    await expect(unavailable).toHaveCount(0);
+    await form.getByRole("button", { name: "Save sharing" }).click();
+    await expect(page.getByRole("dialog", { name: "Operation succeeded" })).toContainText("Sharing updated.");
+});
+
 for (const language of ["en", "zh"]) {
     test(`password editing is modal and preserves input after rejection (${language})`, async ({ page }) => {
         await consoleFixture(page, language);

@@ -1,6 +1,6 @@
 import { scopedLocalCommand } from "./local-selection";
 import { RecordingDrafts } from "./recording-drafts";
-import { LocalTables } from "./local-tables";
+import { LocalTableClient } from "./local-table-client";
 import { runtimeBrowserMode } from "../../../runtime/src/browser-policy.ts";
 import {
     diagnosticCode,
@@ -686,19 +686,16 @@ async function artifact(input: unknown) {
  * 未知动作即使带有合法业务参数，也不会回退到某个默认处理器。
  */
 function installBridge() {
-    const tables = new LocalTables();
+    const tables = new LocalTableClient(join(directory, "local-table-worker.js"));
     let drafts: RecordingDrafts | undefined;
     let tableScopeRevision = 0;
     function clearTableScope() {
         tableScopeRevision++;
         tables.clear();
     }
-    const timer = setInterval(() => tables.sweep(), 60000);
-    timer.unref();
     window?.webContents.on("render-process-gone", clearTableScope);
     window?.once("closed", clearTableScope);
     app.once("will-quit", () => {
-        clearInterval(timer);
         drafts?.close();
         clearTableScope();
     });
@@ -862,25 +859,32 @@ function installBridge() {
                 const raw = object(input);
                 const workspaceId = recordingId(raw.workspaceId);
                 const scope = recordingScope();
-                let owner: string;
-                if (raw.bundleId !== undefined) {
-                    const bundleId = recordingId(raw.bundleId);
-                    const currentRevision = tableScopeRevision,
-                        currentOrigin = origin;
-                    await local({ operation: "readResource", workspaceId, bundleId, collection: "scope" });
+                const currentRevision = tableScopeRevision;
+                const currentOrigin = origin;
+                // 读取本机授权或等待查询结果期间，登录、窗口或工作区都可能改变，返回前再次确认发送者仍属于原范围。
+                const assertCurrentScope = () => {
                     if (
                         currentRevision !== tableScopeRevision ||
                         currentOrigin !== origin ||
                         window?.webContents.id !== event.sender.id ||
+                        window.webContents.mainFrame !== event.senderFrame ||
                         JSON.stringify(scope) !== JSON.stringify(recordingScope())
                     )
                         throw new Error("WORKSPACE_SCOPE_MISMATCH");
+                };
+                let owner: string;
+                if (raw.bundleId !== undefined) {
+                    const bundleId = recordingId(raw.bundleId);
+                    await local({ operation: "readResource", workspaceId, bundleId, collection: "scope" });
+                    assertCurrentScope();
                     owner = JSON.stringify([event.sender.id, origin, scope?.userId, workspaceId, bundleId]);
                 } else {
                     if (!scope || scope.workspaceId !== workspaceId) throw new Error("WORKSPACE_SCOPE_MISMATCH");
                     owner = JSON.stringify([event.sender.id, scope.origin, scope.userId, workspaceId]);
                 }
-                return tables.dispatch(owner, raw);
+                const result = await tables.dispatch(owner, raw);
+                assertCurrentScope();
+                return result;
             }
             case "local":
                 return scopedLocalCommand(input, local, clearTableScope);

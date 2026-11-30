@@ -26,6 +26,7 @@ export default defineConfig(({ mode }) => {
                     input: {
                         index: resolve("src/main/index.ts"),
                         agent: resolve("src/agent/index.ts"),
+                        "local-table-worker": resolve("src/main/local-table-worker.ts"),
                         cli: resolve("../runtime/src/cli.ts"),
                     },
                     output: { entryFileNames: "[name].js", chunkFileNames: "[name]-[hash].js" },

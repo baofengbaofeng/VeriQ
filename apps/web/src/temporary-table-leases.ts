@@ -1,11 +1,16 @@
 /**
  * 同一窗口最多常驻八个签发上下文，瞬时读取最多并行四次。跨窗口达到账号配额时，只归还当前作用域已有的空闲实体。
  */
-import type { TemporaryContext, TemporaryRow, TemporaryTableKind, TemporaryTableTransport } from "./temporary-table";
+import type {
+    TemporaryContext,
+    TemporaryTableKind,
+    TemporaryTableRows,
+    TemporaryTableTransport,
+} from "./temporary-table";
 
 type LogicalTable = {
     kind: TemporaryTableKind;
-    rows: TemporaryRow<unknown>[];
+    rows: TemporaryTableRows;
     revision: number;
     epoch: AbortController;
     active: number;
@@ -78,7 +83,7 @@ export function boundedTables(
     workspaceId?: string,
 ): TemporaryTableTransport {
     const tables = new Map<string, LogicalTable>();
-    async function issue(kind: TemporaryTableKind, rows: TemporaryRow<unknown>[], signal: AbortSignal) {
+    async function issue(kind: TemporaryTableKind, rows: TemporaryTableRows, signal: AbortSignal) {
         try {
             return await host.create(kind, rows, signal);
         } catch (error) {

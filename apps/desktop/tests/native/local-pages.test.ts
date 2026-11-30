@@ -171,10 +171,14 @@ test("Electron local-table IPC pages a preview without cloud transport", { timeo
                 workspaceId,
                 action: "create",
                 kind: "MESSAGE_TABLE",
-                rows: Array.from({ length: 88 }, (_, i) => ({
-                    id: String(i),
-                    value: { cells: [{ text: i % 2 ? "匹配&" : "other" }] },
-                })),
+                rows: new TextEncoder().encode(
+                    JSON.stringify(
+                        Array.from({ length: 88 }, (_, i) => ({
+                            id: String(i),
+                            value: { cells: [{ text: i % 2 ? "匹配&" : "other" }] },
+                        })),
+                    ),
+                ),
             }),
         workspaceId,
     )) as { id: string; revision: number };
