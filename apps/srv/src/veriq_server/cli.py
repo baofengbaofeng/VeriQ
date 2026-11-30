@@ -14,6 +14,7 @@ from pathlib import Path
 import secrets
 import signal
 import sys
+import tempfile
 
 from pydantic import ValidationError
 from .db import Database
@@ -24,16 +25,31 @@ from .service import Problem, digest, initialize, lock_installation
 from .settings import Settings, load_settings, resolve_settings_values, operator_config_values
 
 
-def secure_write(path: Path, content: str) -> None:
-    """以目录 0700、文件 0600 且 O_EXCL 独占创建的方式写入操作员机密文件，拒绝覆盖已有路径，secure_write
-    的失败路径返回稳定错误。
-    secure_write 实现于 apps/srv/src/veriq_server/cli.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
+def secure_write(path: Path, content: str, *, replace: bool = False) -> None:
+    """将完整配置或安装密钥同步到同目录的私有文件，然后一次性发布文件名。
+
+    首次创建使用硬链接独占目标名，并发初始化只能有一个写入者成功。更新配置时使用原子替换，
+    临时文件同步成功后才切换名称。POSIX 上还需同步父目录；这一步失败时，新的完整文件可能已经可见。
     """
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w") as stream:
-        stream.write(content)
+    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if replace:
+            os.replace(temporary, path)
+        else:
+            os.link(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+    if os.name == "posix":
+        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
 
 
 async def run(args: argparse.Namespace) -> None:
@@ -90,14 +106,7 @@ async def run(args: argparse.Namespace) -> None:
                 persisted["master_key_id"] = stored.get("master_key_id", "primary")
                 persisted["previous_master_keys"] = stored.get("previous_master_keys", {})
             if persisted != stored:
-                replacement = args.config.with_name(
-                    args.config.name + "." + secrets.token_hex(8) + ".tmp"
-                )
-                secure_write(replacement, json.dumps(persisted, indent=2) + "\n")
-                try:
-                    os.replace(replacement, args.config)
-                finally:
-                    replacement.unlink(missing_ok=True)
+                secure_write(args.config, json.dumps(persisted, indent=2) + "\n", replace=True)
         await migrate(settings)
         db = Database(settings)
         try:

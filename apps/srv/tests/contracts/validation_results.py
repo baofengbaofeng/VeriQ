@@ -1,3 +1,5 @@
+"""供跨语言测试子进程调用，按共享夹具的原始顺序输出样例名称和服务端校验结论组成的 JSON 数组。"""
+
 import json
 from pathlib import Path
 from veriq_server.contracts import validate_schema

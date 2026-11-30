@@ -1,3 +1,5 @@
+"""系统管理员可创建用户、签发重置链接和撤销会话。账户禁用或降权前在安装锁内核对剩余管理员，保留系统管理入口。"""
+
 from sqlalchemy import delete, select, func, and_, or_
 from ..db import User, UserToken, WorkspaceMember
 from ..service import (

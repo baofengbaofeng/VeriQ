@@ -3,6 +3,8 @@ import { scopedLocalCommand } from "../../src/main/local-selection";
 import { app, BrowserWindow, ipcMain, protocol } from "electron";
 import { join } from "node:path";
 import { authorizeSender } from "../../src/main/scope";
+import { LocalTableUploads } from "../../src/main/local-table-upload";
+import { tableUploadChannel } from "../../src/shared/table-transfer";
 import { LocalTables } from "../../src/main/local-tables";
 
 /**
@@ -33,6 +35,19 @@ app.whenReady().then(async () => {
     const receipt: string[] = [];
     Reflect.set(globalThis, "cloudReceipt", receipt);
     Reflect.set(globalThis, "releaseCloudReceipt", delayed.resolve);
+    const uploads = new LocalTableUploads();
+    ipcMain.on(tableUploadChannel, (event, input) => {
+        void uploads.accept(event.ports[0]!, async (read) => {
+            if (!event.senderFrame) throw new Error("IPC_SENDER_DENIED");
+            authorizeSender(
+                { id: event.sender.id, frame: event.senderFrame, url: event.senderFrame.url },
+                { id: window.webContents.id, frame: window.webContents.mainFrame },
+            );
+            if (input.workspaceId !== selected) throw new Error("WORKSPACE_SCOPE_MISMATCH");
+            const rows = await read(input.rows);
+            return tables.dispatch(selected, { ...input, rows });
+        });
+    });
     ipcMain.handle("veriq:desktop", (event, operation, input) => {
         if (!event.senderFrame) throw new Error("IPC_SENDER_DENIED");
         authorizeSender(
@@ -65,8 +80,13 @@ app.whenReady().then(async () => {
                     if (input.operation !== "select") throw new Error("IPC_OPERATION_DENIED");
                     selected = input.workspaceId;
                 },
-                () => tables.clear(),
+                () => {
+                    uploads.clear();
+                    tables.clear();
+                },
             );
+        if (input?.rows instanceof Uint8Array && input.rows.byteLength > 1024 * 1024)
+            throw new Error("OVERSIZED_INLINE_IPC_FRAME");
         if (operation !== "localTable" || input.workspaceId !== selected) throw new Error("WORKSPACE_SCOPE_MISMATCH");
         if (input.action === "choice") {
             const check = { id: input.id, accepted: false };

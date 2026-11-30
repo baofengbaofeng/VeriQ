@@ -1,3 +1,5 @@
+"""历史离线兼容夹具使用这些处理器验签、接收分片并归并结果。浏览器与原生设备分别确定操作者，再调用同一导入服务。"""
+
 import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any

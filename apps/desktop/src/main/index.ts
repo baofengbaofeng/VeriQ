@@ -1,5 +1,7 @@
 import { scopedLocalCommand } from "./local-selection";
 import { RecordingDrafts } from "./recording-drafts";
+import { LocalTableUploads } from "./local-table-upload";
+import { tableUploadChannel } from "../shared/table-transfer";
 import { LocalTableClient } from "./local-table-client";
 import { runtimeBrowserMode } from "../../../runtime/src/browser-policy.ts";
 import {
@@ -688,9 +690,11 @@ async function artifact(input: unknown) {
 function installBridge() {
     const tables = new LocalTableClient(join(directory, "local-table-worker.js"));
     let drafts: RecordingDrafts | undefined;
+    const uploads = new LocalTableUploads();
     let tableScopeRevision = 0;
     function clearTableScope() {
         tableScopeRevision++;
+        uploads.clear();
         tables.clear();
     }
     window?.webContents.on("render-process-gone", clearTableScope);
@@ -709,7 +713,12 @@ function installBridge() {
             event.returnValue = true;
         }
     });
-    const handle = async (event: IpcMainInvokeEvent, operation: unknown, input: unknown) => {
+    const handle = async (
+        event: Pick<IpcMainInvokeEvent, "sender" | "senderFrame">,
+        operation: unknown,
+        input: unknown,
+        readRows?: (length: unknown) => Promise<Uint8Array>,
+    ) => {
         if (!window || !event.senderFrame) throw new Error("IPC_SENDER_DENIED");
         authorizeSender(
             { id: event.sender.id, frame: event.senderFrame, url: event.senderFrame.url },
@@ -882,6 +891,11 @@ function installBridge() {
                     if (!scope || scope.workspaceId !== workspaceId) throw new Error("WORKSPACE_SCOPE_MISMATCH");
                     owner = JSON.stringify([event.sender.id, scope.origin, scope.userId, workspaceId]);
                 }
+                if (readRows) {
+                    if (raw.action !== "create" && raw.action !== "replace") throw new Error("IPC_OPERATION_DENIED");
+                    raw.rows = await readRows(raw.rows);
+                    assertCurrentScope();
+                }
                 const result = await tables.dispatch(owner, raw);
                 assertCurrentScope();
                 return result;
@@ -936,6 +950,14 @@ function installBridge() {
                 throw new Error("IPC_OPERATION_DENIED");
         }
     };
+    ipcMain.on(tableUploadChannel, (event, input: unknown) => {
+        const [port] = event.ports;
+        if (event.ports.length !== 1 || !port) {
+            for (const extra of event.ports) extra.close();
+            return;
+        }
+        void withDiagnosticContext(() => uploads.accept(port, (read) => handle(event, "localTable", input, read)));
+    });
     ipcMain.handle("veriq:desktop", (event, operation: unknown, input: unknown) =>
         withDiagnosticContext(() => handle(event, operation, input)),
     );

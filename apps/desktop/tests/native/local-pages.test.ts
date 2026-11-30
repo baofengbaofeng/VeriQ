@@ -234,6 +234,33 @@ test("Electron local-table IPC pages a preview without cloud transport", { timeo
         page.evaluate((cmd) => window.veriq.localTable(cmd), request),
         /NOT_FOUND/,
     );
+    const largePage = (await page.evaluate(async (workspaceId) => {
+        const body = new TextEncoder().encode(
+            JSON.stringify([
+                { id: "first", value: { cells: [{ text: "多".repeat(750000) }] } },
+                { id: "last", value: { cells: [{ text: "target" }] } },
+            ]),
+        );
+        const created = (await window.veriq.localTable({
+            workspaceId,
+            action: "create",
+            kind: "MESSAGE_TABLE",
+            rows: body,
+        })) as { id: string; revision: number };
+        const args = { workspaceId, id: created.id, revision: created.revision };
+        const corrupted = body.slice();
+        corrupted[corrupted.length - 1] = 0;
+        const rejection = await window.veriq.localTable({ ...args, action: "replace", rows: corrupted }).then(
+            () => "accepted",
+            (error: Error) => error.message,
+        );
+        const page = await window.veriq.localTable({ ...args, action: "query", query: { page: 2, size: 1 } });
+        await window.veriq.localTable({ workspaceId, action: "close", id: created.id });
+        return { page, rejection };
+    }, workspaceId)) as { page: { total: number; items: { id: string }[] }; rejection: string };
+    assert.match(largePage.rejection, /INVALID_TABLE_ROWS/);
+    assert.equal(largePage.page.total, 2);
+    assert.equal(largePage.page.items[0]?.id, "last");
     const old = await page.evaluate(async (workspaceId) => {
         const ctx = (await window.veriq.localTable({
             workspaceId,

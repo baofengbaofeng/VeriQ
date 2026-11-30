@@ -3,7 +3,9 @@ import json
 from pathlib import Path
 from veriq_server.contracts import validate_schema
 
-FIXTURES = json.loads(Path("packages/contracts/fixtures/compatibility.json").read_text())
+FIXTURES = json.loads(
+    Path("packages/contracts/fixtures/compatibility.json").read_text(encoding="utf-8")
+)
 
 
 def example(schema):

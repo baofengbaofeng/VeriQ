@@ -24,9 +24,9 @@ def api_document() -> dict[str, Any]:
     return cast(
         dict[str, Any],
         json.loads(
-            source.read_text()
+            source.read_text(encoding="utf-8")
             if source.exists()
-            else files("veriq_server").joinpath("_openapi.json").read_text()
+            else files("veriq_server").joinpath("_openapi.json").read_text(encoding="utf-8")
         ),
     )
 
@@ -40,10 +40,12 @@ def _schema_registry() -> Registry[Any]:
         Path(__file__).resolve().parents[4] / "packages/contracts/schemas/platform-v1.schema.json"
     )
     if schema_path.exists():
-        canonical = json.loads(schema_path.read_text())
+        canonical = json.loads(schema_path.read_text(encoding="utf-8"))
     else:
         canonical = json.loads(
-            files("veriq_server").joinpath("_schemas/platform-v1.schema.json").read_text()
+            files("veriq_server")
+            .joinpath("_schemas/platform-v1.schema.json")
+            .read_text(encoding="utf-8")
         )
     uri = "https://veriq.local/openapi/platform.yaml"
     return Registry().with_resources(

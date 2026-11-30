@@ -65,6 +65,7 @@ _HISTORY = {"old-a": _OLD_A, "old-b": _OLD_B}
 def _settings(
     key_id: str, master_key: str, previous: dict[str, str] | None = None
 ) -> settings.Settings:
+    """用指定活动主密钥和历史密钥构造配置，固定合成连接地址、签名密钥与会话时长以供轮换前后核对。"""
     return settings.Settings.model_validate(
         {
             "database_url": _FAKE_DSN,
@@ -117,6 +118,7 @@ async def _workspaces(database: db.Database, *workspace_ids: str) -> AsyncIterat
 def _secret(
     key_settings: settings.Settings, workspace_id: str, row_id: str, *, revoked: bool = False
 ) -> db.SecretVersion:
+    """用指定密钥环按工作区、凭据引用和版本标识加密同一业务凭据，可标为已撤销以覆盖历史版本的重封装。"""
     ring = credential_service.configured_keyring(key_settings)
     sealed = ring.encrypt(workspace_id, _SECRET_REF, row_id, _CREDENTIAL_VALUE)
     return db.SecretVersion(
@@ -135,6 +137,7 @@ def _secret(
 def _provider(
     key_settings: settings.Settings, workspace_id: str, row_id: str, *, deleted: bool = False
 ) -> db.AiProvider:
+    """按供应商用途派生密钥并绑定工作区、供应商及版本，构造可选的已删除记录以验证两类密文可分别解密。"""
     version = _PROVIDER_VERSIONS[_PROVIDER_IDS.index(row_id)]
     ring = credential_service.configured_keyring(key_settings, purpose=ai.PURPOSE)
     sealed = ring.encrypt(workspace_id, row_id, version, _PROVIDER_VALUE)
@@ -163,10 +166,12 @@ def _provider(
 
 
 def _envelope(row: _EncryptedRow) -> crypto.EncryptedValue:
+    """从持久记录提取密钥标识、随机数及密文字节，供测试在脱离数据库会话后复核重封装前后的信封。"""
     return crypto.EncryptedValue(row.key_id, row.nonce, row.ciphertext)
 
 
 async def _provider_comparison(session: sqlalchemy_asyncio.AsyncSession) -> tuple[str, bool]:
+    """在实际供应商记录上读取密钥列的排序规则和小写标识的比较结果，为大小写轮换测试记录数据库语义。"""
     collation, equal = (
         await session.execute(
             sqlalchemy.select(
@@ -222,11 +227,14 @@ async def test_rekey_case_sensitive_key_ids(site: _Site) -> None:
 
 @dataclasses.dataclass(frozen=True)
 class _RowState:
+    """同时保留业务元数据和密文信封，供分批轮换及失败回滚分别判断记录身份、随机数和密文字节的变化。"""
+
     metadata: tuple[object, ...]
     envelope: crypto.EncryptedValue
 
 
 def _row_state(row: _EncryptedRow) -> _RowState:
+    """分别提取凭据的授权及撤销信息和供应商的配置及删除状态，与密文信封一起记录供轮换前后逐项比较。"""
     metadata: tuple[object, ...]
     if isinstance(row, db.SecretVersion):
         metadata = (
@@ -251,6 +259,7 @@ def _row_state(row: _EncryptedRow) -> _RowState:
 
 
 async def _all_rows(database: db.Database) -> tuple[_EncryptedRow, ...]:
+    """在新会话中按标识顺序读取全部凭据版本和供应商，先返回凭据，使分批测试可以对照每次提交的记录。"""
     async with database.sessions() as session:
         credential_rows = await session.scalars(
             sqlalchemy.select(db.SecretVersion).order_by(db.SecretVersion.id)
@@ -262,10 +271,12 @@ async def _all_rows(database: db.Database) -> tuple[_EncryptedRow, ...]:
 
 
 def _snapshot(rows: tuple[_EncryptedRow, ...]) -> dict[str, _RowState]:
+    """以数据库行标识为键建立轮换前后的状态索引，供回滚检查核对记录集合、业务字段和密文字节。"""
     return {row.id: _row_state(row) for row in rows}
 
 
 def _assert_plaintexts(rows: tuple[_EncryptedRow, ...], key_settings: settings.Settings) -> None:
+    """按凭据或供应商用途和各自的身份字段解密每行，逐项核对轮换后的明文仍与对应的合成输入一致。"""
     credential_ring = credential_service.configured_keyring(key_settings)
     provider_ring = credential_service.configured_keyring(key_settings, purpose=ai.PURPOSE)
     for row in rows:
@@ -282,21 +293,25 @@ def _assert_plaintexts(rows: tuple[_EncryptedRow, ...], key_settings: settings.S
 
 
 def _assert_rewrapped(old: crypto.EncryptedValue, new: crypto.EncryptedValue) -> None:
+    """核对重新封装的记录指向新的活动密钥，并分别比较新旧随机数及密文，以识别只改密钥标识的错误。"""
     assert new.key_id == "next"
     if old.nonce == new.nonce or old.ciphertext == new.ciphertext:
         raise AssertionError("Rewrapped envelope must have a fresh nonce and ciphertext")
 
 
 def _assert_same_rows(actual: dict[str, _RowState], expected: dict[str, _RowState]) -> None:
+    """比较整批记录快照，元数据或信封字节任一不同即以固定消息失败，使断言诊断不输出私有行内容。"""
     if actual != expected:
         raise AssertionError("Persisted row metadata or envelope bytes changed")
 
 
 def _current_only(rotated: settings.Settings) -> settings.Settings:
+    """从轮换后的配置提取当前主密钥并建立仅含该密钥的配置，用于验证历史密钥移除后的解密能力。"""
     return _settings(rotated.master_key_id, rotated.master_key.get_secret_value())
 
 
 async def _seed_batch_matrix(database: db.Database, rotated: settings.Settings) -> None:
+    """在两个工作区混合写入两代旧密钥和当前密钥加密的记录，包含已撤销凭据及已删除供应商以覆盖批次筛选。"""
     old_a = _settings("old-a", _OLD_A)
     old_b = _settings("old-b", _OLD_B)
     async with database.sessions.begin() as session:
@@ -318,6 +333,7 @@ async def _assert_batch(
     rotated: settings.Settings,
     expected: tuple[int, bool],
 ) -> None:
+    """以服务已停止和每批两条为前提调用正式重封装入口，同时核对处理条数、是否仍有后续记录和活动密钥标识。"""
     count, has_more = expected
     assert await rekey.rekey(database, rotated, services_stopped=True, limit=2) == {
         "processedCount": count,
@@ -416,10 +432,11 @@ async def _seed_failure(database: db.Database, fault: str) -> crypto.EncryptedVa
 
 @contextlib.contextmanager
 def _observe_secret_flushes() -> Iterator[list[tuple[str, str]]]:
+    """仅在故障批次执行期间订阅数据库会话的刷新事件，退出时移除监听器，返回已刷新的凭据标识和密钥标识。"""
     flushed: list[tuple[str, str]] = []
 
     def after_flush(session: orm.Session, flush_context: orm.UOWTransaction) -> None:
-        # 回调只读取实际已经刷新的凭据行，忽略工作单元内部数据，以验证数据库写入在供应商解密失败前发生。
+        """从刷新后的脏对象中只采集凭据的行标识和密钥标识，以便区分事务内已写入与事务最终提交的状态。"""
         del flush_context
         flushed.extend(
             (row.id, row.key_id) for row in session.dirty if isinstance(row, db.SecretVersion)
@@ -433,6 +450,7 @@ def _observe_secret_flushes() -> Iterator[list[tuple[str, str]]]:
 
 
 async def _assert_failed_batch(database: db.Database, fault: str) -> None:
+    """按故障种类核对整批失败的异常，缺少历史密钥应报告密钥不可用，密文或绑定版本不匹配则触发认证失败。"""
     if fault == "missing-key":
         invalid = _settings("next", _NEXT, {"old-a": _OLD_A})
         with pytest.raises(ValueError, match=r"^KEY_UNAVAILABLE$"):
@@ -444,6 +462,7 @@ async def _assert_failed_batch(database: db.Database, fault: str) -> None:
 
 
 async def _repair_provider(database: db.Database, original: crypto.EncryptedValue) -> None:
+    """在独立事务中恢复合成供应商原有随机数和密文字节，使失败批次能用原始信封再次进行完整的重封装。"""
     async with database.sessions.begin() as session:
         provider = await session.get(db.AiProvider, _PROVIDER_IDS[0])
         assert provider is not None
@@ -485,11 +504,13 @@ async def test_rekey_failed_batch_is_atomic(site: _Site, fault: str) -> None:
 
 @pytest.fixture(name="rekey_private_path")
 def _private_path(tmp_path: pathlib.Path) -> Iterator[pathlib.Path]:
+    """在用例目录内创建仅供本次命令行轮换使用的临时子目录，退出夹具时同时清理原配置及生成的密钥文件。"""
     with tempfile.TemporaryDirectory(dir=tmp_path) as directory:
         yield pathlib.Path(directory)
 
 
 def _read_private_config(path: pathlib.Path) -> settings.Settings:
+    """读取私有文件并经正式配置模型解析，文件读取或模型校验失败时给出固定消息，避免输出私有配置内容。"""
     try:
         return settings.Settings.model_validate_json(path.read_bytes())
     except (OSError, pydantic.ValidationError):
@@ -497,6 +518,7 @@ def _read_private_config(path: pathlib.Path) -> settings.Settings:
 
 
 def _assert_history(rotated: settings.Settings) -> None:
+    """核对活动密钥标识已切换为下一代，并逐项比较历史密钥的标识及原始内容以验证旧记录仍有解密材料。"""
     assert rotated.master_key_id == "next"
     keys = {
         key_id: value.get_secret_value() for key_id, value in rotated.previous_master_keys.items()
@@ -532,6 +554,7 @@ pathlib.Path(__file__).with_name("guard-ready").touch()
 
 
 def _assert_no_cli_material(result: subprocess.CompletedProcess[bytes], *new_keys: str) -> None:
+    """将子进程标准输出与错误输出合并检查，任一路包含连接材料、密钥、私有配置字段或堆栈都视为泄漏。"""
     combined = result.stdout + result.stderr
     markers = (
         _FAKE_DSN,
@@ -623,6 +646,7 @@ def _run_cli(config: pathlib.Path, *arguments: str) -> subprocess.CompletedProce
 
 
 def _synthetic_cli_config(directory: pathlib.Path) -> tuple[pathlib.Path, bytes]:
+    """以独占创建和仅属主可读写的权限写入合成旧密钥配置，保留精确的输入字节以供后续检查原文件。"""
     original = _settings("old-a", _OLD_A, {"old-b": _OLD_B})
     source = directory / "source.json"
     raw = json.dumps(settings.operator_config_values(original.model_dump()), indent=2).encode()
@@ -635,6 +659,7 @@ def _synthetic_cli_config(directory: pathlib.Path) -> tuple[pathlib.Path, bytes]
 def _assert_rotation_output(
     original: settings.Settings, output: pathlib.Path, result: subprocess.CompletedProcess[bytes]
 ) -> bytes:
+    """检查轮换回执、文件权限和历史密钥，再确认其它配置字段未变，返回新生成的三十二字节密钥供比较。"""
     rotated = _read_private_config(output)
     key = rotated.master_key.get_secret_value()
     _assert_no_cli_material(result, key)
@@ -653,11 +678,13 @@ def _assert_rotation_output(
 
 
 def _assert_source_unchanged(source: pathlib.Path, raw: bytes) -> None:
+    """将命令执行后的私有源文件与初始字节逐一对照，出现差异时只报告文件被改写，避免展示私有配置正文。"""
     if source.read_bytes() != raw:
         raise AssertionError("CLI changed the original private configuration bytes")
 
 
 def _assert_generic_failure(result: subprocess.CompletedProcess[bytes]) -> None:
+    """对被拒绝的轮换命令同时核对退出码、空标准输出及固定错误消息，以便识别额外输出的敏感诊断。"""
     if (result.returncode, result.stdout, result.stderr) != (1, b"", _CLI_FAILURE):
         raise AssertionError("CLI refusal did not use its generic configuration error")
 

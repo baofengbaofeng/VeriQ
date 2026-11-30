@@ -1,3 +1,4 @@
+import { sendLocalTable } from "./table-upload";
 import { contextBridge, ipcRenderer } from "electron";
 import type { DesktopBridge } from "../shared/bridge";
 
@@ -32,7 +33,7 @@ const bridge: DesktopBridge = {
     loginCancel: () => ipcRenderer.invoke("veriq:desktop", "loginCancel"),
     logout: () => ipcRenderer.invoke("veriq:desktop", "logout"),
     recordingDraft: (input) => ipcRenderer.invoke("veriq:desktop", "recordingDraft", input),
-    localTable: (input) => ipcRenderer.invoke("veriq:desktop", "localTable", input),
+    localTable: sendLocalTable,
     workspaces: (query) => ipcRenderer.invoke("veriq:desktop", "workspaces", query),
     select: (workspaceId) => ipcRenderer.invoke("veriq:desktop", "select", { workspaceId }),
     cloud: (operation) => ipcRenderer.invoke("veriq:desktop", "cloud", operation),

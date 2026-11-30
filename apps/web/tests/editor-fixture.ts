@@ -294,11 +294,13 @@ export async function managedCompiler(page: Page, scope: Pick<EditorScope, "work
         expect(code, "Independent compiler worker exit status").toBe(expectedCode);
     };
     const publish = async (): Promise<S["ResourceVersionDTO"]> => {
-        const datasetTab = page.getByRole("tab", { name: /^(Data|Elements|Content) \(JSON\)$/, exact: true });
-        const isDatasetDetail = (await datasetTab.count()) === 1;
-        const isDatasetJson = isDatasetDetail && (await datasetTab.getAttribute("aria-selected")) === "true";
+        // 独立详情的路由先于草稿加载和页签渲染完成，按路由确认回执位置，再等待真实页签判断当前编辑模式。
+        const onDetailPage = !!resourcePageAt(new URL(page.url()).pathname);
+        const sourceTab = page.getByRole("tab", { name: /^(Data|Elements|Content) \(JSON\)$/, exact: true });
+        if (onDetailPage) await expect(sourceTab).toBeVisible();
+        const inJsonMode = onDetailPage && (await sourceTab.getAttribute("aria-selected")) === "true";
         const job = await queueValidation(page);
-        if (!isDatasetJson)
+        if (!inJsonMode)
             await expect(page.getByRole("button", { name: "Publish version", includeHidden: true })).toBeDisabled();
         await compile();
         const status = (await (await page.request.get(base + `/jobs/${job.id}`)).json()).data;
@@ -310,26 +312,26 @@ export async function managedCompiler(page: Page, scope: Pick<EditorScope, "work
         expect(receipt.runtimeId).toBeUndefined();
         expect(receipt.attemptId).toBeUndefined();
         const success = page.getByRole("dialog", { name: "Operation succeeded", exact: true });
-        const validationMessage = isDatasetJson ? "Compilation finished · Passed" : "Compilation validated";
-        if (isDatasetJson) {
+        const validationMessage = inJsonMode ? "Compilation finished · Passed" : "Compilation validated";
+        if (inJsonMode) {
             await expect(success.getByRole("status")).toHaveText(validationMessage);
             await expect(success.getByText("Compilation validated", { exact: true })).toHaveCount(0);
             await expect(success).not.toContainText(receipt.id);
-        } else if (isDatasetDetail) await expect(success).toContainText(receipt.id);
+        } else if (onDetailPage) await expect(success).toContainText(receipt.id);
         await acknowledgeOperation(page, validationMessage);
-        if (!isDatasetDetail) await expect(page.getByText(new RegExp(`^${receipt.id} · `))).toBeVisible();
+        if (!onDetailPage) await expect(page.getByText(new RegExp(`^${receipt.id} · `))).toBeVisible();
         const response = page.waitForResponse((r) => r.url().endsWith("/publish") && r.request().method() === "POST");
         await page.getByRole("button", { name: "Publish version" }).click();
         const published = await response;
         expect(published.status(), await published.text()).toBe(201);
         const version: S["ResourceVersionDTO"] = (await published.json()).data;
         const details = `v${version.versionNo} · ${version.id} · ${version.sha256}`;
-        if (isDatasetJson) {
+        if (inJsonMode) {
             await expect(success).toContainText("Version published");
             await expect(success).not.toContainText(version.id);
         }
         await acknowledgeOperation(page, "Version published");
-        if (!isDatasetJson) await expect(page.getByText(details, { exact: true })).toBeVisible();
+        if (!inJsonMode) await expect(page.getByText(details, { exact: true })).toBeVisible();
         return version;
     };
     const close = () => rm(profile, { recursive: true, force: true });

@@ -2,17 +2,20 @@
 
 import asyncio
 from hashlib import sha256
+from logging import ERROR
 from datetime import timedelta
 from typing import Any, cast
 from uuid import uuid4
 
 from sqlalchemy import delete, func, insert, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.engine import CursorResult
 
 from ..auth.authorization import WorkspaceScope
 from ..contracts import canonical_bytes
 from ..db import Database, User
+from ..log import log
 from ..pagination import Page
 from ..service import Problem, now, stamp
 from ..table_queries import TableQuery, TableQueryRow
@@ -364,11 +367,6 @@ class TableQuerySweeper:
 
     async def _tick(self) -> None:
         """单次只回收一百个已到期的临时上下文，数据库暂时不可用时仅记录异常类型，下一轮继续重试。"""
-        import asyncio
-        from logging import ERROR
-        from sqlalchemy.exc import SQLAlchemyError
-        from ..log import log
-
         self.running = asyncio.current_task()
         try:
             async with self.db.sessions.begin() as session:

@@ -1,16 +1,36 @@
 """用隔离的 HTTP 传输夹具检查签名原始字节、授权和完整分页，响应中的私有字段绝不能出现在预览中。"""
 
+import asyncio
 import base64
-from copy import deepcopy
-from datetime import UTC, datetime
 import errno
 import hashlib
 import hmac
 import json
+import os
+import ssl
+from copy import deepcopy
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.x509.oid import NameOID
+from pydantic import ValidationError
 
+from veriq_server.datasets import request
+from veriq_server.datasets.connection import DatasetConnection
+from veriq_server.datasets.policy import bind_connection
+from veriq_server.datasets.request import (
+    MAX_BYTES,
+    build_request,
+    fetch_rows,
+    masked_preview,
+    verify_signature,
+)
+from veriq_server.logging_context import inbound_trace, use_trace
 from veriq_server.service import Problem
 from veriq_server.services.resource import check_document
 
@@ -55,7 +75,6 @@ def config():
 
 def connection():
     """部署登记精确路径、身份、环境和凭证版本，测试传输只在内存接收请求并不会联系此地址。"""
-    from veriq_server.datasets.policy import DatasetConnection
 
     return DatasetConnection(
         workspace_id="workspace",
@@ -76,7 +95,6 @@ def connection():
 
 
 def bound(doc):
-    from veriq_server.datasets.policy import bind_connection
 
     return bind_connection({REF: connection()}, "workspace", "actor", ENV, doc)
 
@@ -85,7 +103,6 @@ def test_custom_signature_matches_wire_bytes():
     """从独立固定字节计算预期摘要并同发送目标比较，参数值保留两次出现的顺序并编码中文和空格。"""
     doc = config()
     check_document("DATASET", {"kind": "DATASET", "document": doc})
-    from veriq_server.datasets.request import build_request
 
     wire = build_request(bound(doc), {"search": "雪 +"}, NOW, lambda *_: "fixture")
     query = b"q=%E9%9B%AA%20%2B&q="
@@ -104,8 +121,6 @@ def test_custom_signature_matches_wire_bytes():
 )
 async def test_paged_signature_probe_matches_first_wire_request(op, query, caplog):
     """用独立摘要对照实际发出的第一页及离线签名验证，排序视图保留分页参数而不改变线上参数顺序。"""
-    from veriq_server.datasets.request import fetch_rows, verify_signature
-    from veriq_server.logging_context import inbound_trace, use_trace
 
     doc = config()
     doc["source"]["auth"]["input"] = {"op": op}
@@ -147,8 +162,6 @@ async def test_dataset_request_uses_only_approved_connection():
     """目标和跳转均不得由数据源绕过部署登记，分页完成后才返回全部映射行且预览不会复述原文。"""
     doc = config()
     check_document("DATASET", {"kind": "DATASET", "document": doc})
-    from veriq_server.datasets.request import fetch_rows, masked_preview
-    from veriq_server.datasets.policy import bind_connection
 
     for ws, actor, env in [
         ("other", "actor", ENV),
@@ -235,7 +248,6 @@ async def test_http_preview_copy_publish_and_revocation(dataset_deployment, site
     from test_auth import login, setup
     from test_publish import create, publish
     from test_workspace import workspace
-    from veriq_server.datasets import request
 
     client, db = site
     await setup(client)
@@ -448,8 +460,6 @@ async def test_custom_managed_header_never_reaches_readable_draft(
 
 def test_post_signs_actual_typed_body_and_requires_declared_arguments():
     """正文按真实 JSON 类型作规范编码，签名和请求共用字节；字符串化对象或额外参数不能伪装成声明类型。"""
-    from veriq_server.datasets.request import build_request
-    from veriq_server.datasets.policy import bind_connection
 
     doc = config()
     source = doc["source"]
@@ -485,8 +495,6 @@ def test_post_signs_actual_typed_body_and_requires_declared_arguments():
 )
 def test_form_and_raw_sign_exact_content(body, media, expected):
     """签名逐字节匹配实际表单或纯文本正文，同一请求中的头插值与签名所用时间戳来自同一个输入。"""
-    from veriq_server.datasets.policy import bind_connection
-    from veriq_server.datasets.request import build_request
 
     doc = config()
     source = doc["source"]
@@ -522,8 +530,6 @@ def test_form_and_raw_sign_exact_content(body, media, expected):
 )
 def test_request_authentication_is_bound_to_approved_method(kind, secret, header, expected):
     """不同鉴权方式使用同一凭证域检查，未经部署批准不能把用于签名的版本作为明文 API 密钥发送。"""
-    from veriq_server.datasets.policy import bind_connection
-    from veriq_server.datasets.request import build_request
 
     doc = config()
     doc["source"]["auth"] = {
@@ -557,7 +563,6 @@ def test_request_authentication_is_bound_to_approved_method(kind, secret, header
 )
 async def test_http_failure_codes_never_return_partial_values(case, code):
     """超限、上游拒绝、断连、超时及缺失终止标记应有各自分类，调用者不会把残缺结果当成空数据或失败断言。"""
-    from veriq_server.datasets.request import MAX_BYTES, fetch_rows
 
     doc = config()
     doc["source"]["pagination"] = {
@@ -604,8 +609,6 @@ async def test_http_failure_codes_never_return_partial_values(case, code):
 )
 def test_special_destinations_are_never_enabled_by_private_approval(addr):
     """即使运维批准了企业私网出口，元数据地址、回环、链路本地、组播与转换前缀都不能用于 HTTP 数据集。"""
-    from pydantic import ValidationError
-    from veriq_server.datasets.connection import DatasetConnection
 
     data = connection().model_dump()
     with pytest.raises(ValidationError):
@@ -622,8 +625,6 @@ def test_special_destinations_are_never_enabled_by_private_approval(addr):
 
 async def test_explicit_pages_form_a_complete_tree_and_retries_only_approved_get():
     """分页顺序由参数显式表达，跨页父节点可迟到，重复键和超过深度限制的关系不得返回部分成功。"""
-    from veriq_server.datasets.policy import bind_connection
-    from veriq_server.datasets.request import fetch_rows
 
     doc = config()
     doc["shape"] = "TREE"
@@ -674,8 +675,6 @@ async def test_explicit_pages_form_a_complete_tree_and_retries_only_approved_get
 
 def test_untrusted_headers_and_metadata_cannot_enter_drafts_or_private_routes():
     """系统和授权请求头不能作为草稿明文持久化，即使批准企业私网，常见云端 IPv6 元数据路由也必须拒绝。"""
-    from pydantic import ValidationError
-    from veriq_server.datasets.connection import DatasetConnection
 
     doc = config()
     for name in ["Authorization", "COOKIE", "x-api-key", "Proxy-Authorization", "Host"]:
@@ -691,9 +690,6 @@ def test_untrusted_headers_and_metadata_cannot_enter_drafts_or_private_routes():
 
 def test_sorted_signature_and_encryption_verify_outside_builder():
     """独立解密检查认证密文的随机 nonce 与可验证排序结果，参数筛选仅用于签名且不改变请求的发送顺序。"""
-    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-    from veriq_server.datasets.policy import bind_connection
-    from veriq_server.datasets.request import build_request
 
     doc = config()
     doc["source"]["auth"].update(
@@ -724,8 +720,6 @@ def test_sorted_signature_and_encryption_verify_outside_builder():
 
 def test_credential_modes_cannot_be_substituted_on_the_same_origin():
     """同一个批准目标也可有两把用途不同的密钥，签名凭证即使属于同一连接也不能改作直接发送的令牌。"""
-    from veriq_server.datasets.policy import bind_connection
-    from veriq_server.datasets.connection import DatasetConnection
 
     metadata = {
         **connection().model_dump(),
@@ -742,7 +736,6 @@ def test_credential_modes_cannot_be_substituted_on_the_same_origin():
 
 async def test_repeated_mapping_pointers_respect_total_mapped_byte_budget():
     """多个业务字段可选择同一响应位置，但投影后的总正文也必须受限，避免少量网络字节放大成超大执行参数。"""
-    from veriq_server.datasets.request import fetch_rows
 
     doc = config()
     doc["fields"] = {f"f{i}": doc["fields"]["label"] for i in range(32)}
@@ -756,16 +749,6 @@ async def test_repeated_mapping_pointers_respect_total_mapped_byte_budget():
 
 async def test_tls_fixture_receives_signed_wire_target_and_checks_real_server_name():
     """通过回环 TLS 套接字捕获实际请求行、头及签名；测试证书只存匿名内存描述符，不创建密钥文件。"""
-    import asyncio
-    import os
-    import ssl
-    from datetime import timedelta
-    from cryptography import x509
-    from cryptography.hazmat.primitives import hashes, serialization
-    from cryptography.hazmat.primitives.asymmetric import ec
-    from cryptography.x509.oid import NameOID
-    from veriq_server.datasets.policy import bind_connection
-    from veriq_server.datasets.request import fetch_rows
 
     key = ec.generate_private_key(ec.SECP256R1())
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "upstream.example")])
@@ -852,9 +835,6 @@ async def test_tls_fixture_receives_signed_wire_target_and_checks_real_server_na
 
 async def test_certificate_rejection_is_final_even_for_retryable_get():
     """TLS 证书错误不能因为连接允许重试便再次尝试，代理应直接报告脱敏的连接故障且不继续获取后续页面。"""
-    import ssl
-    from veriq_server.datasets.policy import bind_connection
-    from veriq_server.datasets.request import fetch_rows
 
     calls = []
 

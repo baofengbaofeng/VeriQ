@@ -4,7 +4,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import Select, event, select
 from test_auth import setup, login
 from test_workspace import workspace
 from test_publish import create, publish
@@ -281,7 +281,14 @@ async def test_suite_matrix_preserves_dataset_row_provenance_and_frozen_variable
         "SUITE",
         {
             "schemaVersion": "1.0",
-            "cases": [{"versionId": case, "datasetVersionId": dataset} for dataset in datasets],
+            "cases": [
+                {"versionId": case, "datasetVersionId": datasets[0]},
+                {
+                    "versionId": case,
+                    "datasetVersionId": datasets[1],
+                    "roleKeys": ["reader", "absent"],
+                },
+            ],
         },
     )
     data = {
@@ -296,6 +303,21 @@ async def test_suite_matrix_preserves_dataset_row_provenance_and_frozen_variable
     assert bad.status_code == 422, bad.text
     data["variables"] = {"initial": "frozen input"}
     key = str(uuid4())
+    # 第二个套件条目在已入队的正常角色后选中缺失角色，整批写入须回滚，同一个请求键仍可用于修正后的角色选择。
+    late_failure = await c.post(
+        endpoint, json={**data, "roleKeys": ["reader", "absent"]}, headers={"Idempotency-Key": key}
+    )
+    assert late_failure.status_code == 422, late_failure.text
+    assert late_failure.json()["code"] == "ROLE_UNAVAILABLE"
+    async with db.sessions() as session:
+        assert (
+            await session.scalar(select(CaseExecution.id).where(CaseExecution.workspace_id == ws))
+            is None
+        )
+        assert (
+            await session.scalar(select(Job.id).where(Job.workspace_id == ws, Job.kind == "TEST"))
+            is None
+        )
     response = await c.post(endpoint, json=data, headers={"Idempotency-Key": key})
     assert response.status_code == 202, response.text
     run = response.json()["data"]
@@ -518,10 +540,30 @@ async def test_draft_run_selects_frozen_rows(site):
     assert rejected.status_code == 422
     assert rejected.json()["code"] == "INVALID_DATA_ROW_SELECTION"
 
-    subset = await create_run({**request, "dataRowKeys": ["c", "a"]})
+    async def measured_create_run(data):
+        """在真实数据库连接上统计发布版本查询，增加同一候选用例的数据行数不应增加此类查询次数。"""
+        version_reads = 0
+
+        def count_versions(_conn, statement, _multiparams, _params, _options):
+            nonlocal version_reads
+            if isinstance(statement, Select) and any(
+                column.get("entity") is veriq_server.db.ResourceVersion
+                for column in statement.column_descriptions
+            ):
+                version_reads += 1
+
+        event.listen(db.engine.sync_engine, "before_execute", count_versions)
+        try:
+            response = await create_run(data)
+        finally:
+            event.remove(db.engine.sync_engine, "before_execute", count_versions)
+        return response, version_reads
+
+    subset, subset_reads = await measured_create_run({**request, "dataRowKeys": ["c", "a"]})
     assert subset.status_code == 202, subset.text
-    full = await create_run(request)
+    full, full_reads = await measured_create_run(request)
     assert full.status_code == 202, full.text
+    assert 0 < full_reads == subset_reads
     async with db.sessions() as session:
         runs = (await session.execute(select(Run).where(Run.workspace_id == ws))).scalars().all()
         assert len(runs) == 3

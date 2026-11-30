@@ -1,3 +1,5 @@
+"""用真实浏览器、离线驱动和数据库串起导出与回传，覆盖套件矩阵、草稿及中断恢复，并核对在线执行记录。"""
+
 import asyncio
 from hashlib import sha256
 import io
@@ -73,10 +75,12 @@ async def _online_authority(db, attempt_id, published_receipts):
 
 @pytest.fixture(name="control_server")
 def _control_server(monkeypatch):
+    """拦截服务器注册套接字的时机以保存控制面服务器实例，供离线执行阶段主动断开站点而保留业务应用。"""
     captured = []
     original = HTTPServer.add_sockets
 
     def capture(server, sockets):
+        """依据绑定端口识别控制面服务器并保存引用，再交由原方法注册全部套接字，使业务站点照常接收请求。"""
         if any(
             socket.getsockname()[1] == int(os.environ.get("VERIQ_TEST_HTTP_PORT", "18889"))
             for socket in sockets
@@ -90,6 +94,7 @@ def _control_server(monkeypatch):
 
 @pytest.fixture(name="physical_site")
 async def _physical_site(control_server, site):
+    """将站点客户端、数据库和捕获的控制面服务器交给同一用例，使其能在本地执行期间切断控制面连接。"""
     yield (*site, control_server[0])
 
 
@@ -97,6 +102,7 @@ async def _physical_site(control_server, site):
 async def test_actual_offline_browser_result_uploads_to_enrolled_mysql_import(
     physical_site, tmp_path, scenario
 ):
+    """导出签名包后实际离线执行并回传报告，核对原始制品摘要、非官方门禁和在线尝试及编译回执的持久状态。"""
     c, db, control = physical_site
     await setup(c)
     await login(c)
@@ -108,7 +114,10 @@ async def test_actual_offline_browser_result_uploads_to_enrolled_mysql_import(
     download_bytes = b"actual crash-surviving offline download"
 
     class Business(RequestHandler):
+        """在独立回环端口提供身份查询、业务页面和下载响应，使控制面停止服务后离线浏览器仍可执行业务操作。"""
+
         async def get(self, path):
+            """核对身份请求的令牌并统计访问，另提供固定下载字节和可阻塞请求，以便在执行中断后核对恢复结果。"""
             if path == "identity":
                 assert self.request.headers.get("Authorization") == "Bearer " + secret
                 observed["identity"] += 1
@@ -146,7 +155,7 @@ async def test_actual_offline_browser_result_uploads_to_enrolled_mysql_import(
     config = json.loads(
         Path(
             os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
-        ).read_text()
+        ).read_text(encoding="utf-8")
     )
     approved = Path(config["approved_engine_inventory_path"])
     previous = approved.read_bytes() if approved.exists() else None
@@ -178,6 +187,7 @@ async def test_actual_offline_browser_result_uploads_to_enrolled_mysql_import(
         published_receipts = {}
 
         async def publish(kind, key, document, draft=False):
+            """提交待验证资源，草稿场景返回排队的作业标识，发布场景则运行服务端编译并用实际取得的回执发布。"""
             response = await c.post(
                 base + "/resources",
                 json={
@@ -370,6 +380,7 @@ async def test_actual_offline_browser_result_uploads_to_enrolled_mysql_import(
         os.chmod(profile / "integration-input.json", 0o600)
 
         async def host(phase, kill_when_blocked=False):
+            """以独立进程运行离线驱动的指定阶段，恢复场景在业务请求阻塞时终止进程，正常退出则核对标准输出为空。"""
             process = await asyncio.create_subprocess_exec(
                 "node",
                 "--import",

@@ -49,7 +49,7 @@ def check_fd(fd: int, pid: int) -> None:
     """fdinfo 必须仍指向预期进程且 pidfd 尚未就绪，已退出目标即使数字 PID 被重用也不能通过验证；没有读取到确切身份时失败
     关闭。
     """
-    info = Path(f"/proc/self/fdinfo/{fd}").read_text()
+    info = Path(f"/proc/self/fdinfo/{fd}").read_text(encoding="ascii")
     actual = re.search(r"^Pid:\s*(-?\d+)\s*$", info, re.MULTILINE)
     poll = select.poll()
     poll.register(fd, select.POLLIN)

@@ -84,7 +84,7 @@ def publish(candidate: Path, output: Path, *, emergency: bool = False) -> None:
     safe_path(candidate)
     manifest = read_admitted_manifest(candidate / "release.json", emergency=emergency)
     listed = set()
-    for line in (candidate / "sha256sums").read_text().splitlines():
+    for line in (candidate / "sha256sums").read_text(encoding="utf-8").splitlines():
         digest, name = line.split("  ", 1)
         if name in listed:
             raise ValueError("Duplicate release checksum entry")
@@ -249,11 +249,13 @@ def build_release(options: BuildOptions) -> ReleaseManifest:
             if sys.version_info[:2] != (3, 12) or platform.machine() != "x86_64":
                 raise ValueError("Release requires Python 3.12 and Linux x64")
             tool_versions = _release_tool_versions(managed.run)
-            (run / "tool-versions.json").write_text(json.dumps(tool_versions, indent=2) + "\n")
+            (run / "tool-versions.json").write_text(
+                json.dumps(tool_versions, indent=2) + "\n", encoding="utf-8"
+            )
             commit = _clean_commit(root, managed.run)
             binding = source_binding(root, managed.run)
             (run / "source-binding.json").write_text(
-                json.dumps(binding, sort_keys=True, indent=2) + "\n"
+                json.dumps(binding, sort_keys=True, indent=2) + "\n", encoding="utf-8"
             )
             command("pnpm-install", ["pnpm", "install", "--frozen-lockfile"])
             command("web-check", ["pnpm", "--filter", "@veriq/web", "check"])
@@ -536,7 +538,9 @@ def build_release(options: BuildOptions) -> ReleaseManifest:
                 "wheelhouse": locked_wheels,
                 "installation": installed,
             }
-            (candidate / "release.json").write_text(json.dumps(manifest, indent=2) + "\n")
+            (candidate / "release.json").write_text(
+                json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+            )
 
             def checksums() -> str:
                 """递归散列候选内全部普通文件并以相对路径记录，先生成归档内清单再增加归档本身摘要；仅排除清单自身，
@@ -550,14 +554,14 @@ def build_release(options: BuildOptions) -> ReleaseManifest:
                     if path.is_file() and path.name != "sha256sums"
                 )
 
-            (candidate / "sha256sums").write_text(checksums())
+            (candidate / "sha256sums").write_text(checksums(), encoding="utf-8")
             channel_suffix = "-emergency" if options.skip_tests else ""
             archive_name = f"veriq-server-{info['version']}-linux-x64{channel_suffix}.tar.gz"
             with tarfile.open(candidate / archive_name, "w:gz") as archive:
                 for path in sorted(candidate.iterdir()):
                     if not path.name.endswith(".tar.gz"):
                         archive.add(path, arcname=path.name)
-            (candidate / "sha256sums").write_text(checksums())
+            (candidate / "sha256sums").write_text(checksums(), encoding="utf-8")
             publish(candidate, root / "output", emergency=options.skip_tests)
             return manifest
 

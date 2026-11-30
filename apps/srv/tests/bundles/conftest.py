@@ -49,6 +49,7 @@ def _bundle_issuer(monkeypatch, tmp_path):
     Issuer.initialize(issuer_path)
 
     def application(settings, db, *args, **kwargs):
+        """给测试应用指定临时签发密钥并仅在本实例挂载历史离线路由，使导入、导出及下载均经过真实处理器。"""
         settings.bundle_issuer_path = str(issuer_path)
         app = make_app(settings, db, *args, **kwargs)
         # 历史协议样例显式在本夹具注册退役路由，正式应用没有配置开关可启用离线导出与导入。
@@ -129,6 +130,7 @@ def approved_metadata(monkeypatch, tmp_path, bundle_issuer):
     path.write_bytes(canonical_bytes(inventory))
 
     def application(settings, db, *args, **kwargs):
+        """在创建历史路由应用前设置本用例的引擎批准库存，供归档测试比对清单所列摘要与实际依赖字节。"""
         settings.approved_engine_inventory_path = str(path)
         return bundle_issuer(settings, db, *args, **kwargs)
 

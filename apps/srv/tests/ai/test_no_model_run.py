@@ -144,7 +144,7 @@ async def test_disabled_and_exhausted_provider_do_not_affect_actual_run(site, tm
             conf = json.loads(
                 Path(
                     os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
-                ).read_text()
+                ).read_text(encoding="utf-8")
             )
             Path(conf["approved_engine_inventory_path"]).write_bytes(
                 (release / "inventory.json").read_bytes()
@@ -217,7 +217,9 @@ async def test_disabled_and_exhausted_provider_do_not_affect_actual_run(site, tm
             assert stops and all(s["state"] == "STOPPED" for s in stops)
             evidence_path = Path(".superpowers/sdd/veriq-1/evidence/t13/no-model-runs.json")
             evidence_path.parent.mkdir(parents=True, exist_ok=True)
-            evidence_path.write_text(json.dumps({"runs": evidence, "stops": stops}, indent=2))
+            evidence_path.write_text(
+                json.dumps({"runs": evidence, "stops": stops}, indent=2), encoding="utf-8"
+            )
             # 用已通过运行的脱敏报告发起失败分析，检查出站模型请求没有业务密钥、密钥版本标识或追踪附件名。
             model.output = {
                 "suggestions": ["Inspect supplied assertion basis"],

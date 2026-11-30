@@ -1,3 +1,4 @@
+import { tableCapacityBytes as capacity } from "../shared/table-transfer";
 import { createHash, randomUUID } from "node:crypto";
 import { canonicalBytes, validateDataset, validateSchema, type DatasetV2 } from "@veriq/contracts";
 import { localPageQuery } from "../../../runtime/src/offline/page-query.ts";
@@ -19,7 +20,6 @@ type Entry = {
     editor?: ReturnType<typeof projectEditorChoices>;
 };
 const ttl = 30 * 60 * 1000;
-const capacity = 64 * 1024 * 1024;
 
 /**
  * 二进制工作副本在工作线程中解码，先限制传输字节再执行与数组输入相同的完整验证及原子替换规则。

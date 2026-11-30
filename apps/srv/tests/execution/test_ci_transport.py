@@ -320,6 +320,7 @@ def test_ci_absolute_deadline_covers_terminal_download_and_trigger_retries(tmp_p
             capture_output=True,
             text=True,
             timeout=10,
+            check=False,
         )
         elapsed = time.monotonic() - started
         assert process.returncode == (0 if scenario == "fast" else 2), (

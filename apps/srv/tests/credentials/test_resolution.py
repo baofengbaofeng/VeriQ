@@ -1,3 +1,5 @@
+"""凭据解析须核对尝试租约、固定的凭据版本及当前授权，覆盖传输层证明转换和与并发撤权共享的数据库锁。"""
+
 from importlib import import_module
 from datetime import timedelta
 import pytest
@@ -7,6 +9,7 @@ from veriq_server.service import Problem, now
 
 
 async def test_resolution_requires_current_verified_grant_and_exact_pin(site, monkeypatch):
+    """对受管尝试逐项撤去授权、使租约过期或改变版本，检查解密被拒，并核对有效 HTTP 响应禁止缓存。"""
     module = import_module("veriq_server.credentials.resolve")
     c, db = site
     await setup(c)
@@ -81,6 +84,7 @@ async def test_resolution_requires_current_verified_grant_and_exact_pin(site, mo
     attempt_id = "11111111-1111-4111-8111-111111111111"
 
     async def verified(self, session, requested_attempt, transport):
+        """为真实 HTTP 路由提供绑定到本次尝试的证明，其余授权检查和解密仍由正式的凭据解析流程执行。"""
         return replace(proof, attempt_id=attempt_id)
 
     from veriq_server.services.lease import DatabaseAttemptProofVerifier
@@ -109,6 +113,7 @@ async def test_resolution_requires_current_verified_grant_and_exact_pin(site, mo
 
 
 async def test_internal_http_requires_and_forwards_typed_lease_proof(site):
+    """通过真实 HTTP 请求对照缺失、非法和有效的证明头，只有有效头部会以整数围栏值传到校验器。"""
     import httpx
     from tornado.httpserver import HTTPServer
     from tornado.netutil import bind_sockets
@@ -127,7 +132,10 @@ async def test_internal_http_requires_and_forwards_typed_lease_proof(site):
     seen = []
 
     class Verifier:
+        """捕获路由传递的证明后返回固定拒绝，使测试能核查请求头到证明对象的转换以及拒绝响应的缓存策略。"""
+
         async def verify(self, session, attempt_id, proof):
+            """记录一次解析请求交给校验器的证明并抛出预设错误，调用次数可区分提前拒绝和已经进入校验器的请求。"""
             seen.append(proof)
             raise Problem(403, "PROOF_CAPTURED", "No production verifier in this test")
 
@@ -167,6 +175,7 @@ async def test_internal_http_requires_and_forwards_typed_lease_proof(site):
 
 
 async def test_adapter_and_secret_authorization_lock_serializes_revocation(site):
+    """在签发事务持有适配器与凭据版本行锁时尝试并发撤权，事务结束后撤销适配器应阻止后续解密。"""
     from sqlalchemy import select
     from sqlalchemy.exc import OperationalError
     from veriq_server.auth.authorization import WorkspaceScope

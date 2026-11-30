@@ -1,3 +1,5 @@
+"""工作区 HTTP 入口管理成员角色、归档状态和邀请。邀请接受使用单独流程，成员和邀请变化同步更新受影响用户的通知。"""
+
 import secrets
 from datetime import timedelta
 from typing import Any

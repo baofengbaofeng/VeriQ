@@ -563,7 +563,9 @@ async def test_all_eight_kinds_share_publication_rules(site, monkeypatch):
     await setup(c)
     await login(c)
     ws = await workspace(c)
-    fixtures = json.loads(Path("packages/contracts/fixtures/compatibility.json").read_text())
+    fixtures = json.loads(
+        Path("packages/contracts/fixtures/compatibility.json").read_text(encoding="utf-8")
+    )
     documents = {
         f["value"]["kind"]: copy.deepcopy(f["value"])
         for f in fixtures

@@ -48,7 +48,8 @@ config.write_text(
             "artifact_s3_endpoint": "http://127.0.0.1:1",
             "readiness_s3_strategy": "disabled",
         }
-    )
+    ),
+    encoding="utf-8",
 )
 config.chmod(0o600)
 log = Path.cwd() / "server.log"

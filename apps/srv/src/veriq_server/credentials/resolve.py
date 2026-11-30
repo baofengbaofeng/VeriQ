@@ -1,3 +1,7 @@
+"""设备提交尝试证明后才可解析秘密值。解析时核对租约期限、围栏代次、设备信任及凭据投递授权，
+并检查当前冻结的身份绑定。
+"""
+
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol

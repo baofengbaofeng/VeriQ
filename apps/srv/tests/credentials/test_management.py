@@ -1,9 +1,12 @@
+"""通过工作区端点创建、轮换和撤销凭据版本，并检查编辑者的权限、适配器引用的归属和身份筛选结果。"""
+
 from sqlalchemy import text
 from test_auth import setup, login
 from test_workspace import workspace, new_member, client
 
 
 async def test_version_management_encrypts_never_echoes_and_revokes(site):
+    """比较创建、列表响应及数据库密文中的合成令牌，轮换后须得到不同版本，重复撤销旧版本仍可成功。"""
     c, db = site
     await setup(c)
     await login(c)
@@ -43,6 +46,7 @@ async def test_version_management_encrypts_never_echoes_and_revokes(site):
 
 
 async def test_credentials_require_current_environment_manager_and_workspace(site):
+    """使用编辑者会话在所属及外部工作区尝试列出和创建凭据，并验证自报受管身份无法代替执行尝试证明。"""
     c, _ = site
     await setup(c)
     await login(c)
@@ -73,6 +77,7 @@ async def test_credentials_require_current_environment_manager_and_workspace(sit
 
 
 async def test_adapter_registry_rejects_code_and_cross_workspace_references(site):
+    """登记声明式适配器后绑定本工作区的凭据版本，脚本配置、跨工作区引用、未授权身份及已撤销版本均须被拒。"""
     from veriq_server.credentials.registry import IdentityRegistry
     from veriq_server.auth.authorization import WorkspaceScope
     from veriq_server.service import Problem
@@ -136,6 +141,7 @@ async def test_adapter_registry_rejects_code_and_cross_workspace_references(site
 
 
 async def test_management_actions_reject_unsupported_methods_before_dispatch(site):
+    """对凭据新增版本、撤销凭据和撤销适配器三个写入口发起 GET 请求，均应返回方法不受支持的状态码。"""
     c, _ = site
     await setup(c)
     await login(c)

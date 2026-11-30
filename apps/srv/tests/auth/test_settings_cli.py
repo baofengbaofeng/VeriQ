@@ -17,6 +17,31 @@ from veriq_server.db import Installation
 from veriq_server.settings import Settings, load_settings
 
 
+@pytest.mark.parametrize("replace", [False, True])
+def test_private_file_sync_failure_preserves_published_state(tmp_path, monkeypatch, replace):
+    """模拟文件写完后同步失败，首次创建须可重试；更新已有配置时，读者仍可取得原来的完整字节。"""
+    path = tmp_path / "operator.json"
+    if replace:
+        path.write_bytes(b"original")
+
+    def fail_sync(_fd):
+        raise OSError("storage unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", fail_sync)
+        with pytest.raises(OSError, match="storage unavailable"):
+            cli.secure_write(path, "新配置", replace=replace)
+    assert list(tmp_path.iterdir()) == ([path] if replace else [])
+    if replace:
+        assert path.read_bytes() == b"original"
+    cli.secure_write(path, "新配置", replace=replace)
+    assert path.read_text(encoding="utf-8") == "新配置"
+    assert path.stat().st_mode & 0o777 == 0o600
+    with pytest.raises(FileExistsError):
+        cli.secure_write(path, "later")
+    assert path.read_text(encoding="utf-8") == "新配置"
+
+
 def test_settings_precedence_and_secret_validation(tmp_path, monkeypatch):
     """从文件、环境变量及调用参数指定不同端口，核对覆盖顺序、生产地址要求和设置对象隐藏凭据的行为。"""
     path = tmp_path / "config.json"
