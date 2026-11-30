@@ -1140,7 +1140,7 @@ async function main() {
                         ...status.diagnostics,
                         agentNode: status.agent?.node,
                         agentAvailable: !!status.agent,
-                        browser: status.agent?.browser,
+                        offlineBrowser: status.agent?.browser,
                     },
                     null,
                     4,

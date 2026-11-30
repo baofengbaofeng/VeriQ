@@ -3,6 +3,28 @@ import { validateSchema, assetSourceBytes, type BrowserSsoAuthConfigV1 } from ".
 import source from "../fixtures/asset-source.json" with { type: "json" };
 import browserSso from "../fixtures/browser-sso.json" with { type: "json" };
 const id = "00000000-0000-4000-8000-000000000001";
+test("attempt start accepts a numeric Chromium startup version and preserves historical events", () => {
+    const event = {
+        schemaVersion: "1.0",
+        attemptId: id,
+        sequence: 1,
+        timestamp: "2026-11-30T00:00:00Z",
+        type: "ATTEMPT_STARTED",
+        payload: { engineVersion: "1.0.0", sourceHash: "a".repeat(64) },
+    };
+    expect(validateSchema("ExecutionEventV1", event)).toEqual([]);
+    for (const [browserVersion, valid] of [
+        ["158.0.8127.19", true],
+        ["/browser/chrome", false],
+        ["158.0.8127.19\n", false],
+        ["158.0.8127.019", false],
+        ["158.0.8127." + "9".repeat(32), false],
+    ] as const) {
+        const sample = { ...event, payload: { ...event.payload, browserVersion } };
+        expect(validateSchema("ExecutionEventV1", sample).length === 0).toBe(valid);
+    }
+});
+
 test("fixed auth configurations accept supported handlers and reject uploaded code", () => {
     expect(
         validateSchema("AuthAdapterConfigV1", {

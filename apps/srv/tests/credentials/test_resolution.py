@@ -87,7 +87,7 @@ async def test_resolution_requires_current_verified_grant_and_exact_pin(site, mo
 
     monkeypatch.setattr(DatabaseAttemptProofVerifier, "verify", verified)
     response = await c.post(
-        f"/internal/v1/attempts/{attempt_id}/credentials/resolve",
+        f"/api/v1/runtime/attempts/{attempt_id}/credentials/resolve",
         json={"secretRef": "business", "versionId": secret["versionId"]},
         headers={
             "Authorization": "Bearer synthetic-device",
@@ -139,7 +139,9 @@ async def test_internal_http_requires_and_forwards_typed_lease_proof(site):
         async with httpx.AsyncClient(
             base_url=f"http://127.0.0.1:{sockets[0].getsockname()[1]}"
         ) as client:
-            path = "/internal/v1/attempts/11111111-1111-4111-8111-111111111111/credentials/resolve"
+            path = (
+                "/api/v1/runtime/attempts/11111111-1111-4111-8111-111111111111/credentials/resolve"
+            )
             missing = await client.post(path, json={})
             assert missing.status_code == 403 and seen == []
             headers = {

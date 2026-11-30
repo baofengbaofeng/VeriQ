@@ -322,8 +322,10 @@ async def test_static_fetch_is_scoped_to_attempt_fence_and_version(site):
         job.required_capabilities = {**job.required_capabilities, "connectedDatasets": "2.0"}
     request = claim_body(d)
     request["capabilities"] = {**request["capabilities"], "connectedDatasets": "2.0"}
-    claim = (await c.post("/internal/v1/jobs/claim", json=request, headers=auth(d))).json()["data"]
-    path = f"/internal/v1/attempts/{claim['attemptId']}/datasets/static"
+    claim = (await c.post("/api/v1/runtime/jobs/claim", json=request, headers=auth(d))).json()[
+        "data"
+    ]
+    path = f"/api/v1/runtime/attempts/{claim['attemptId']}/datasets/static"
     headers = {
         **auth(d),
         "X-VeriQ-Lease-Token": claim["leaseToken"],
@@ -749,7 +751,7 @@ async def test_legacy_published_dataset_revalidation_uses_frozen_original(
             runtime = await session.get(Runtime, d["runnerId"])
             runtime.capabilities = {**runtime.capabilities, "connectedDatasets": "2.0"}
         assert (
-            await c.post("/internal/v1/jobs/claim", headers=auth(d), json=claim_body(d))
+            await c.post("/api/v1/runtime/jobs/claim", headers=auth(d), json=claim_body(d))
         ).status_code == 204
         claim_request = claim_body(d)
         claim_request["capabilities"] = {
@@ -758,13 +760,13 @@ async def test_legacy_published_dataset_revalidation_uses_frozen_original(
         }
         if live:
             old_static = await c.post(
-                "/internal/v1/jobs/claim", headers=auth(d), json=claim_request
+                "/api/v1/runtime/jobs/claim", headers=auth(d), json=claim_request
             )
             assert old_static.status_code == 204
             claim_request.update(clientRequestId=str(uuid4()))
             claim_request["capabilities"]["httpDatasets"] = "1.0"
         assert (
-            await c.post("/internal/v1/jobs/claim", headers=auth(d), json=claim_request)
+            await c.post("/api/v1/runtime/jobs/claim", headers=auth(d), json=claim_request)
         ).status_code == 204
         claim_request["clientRequestId"] = str(uuid4())
         (profile / "agent").mkdir(mode=0o700)
@@ -1034,7 +1036,7 @@ async def test_legacy_published_dataset_revalidation_uses_frozen_original(
                             for key in ["leaseToken", "fencingToken"]
                         }
                         rejected = await c.post(
-                            f"/internal/v1/attempts/{active_id}/events",
+                            f"/api/v1/runtime/attempts/{active_id}/events",
                             json={**proof, "events": [forged]},
                             headers=auth(json.loads((profile / "device.json").read_bytes())),
                         )
@@ -1338,14 +1340,14 @@ async def test_http_dataset_rechecks_access_before_delivery(dataset_deployment, 
     assert submit.status_code == 202, submit.text
     body = claim_body(d)
     body["capabilities"] = {**body["capabilities"], "connectedDatasets": "2.0"}
-    old = await c.post("/internal/v1/jobs/claim", json=body, headers=auth(d))
+    old = await c.post("/api/v1/runtime/jobs/claim", json=body, headers=auth(d))
     assert old.status_code == 204
     body = {
         **body,
         "clientRequestId": str(uuid4()),
         "capabilities": {**body["capabilities"], "httpDatasets": "1.0"},
     }
-    claimed = await c.post("/internal/v1/jobs/claim", json=body, headers=auth(d))
+    claimed = await c.post("/api/v1/runtime/jobs/claim", json=body, headers=auth(d))
     assert claimed.status_code == 200, claimed.text
     claim = claimed.json()["data"]
     jid = claim["jobId"]
@@ -1356,7 +1358,7 @@ async def test_http_dataset_rechecks_access_before_delivery(dataset_deployment, 
         ctx = await protected_event_context(repo, attempt, job)
         vid = next(iter(ctx["httpAssertions"].values()))
         other = next(v for v in versions if v != vid)
-    base = f"/internal/v1/attempts/{claim['attemptId']}"
+    base = f"/api/v1/runtime/attempts/{claim['attemptId']}"
     headers = {
         **auth(d),
         "X-VeriQ-Lease-Token": claim["leaseToken"],
@@ -1786,7 +1788,7 @@ async def test_previously_projected_http_job_revalidates_its_immutable_bundle(
         "connectedDatasets": "2.0",
         "httpDatasets": "1.0",
     }
-    response = await c.post("/internal/v1/jobs/claim", headers=auth(d), json=body)
+    response = await c.post("/api/v1/runtime/jobs/claim", headers=auth(d), json=body)
     assert response.status_code == 204, response.text
     async with db.sessions() as session:
         jobs = (
@@ -1845,7 +1847,7 @@ async def test_historical_scheduler_redirect_keeps_only_its_original_lineage(
             "connectedDatasets": "2.0",
             **({"httpDatasets": "1.0"} if live else {}),
         }
-        return await c.post("/internal/v1/jobs/claim", headers=auth(d), json=body)
+        return await c.post("/api/v1/runtime/jobs/claim", headers=auth(d), json=body)
 
     async def submit(original):
         response = await c.post(

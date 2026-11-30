@@ -123,7 +123,7 @@ export class RuntimeClient {
             const code =
                 typeof value.code === "string" && /^[A-Z_]{1,80}$/.test(value.code) ? value.code : "REQUEST_FAILED";
             if (
-                path === "/internal/v1/jobs/claim" &&
+                path === "/api/v1/runtime/jobs/claim" &&
                 method === "POST" &&
                 response.status === 409 &&
                 code === "UNACTIVATED_CLAIM_CLOSED" &&
@@ -137,9 +137,9 @@ export class RuntimeClient {
         const schema =
             path.endsWith("/poll") || path.endsWith("/rotate") || path.endsWith("/service")
                 ? "DeviceCredentialsDTO"
-                : path === "/api/v1/runtime-enrollments"
+                : path === "/api/v1/runtime/enrollments"
                   ? "EnrollmentDTO"
-                  : path === "/internal/v1/runtime"
+                  : path === "/api/v1/runtime/self"
                     ? "RuntimeDTO"
                     : undefined;
         if (schema && validateSchema(schema, value.data).length)
@@ -151,7 +151,7 @@ export class RuntimeClient {
      */
     begin(name: string, capabilities: Capabilities, signal?: AbortSignal) {
         return this.request<Schemas["EnrollmentDTO"]>(
-            "/api/v1/runtime-enrollments",
+            "/api/v1/runtime/enrollments",
             "POST",
             { name, location: "CONNECTED_LOCAL", capabilities },
             undefined,
@@ -162,7 +162,7 @@ export class RuntimeClient {
      * 公开方法 inspectDevice 用设备令牌查询当前设备视图：供续期与诊断使用（inspectDevice）（inspectDevice）。
      */
     inspectDevice(token: string, signal?: AbortSignal) {
-        return this.request<Schemas["RuntimeDTO"]>("/internal/v1/runtime", "GET", undefined, token, signal);
+        return this.request<Schemas["RuntimeDTO"]>("/api/v1/runtime/self", "GET", undefined, token, signal);
     }
     /**
      * 公开方法 poll 轮询人工审批结果：成功后取回设备令牌：过期或拒绝映射稳定错误码（poll），说明 poll 在 enrollment
@@ -170,7 +170,7 @@ export class RuntimeClient {
      */
     poll(deviceCode: string, signal?: AbortSignal) {
         return this.request<Schemas["DeviceCredentialsDTO"]>(
-            "/api/v1/runtime-enrollments/poll",
+            "/api/v1/runtime/enrollments/poll",
             "POST",
             { deviceCode },
             undefined,
@@ -188,7 +188,7 @@ export class RuntimeClient {
         signal?: AbortSignal,
     ) {
         return this.request<Schemas["DeviceCredentialsDTO"]>(
-            "/internal/v1/runtime-enrollments/service",
+            "/api/v1/runtime/enrollments/service",
             "POST",
             { name, capabilities, sharedWithWorkspace },
             token,
@@ -199,19 +199,13 @@ export class RuntimeClient {
      * 公开方法 rotate 轮换设备令牌：返回新凭证供 DeviceStore 原子替换：旧令牌随后失效（rotate）（rotate）。
      */
     rotate(token: string, signal?: AbortSignal) {
-        return this.request<Schemas["DeviceCredentialsDTO"]>(
-            "/internal/v1/runtime/token/rotate",
-            "POST",
-            {},
-            token,
-            signal,
-        );
+        return this.request<Schemas["DeviceCredentialsDTO"]>("/api/v1/runtime/token/rotate", "POST", {}, token, signal);
     }
     /**
      * 公开方法 logout 向控制面注销设备令牌：本机删除配置由 DeviceStore.remove 负责（logout）。
      */
     logout(token: string, signal?: AbortSignal) {
-        return this.request<Record<string, never>>("/internal/v1/runtime/logout", "POST", {}, token, signal);
+        return this.request<Record<string, never>>("/api/v1/runtime/logout", "POST", {}, token, signal);
     }
 }
 
@@ -421,7 +415,7 @@ export class DeviceStore {
             }
             if (current.deviceToken !== pending.previous.deviceToken) throw new Error("DEVICE_CREDENTIAL_CHANGED");
             const receipt = await client.request<Schemas["DeviceCredentialsDTO"]>(
-                "/internal/v1/runtime/token/rotate",
+                "/api/v1/runtime/token/rotate",
                 "POST",
                 {
                     clientRequestId: pending.clientRequestId,
@@ -480,7 +474,7 @@ export class DeviceStore {
         }
         if (current.deviceToken !== pending.previous.deviceToken) throw new Error("DEVICE_CREDENTIAL_CHANGED");
         const receipt = await client.request<Schemas["DeviceCredentialsDTO"]>(
-            "/internal/v1/runtime/token/rotate",
+            "/api/v1/runtime/token/rotate",
             "POST",
             {
                 clientRequestId: pending.clientRequestId,

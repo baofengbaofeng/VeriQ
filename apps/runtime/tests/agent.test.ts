@@ -48,7 +48,7 @@ test("historical reconciliation preserves the exact newer lost claim request", a
     const client = {
         request: async (path: string, _method: string, data: Record<string, unknown>) => {
             if (path.endsWith("/reconcile")) return {};
-            assert.equal(path, "/internal/v1/jobs/claim");
+            assert.equal(path, "/api/v1/runtime/jobs/claim");
             claimed.push(String(data.clientRequestId));
             return undefined;
         },
@@ -110,7 +110,7 @@ test("only the correlated acknowledged recovery clears its own pending claim req
     const client = {
         request: async (path: string, _method: string, data: Record<string, unknown>) => {
             if (path.endsWith("/reconcile")) return {};
-            assert.equal(path, "/internal/v1/jobs/claim");
+            assert.equal(path, "/api/v1/runtime/jobs/claim");
             claimed.push(String(data.clientRequestId));
             return undefined;
         },

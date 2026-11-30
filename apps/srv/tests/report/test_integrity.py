@@ -22,14 +22,14 @@ async def test_raw_trace_claimed_redacted_requires_current_environment_permissio
     await queued_browser_jobs(c, db, ws, 1)
     credential = await device(c, ws)
     response = await c.post(
-        "/internal/v1/jobs/claim", json=claim_body(credential), headers=auth(credential)
+        "/api/v1/runtime/jobs/claim", json=claim_body(credential), headers=auth(credential)
     )
     assert response.status_code == 200, response.text
     claim = response.json()["data"]
     proof = {key: claim[key] for key in ["leaseToken", "fencingToken"]}
     assert (
         await c.post(
-            f"/internal/v1/attempts/{claim['attemptId']}/activate",
+            f"/api/v1/runtime/attempts/{claim['attemptId']}/activate",
             json=proof,
             headers=auth(credential),
         )

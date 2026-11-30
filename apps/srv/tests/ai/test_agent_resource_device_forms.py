@@ -115,7 +115,7 @@ async def test_device_form_mismatch_rolls_back_and_delivery_has_distinct_card(si
         access = await _form(client, turns, model, "DEVICE_ACCESS")
         delivery = await _form(client, turns, model, "DEVICE_CREDENTIAL_DELIVERY")
     enrollment = await client.post(
-        "/api/v1/runtime-enrollments",
+        "/api/v1/runtime/enrollments",
         json={
             "name": "Device",
             "location": "CONNECTED_LOCAL",
@@ -129,7 +129,7 @@ async def test_device_form_mismatch_rolls_back_and_delivery_has_distinct_card(si
     )
     assert enrollment.status_code == 201
     item = enrollment.json()["data"]
-    approve = f"/api/v1/runtime-enrollments/{item['id']}/approve"
+    approve = f"/api/v1/runtime/enrollments/{item['id']}/approve"
     body = {
         "userCode": item["userCode"],
         "workspaceId": wid,

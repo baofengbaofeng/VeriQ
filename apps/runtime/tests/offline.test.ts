@@ -105,7 +105,7 @@ test(
                 RuntimeClient.prototype,
                 "request",
                 async function (path: string, method: string, _body: unknown, token: string) {
-                    assert.equal(path, "/internal/v1/issuer");
+                    assert.equal(path, "/api/v1/runtime/issuer");
                     assert.equal(method, "GET");
                     assert.equal(token, config.deviceToken);
                     return remote;

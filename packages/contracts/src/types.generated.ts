@@ -1759,6 +1759,10 @@ export type ExecutionEventV1 =
       type: "ATTEMPT_STARTED";
       payload: {
         engineVersion: Version;
+        /**
+         * Chromium version observed during the online Runtime's startup check.
+         */
+        browserVersion?: string;
         sourceHash: Sha256;
       };
     }

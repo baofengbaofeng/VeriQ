@@ -12,10 +12,10 @@ async def test_presence_is_recent_authenticated_claim_not_registration_or_get(si
     c, db, ws = await ready(site)
     d = await enroll(c, ws)
     headers = {"Authorization": "Bearer " + d["deviceToken"]}
-    info = (await c.get("/internal/v1/runtime", headers=headers)).json()["data"]
+    info = (await c.get("/api/v1/runtime/self", headers=headers)).json()["data"]
     assert info["status"] == "OFFLINE" and "lastSeenAt" not in info
     response = await c.post(
-        "/internal/v1/jobs/claim",
+        "/api/v1/runtime/jobs/claim",
         headers=headers,
         json={
             "runnerId": d["runnerId"],
@@ -25,24 +25,24 @@ async def test_presence_is_recent_authenticated_claim_not_registration_or_get(si
         },
     )
     assert response.status_code == 204
-    info = (await c.get("/internal/v1/runtime", headers=headers)).json()["data"]
+    info = (await c.get("/api/v1/runtime/self", headers=headers)).json()["data"]
     assert info["status"] == "ONLINE"
     assert info["lastSeenAt"]
     async with db.sessions.begin() as session:
         await session.execute(
             text("UPDATE veriq_runtimes SET last_seen_at=UTC_TIMESTAMP()-INTERVAL 61 SECOND")
         )
-    assert (await c.get("/internal/v1/runtime", headers=headers)).json()["data"][
+    assert (await c.get("/api/v1/runtime/self", headers=headers)).json()["data"][
         "status"
     ] == "OFFLINE"
     assert (
         await c.post(
-            f"/internal/v1/attempts/{uuid4()}/heartbeat",
+            f"/api/v1/runtime/attempts/{uuid4()}/heartbeat",
             headers=headers,
             json={"leaseToken": "x" * 43, "fencingToken": 1, "progress": {"phase": "RUNNING"}},
         )
     ).status_code in [403, 404, 409]
-    assert (await c.get("/internal/v1/runtime", headers=headers)).json()["data"][
+    assert (await c.get("/api/v1/runtime/self", headers=headers)).json()["data"][
         "status"
     ] == "OFFLINE"
 
@@ -59,10 +59,10 @@ async def test_fresh_authenticated_claim_corrects_legacy_mac_architecture_only(s
         )
     ).status_code == 200
     headers = {"Authorization": "Bearer " + credential["deviceToken"]}
-    path = "/internal/v1/jobs/claim"
+    path = "/api/v1/runtime/jobs/claim"
 
     async def inventory():
-        response = await client.get("/internal/v1/runtime", headers=headers)
+        response = await client.get("/api/v1/runtime/self", headers=headers)
         assert response.status_code == 200
         return response.json()["data"]
 
@@ -103,7 +103,7 @@ async def assert_linux_inventory_unchanged(client, workspace, mac_claim):
     linux_headers = {"Authorization": "Bearer " + linux["deviceToken"]}
     cross_platform = {**mac_claim, "clientRequestId": str(uuid4()), "runnerId": linux["runnerId"]}
     assert (
-        await client.post("/internal/v1/jobs/claim", json=cross_platform, headers=linux_headers)
+        await client.post("/api/v1/runtime/jobs/claim", json=cross_platform, headers=linux_headers)
     ).status_code == 204
-    info = (await client.get("/internal/v1/runtime", headers=linux_headers)).json()["data"]
+    info = (await client.get("/api/v1/runtime/self", headers=linux_headers)).json()["data"]
     assert info["capabilities"] == CAPABILITIES

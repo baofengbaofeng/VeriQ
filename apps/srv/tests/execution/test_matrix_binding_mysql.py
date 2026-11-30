@@ -239,11 +239,11 @@ async def _active_attempt(
     request = claim_body(credentials)
     request["capabilities"] = {**request["capabilities"], "connectedDatasets": "2.0"}
     headers = auth(credentials)
-    claimed = await client.post("/internal/v1/jobs/claim", json=request, headers=headers)
+    claimed = await client.post("/api/v1/runtime/jobs/claim", json=request, headers=headers)
     assert claimed.status_code == 200
     claim = claimed.json()["data"]
     assert claim["jobId"] == job_id
-    base = f"/internal/v1/attempts/{claim['attemptId']}"
+    base = f"/api/v1/runtime/attempts/{claim['attemptId']}"
     proof = {key: claim[key] for key in ("leaseToken", "fencingToken")}
     activated = await client.post(f"{base}/activate", json=proof, headers=headers)
     assert activated.status_code == 200

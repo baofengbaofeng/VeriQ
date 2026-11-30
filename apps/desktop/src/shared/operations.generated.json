@@ -953,7 +953,7 @@
         "kind": "json"
     },
     "approveEnrollment": {
-        "path": "/api/v1/runtime-enrollments/{enrollmentId}/approve",
+        "path": "/api/v1/runtime/enrollments/{enrollmentId}/approve",
         "method": "POST",
         "ids": ["enrollmentId"],
         "queries": {},
@@ -1513,7 +1513,7 @@
         "kind": "json"
     },
     "inspectEnrollment": {
-        "path": "/api/v1/runtime-enrollments/inspect",
+        "path": "/api/v1/runtime/enrollments/inspect",
         "method": "POST",
         "ids": [],
         "queries": {},

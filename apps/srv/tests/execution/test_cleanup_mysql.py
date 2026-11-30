@@ -86,11 +86,11 @@ async def test_cleanup_uses_same_queue_scoped_actor_and_waits_for_unknown_proces
         headers={"Idempotency-Key": str(uuid4())},
     )
     assert run.status_code == 202, run.text
-    claim = (await c.post("/internal/v1/jobs/claim", json=claim_body(d), headers=auth(d))).json()[
-        "data"
-    ]
+    claim = (
+        await c.post("/api/v1/runtime/jobs/claim", json=claim_body(d), headers=auth(d))
+    ).json()["data"]
     proof = {k: claim[k] for k in ["leaseToken", "fencingToken"]}
-    origin = f"/internal/v1/attempts/{claim['attemptId']}"
+    origin = f"/api/v1/runtime/attempts/{claim['attemptId']}"
     assert (await c.post(origin + "/activate", json=proof, headers=auth(d))).status_code == 200
     account = (await c.post(base + "/service-accounts", json={"name": "Compensation"})).json()[
         "data"
@@ -136,7 +136,7 @@ async def test_cleanup_uses_same_queue_scoped_actor_and_waits_for_unknown_proces
     assert (await maintenance("fixture-cleanups/reconcile"))["processedCount"] == 1
     assert (await maintenance("fixture-cleanups/reconcile"))["processedCount"] == 0
     assert (
-        await c.post("/internal/v1/jobs/claim", json=claim_body(d), headers=auth(d))
+        await c.post("/api/v1/runtime/jobs/claim", json=claim_body(d), headers=auth(d))
     ).status_code == 204
     async with db.sessions() as session:
         cleanup = (await session.execute(select(Job).where(Job.kind == "CLEANUP"))).scalar_one()
@@ -179,7 +179,7 @@ async def test_cleanup_uses_same_queue_scoped_actor_and_waits_for_unknown_proces
     )
     assert stopped.status_code == 200, stopped.text
     assert (
-        await c.post("/internal/v1/jobs/claim", json=claim_body(d), headers=auth(d))
+        await c.post("/api/v1/runtime/jobs/claim", json=claim_body(d), headers=auth(d))
     ).status_code == 204
     renewed = await issue(account["id"], [operation])
     assert (await maintenance(operation, renewed))["processedCount"] == 1
@@ -202,12 +202,12 @@ async def test_cleanup_uses_same_queue_scoped_actor_and_waits_for_unknown_proces
         )
         assert previous == token["id"]
         assert audit.actor_id == renewed["id"]
-    claim = (await c.post("/internal/v1/jobs/claim", json=claim_body(d), headers=auth(d))).json()[
-        "data"
-    ]
+    claim = (
+        await c.post("/api/v1/runtime/jobs/claim", json=claim_body(d), headers=auth(d))
+    ).json()["data"]
     assert claim["jobKind"] == "CLEANUP"
     proof = {k: claim[k] for k in ["leaseToken", "fencingToken"]}
-    endpoint = f"/internal/v1/attempts/{claim['attemptId']}"
+    endpoint = f"/api/v1/runtime/attempts/{claim['attemptId']}"
     headers = {
         **auth(d),
         "X-VeriQ-Lease-Token": proof["leaseToken"],
@@ -216,7 +216,7 @@ async def test_cleanup_uses_same_queue_scoped_actor_and_waits_for_unknown_proces
     manifest = (await c.get(claim["snapshotUrl"], headers=headers)).json()
     snapshot = (
         await c.get(
-            f"/internal/v1/workspaces/{ws}/attempts/{claim['attemptId']}/content/{manifest['snapshotSha256']}",
+            f"/api/v1/runtime/workspaces/{ws}/attempts/{claim['attemptId']}/content/{manifest['snapshotSha256']}",
             headers=headers,
         )
     ).json()

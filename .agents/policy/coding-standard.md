@@ -547,6 +547,10 @@ Runtime 执行引擎 → 被测系统及其 fixture 服务
 
 - 对外契约以 `packages/contracts` 的规范 JSON Schema 与 OpenAPI 为准。共享传输定义以规范 Schema 为源，HTTP 路由、鉴权和 API 传输约定以 OpenAPI 为源。设备内部协议（claim / heartbeat / events / artifact-upload / finish）及历史结果导入兼容协议同属受控契约面。后者不代表首版提供导入入口。
 - 禁止在 handlers 或客户端手写与契约漂移的「临时字段」，也禁止只改一侧手写类型或只改实现而不更新契约。
+- API 按业务资源和操作定义。同一业务语义优先复用现有操作、请求与响应契约及服务端用例，覆盖各端获授权的调用。
+- 多端的认证、传输或参数差异优先由协议适配层处理。适配层从已验证的身份、会话和资源绑定补齐可信上下文，
+  与调用方显式提供的范围核对一致，再进入统一的业务授权和校验。
+- 操作有独立的业务语义、授权边界或执行生命周期时，定义独立契约，并说明调用主体、所需证明及与现有操作的关系。
 
 1. 先改 Schema / OpenAPI 源（及必要的规范叙述）。
 2. 运行 `pnpm contracts:generate`，更新 `packages/contracts/src/types.generated.ts` 与 `packages/contracts/src/api.generated.ts`。涉及桌面允许的操作或其校验引用时，另用 `node apps/desktop/scripts/generate-operations.mjs` 同步 `operations.generated.json`、`operations.generated.ts` 和 `validation.generated.json`。保持显式允许列表，新增服务端端点不自动开放给桌面。
@@ -608,6 +612,7 @@ ADR 应写清背景、决策、后果与替代方案，状态（selected / super
 
 - [ ] 行为变更已落到规格或 ADR（如需要）
 - [ ] Schema / OpenAPI 源、生成物（含生成类型和桌面派生 Schema）、实现与样例一致
+- [ ] 已核对现有业务操作的复用机会，记录协议适配及新增独立操作的依据
 - [ ] 已判定兼容性等级并说明旧客户端和旧 Runtime 的影响。破坏性变更已单独批准，且有迁移策略
 - [ ] 已明确认证或公开条件与作用域，Workspace 路径执行当前空间授权
 - [ ] 产品名与术语符合约定

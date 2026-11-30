@@ -206,7 +206,7 @@ test("an acknowledged recovery cannot remove a pending request during a disk pau
     await assert.rejects(f.run(), { message: "RUNTIME_STORAGE_LOW" });
     assert.deepEqual(
         f.requests.map(({ path }) => path),
-        [`/internal/v1/attempts/${attemptId}/reconcile`],
+        [`/api/v1/runtime/attempts/${attemptId}/reconcile`],
     );
     assert.equal(await readFile(f.path, "utf8"), pendingBytes);
     assert.equal((f.states.at(-1) as { scratchCleanupPending: boolean }).scratchCleanupPending, true);
@@ -218,7 +218,7 @@ test("a pending identifier kept through low disk remains on a replay rejected as
     let low = true;
     t.mock.method(fs, "statfs", async () => (low ? { ...volume, bavail: 0n } : volume));
     const claim = t.mock.method(f.client, "request", async (path: string, method: string, body: unknown) => {
-        assert.equal(path, "/internal/v1/jobs/claim");
+        assert.equal(path, "/api/v1/runtime/jobs/claim");
         assert.equal(method, "POST");
         assert.deepEqual(body, JSON.parse(pendingBytes));
         throw new Error("LEASE_EXPIRED");
@@ -244,7 +244,7 @@ test("unknown stop stays quarantined before any disk query or claim", async (t) 
     await assert.rejects(f.run(), { message: "PROCESS_QUARANTINED" });
     assert.deepEqual(
         f.requests.map(({ path }) => path),
-        [`/internal/v1/attempts/${attemptId}/reconcile`],
+        [`/api/v1/runtime/attempts/${attemptId}/reconcile`],
     );
     assert.equal(inspect.mock.callCount(), 0);
     assert.equal(await readFile(f.path, "utf8"), pendingBytes);
@@ -302,7 +302,7 @@ test("polling publishes pause transitions once and replays the same pending requ
         assert.deepEqual(f.states, [{ pausedReason: "RUNTIME_STORAGE_LOW" }, {}]);
         assert.deepEqual(f.requests, [
             {
-                path: "/internal/v1/jobs/claim",
+                path: "/api/v1/runtime/jobs/claim",
                 body: JSON.parse(pendingBytes),
             },
         ]);

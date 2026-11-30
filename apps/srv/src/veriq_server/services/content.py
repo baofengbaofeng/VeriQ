@@ -93,7 +93,10 @@ class ContentService:
             self.session.add(existing)
         return {
             "artifactId": existing.id,
-            "uploadUrl": f"{self.settings.public_url}/internal/v1/attempts/{attempt_id}/artifact-uploads/{existing.id}",
+            "uploadUrl": (
+                f"{self.settings.public_url}/api/v1/runtime/attempts/{attempt_id}"
+                f"/artifact-uploads/{existing.id}"
+            ),
             "method": "PUT",
             "expiresAt": stamp(attempt.lease_expires_at),
         }

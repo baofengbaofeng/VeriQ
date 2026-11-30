@@ -632,6 +632,7 @@ class ReportService:
                     k: v
                     for k, v in payload.items()
                     if k in {"status", "durationMs", "severity", "cleanupStatus", "outcome"}
+                    or (k == "browserVersion" and e["type"] == "ATTEMPT_STARTED")
                 }
             elif e["type"] == "ASSERTION_RESULT":
                 payload = {

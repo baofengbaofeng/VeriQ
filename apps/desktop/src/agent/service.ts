@@ -1068,7 +1068,7 @@ export class DesktopAgent {
         this.onlineController = controller;
         let info: S["RuntimeDTO"];
         try {
-            info = await client.request<S["RuntimeDTO"]>("/internal/v1/runtime");
+            info = await client.request<S["RuntimeDTO"]>("/api/v1/runtime/self");
             controller.signal.throwIfAborted();
             if (info.capabilities.engineVersion !== diagnostics.capabilities.engineVersion)
                 throw new Error("RUNTIME_CAPABILITY_MISMATCH_REENROLL");
@@ -1080,6 +1080,7 @@ export class DesktopAgent {
         const supervisor = new ExecutionSupervisor({
             ...(installed ? { execution: installed.execution } : {}),
             ...(darwinSource ? { darwinSource } : {}),
+            ...(diagnostics.browserVersion ? { browserVersion: diagnostics.browserVersion } : {}),
             root,
             client,
             releaseDirectory: this.config.engineDirectory,

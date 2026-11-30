@@ -171,14 +171,14 @@ async def test_three_parallel_triggers_serialize_claims_and_freeze_revision(site
         first_id = runs[0].id
         hashes = {r.id: r.snapshot_hash for r in runs}
     first_claim = await c.post(
-        "/internal/v1/jobs/claim", json=claim_body(runtime), headers=auth(runtime)
+        "/api/v1/runtime/jobs/claim", json=claim_body(runtime), headers=auth(runtime)
     )
     assert first_claim.status_code == 200, first_claim.text
     claim = first_claim.json()["data"]
     async with db.sessions() as session:
         assert (await session.get(Job, claim["jobId"])).run_id == first_id
     next_claim = await c.post(
-        "/internal/v1/jobs/claim", json=claim_body(runtime), headers=auth(runtime)
+        "/api/v1/runtime/jobs/claim", json=claim_body(runtime), headers=auth(runtime)
     )
     assert next_claim.status_code == 204, next_claim.text
     changed = {k: v for k, v in plan.items() if k not in {"id", "workspaceId", "archived"}}
@@ -234,7 +234,7 @@ async def test_plan_notifications_follow_runtime_claim_and_overlap_skip(site):
     assert (await client.get("/api/v1/notifications")).json()["data"]["items"] == []
 
     claimed = await client.post(
-        "/internal/v1/jobs/claim", json=claim_body(runtime), headers=auth(runtime)
+        "/api/v1/runtime/jobs/claim", json=claim_body(runtime), headers=auth(runtime)
     )
     assert claimed.status_code == 200, claimed.text
     skipped_key = {"Idempotency-Key": str(uuid4())}
@@ -298,7 +298,7 @@ async def test_service_scope_private_runtime_revoke_and_no_cookie_fallback(site)
     assert revoked.status_code == 200
     assert (await c.get(run["statusUrl"], headers=headers)).status_code == 401
     assert (
-        await c.post("/internal/v1/jobs/claim", json=claim_body(runtime), headers=auth(runtime))
+        await c.post("/api/v1/runtime/jobs/claim", json=claim_body(runtime), headers=auth(runtime))
     ).status_code == 204
 
 
@@ -354,7 +354,9 @@ async def test_scope_removal_cancels_active_lease_and_blocks_reads(site):
         f"/api/v1/workspaces/{ws}/execution-plans/{plan['id']}/trigger", json={}, headers=headers
     )
     assert triggered.status_code == 202, triggered.text
-    claim = await c.post("/internal/v1/jobs/claim", json=claim_body(runtime), headers=auth(runtime))
+    claim = await c.post(
+        "/api/v1/runtime/jobs/claim", json=claim_body(runtime), headers=auth(runtime)
+    )
     assert claim.status_code == 200, claim.text
     lease = claim.json()["data"]
     assert (
@@ -362,7 +364,7 @@ async def test_scope_removal_cancels_active_lease_and_blocks_reads(site):
     ).status_code == 200
     assert (await c.get(triggered.json()["data"]["statusUrl"], headers=headers)).status_code == 403
     heartbeat = await c.post(
-        f"/internal/v1/attempts/{lease['attemptId']}/heartbeat",
+        f"/api/v1/runtime/attempts/{lease['attemptId']}/heartbeat",
         headers=auth(runtime),
         json={
             "leaseToken": lease["leaseToken"],
@@ -373,7 +375,7 @@ async def test_scope_removal_cancels_active_lease_and_blocks_reads(site):
     assert heartbeat.status_code == 200, heartbeat.text
     assert heartbeat.json()["data"]["cancelRequested"] is True
     activation = await c.post(
-        f"/internal/v1/attempts/{lease['attemptId']}/activate",
+        f"/api/v1/runtime/attempts/{lease['attemptId']}/activate",
         headers=auth(runtime),
         json={"leaseToken": lease["leaseToken"], "fencingToken": lease["fencingToken"]},
     )
@@ -467,12 +469,12 @@ async def test_terminal_prior_run_with_quarantined_process_blocks_another_runtim
         assert (
             await c.post(path + "/trigger", json={}, headers={"Idempotency-Key": str(uuid4())})
         ).status_code == 202
-    claim = await c.post("/internal/v1/jobs/claim", json=claim_body(first), headers=auth(first))
+    claim = await c.post("/api/v1/runtime/jobs/claim", json=claim_body(first), headers=auth(first))
     assert claim.status_code == 200, claim.text
     lease = claim.json()["data"]
     attempt_id = lease["attemptId"]
     activated = await c.post(
-        f"/internal/v1/attempts/{attempt_id}/activate",
+        f"/api/v1/runtime/attempts/{attempt_id}/activate",
         json={"leaseToken": lease["leaseToken"], "fencingToken": lease["fencingToken"]},
         headers=auth(first),
     )
@@ -495,7 +497,7 @@ async def test_terminal_prior_run_with_quarantined_process_blocks_another_runtim
         headers={"Authorization": "Bearer " + token, "Idempotency-Key": str(uuid4())},
     )
     assert reaped.status_code == 200, reaped.text
-    idle = await c.post("/internal/v1/jobs/claim", json=claim_body(second), headers=auth(second))
+    idle = await c.post("/api/v1/runtime/jobs/claim", json=claim_body(second), headers=auth(second))
     assert idle.status_code == 204, idle.text
     async with db.sessions() as session:
         assert (await session.get(Attempt, attempt_id)).capacity_state == "QUARANTINED"
@@ -505,7 +507,7 @@ async def test_terminal_prior_run_with_quarantined_process_blocks_another_runtim
     )
     assert released.status_code == 200, released.text
     late = await c.post(
-        f"/internal/v1/attempts/{attempt_id}/reconcile",
+        f"/api/v1/runtime/attempts/{attempt_id}/reconcile",
         json={
             "fencingToken": lease["fencingToken"],
             "processStopped": False,
@@ -516,7 +518,7 @@ async def test_terminal_prior_run_with_quarantined_process_blocks_another_runtim
     )
     assert late.status_code == 200 and late.json()["data"]["capacityReleased"], late.text
     next_claim = await c.post(
-        "/internal/v1/jobs/claim", json=claim_body(second), headers=auth(second)
+        "/api/v1/runtime/jobs/claim", json=claim_body(second), headers=auth(second)
     )
     assert next_claim.status_code == 200, next_claim.text
 

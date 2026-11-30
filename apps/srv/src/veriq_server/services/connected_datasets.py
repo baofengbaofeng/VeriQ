@@ -258,7 +258,8 @@ def protected_event(ctx: dict[str, Any], event: dict[str, Any]) -> bool:
     if kind == "OBSERVER_RESULT":
         return not payload["requests"] and payload["observerId"] in ctx["steps"][step_id]
     if kind == "ATTEMPT_STARTED":
-        return payload == {
+        # 调用方已验证 ExecutionEventV1。启动版本是有界版本号，不参与冻结引擎与素材身份的核验。
+        return {key: value for key, value in payload.items() if key != "browserVersion"} == {
             "engineVersion": ctx["manifest"].get("engineVersion"),
             "sourceHash": ctx["subject"].get("assetSourceHash"),
         }

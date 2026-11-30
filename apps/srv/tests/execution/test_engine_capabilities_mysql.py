@@ -37,7 +37,7 @@ _RELEASE_FILES = (
     ("dependencies.json", b'{"fixture":true}\n'),
     ("engine/compiler.tgz", b"R09 synthetic compiler archive fixture\n"),
 )
-_CLAIM_PATH = "/internal/v1/jobs/claim"
+_CLAIM_PATH = "/api/v1/runtime/jobs/claim"
 _DataKind = Literal["none", "static", "http"]
 _Site = tuple[httpx.AsyncClient, Database]
 _Claim = dict[str, str | int]
@@ -334,7 +334,7 @@ async def _finish(
         "MANIFEST",
     )
     return await client.post(
-        f"/internal/v1/attempts/{claim['attemptId']}/finish",
+        f"/api/v1/runtime/attempts/{claim['attemptId']}/finish",
         json={
             **proof,
             "kind": "VALIDATE",
@@ -356,7 +356,7 @@ async def _claim_and_activate(site: _Site, validation: _Validation) -> _Claim:
     assert claim["jobId"] == validation.job_id and claim["jobKind"] == "VALIDATE"
     assert claim["snapshotSha256"] == validation.manifest_hash
     activation = await client.post(
-        f"/internal/v1/attempts/{claim['attemptId']}/activate",
+        f"/api/v1/runtime/attempts/{claim['attemptId']}/activate",
         json={key: claim[key] for key in ("leaseToken", "fencingToken")},
         headers=auth(validation.credential),
     )

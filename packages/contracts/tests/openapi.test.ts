@@ -15,7 +15,7 @@ test("OpenAPI source remains strict JSON with the same YAML document values", as
 test("OpenAPI resolves and validates actual core requests and responses", async () => {
     const api = await SwaggerParser.validate(fileURLToPath(new URL("../openapi/platform.yaml", import.meta.url)));
     expect("openapi" in api && api.openapi).toBe("3.1.0");
-    const claim = api.paths!["/internal/v1/jobs/claim"]!.post!;
+    const claim = api.paths!["/api/v1/runtime/jobs/claim"]!.post!;
     expect(claim.responses).toHaveProperty("204");
     expect(claim.responses).toHaveProperty("200");
     expect(claim.security).toEqual([{ DeviceToken: [] }]);
@@ -60,7 +60,7 @@ test("validation receipts are retrievable through authorized job results", async
 
 test("content-addressed device downloads require attempt, Workspace and current lease proof", async () => {
     const api = await SwaggerParser.validate(fileURLToPath(new URL("../openapi/platform.yaml", import.meta.url)));
-    const operation = api.paths!["/internal/v1/workspaces/{workspaceId}/attempts/{attemptId}/content/{sha256}"]?.get;
+    const operation = api.paths!["/api/v1/runtime/workspaces/{workspaceId}/attempts/{attemptId}/content/{sha256}"]?.get;
     expect(operation).toBeDefined();
     expect(operation!.security).toEqual([{ DeviceToken: [] }]);
     expect(operation!.parameters).toEqual(

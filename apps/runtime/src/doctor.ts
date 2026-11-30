@@ -3,7 +3,7 @@
  */
 
 import { browserReadiness } from "./browser-readiness.ts";
-import { browserMode, type BrowserMode } from "./browser-policy.ts";
+import { browserMode, chromiumVersionAllowed, type BrowserMode, type ChromiumVersionPolicy } from "./browser-policy.ts";
 import { diagnosticFetch } from "./diagnostics.ts";
 import { access, readFile } from "node:fs/promises";
 import { constants } from "node:fs";
@@ -25,6 +25,7 @@ export interface DoctorResult {
     ok: boolean;
     checks: { name: string; ok: boolean; detail: string }[];
     capabilities?: Capabilities;
+    browserVersion?: string;
 }
 
 /**
@@ -51,6 +52,7 @@ export async function doctor(
          * 此要求只增加身份校验，不改变现有启动参数、沙箱策略或设备信任级别。
          */
         expectedBrowserVersion?: string;
+        browserVersionPolicy?: ChromiumVersionPolicy;
         /**
          * 发行上下文只接受调用方已经整体核验库存后提取的组件版本，避免打包后源码包不可解析造成误报；
          * 此字段本身不是签名或哈希证明，未提供时仍使用原有包解析路径及兼容版本检查。
@@ -75,6 +77,7 @@ export async function doctor(
 ): Promise<DoctorResult> {
     browserMode(options.browserMode);
     const checks: DoctorResult["checks"] = [];
+    let browserVersion: string | undefined;
     const os = platform();
     const architecture = arch();
     let installedMac = false;
@@ -126,9 +129,17 @@ export async function doctor(
             ...(options.signal ? { signal: options.signal } : {}),
             ...(options.runtime ? { runnerExecutable: options.runtime.execution.runnerExecutable } : {}),
         });
-        if (options.expectedBrowserVersion)
-            check("browser version", probe.version === options.expectedBrowserVersion, probe.version);
-        check("browser launch", probe.rendered, "Sandboxed Chromium launched and rendered a page");
+        const matchesVersion = options.expectedBrowserVersion
+            ? probe.version === options.expectedBrowserVersion
+            : !options.browserVersionPolicy || chromiumVersionAllowed(probe.version, options.browserVersionPolicy);
+        if (options.expectedBrowserVersion || options.browserVersionPolicy)
+            check("browser version", matchesVersion, probe.version);
+        if (matchesVersion && probe.rendered) browserVersion = probe.version;
+        check(
+            "browser launch",
+            probe.rendered,
+            probe.rendered ? "Sandboxed Chromium rendered and responded to a click" : "Browser interaction failed",
+        );
     } catch {
         check(
             "browser launch",
@@ -157,6 +168,7 @@ export async function doctor(
     return {
         ok,
         checks,
+        ...(browserVersion ? { browserVersion } : {}),
         ...(ok && host
             ? {
                   capabilities: {

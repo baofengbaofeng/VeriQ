@@ -33,9 +33,9 @@ _FIXTURE_POSTS = {
     "/api/v1/setup": (201, ()),
     "/api/v1/auth/login": (200, ("csrfToken",)),
     "/api/v1/workspaces": (201, ()),
-    "/api/v1/runtime-enrollments": (201, ("deviceCode", "userCode")),
-    "/api/v1/runtime-enrollments/poll": (200, ("deviceToken",)),
-    "/internal/v1/jobs/claim": (200, ("leaseToken",)),
+    "/api/v1/runtime/enrollments": (201, ("deviceCode", "userCode")),
+    "/api/v1/runtime/enrollments/poll": (200, ("deviceToken",)),
+    "/api/v1/runtime/jobs/claim": (200, ("leaseToken",)),
 }
 
 # 旧助手使用动态类型，保留原有创建与传输行为，只在调用处明确已核对的参数和返回值供静态检查使用。
@@ -55,9 +55,9 @@ def _fixture_response(request: httpx.Request) -> tuple[int | None, tuple[str, ..
     """识别复用夹具的造数请求并预先验证预期状态，正常签发只能在明确成功的指定字段返回一次性凭据。"""
     path = request.url.path
     if request.method == "POST":
-        if path.startswith("/api/v1/runtime-enrollments/") and path.endswith("/approve"):
+        if path.startswith("/api/v1/runtime/enrollments/") and path.endswith("/approve"):
             return 200, ()
-        if path.startswith("/internal/v1/attempts/") and path.endswith("/artifact-uploads"):
+        if path.startswith("/api/v1/runtime/attempts/") and path.endswith("/artifact-uploads"):
             return 201, ()
         return _FIXTURE_POSTS.get(path, (None, ()))
     if request.method == "PUT" and "/artifact-uploads/" in path:
@@ -232,8 +232,8 @@ def _synthetic_error(message: str, code: str = "REPORT_EXPIRED") -> httpx.Respon
 @pytest.mark.parametrize(
     ("path", "field", "credential"),
     (
-        ("/api/v1/runtime-enrollments/poll", "deviceToken", "synthetic-fixture-device-token"),
-        ("/internal/v1/jobs/claim", "leaseToken", "synthetic-fixture-lease-token"),
+        ("/api/v1/runtime/enrollments/poll", "deviceToken", "synthetic-fixture-device-token"),
+        ("/api/v1/runtime/jobs/claim", "leaseToken", "synthetic-fixture-lease-token"),
     ),
     ids=("device", "lease"),
 )
@@ -331,7 +331,7 @@ async def _record_events(run: _OnlineRun, proof: dict[str, Any], headers: dict[s
         },
     ]
     response = await run.client.post(
-        f"/internal/v1/attempts/{run.attempt_id}/events",
+        f"/api/v1/runtime/attempts/{run.attempt_id}/events",
         json={**proof, "events": events},
         headers=headers,
     )
@@ -352,7 +352,7 @@ async def _active_run(site: lifecycle.Site) -> _OnlineRun:
     headers = _device_auth(credential)
     claim = _json(
         await client.post(
-            "/internal/v1/jobs/claim",
+            "/api/v1/runtime/jobs/claim",
             headers=headers,
             json=_claim_body(credential),
         ),
@@ -361,7 +361,7 @@ async def _active_run(site: lifecycle.Site) -> _OnlineRun:
     attempt_id = claim["attemptId"]
     proof = {key: claim[key] for key in ("leaseToken", "fencingToken")}
     activation = await client.post(
-        f"/internal/v1/attempts/{attempt_id}/activate", json=proof, headers=headers
+        f"/api/v1/runtime/attempts/{attempt_id}/activate", json=proof, headers=headers
     )
     _json(activation, "ActivationDTOEnvelope")
     async with database.sessions() as session:

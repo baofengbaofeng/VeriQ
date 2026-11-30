@@ -118,7 +118,7 @@ export class TrustStore {
         if (!server.startsWith("https://")) throw new Error("AUTHENTICATED_HTTPS_REQUIRED");
         const issuer = validateIssuer(
             await new RuntimeClient(server).request<IssuerTrust>(
-                "/internal/v1/issuer",
+                "/api/v1/runtime/issuer",
                 "GET",
                 undefined,
                 config.deviceToken,

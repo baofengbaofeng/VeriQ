@@ -412,7 +412,7 @@ async def test_actual_offline_browser_result_uploads_to_enrolled_mysql_import(
         )
         assert online.status_code == 202, online.text
         claimed = await c.post(
-            "/internal/v1/jobs/claim", headers=auth(credential), json=claim_body(credential)
+            "/api/v1/runtime/jobs/claim", headers=auth(credential), json=claim_body(credential)
         )
         assert claimed.status_code == 200, claimed.text
         attempt_id = claimed.json()["data"]["attemptId"]

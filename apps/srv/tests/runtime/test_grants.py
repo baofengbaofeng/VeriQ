@@ -10,7 +10,7 @@ CAPABILITIES = {"engineVersion": "0.1.0", "os": "linux", "arch": "x64", "browser
 
 async def begin(c, **extra):
     r = await c.post(
-        "/api/v1/runtime-enrollments",
+        "/api/v1/runtime/enrollments",
         json={
             "name": "Private laptop",
             "location": "CONNECTED_LOCAL",
@@ -25,7 +25,7 @@ async def begin(c, **extra):
 async def enroll(c, ws, *, private=True, users=None, capabilities=None):
     device = await begin(c, capabilities=CAPABILITIES if capabilities is None else capabilities)
     approved = await c.post(
-        f"/api/v1/runtime-enrollments/{device['id']}/approve",
+        f"/api/v1/runtime/enrollments/{device['id']}/approve",
         json={
             "userCode": device["userCode"],
             "workspaceId": ws,
@@ -34,7 +34,7 @@ async def enroll(c, ws, *, private=True, users=None, capabilities=None):
         },
     )
     assert approved.status_code == 200, approved.text
-    r = await c.post("/api/v1/runtime-enrollments/poll", json={"deviceCode": device["deviceCode"]})
+    r = await c.post("/api/v1/runtime/enrollments/poll", json={"deviceCode": device["deviceCode"]})
     assert r.status_code == 200, r.text
     return r.json()["data"]
 
@@ -98,10 +98,10 @@ async def test_private_owner_consent_current_grants_and_real_token_revocation(si
             actor = await session.get(User, actor.id)
             assert (await RuntimeService(session).require_dispatch(actor, ws, rid)).id == rid
         headers = {"Authorization": "Bearer " + credential["deviceToken"]}
-        assert (await c.get("/internal/v1/runtime", headers=headers)).status_code == 200
+        assert (await c.get("/api/v1/runtime/self", headers=headers)).status_code == 200
         revoked = await owner.post(base + "/revoke", json={})
         assert revoked.status_code == 200
-        assert (await c.get("/internal/v1/runtime", headers=headers)).status_code == 401
+        assert (await c.get("/api/v1/runtime/self", headers=headers)).status_code == 401
 
 
 async def test_enrollment_secrets_separated_single_use_and_rotation(site):
@@ -109,7 +109,7 @@ async def test_enrollment_secrets_separated_single_use_and_rotation(site):
     d = await begin(c)
     assert d["userCode"] != d["deviceCode"] and len(d["deviceCode"]) >= 43
     assert d["deviceCode"] not in d["verificationUrl"]
-    poll = "/api/v1/runtime-enrollments/poll"
+    poll = "/api/v1/runtime/enrollments/poll"
     assert (await c.post(poll, json={"deviceCode": d["userCode"]})).status_code == 401
     pending = await c.post(poll, json={"deviceCode": d["deviceCode"]})
     assert pending.status_code == 409 and pending.json()["code"] == "ENROLLMENT_PENDING"
@@ -119,7 +119,7 @@ async def test_enrollment_secrets_separated_single_use_and_rotation(site):
         "private": True,
         "sharedWithUserIds": [],
     }
-    path = f"/api/v1/runtime-enrollments/{d['id']}/approve"
+    path = f"/api/v1/runtime/enrollments/{d['id']}/approve"
     results = await asyncio.gather(c.post(path, json=approval), c.post(path, json=approval))
     assert sorted(r.status_code for r in results) == [200, 409]
     results = await asyncio.gather(
@@ -128,12 +128,12 @@ async def test_enrollment_secrets_separated_single_use_and_rotation(site):
     assert sorted(r.status_code for r in results) == [200, 401]
     token = next(r.json()["data"] for r in results if r.status_code == 200)["deviceToken"]
     headers = {"Authorization": "Bearer " + token}
-    rotated = await c.post("/internal/v1/runtime/token/rotate", json={}, headers=headers)
+    rotated = await c.post("/api/v1/runtime/token/rotate", json={}, headers=headers)
     assert rotated.status_code == 200, rotated.text
-    assert (await c.get("/internal/v1/runtime", headers=headers)).status_code == 401
+    assert (await c.get("/api/v1/runtime/self", headers=headers)).status_code == 401
     new = rotated.json()["data"]["deviceToken"]
     assert (
-        await c.get("/internal/v1/runtime", headers={"Authorization": "Bearer " + new})
+        await c.get("/api/v1/runtime/self", headers={"Authorization": "Bearer " + new})
     ).status_code == 200
     async with db.sessions() as session:
         rows = (
@@ -148,7 +148,7 @@ async def test_expiry_membership_removal_and_client_trust_rejected(site):
     c, db, ws = await ready(site)
     assert (
         await c.post(
-            "/api/v1/runtime-enrollments",
+            "/api/v1/runtime/enrollments",
             json={
                 "name": "Bad",
                 "location": "CONNECTED_LOCAL",
@@ -168,7 +168,7 @@ async def test_expiry_membership_removal_and_client_trust_rejected(site):
             )
         assert (
             await member.post(
-                f"/api/v1/runtime-enrollments/{d['id']}/approve",
+                f"/api/v1/runtime/enrollments/{d['id']}/approve",
                 json={
                     "userCode": d["userCode"],
                     "workspaceId": ws,
@@ -179,9 +179,9 @@ async def test_expiry_membership_removal_and_client_trust_rejected(site):
         ).status_code == 401
         credentials = await enroll(member, ws)
         headers = {"Authorization": "Bearer " + credentials["deviceToken"]}
-        assert (await member.get("/internal/v1/runtime", headers=headers)).status_code == 200
+        assert (await member.get("/api/v1/runtime/self", headers=headers)).status_code == 200
         assert (await c.delete(f"/api/v1/workspaces/{ws}/members/{uid}")).status_code == 200
-        assert (await member.get("/internal/v1/runtime", headers=headers)).status_code == 401
+        assert (await member.get("/api/v1/runtime/self", headers=headers)).status_code == 401
 
 
 async def test_cross_workspace_grants_and_private_rollback_of_trust(site):
@@ -232,14 +232,14 @@ async def test_service_account_bootstrap_current_scope_and_disable(site):
     headers = {"Authorization": "Bearer " + secret}
     results = await asyncio.gather(
         *[
-            c.post("/internal/v1/runtime-enrollments/service", json=payload, headers=headers)
+            c.post("/api/v1/runtime/enrollments/service", json=payload, headers=headers)
             for _ in range(2)
         ]
     )
     assert sorted(r.status_code for r in results) == [201, 401]
     credential = next(r.json()["data"] for r in results if r.status_code == 201)
     device = {"Authorization": "Bearer " + credential["deviceToken"]}
-    info = await c.get("/internal/v1/runtime", headers=device)
+    info = await c.get("/api/v1/runtime/self", headers=device)
     assert info.status_code == 200
     assert info.json()["data"]["ownerType"] == "SERVICE_ACCOUNT"
     assert info.json()["data"]["ownerId"] == sid
@@ -253,7 +253,7 @@ async def test_service_account_bootstrap_current_scope_and_disable(site):
     ).status_code == 400
     disabled = await c.post(base + f"/{sid}/disable", json={})
     assert disabled.status_code == 200
-    assert (await c.get("/internal/v1/runtime", headers=device)).status_code == 401
+    assert (await c.get("/api/v1/runtime/self", headers=device)).status_code == 401
     assert (
         await c.post(base + f"/{sid}/tokens", json={"purpose": "RUNTIME_ENROLLMENT"})
     ).status_code == 403
@@ -266,7 +266,7 @@ async def test_service_account_bootstrap_current_scope_and_disable(site):
 async def test_pending_poll_rate_limit_and_token_expiry(site):
     c, db, ws = await ready(site)
     d = await begin(c)
-    path = "/api/v1/runtime-enrollments/poll"
+    path = "/api/v1/runtime/enrollments/poll"
     assert (await c.post(path, json={"deviceCode": d["deviceCode"]})).status_code == 409
     assert (await c.post(path, json={"deviceCode": d["deviceCode"]})).status_code == 429
     credential = await enroll(c, ws)
@@ -276,7 +276,7 @@ async def test_pending_poll_rate_limit_and_token_expiry(site):
         )
     assert (
         await c.get(
-            "/internal/v1/runtime", headers={"Authorization": "Bearer " + credential["deviceToken"]}
+            "/api/v1/runtime/self", headers={"Authorization": "Bearer " + credential["deviceToken"]}
         )
     ).status_code == 401
 
@@ -295,7 +295,7 @@ async def test_service_bootstrap_expiry_revoke_and_cannot_cross_scope(site):
         )
     assert (
         await c.post(
-            "/internal/v1/runtime-enrollments/service",
+            "/api/v1/runtime/enrollments/service",
             json=payload,
             headers={"Authorization": "Bearer " + token["token"]},
         )
@@ -308,7 +308,7 @@ async def test_service_bootstrap_expiry_revoke_and_cannot_cross_scope(site):
     ).status_code == 200
     assert (
         await c.post(
-            "/internal/v1/runtime-enrollments/service",
+            "/api/v1/runtime/enrollments/service",
             json=payload,
             headers={"Authorization": "Bearer " + token["token"]},
         )
@@ -332,7 +332,7 @@ async def test_service_bootstrap_expiry_revoke_and_cannot_cross_scope(site):
 async def test_inspection_csrf_token_scope_and_unsupported_methods(site):
     c, _, ws = await ready(site)
     d = await begin(c)
-    inspect_path = "/api/v1/runtime-enrollments/inspect"
+    inspect_path = "/api/v1/runtime/enrollments/inspect"
     body = {"userCode": d["userCode"]}
     r = await c.post(inspect_path, json=body)
     assert r.status_code == 200 and r.json()["data"]["name"] == "Private laptop"
@@ -342,7 +342,7 @@ async def test_inspection_csrf_token_scope_and_unsupported_methods(site):
     await new_member(c, ws, role="VIEWER")
     async with client(c, "member@example.com") as viewer:
         denied = await viewer.post(
-            f"/api/v1/runtime-enrollments/{d['id']}/approve",
+            f"/api/v1/runtime/enrollments/{d['id']}/approve",
             json={
                 "userCode": d["userCode"],
                 "workspaceId": ws,
@@ -354,7 +354,7 @@ async def test_inspection_csrf_token_scope_and_unsupported_methods(site):
     credential = await enroll(c, ws)
     headers = {"Authorization": "Bearer " + credential["deviceToken"]}
     mixed = await c.post(
-        "/api/v1/runtime-enrollments/inspect", json={"userCode": d["userCode"]}, headers=headers
+        "/api/v1/runtime/enrollments/inspect", json={"userCode": d["userCode"]}, headers=headers
     )
     assert mixed.status_code == 401 and mixed.json()["code"] == "EMPLOYEE_SESSION_REQUIRED"
     # 用同一设备令牌访问 Web 管理接口和内部 Runtime 接口，验证设备身份只能认证后者，登出后该令牌随即失效。
@@ -363,20 +363,20 @@ async def test_inspection_csrf_token_scope_and_unsupported_methods(site):
     async with httpx.AsyncClient(base_url=c.base_url, headers=headers) as native:
         assert (await native.get(f"/api/v1/workspaces/{ws}/runtimes")).status_code == 401
         inspected = await native.post(
-            "/api/v1/runtime-enrollments/inspect", json={"userCode": d["userCode"]}
+            "/api/v1/runtime/enrollments/inspect", json={"userCode": d["userCode"]}
         )
         assert (
             inspected.status_code == 401 and inspected.json()["code"] == "EMPLOYEE_SESSION_REQUIRED"
         )
-        assert (await native.get("/internal/v1/runtime")).status_code == 200
-        assert (await native.post("/internal/v1/runtime", json={})).status_code == 405
-        assert (await native.get("/internal/v1/runtime/token/rotate")).status_code == 405
-        assert (await native.post("/internal/v1/runtime/logout", json={})).status_code == 200
-        assert (await native.get("/internal/v1/runtime")).status_code == 401
+        assert (await native.get("/api/v1/runtime/self")).status_code == 200
+        assert (await native.post("/api/v1/runtime/self", json={})).status_code == 405
+        assert (await native.get("/api/v1/runtime/token/rotate")).status_code == 405
+        assert (await native.post("/api/v1/runtime/logout", json={})).status_code == 200
+        assert (await native.get("/api/v1/runtime/self")).status_code == 401
     # 前面用夹具默认的同源 Origin 发起设备注册，这里显式传入异源 Origin，验证同一入口返回 403。
     assert (
         await c.post(
-            "/api/v1/runtime-enrollments",
+            "/api/v1/runtime/enrollments",
             json={"name": "x", "location": "CONNECTED_LOCAL", "capabilities": CAPABILITIES},
             headers={"Origin": "https://other.example"},
         )

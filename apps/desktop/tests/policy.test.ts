@@ -49,7 +49,7 @@ test("arbitrary transport fields and device-token operations are rejected", () =
         { operation: "fetch", url: "https://evil.example" },
         { operation: "login", data: {}, headers: { Authorization: "Bearer forbidden" } },
         { operation: "pollEnrollment", data: { deviceCode: "secret" } },
-        { operation: "session", path: "/internal/v1/runtime" },
+        { operation: "session", path: "/api/v1/runtime/self" },
     ])
         assert.throws(() => resolveOperation(value, undefined), /IPC_OPERATION_DENIED|IPC_PAYLOAD_INVALID/);
 });

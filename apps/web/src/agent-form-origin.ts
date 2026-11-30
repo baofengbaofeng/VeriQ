@@ -29,7 +29,7 @@ const allowedWrites: Partial<Record<Capability, RegExp>> = {
         `POST ${workspace}/auth-adapters(?:/${id}/revoke)?`,
     ),
     DEVICE_ACCESS: writes(
-        `POST /runtime-enrollments/${id}/approve`,
+        `POST /runtime/enrollments/${id}/approve`,
         `PUT ${runtime}/(?:grants|trust)`,
         `POST ${runtime}/revoke`,
     ),

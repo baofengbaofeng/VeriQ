@@ -419,14 +419,14 @@ async def test_debug_candidate_waits_for_validation_without_fabricating_publishe
         assert await session.get(ResourceVersion, preview["candidateVersionId"]) is None
         await _assert_data_free_snapshot(session, ws, admitted.json()["data"]["id"], env)
     assert (
-        await c.post("/internal/v1/jobs/claim", json=claim_body(d), headers=auth(d))
+        await c.post("/api/v1/runtime/jobs/claim", json=claim_body(d), headers=auth(d))
     ).status_code == 204
     # 依赖未完成时领取返回空响应，再由校验夹具补齐回执，验证相同领取请求重放能够取回同一个执行尝试。
     await completed(db, validation["id"])
     request = claim_body(d)
-    claim = await c.post("/internal/v1/jobs/claim", json=request, headers=auth(d))
+    claim = await c.post("/api/v1/runtime/jobs/claim", json=request, headers=auth(d))
     assert claim.status_code == 200, claim.text
-    recovered = await c.post("/internal/v1/jobs/claim", json=request, headers=auth(d))
+    recovered = await c.post("/api/v1/runtime/jobs/claim", json=request, headers=auth(d))
     assert recovered.status_code == 200, recovered.text
     assert recovered.json()["data"]["attemptId"] == claim.json()["data"]["attemptId"]
 
@@ -604,12 +604,12 @@ async def test_claim_skips_corrupt_historical_inputs_and_aggregates_failed_run(s
 
     with monkeypatch.context() as patch:
         patch.setattr(ResourceRepository, "artifact", unavailable)
-        temporary = await c.post("/internal/v1/jobs/claim", headers=auth(runtime), json=request)
+        temporary = await c.post("/api/v1/runtime/jobs/claim", headers=auth(runtime), json=request)
         assert temporary.status_code == 503
     async with db.sessions() as session:
         assert (await session.get(Job, broken_ids[0])).state == "QUEUED"
         assert (await session.get(Job, ready)).state == "QUEUED"
-    response = await c.post("/internal/v1/jobs/claim", headers=auth(runtime), json=request)
+    response = await c.post("/api/v1/runtime/jobs/claim", headers=auth(runtime), json=request)
     assert response.status_code == 200, response.text
     assert response.json()["data"]["jobId"] == ready
     async with db.sessions() as session:
@@ -795,7 +795,7 @@ async def test_historical_manifests_are_verified_before_projection(site, defect,
             job.manifest_hash = await repo.store(raw)
             original_manifests[jid] = (job.manifest_hash, job.snapshot_hash)
     response = await c.post(
-        "/internal/v1/jobs/claim", headers=auth(runtime), json=claim_body(runtime)
+        "/api/v1/runtime/jobs/claim", headers=auth(runtime), json=claim_body(runtime)
     )
     assert response.status_code == 200, response.text
     assert response.json()["data"]["jobId"] == healthy

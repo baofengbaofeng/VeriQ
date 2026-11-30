@@ -75,7 +75,7 @@ async function isolatedApi(
                     json: { code: "OK", data: { id: "token-isolated", token: "isolated-secret-value" } },
                 });
             }
-            if (path === "/runtime-enrollments/inspect")
+            if (path === "/runtime/enrollments/inspect")
                 return route.fulfill({
                     status: 400,
                     json: { code: "INVALID_CODE", message: "Synthetic approval failure" },
@@ -177,7 +177,7 @@ for (const locale of ["en", "zh"])
         await expect(page.getByRole("dialog").filter({ hasText: "Synthetic approval failure" })).toBeVisible();
         await page.getByRole("button", { name: locale === "en" ? "OK" : "确定", exact: true }).click();
         await expect(code).toHaveValue("ABCDEFGHJKLM");
-        expect(writes).toEqual([{ path: "/runtime-enrollments/inspect", body: { userCode: "ABCDEFGHJKLM" } }]);
+        expect(writes).toEqual([{ path: "/runtime/enrollments/inspect", body: { userCode: "ABCDEFGHJKLM" } }]);
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280);
     });
 
