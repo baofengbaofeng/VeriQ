@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { expect } from "@playwright/test";
 import { resourceCreateForm, selectResourceOption } from "./editor-fixture";
+import { captureTextResponse } from "./support/capture-text-response";
 import type { editor } from "monaco-editor/editor";
 
 /**
@@ -78,16 +79,14 @@ test("resources restore workspace focus on selection and retain unsaved values a
         url.pathname === "/api/v1/workspaces" &&
         url.searchParams.get("page") === "1" &&
         url.searchParams.get("size") === "25";
-    const listing = page.waitForResponse(
-        (response) => response.request().method() === "GET" && firstDirectoryPage(new URL(response.url())),
-    );
     const queried: string[] = [];
     page.on("request", (request) => {
         if (request.method() === "GET" && /\/workspaces\/[^/]+\/resources$/.test(new URL(request.url()).pathname))
             queried.push(request.url());
     });
-    await page.goto("/resources/datasets");
-    const firstPage = (await (await listing).json()).data;
+    const listing = await captureTextResponse(page, "GET", firstDirectoryPage, () => page.goto("/resources/datasets"));
+    expect(listing.status).toBe(200);
+    const firstPage = JSON.parse(listing.body).data;
     const first = firstPage.items[0].id as string;
     const selector = workspacePicker(page);
     await expect(selector).toHaveAttribute("data-workspace-id", first);
