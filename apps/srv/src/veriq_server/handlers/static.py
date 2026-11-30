@@ -285,14 +285,13 @@ class PublishedFileHandler(StaticFileHandler, API):
         StaticFileHandler.initialize(self, path=str(site.root))
         self.site, self.spa = site, kwargs.get("spa", False)
 
-    def get(self, path: str = "", include_body: bool = True) -> Any:
+    async def get(self, path: str = "", include_body: bool = True) -> None:
         """读取前将精确 SPA 路由映射到唯一入口并检查发布资格，非法路径返回既有 JSON 错误；合法请求委托 Tornado
         协程完成传输，不复制文件读取、范围解析或缓存验证逻辑。
 
         Tornado 已做一次 URL 解码，因此剩余百分号由路径校验拒绝。目录遍历与链接检查发生在父类访问文件之前，
         禁止二次解码。路径白名单先于父类文件传输检查，不能靠文件存在性取得权限。精确页面路由映射后仍必须检查
-        index 文件不是链接。静态文件路由捕获的名称必须在冻结的公开集合中。协程返回给 Tornado 框架等待，
-        适配器不自行启动事件循环。同步校验抛出的 HTTPError 也沿用既有 JSON 错误边界。
+        index 文件不是链接。静态文件路由捕获的名称必须在冻结的公开集合中。路径校验成功后等待父类发送文件，出错时沿用已有 JSON 错误边界。
         """
         relative = "index.html" if self.spa else path
         try:
@@ -301,7 +300,7 @@ class PublishedFileHandler(StaticFileHandler, API):
             raise HTTPError(404) from None
         if relative not in self.site.public_files:
             raise HTTPError(404)
-        return super().get(relative, include_body)
+        await super().get(relative, include_body)
 
     def head(self, path: str = "") -> Any:
         """HEAD 使用与 GET 完全相同的发布路径检查及响应头生成，仅让 Tornado 抑制正文；页面根路径没有捕获参数时仍可读取入

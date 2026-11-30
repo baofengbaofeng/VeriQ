@@ -16,10 +16,10 @@ from typing import Any, cast
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .db import AuditLog, Database, Installation, User, UserSession, UserToken
+from .db import AuditLog, Database, Installation, OAuthGrant, User, UserSession, UserToken
 
 password_hasher = PasswordHasher()
 # 空账户的占位摘要由随机输入预先生成，只用于承担与真实账户相同的 Argon2 校验工作。
@@ -215,9 +215,6 @@ async def invalidate(s: AsyncSession, user_id: str) -> None:
     invalidate 实现于 apps/srv/src/veriq_server/service.py：请按该符号的输入校验、错误码与调用方契约阅读，
     勿假设通用成功默认值。
     """
-    from .db import OAuthGrant
-    from sqlalchemy import update, func
-
     await s.execute(
         update(User).where(User.id == user_id).values(oauth_revoked_before=func.utc_timestamp(6))
     )
@@ -227,9 +224,6 @@ async def invalidate(s: AsyncSession, user_id: str) -> None:
 
 async def revoke_session(s: AsyncSession, session_id: str) -> None:
     """单会话撤销同时保留对应 OAuth 授权墓碑，普通 Cookie 会话仍只按原有主键删除而不影响其他安装。"""
-    from .db import OAuthGrant
-    from sqlalchemy import update
-
     await s.execute(
         update(OAuthGrant).where(OAuthGrant.session_id == session_id).values(revoked=True)
     )
