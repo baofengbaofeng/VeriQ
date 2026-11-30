@@ -1,10 +1,7 @@
-from sqlalchemy import case
-from sqlalchemy import select
 from ..auth.authorization import WorkspaceScope
-from ..db import Run
-from ..pagination import Page
+from ..pagination import Page, enums
 from ..service import lock_installation
-from ..services.runs import RunService, run_dto
+from ..services.runs import OUTCOMES, RUN_ORDERS, RunService, list_runs, run_dto
 from ..services.workspace import WorkspaceRepository
 from .base import API
 from .trigger import ScopedExecutionAPI
@@ -59,46 +56,13 @@ class RunAPI(ScopedExecutionAPI):
                 # 运行列表先校验当前用户在目标 Workspace 的成员身份，再解析页码和筛选条件，防止跨空间枚举运行标识。
                 await WorkspaceRepository(session, WorkspaceScope(workspace_id)).authorize(user)
                 page = Page.read(self)
-                query = select(Run).where(Run.workspace_id == workspace_id)
-                rows, total = await page.rows(
+                result = await list_runs(
                     session,
-                    query.order_by(Run.id),
-                    Run.id,
-                    Run.source,
-                    Run.state,
-                    Run.outcome,
-                    case(
-                        {
-                            "MANAGED_CLOUD": "受管云端 Managed cloud",
-                            "CONNECTED_LOCAL": "联网本地 Connected local",
-                            "OFFLINE_IMPORT": "离线导入 Offline import",
-                        },
-                        value=Run.source,
-                    ),
-                    case(
-                        {
-                            "QUEUED": "排队中",
-                            "RUNNING": "运行中",
-                            "CANCEL_REQUESTED": "已请求取消 Cancellation requested",
-                            "FINISHED": "已结束",
-                        },
-                        value=Run.state,
-                    ),
-                    case(
-                        {
-                            "PASSED": "通过",
-                            "FAILED": "失败",
-                            "ERROR": "错误",
-                            "UNSTABLE": "不稳定",
-                            "CANCELLED": "已取消",
-                            "INCOMPLETE": "未完成",
-                            "SKIPPED": "已跳过",
-                        },
-                        value=Run.outcome,
-                        else_="待定 Pending",
-                    ),
+                    workspace_id,
+                    page,
+                    order=next(iter(enums(self, "order", RUN_ORDERS)), "ID_ASC"),
+                    outcome=next(iter(enums(self, "outcome", OUTCOMES)), None),
                 )
-                result = page.result([run_dto(r) for (r,) in rows], total)
         self.respond(result)
 
 

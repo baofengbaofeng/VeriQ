@@ -12,7 +12,9 @@ from ..services.ai import sanitize
 from ..services.mcp_operations import BusinessOperation, EmployeeCall, JsonObject
 from ..services.resource import draft_dto, resource_dto, version_dto
 from ..services.resource_queries import (
+    VERSION_OPTION_KINDS,
     ResourceFilters,
+    list_resource_version_options,
     list_resources,
     list_resource_versions,
     resource_version,
@@ -88,6 +90,19 @@ async def _versions(session: AsyncSession, _call: EmployeeCall, args: JsonObject
     await ResourceRepository(session, WorkspaceScope(workspace)).resource(resource_id)
     return await list_resource_versions(
         session, workspace, resource_id, page_args(args), include_content=False
+    )
+
+
+async def _version_options(
+    session: AsyncSession, _call: EmployeeCall, args: JsonObject
+) -> JsonObject:
+    return await list_resource_version_options(
+        session,
+        args["workspaceId"],
+        page_args(args),
+        kinds=(args["kind"],) if "kind" in args else (),
+        resource_id=args.get("resourceId"),
+        exclude_archived=args.get("excludeArchived", False),
     )
 
 
@@ -173,6 +188,27 @@ def resource_operations(settings: Settings) -> list[BusinessOperation]:
             inputs={**PAGE_FIELDS, "resourceId": IDENTIFIER},
             required=("resourceId",),
             outputs=_VERSION,
+            items=True,
+        ),
+        query_operation(
+            "listResourceVersionOptions",
+            _version_options,
+            inputs={
+                **PAGE_FIELDS,
+                "kind": {"type": "string", "enum": sorted(VERSION_OPTION_KINDS)},
+                "resourceId": IDENTIFIER,
+                "excludeArchived": {"type": "boolean"},
+            },
+            required=(),
+            outputs={
+                "id": IDENTIFIER,
+                "resourceId": IDENTIFIER,
+                "kind": _KINDS,
+                "versionNo": INTEGER,
+                "resourceName": _STRING,
+                "resourceKey": KEY,
+                "sha256": _STRING,
+            },
             items=True,
         ),
         query_operation(

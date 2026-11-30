@@ -1,12 +1,12 @@
-from datetime import timedelta
 from typing import Any
-from sqlalchemy import case, false, or_, select
+from sqlalchemy import select
 
-from ..db import Runtime, RuntimeBinding, RuntimeGrant
+from ..db import RuntimeGrant
 from ..auth.authorization import Permission, WorkspaceScope
 from ..pagination import Page, enums
-from ..service import Problem, audit, lock_installation, now
+from ..service import Problem, audit, lock_installation
 from ..services.agent_form_receipts import FORM_ORIGIN_HEADER, record_form_receipt
+from ..services.mcp_queries import RUNTIME_STATUSES, list_runtimes
 from ..services.runtime import RuntimeService
 from ..services.workspace import WorkspaceRepository
 from .base import API
@@ -205,57 +205,20 @@ class RuntimeAPI(API):
         async with self.db.page_sessions() as session:
             user, _ = await self.identity(session)
             service = RuntimeService(session)
-            await WorkspaceRepository(session, WorkspaceScope(workspace_id)).authorize(user)
+            _, member = await WorkspaceRepository(session, WorkspaceScope(workspace_id)).authorize(
+                user
+            )
             if runtime_id:
                 runtime, binding = await service.require_access(user, workspace_id, runtime_id)
                 self.respond(await service.dto(runtime, binding, user))
                 return
-            page = Page.read(self)
-            grant = select(RuntimeGrant.runtime_id).where(
-                RuntimeGrant.workspace_id == workspace_id, RuntimeGrant.user_id == user.id
-            )
-            _, member = await WorkspaceRepository(session, WorkspaceScope(workspace_id)).authorize(
-                user
-            )
-            # 仅 OWNER/ADMIN 可看见服务账号拥有的 Runtime；其余角色靠拥有/共享/授权。
-            service_owned = (
-                Runtime.owner_service_account_id.is_not(None)
-                if member.role in {"OWNER", "ADMIN"}
-                else false()
-            )
-            query = (
-                select(Runtime, RuntimeBinding)
-                .join(RuntimeBinding, RuntimeBinding.runtime_id == Runtime.id)
-                .where(
-                    RuntimeBinding.workspace_id == workspace_id,
-                    or_(
-                        service_owned,
-                        Runtime.owner_user_id == user.id,
-                        RuntimeBinding.shared_with_workspace.is_(True),
-                        Runtime.id.in_(grant),
-                    ),
-                )
-            )
-            observed = now()
-            excluded = enums(self, "excludeStatus", {"PENDING", "ONLINE", "OFFLINE", "REVOKED"})
-            if excluded:
-                status = case(
-                    (Runtime.trust_status == "REVOKED", "REVOKED"),
-                    (Runtime.last_seen_at > observed - timedelta(seconds=60), "ONLINE"),
-                    else_="OFFLINE",
-                )
-                query = query.where(status.not_in(excluded))
-            rows, total = await page.rows(
-                session,
-                query.order_by(Runtime.id),
-                Runtime.id,
-                Runtime.name,
-                Runtime.location,
-                Runtime.trust_status,
-            )
             self.respond(
-                page.result(
-                    [await service.dto(r, b, user, observed=observed) for r, b in rows], total
+                await list_runtimes(
+                    session,
+                    user,
+                    member,
+                    Page.read(self),
+                    excluded=enums(self, "excludeStatus", RUNTIME_STATUSES),
                 )
             )
 

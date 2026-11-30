@@ -9,12 +9,13 @@ from collections.abc import Sequence
 from hashlib import sha256
 from typing import Any
 from uuid import uuid4
-from sqlalchemy import select, func
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth.authorization import Permission, WorkspaceScope
-from ..contracts import canonical_bytes, validate_schema, asset_source_hash
+from ..contracts import _schema, canonical_bytes, validate_schema, asset_source_hash
 from ..credentials.registry import IdentityRegistry, uses_browser_sso, validate_browser_sso_scope
 from ..db import Run, CaseExecution, Job, User, ResourceVersion, Attempt
+from ..pagination import Page
 from ..repositories.resource import ResourceRepository
 from ..service import Problem, now, stamp
 from .compilation_provenance import validation_origin_matches
@@ -48,6 +49,64 @@ def run_dto(run: Run) -> dict[str, Any]:
         **({"outcome": run.outcome} if run.outcome else {}),
         **({"reasonCode": run.reason_code} if run.reason_code else {}),
     }
+
+
+OUTCOMES: set[str] = set(_schema()["$defs"]["Outcome"]["enum"])
+RUN_ORDERS = {"ID_ASC", "CREATED_DESC"}
+
+
+async def list_runs(
+    session: AsyncSession,
+    workspace_id: str,
+    page: Page,
+    *,
+    order: str,
+    outcome: str | None = None,
+) -> dict[str, Any]:
+    """在入口已授权的工作区内先筛选运行，再查询同一范围的总数及当前页。"""
+    query = select(Run).where(Run.workspace_id == workspace_id)
+    if outcome is not None:
+        query = query.where(Run.outcome == outcome)
+    ordering = (Run.created_at.desc(), Run.id.desc()) if order == "CREATED_DESC" else (Run.id,)
+    rows, total = await page.rows(
+        session,
+        query.order_by(*ordering),
+        Run.id,
+        Run.source,
+        Run.state,
+        Run.outcome,
+        case(
+            {
+                "MANAGED_CLOUD": "受管云端 Managed cloud",
+                "CONNECTED_LOCAL": "联网本地 Connected local",
+                "OFFLINE_IMPORT": "离线导入 Offline import",
+            },
+            value=Run.source,
+        ),
+        case(
+            {
+                "QUEUED": "排队中",
+                "RUNNING": "运行中",
+                "CANCEL_REQUESTED": "已请求取消 Cancellation requested",
+                "FINISHED": "已结束",
+            },
+            value=Run.state,
+        ),
+        case(
+            {
+                "PASSED": "通过",
+                "FAILED": "失败",
+                "ERROR": "错误",
+                "UNSTABLE": "不稳定",
+                "CANCELLED": "已取消",
+                "INCOMPLETE": "未完成",
+                "SKIPPED": "已跳过",
+            },
+            value=Run.outcome,
+            else_="待定 Pending",
+        ),
+    )
+    return page.result([run_dto(r) for (r,) in rows], total)
 
 
 async def cancel_queued_job(session: AsyncSession, job: Job) -> None:

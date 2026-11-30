@@ -316,10 +316,14 @@ class ReportService:
             },
         }
 
-    async def case_page(self, scope: WorkspaceScope, run_id: str, page: Page) -> dict[str, Any]:
+    async def case_page(
+        self, scope: WorkspaceScope, run_id: str, page: Page, *, outcome: str | None = None
+    ) -> dict[str, Any]:
         """查询当前页用例及其尝试之前先检查整次运行，页外记录过期或超过准入上限时同样拒绝结果。"""
         run = await self.run(scope, run_id)
         cases, _ = await self._checked_report_queries(scope, run)
+        if outcome is not None:
+            cases = cases.where(CaseExecution.outcome == outcome)
         rows, total = await page.rows(
             self.session,
             cases.order_by(CaseExecution.id),
@@ -549,13 +553,17 @@ class ReportService:
         after: int,
         limit: int = 100,
         byte_budget: int = 1024 * 1024,
+        *,
+        offline_source: bool | None = None,
     ) -> dict[str, Any]:
         """分页或游标读取事件并脱敏，供报告流式展示，ReportService.events 遵守本文件边界，失败返回稳定 Problem。events
         处理报告或证据访问：原始制品与结构化报告权限需分开校验，避免越权下载
 
         Trace。
         """
-        offline = await self.session.get(OfflineAttempt, attempt_id)
+        offline = (
+            await self.session.get(OfflineAttempt, attempt_id) if offline_source is not False else None
+        )
         if offline and offline.workspace_id == scope.workspace_id:
             await WorkspaceRepository(self.session, scope).authorize(self.employee())
             if offline.facts.get("metadataExpiredAt"):
@@ -596,6 +604,8 @@ class ReportService:
                 "nextSequence": offline_items[-1]["sequence"] if offline_items else after,
                 "hasMore": len(rows) > len(offline_items),
             }
+        if offline_source is True:
+            raise Problem(404, "ATTEMPT_NOT_FOUND", "Attempt not found")
         attempt = await self.attempt(scope, attempt_id)
         rows = list(
             (
@@ -798,14 +808,29 @@ class ReportService:
 
         避免越权下载 Trace。
         """
+        run = await self.run(scope, run_id)
+        return await self._attempt_display(scope, run, attempt_id)
+
+    async def _attempt_display(
+        self, scope: WorkspaceScope, run: Run, attempt_id: str, *, check_report: bool = False
+    ) -> dict[str, Any]:
+        """先核对实际 Run 归属，再检查保留期并读取已发布的展示元数据。"""
         from ..repositories.resource import ResourceRepository
 
-        await self.run(scope, run_id)
-        offline = await self.session.get(OfflineAttempt, attempt_id)
-        if offline and offline.workspace_id == scope.workspace_id:
+        self.employee()
+        if run.source == "OFFLINE_IMPORT":
+            offline = await self.session.get(OfflineAttempt, attempt_id)
+            if not offline or offline.workspace_id != scope.workspace_id:
+                raise Problem(404, "ATTEMPT_NOT_FOUND", "Attempt not found")
             imported = await self.session.get(OfflineImport, offline.import_id)
-            if not imported or imported.run_id != run_id:
+            if (
+                not imported
+                or imported.workspace_id != scope.workspace_id
+                or imported.run_id != run.id
+            ):
                 raise Problem(404, "ATTEMPT_NOT_FOUND", "Attempt not found in Run")
+            if check_report:
+                await self._checked_report_queries(scope, run)
             if offline.facts.get("metadataExpiredAt"):
                 raise Problem(410, "REPORT_EXPIRED", "Report metadata retention has expired")
             environment = imported.declared["actualEnvironment"]
@@ -818,10 +843,21 @@ class ReportService:
                     if k in {"baseURL", "apiBaseURL", "locale", "timezone"}
                 },
             }
-        attempt = await self.attempt(scope, attempt_id)
+        attempt = await self.session.get(Attempt, attempt_id)
+        if not attempt or attempt.workspace_id != scope.workspace_id:
+            raise Problem(404, "ATTEMPT_NOT_FOUND", "Attempt not found")
         job = await self.session.get(Job, attempt.job_id)
-        if not job or job.run_id != run_id or job.kind != "TEST":
+        if (
+            not job
+            or job.workspace_id != scope.workspace_id
+            or job.run_id != run.id
+            or job.kind != "TEST"
+        ):
             raise Problem(404, "ATTEMPT_NOT_FOUND", "Attempt not found in this Run")
+        if check_report:
+            await self._checked_report_queries(scope, run)
+        if attempt.facts.get("metadataExpiredAt"):
+            raise Problem(410, "REPORT_EXPIRED", "Report metadata retention has expired")
         repo = ResourceRepository(self.session, scope)
         snapshot = json.loads((await repo.artifact(attempt.snapshot_hash)).content)
         secrets, available = await self.secrets(attempt)
@@ -892,6 +928,51 @@ class ReportService:
         if validate_schema("ReportDisplayV1", {"schemaVersion": "1.0", "cases": [projected]}):
             return {**result, "metadataStatus": "REDACTED"}
         return {**result, "display": projected, "metadataStatus": "AVAILABLE"}
+
+    async def attempt_failure_page(
+        self, scope: WorkspaceScope, run_id: str, attempt_id: str, after: int = 0
+    ) -> dict[str, Any]:
+        """从当前授权快照中读取失败事件，可用的编译元数据只用于补充标签。"""
+        run = await self.run(scope, run_id)
+        metadata = await self._attempt_display(scope, run, attempt_id, check_report=True)
+        history = await self.events(
+            scope, attempt_id, after, limit=20, offline_source=run.source == "OFFLINE_IMPORT"
+        )
+        steps = {
+            step["id"]: step for step in (metadata["display"] or {}).get("steps", [])
+        }
+        failures = []
+        for event in history["items"]:
+            event_type = event["type"]
+            payload = event["payload"]
+            status = payload.get("status")
+            if event_type not in {"STEP_FINISHED", "ASSERTION_RESULT"} or status not in {
+                "FAILED", "ERROR"
+            }:
+                continue
+            failure = {"sequence": event["sequence"], "type": event_type, "status": status}
+            for field in ("stepId", "assertionId"):
+                if field in event and not validate_schema("Key", event[field]):
+                    failure[field] = event[field]
+            if payload.get("severity") in {"BLOCK", "CONTINUE_FAIL", "WARN"}:
+                failure["severity"] = payload["severity"]
+            if (step := steps.get(failure.get("stepId"))) is not None:
+                failure["stepAction"] = step["action"]
+                assertion = next(
+                    (a for a in step["assertions"] if a["id"] == failure.get("assertionId")), None
+                )
+                if assertion is not None:
+                    failure["assertionType"] = assertion["type"]
+                    if "operator" in assertion:
+                        failure["assertionOperator"] = assertion["operator"]
+            failures.append(failure)
+        return {
+            "attemptId": attempt_id,
+            "metadataStatus": metadata["metadataStatus"],
+            "failureEvents": failures,
+            "nextSequence": history["nextSequence"],
+            "hasMore": history["hasMore"],
+        }
 
     async def offline_report(
         self, scope: WorkspaceScope, run: Run, *, case_ids: list[str] | None = None

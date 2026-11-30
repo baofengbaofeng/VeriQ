@@ -13881,6 +13881,8 @@ export interface operations {
                 page?: number;
                 size?: number;
                 q?: string;
+                order?: "ID_ASC" | "CREATED_DESC";
+                outcome?: components["schemas"]["Outcome"];
             };
             header?: never;
             path: {
@@ -24409,6 +24411,7 @@ export interface operations {
                 page?: number;
                 size?: number;
                 q?: string;
+                outcome?: components["schemas"]["Outcome"];
             };
             header?: never;
             path: {

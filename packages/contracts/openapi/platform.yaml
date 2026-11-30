@@ -4972,7 +4972,9 @@
                         "required": false,
                         "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 25 }
                     },
-                    { "name": "q", "in": "query", "required": false, "schema": { "type": "string", "maxLength": 254 } }
+                    { "name": "q", "in": "query", "required": false, "schema": { "type": "string", "maxLength": 254 } },
+                    { "name": "order", "in": "query", "required": false, "schema": { "type": "string", "enum": ["ID_ASC", "CREATED_DESC"], "default": "ID_ASC" } },
+                    { "name": "outcome", "in": "query", "required": false, "schema": { "$ref": "#/components/schemas/Outcome" } }
                 ],
                 "responses": {
                     "200": {
@@ -12633,7 +12635,8 @@
                         "required": false,
                         "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 25 }
                     },
-                    { "name": "q", "in": "query", "required": false, "schema": { "type": "string", "maxLength": 254 } }
+                    { "name": "q", "in": "query", "required": false, "schema": { "type": "string", "maxLength": 254 } },
+                    { "name": "outcome", "in": "query", "required": false, "schema": { "$ref": "#/components/schemas/Outcome" } }
                 ],
                 "responses": {
                     "200": {

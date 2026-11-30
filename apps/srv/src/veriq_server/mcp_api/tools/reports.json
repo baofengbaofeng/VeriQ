@@ -1,0 +1,123 @@
+[
+  {
+    "name": "list_runs",
+    "description": "Find runs in the selected workspace. Uses newest first unless order=ID_ASC. Use outcome for an exact result filter.",
+    "operationId": "listRuns",
+    "mode": "query",
+    "contractVersion": 1,
+    "inputs": [
+      "workspaceId",
+      "page",
+      "size",
+      "q",
+      "order",
+      "outcome"
+    ],
+    "outputFields": [
+      "items",
+      "page",
+      "size",
+      "total"
+    ],
+    "itemFields": [
+      "runId",
+      "state",
+      "outcome",
+      "source",
+      "triggerKind",
+      "reasonCode",
+      "createdAt",
+      "reportUrl"
+    ]
+  },
+  {
+    "name": "get_run",
+    "description": "Read the current state and outcome of a run in the selected workspace.",
+    "operationId": "getRun",
+    "mode": "query",
+    "contractVersion": 1,
+    "inputs": [
+      "workspaceId",
+      "runId"
+    ],
+    "outputFields": [
+      "runId",
+      "state",
+      "outcome",
+      "source",
+      "triggerKind",
+      "reasonCode",
+      "createdAt",
+      "reportUrl"
+    ]
+  },
+  {
+    "name": "get_run_report",
+    "description": "Read run statistics and both the execution-time and current gates. Follow the report URL for full details.",
+    "operationId": "getRunReportHeader",
+    "mode": "query",
+    "contractVersion": 1,
+    "inputs": [
+      "workspaceId",
+      "runId"
+    ],
+    "outputFields": [
+      "run",
+      "statistics",
+      "finishedCaseCount",
+      "gateAtExecution",
+      "gateNow",
+      "reportUrl"
+    ]
+  },
+  {
+    "name": "list_run_cases",
+    "description": "Read case results and attempt summaries for a run. Use outcome for an exact result filter.",
+    "operationId": "listRunReportCases",
+    "mode": "query",
+    "contractVersion": 1,
+    "inputs": [
+      "workspaceId",
+      "runId",
+      "page",
+      "size",
+      "q",
+      "outcome"
+    ],
+    "outputFields": [
+      "items",
+      "page",
+      "size",
+      "total"
+    ],
+    "itemFields": [
+      "caseExecutionId",
+      "caseVersionId",
+      "state",
+      "outcome",
+      "attempts",
+      "attemptsTruncated"
+    ]
+  },
+  {
+    "name": "get_run_attempt",
+    "description": "Read actual step and assertion failures. If hasMore is true, continue with after=nextSequence even if failureEvents is empty.",
+    "operationId": "getAttemptHistory",
+    "mode": "query",
+    "contractVersion": 1,
+    "inputs": [
+      "workspaceId",
+      "runId",
+      "attemptId",
+      "after"
+    ],
+    "outputFields": [
+      "attemptId",
+      "metadataStatus",
+      "failureEvents",
+      "nextSequence",
+      "hasMore",
+      "reportUrl"
+    ]
+  }
+]

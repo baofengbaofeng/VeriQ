@@ -4,14 +4,13 @@
 
 from typing import Any
 from xml.etree.ElementTree import Element, SubElement, tostring
-from sqlalchemy import case as sql_case
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth.authorization import WorkspaceScope
-from ..db import ExecutionPlan, User
+from ..db import User
 from ..pagination import boolean_filter, Page, text_filter
 from ..service import Problem, lock_installation
 from ..services.execution_plan import ExecutionPlanService, TriggerService, plan_dto
+from ..services.mcp_queries import list_execution_plans
 from ..services.execution_principal import ServicePrincipal, authenticate_execution
 from ..services.report import ReportService
 from ..services.workspace import WorkspaceRepository
@@ -40,23 +39,13 @@ class ExecutionPlanAPI(API):
                 result = plan_dto(await service.get(workspace_id, plan_id))
             else:
                 await WorkspaceRepository(session, WorkspaceScope(workspace_id)).authorize(user)
-                page = Page.read(self)
-                query = select(ExecutionPlan).where(ExecutionPlan.workspace_id == workspace_id)
-                if (archived := boolean_filter(self, "archived")) is not None:
-                    query = query.where(ExecutionPlan.archived.is_(archived))
-                if (name := text_filter(self, "name")) is not None:
-                    query = query.where(ExecutionPlan.name == name)
-                policy = ExecutionPlan.selection["overlapPolicy"].as_string()
-                rows, total = await page.rows(
+                result = await list_execution_plans(
                     session,
-                    query.order_by(ExecutionPlan.id),
-                    ExecutionPlan.name,
-                    ExecutionPlan.revision,
-                    policy,
-                    sql_case({"QUEUE": "排队", "SKIP": "跳过", "REJECT": "拒绝"}, value=policy),
-                    sql_case((ExecutionPlan.archived, "归档 Archived"), else_="启用 Active"),
+                    workspace_id,
+                    Page.read(self),
+                    archived=boolean_filter(self, "archived"),
+                    name=text_filter(self, "name"),
                 )
-                result = page.result([plan_dto(p) for (p,) in rows], total)
         self.respond(result)
 
     async def post(self, workspace_id: str) -> None:
