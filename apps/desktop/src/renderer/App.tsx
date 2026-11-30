@@ -23,7 +23,7 @@ import { DesktopAgentForms } from "./AgentForms";
 import { RetentionPanel } from "./RetentionPanel";
 import { RecordingResources } from "./recording/RecordingResources";
 import { RecordingWorkspace } from "./recording/RecordingWorkspace";
-import { desktopErrorMessage, desktopStateLabel } from "../shared/desktop-errors";
+import { desktopErrorCode, desktopErrorMessage, desktopStateLabel } from "../shared/desktop-errors";
 import { credentialGuidance } from "../shared/credential-status";
 import { cloudAdapters, DesktopLocalReports } from "./adapters";
 
@@ -95,6 +95,8 @@ export function App() {
         [state, setState] = useState<DesktopState>();
     const [error, setError] = useState(""),
         [busy, setBusy] = useState(false);
+    const [cancellingStartupId, setCancellingStartupId] = useState<string>();
+    const pendingStartupCancellation = useRef<string>();
     const feedback = useOperationFeedback();
     const actionRunning = useRef(false);
     const mounted = useRef(true);
@@ -201,6 +203,42 @@ export function App() {
             if (mounted.current) setBusy(false);
         }
     }
+
+    /**
+     * 在线启动的进度由侧栏投影，保留同一预留的取消入口，收到后台确认的启动取消后只刷新实际状态。
+     */
+    function startOnline() {
+        return action(async () => {
+            try {
+                await bridge.local({ operation: "onlineStart" });
+            } catch (failure) {
+                if (desktopErrorCode(failure) !== "AGENT_START_CANCELLED") throw failure;
+            }
+        }, false);
+    }
+
+    /**
+     * 取消使用按钮对应的预留标识并独立于其他在途动作，同一标识的请求未收敛时保持按钮可见且禁用。
+     */
+    async function cancelStartup(startupId: string) {
+        if (pendingStartupCancellation.current === startupId) return;
+        pendingStartupCancellation.current = startupId;
+        setCancellingStartupId(startupId);
+        setError("");
+        try {
+            await bridge.local({ operation: "cancel", startupId });
+            if (mounted.current && pendingStartupCancellation.current === startupId) await refresh();
+        } catch (failure) {
+            if (mounted.current && pendingStartupCancellation.current === startupId)
+                setError(failure instanceof Error ? failure.message : String(failure));
+        } finally {
+            if (pendingStartupCancellation.current === startupId) {
+                pendingStartupCancellation.current = undefined;
+                if (mounted.current) setCancellingStartupId(undefined);
+            }
+        }
+    }
+
     useEffect(() => {
         void refresh().catch((error) => setError(String(error)));
         const timer = setInterval(() => void refresh().catch((error) => setError(String(error))), 1500);
@@ -312,10 +350,10 @@ export function App() {
                         {agent?.preparing && (
                             <button
                                 type="button"
-                                disabled={agent.preparing.cancelling}
+                                disabled={agent.preparing.cancelling || agent.preparing.id === cancellingStartupId}
                                 onClick={() => {
                                     const startupId = agent.preparing?.id;
-                                    if (startupId) void action(() => bridge.local({ operation: "cancel", startupId }));
+                                    if (startupId) void cancelStartup(startupId);
                                 }}
                             >
                                 {t.cancelStartup}
@@ -633,7 +671,8 @@ export function App() {
                                 <div className="toolbar">
                                     <button
                                         type="button"
-                                        onClick={() => void action(() => bridge.local({ operation: "onlineStart" }))}
+                                        disabled={busy || !!agent?.preparing}
+                                        onClick={() => void startOnline()}
                                     >
                                         启动在线领取 / Start online worker
                                     </button>

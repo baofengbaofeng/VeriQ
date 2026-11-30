@@ -39,20 +39,46 @@ type WorkflowFixture = {
     environmentVersionId: string;
     runId: string;
 };
-let workflowFixture: WorkflowFixture | undefined;
+type DesktopPage = Awaited<ReturnType<Awaited<ReturnType<typeof _electron.launch>>["firstWindow"]>>;
+
+async function confirmDesktopOperation(page: DesktopPage): Promise<void> {
+    const result = page.getByRole("dialog", { name: "操作成功", exact: true });
+    await result.getByRole("button", { name: "确定", exact: true }).click();
+    await expect(result).toHaveCount(0);
+}
+
+async function enrollSharedDesktopDevice(page: DesktopPage, workspaceId: string): Promise<void> {
+    await page.getByLabel("共享给工作区 / Share with workspace").check();
+    await page.getByRole("button", { name: "绑定设备 / Enroll device", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "设备绑定 / Device enrollment", exact: true });
+    await dialog.getByRole("button", { name: "发起绑定 / Enroll", exact: true }).click();
+    await confirmDesktopOperation(page);
+    await expect(dialog.getByTestId("enrollment-code")).toBeVisible({ timeout: 20000 });
+    await dialog.getByRole("button", { name: "批准并完成绑定 / Approve binding", exact: true }).click();
+    await confirmDesktopOperation(page);
+    await expect
+        .poll(async () => (await page.evaluate(() => window.veriq.state())).agent?.device?.workspaceId)
+        .toBe(workspaceId);
+    await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+}
+
 async function requireWorkflow(): Promise<WorkflowFixture> {
-    if (!workflowFixture) {
-        const evidence = resolve(
-            "../..",
-            process.env.VERIQ_DESKTOP_EVIDENCE ?? ".superpowers/sdd/veriq-1/evidence/t19",
-        );
-        const recorded = JSON.parse(await readFile(resolve(evidence, "connected-workflow-fixture.json"), "utf8"));
-        if (!process.env.VERIQ_DESKTOP_SUITE_ID || recorded.suiteId !== process.env.VERIQ_DESKTOP_SUITE_ID)
-            throw new Error("CONNECTED_WORKFLOW_SUITE_MISMATCH");
-        if (recorded.engineHash !== engine.hash) throw new Error("CONNECTED_WORKFLOW_ENGINE_MISMATCH");
-        workflowFixture = recorded.workflow as WorkflowFixture;
-    }
-    return workflowFixture;
+    const evidence = resolve("../..", process.env.VERIQ_DESKTOP_EVIDENCE ?? ".superpowers/sdd/veriq-1/evidence/t19");
+    const manifest = await readFile(resolve(evidence, "connected-workflow-fixture.json"), "utf8").catch((error) => {
+        if (error.code === "ENOENT")
+            throw new Error(
+                "The real connected desktop workflow must complete in this suite before reusing its fixture",
+                {
+                    cause: error,
+                },
+            );
+        throw error;
+    });
+    const recorded = JSON.parse(manifest);
+    if (!process.env.VERIQ_DESKTOP_SUITE_ID || recorded.suiteId !== process.env.VERIQ_DESKTOP_SUITE_ID)
+        throw new Error("CONNECTED_WORKFLOW_SUITE_MISMATCH");
+    if (recorded.engineHash !== engine.hash) throw new Error("CONNECTED_WORKFLOW_ENGINE_MISMATCH");
+    return recorded.workflow as WorkflowFixture;
 }
 
 // pw:browser 诊断只属于测试驱动，实际 Electron、控制夹具及组件浏览器使用移除 DEBUG 后的宿主环境；独立 Agent
@@ -270,6 +296,7 @@ test("production candidate completes the real connected desktop workflow", async
     server.stderr.on("data", (data) => void appendFile(resolve(evidence, "full-server.log"), data));
     let electron: Awaited<ReturnType<typeof _electron.launch>> | undefined;
     let agentPid: number | undefined;
+    let workflow: WorkflowFixture;
     const origin = desktopApiOrigin;
     let csrf = "";
     async function api(path: string, method = "GET", data?: unknown) {
@@ -345,13 +372,7 @@ test("production candidate completes the real connected desktop workflow", async
         ).toHaveCount(1);
         await selectDesktopWorkspace(page, workspace.id);
         console.log("Desktop ordinary login and workspace selected");
-        await page.getByLabel("共享给工作区 / Share with workspace").check();
-        await page.getByRole("button", { name: "发起绑定 / Enroll", exact: true }).click();
-        await expect(page.getByTestId("enrollment-code")).toBeVisible({ timeout: 20000 });
-        await page.getByRole("button", { name: "批准并完成绑定 / Approve binding", exact: true }).click();
-        await expect
-            .poll(async () => (await page.evaluate(() => window.veriq.state())).agent?.device?.workspaceId)
-            .toBe(workspace.id);
+        await enrollSharedDesktopDevice(page, workspace.id);
         const device = (await page.evaluate(() => window.veriq.state())).agent!.device!;
         await api(base + `/runtimes/${device.id}/trust`, "PUT", {
             trustStatus: "MANAGED",
@@ -695,7 +716,7 @@ test("production candidate completes the real connected desktop workflow", async
         await page.getByRole("button", { name: run.id, exact: true }).click();
         await expect(page.getByRole("region", { name: "运行报告", exact: true })).toBeVisible();
         await page.screenshot({ path: resolve(evidence, "desktop-connected-executed-1280.png"), fullPage: true });
-        workflowFixture = {
+        workflow = {
             profile,
             fixture,
             workspaceId: workspace.id,
@@ -705,21 +726,18 @@ test("production candidate completes the real connected desktop workflow", async
             environmentVersionId: environment.version.id,
             runId: run.id,
         };
-        await writeFile(
-            resolve(evidence, "connected-workflow-fixture.json"),
-            JSON.stringify(
-                { suiteId: process.env.VERIQ_DESKTOP_SUITE_ID, engineHash: engine.hash, workflow: workflowFixture },
-                null,
-                4,
-            ) + "\n",
-        );
-        console.log("Production candidate completed actual connected Run and retained its platform report");
     } catch (error) {
         console.error("Connected workflow primary failure:", error);
         throw error;
     } finally {
         await teardownDesktop(electron, profile, agentPid, server);
     }
+    await writeFile(
+        resolve(evidence, "connected-workflow-fixture.json"),
+        JSON.stringify({ suiteId: process.env.VERIQ_DESKTOP_SUITE_ID, engineHash: engine.hash, workflow }, null, 4) +
+            "\n",
+    );
+    console.log("Production candidate completed actual connected Run and retained its platform report");
 });
 
 /**
@@ -949,6 +967,7 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
                 await expect
                     .poll(async () => (await target.evaluate(() => window.veriq.state())).agent?.online)
                     .toBe(false);
+                await confirmDesktopOperation(target);
             }
             expect((await target.evaluate(() => window.veriq.state())).agent!.pid).toBe(expectedPid);
         };
@@ -1137,13 +1156,7 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
         await owned.verifyAgent(headedProfile, headedAgentPid);
         await signInDesktop(headedElectron!, headedPage);
         await selectDesktopWorkspace(headedPage, workspaceId);
-        await headedPage.getByLabel("共享给工作区 / Share with workspace").check();
-        await headedPage.getByRole("button", { name: "发起绑定 / Enroll", exact: true }).click();
-        await expect(headedPage.getByTestId("enrollment-code")).toBeVisible({ timeout: 20000 });
-        await headedPage.getByRole("button", { name: "批准并完成绑定 / Approve binding", exact: true }).click();
-        await expect
-            .poll(async () => (await headedPage.evaluate(() => window.veriq.state())).agent?.device?.workspaceId)
-            .toBe(workspaceId);
+        await enrollSharedDesktopDevice(headedPage, workspaceId);
         const headedRuntimeId = (await headedPage.evaluate(() => window.veriq.state())).agent!.device!.id;
         expect(headedRuntimeId).not.toBe(saved.runtimeId);
         await headedPage.evaluate(
@@ -1713,6 +1726,7 @@ test("shared cloud editor publishes through the desktop host transport", async (
         await page.getByRole("button", { name: "工作台", exact: true }).click();
         await page.getByRole("button", { name: "停止在线领取 / Stop online worker", exact: true }).click();
         await expect.poll(async () => (await page.evaluate(() => window.veriq.state())).agent?.online).toBe(false);
+        await confirmDesktopOperation(page);
         const retainedCookies = await electron.evaluate(
             ({ session }, url) => session.fromPartition("persist:veriq-host").cookies.get({ url }),
             desktopApiOrigin,
@@ -1754,8 +1768,7 @@ test("shared cloud editor publishes through the desktop host transport", async (
 });
 
 /**
- * 本例仅验证准备中状态的实际 React 渲染与按钮参数，使用明确的组件级 bridge 替身，不宣称后台启动或业务执行成功；
- * 真实门闩与控制器归属由独立 Agent 测试覆盖，避免为了一个状态重跑完整签发链。
+ * 用延迟的组件级 bridge 回执验证双语取消按钮、发起启动期间的并行取消及精确预留标识，真实后台门闩由独立用例覆盖。
  */
 test("component-only startup projection cancels its exact reservation", async () => {
     const assets = resolve("out/renderer");
@@ -1784,6 +1797,10 @@ test("component-only startup projection cancels its exact reservation", async ()
         await page.addInitScript(() => {
             localStorage.setItem("veriq.language", "zh");
             const calls: unknown[] = [];
+            const firstId = "11111111-1111-4111-8111-111111111111";
+            const nextId = "22222222-2222-4222-8222-222222222222";
+            let finishCancellation: (() => void) | undefined;
+            let rejectStart: ((failure: Error) => void) | undefined;
             const value = {
                 origin: "https://platform.example",
                 tray: false,
@@ -1798,19 +1815,47 @@ test("component-only startup projection cancels its exact reservation", async ()
                     headedAvailable: false,
                     browser: { available: true, source: "Component fixture" },
                     preparing: {
-                        id: "11111111-1111-4111-8111-111111111111",
+                        id: firstId,
                         operation: "onlineStart",
                         cancelling: false,
-                    },
+                    } as { id: string; operation: string; cancelling: boolean } | undefined,
                 },
             };
             Object.defineProperty(window, "componentCalls", { value: calls });
+            Object.defineProperty(window, "componentStartup", {
+                value: {
+                    finishCancellation: () => {
+                        if (!finishCancellation) throw new Error("STARTUP_FIXTURE_CANCEL_MISSING");
+                        finishCancellation();
+                        finishCancellation = undefined;
+                    },
+                    releaseReservation: () => {
+                        value.agent.preparing = undefined;
+                    },
+                },
+            });
             Object.defineProperty(window, "veriq", {
                 value: {
                     state: async () => structuredClone(value),
-                    local: async (command: unknown) => {
+                    local: async (command: { operation: string; startupId?: string }) => {
                         calls.push(command);
-                        value.agent.preparing.cancelling = true;
+                        if (command.operation === "onlineStart") {
+                            value.agent.preparing = { id: nextId, operation: "onlineStart", cancelling: false };
+                            return new Promise((_, reject) => {
+                                rejectStart = reject;
+                            });
+                        }
+                        await new Promise<void>((resolve) => {
+                            finishCancellation = resolve;
+                        });
+                        if (command.startupId === firstId && value.agent.preparing) {
+                            value.agent.preparing.cancelling = true;
+                        } else if (command.startupId === nextId) {
+                            value.agent.preparing = undefined;
+                            rejectStart?.(
+                                new Error("Error invoking remote method 'veriq:desktop': Error: AGENT_START_CANCELLED"),
+                            );
+                        }
                         return { requested: true };
                     },
                 },
@@ -1823,8 +1868,28 @@ test("component-only startup projection cancels its exact reservation", async ()
         await page.getByLabel("语言 / Language").selectOption("zh");
         await page.getByRole("button", { name: "取消启动", exact: true }).click();
         await expect(page.getByRole("button", { name: "取消启动", exact: true })).toBeDisabled();
+        await page.evaluate(() => Reflect.get(window, "componentStartup").finishCancellation());
+        await expect(page.getByRole("button", { name: "取消启动", exact: true })).toBeDisabled();
         expect(await page.evaluate(() => Reflect.get(window, "componentCalls"))).toEqual([
             { operation: "cancel", startupId: "11111111-1111-4111-8111-111111111111" },
+        ]);
+
+        await page.evaluate(() => Reflect.get(window, "componentStartup").releaseReservation());
+        await expect(page.getByText("就绪 / Idle", { exact: true })).toBeVisible();
+        await page.getByRole("button", { name: "启动在线领取 / Start online worker", exact: true }).click();
+        await page.getByLabel("语言 / Language").selectOption("en");
+        const cancelSecond = page.getByRole("button", { name: "Cancel startup", exact: true });
+        await expect(cancelSecond).toBeEnabled();
+        await cancelSecond.click();
+        await expect(cancelSecond).toBeDisabled();
+        await page.evaluate(() => Reflect.get(window, "componentStartup").finishCancellation());
+        await expect(cancelSecond).toHaveCount(0);
+        await expect(page.getByText("就绪 / Idle", { exact: true })).toBeVisible();
+        await expect(page.getByRole("alert")).toHaveCount(0);
+        expect(await page.evaluate(() => Reflect.get(window, "componentCalls"))).toEqual([
+            { operation: "cancel", startupId: "11111111-1111-4111-8111-111111111111" },
+            { operation: "onlineStart" },
+            { operation: "cancel", startupId: "22222222-2222-4222-8222-222222222222" },
         ]);
     } finally {
         await browser.close();
