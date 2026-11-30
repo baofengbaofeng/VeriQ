@@ -80,7 +80,7 @@ async def test_workspace_discovery_uses_same_employee_and_active_page(oauth_depl
             )
             assert initial.json()["result"]["serverInfo"]["name"] == "VeriQ"
             listed = (await post("tools/list")).json()["result"]["tools"]
-            assert [tool["name"] for tool in listed] == ["list_workspaces"]
+            assert sum(tool["name"] == "list_workspaces" for tool in listed) == 1
             args = {"archived": False, "size": 1}
             result = (
                 await post(

@@ -29,6 +29,7 @@ from ..services.mcp_operations import JsonObject
 from ..settings import Settings
 from .catalog import load_catalog, manifest_entries
 from .dispatcher import McpCaller, dispatch_tool
+from .resources import resource_operations
 from .workspaces import workspace_operation
 
 
@@ -42,7 +43,9 @@ def create_mcp_app(settings: Settings, db: Database) -> Starlette:
     discovery = "/.well-known/oauth-protected-resource/mcp"
     verifier = OAuthVerifier(profile.oauth, mcp_client_ids=profile.allowed_client_ids)
     directory = Path(profile.tool_manifest_dir) if profile.tool_manifest_dir else None
-    tools = load_catalog(manifest_entries(directory), [workspace_operation()])
+    tools = load_catalog(
+        manifest_entries(directory), [workspace_operation(), *resource_operations(settings)]
+    )
     selected_caller: ContextVar[McpCaller] = ContextVar("veriq_mcp_caller")
     server: Server = Server("VeriQ")
 

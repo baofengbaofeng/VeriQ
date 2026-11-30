@@ -1,10 +1,9 @@
-from collections.abc import Sequence, AsyncIterator
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 import hmac
 import re
-from sqlalchemy.dialects.mysql import CHAR
-from sqlalchemy import func, literal, or_, and_, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth.authorization import Permission, WorkspaceScope
 from ..contracts import canonical_bytes
@@ -12,13 +11,19 @@ from ..services.table_query import TableQueryService
 from ..datasets.bindings import authorize_dataset
 from ..datasets.policy import DatasetBinding
 from ..datasets.request import fetch_rows, masked_preview, verify_signature
-from ..db import Resource, ResourceVersion, ResourceDependency, ValidationReceipt, Attempt, User
+from ..db import ValidationReceipt, Attempt, User
 from ..pagination import Page, enums, identifier_filter, text_filter
 from ..repositories.resource import ResourceRepository
 from ..service import Problem, audit, lock_installation
 from ..services.agent_form_receipts import FORM_ORIGIN_HEADER
 from ..services.compilation_provenance import validation_origin_matches
 from ..services.workspace import WorkspaceRepository
+from ..services.resource_queries import (
+    ResourceFilters,
+    list_resources,
+    list_resource_versions,
+    resource_version,
+)
 from ..services.resource import (
     DATASET_DOCUMENT_LIMIT,
     DOCUMENT_LIMIT,
@@ -34,19 +39,6 @@ from .base import API
 _RESOURCE_BODY_LIMIT = DOCUMENT_LIMIT + 4096
 DATASET_WRITE_BODY_LIMIT = DATASET_DOCUMENT_LIMIT + 4096
 DATASET_WRITE_ACTIONS = frozenset({("resources", "POST"), ("draft", "PUT")})
-
-
-async def _resource_list_items(
-    repo: ResourceRepository, shown: Sequence[Resource], *, dataset_summary: bool
-) -> list[dict[str, Any]]:
-    """只为数据集目录的实际返回行组装草稿摘要，通用资源列表、依赖方列表和分页探测行不读取草稿。"""
-    items = [resource_dto(row) for row in shown]
-    if dataset_summary:
-        summaries = await repo.dataset_summaries([row.id for row in shown])
-        for item in items:
-            if item["id"] in summaries:
-                item["datasetSummary"] = summaries[item["id"]]
-    return items
 
 
 class ResourceAPI(API):
@@ -239,9 +231,8 @@ class ResourceAPI(API):
                 return
             if self.action == "version":
                 assert version_id
-                version = await repo.version(version_id)
-                if version.resource_id != resource_id:
-                    raise Problem(404, "VERSION_NOT_FOUND", "Version not found")
+                assert resource_id
+                version = await resource_version(repo, resource_id, version_id)
                 self.respond(version_dto(version))
                 return
             kinds = {
@@ -257,78 +248,29 @@ class ResourceAPI(API):
             statuses = {"DRAFT", "PUBLISHED", "ARCHIVED"}
             page = Page.read(self)
             if self.action == "versions":
-                query_v = select(ResourceVersion).where(
-                    ResourceVersion.workspace_id == workspace_id,
-                    ResourceVersion.resource_id == resource_id,
-                )
-                versions, total = await page.rows(
-                    s,
-                    query_v.order_by(ResourceVersion.version_no),
-                    ResourceVersion.id,
-                    ResourceVersion.version_no,
-                )
-                self.respond(page.result([version_dto(v) for (v,) in versions], total))
+                assert resource_id
+                self.respond(await list_resource_versions(s, workspace_id, resource_id, page))
                 return
-            query = select(Resource).where(Resource.workspace_id == workspace_id)
-            if self.action == "dependents":
-                targets = select(ResourceVersion.id).where(
-                    ResourceVersion.workspace_id == workspace_id,
-                    ResourceVersion.resource_id == resource_id,
+            filters = (
+                ResourceFilters(
+                    key=text_filter(self, "key", key=True),
+                    kinds=tuple(enums(self, "kind", kinds)),
+                    statuses=tuple(enums(self, "status", statuses)),
+                    excluded_kinds=tuple(enums(self, "excludeKind", kinds, multiple=True)),
+                    excluded_statuses=tuple(enums(self, "excludeStatus", statuses)),
                 )
-                dependents = (
-                    select(ResourceVersion.resource_id)
-                    .join(
-                        ResourceDependency,
-                        and_(
-                            ResourceDependency.version_id == ResourceVersion.id,
-                            ResourceDependency.workspace_id == ResourceVersion.workspace_id,
-                        ),
-                    )
-                    .where(
-                        ResourceVersion.workspace_id == workspace_id,
-                        ResourceDependency.dependency_version_id.in_(targets),
-                    )
-                )
-                query = query.where(Resource.id.in_(dependents))
-            selected_kinds: list[str] = []
-            if self.action == "resources":
-                if (key := text_filter(self, "key", key=True)) is not None:
-                    query = query.where(Resource.key == key)
-                selected_kinds = enums(self, "kind", kinds)
-                selected_status = enums(self, "status", statuses)
-                excluded_kinds = enums(self, "excludeKind", kinds, multiple=True)
-                excluded_status = enums(self, "excludeStatus", statuses)
-                if selected_kinds:
-                    query = query.where(Resource.kind.in_(selected_kinds))
-                if excluded_kinds:
-                    query = query.where(Resource.kind.not_in(excluded_kinds))
-                if selected_status:
-                    query = query.where(Resource.status.in_(selected_status))
-                if excluded_status:
-                    query = query.where(Resource.status.not_in(excluded_status))
-            if page.q:
-                # 同一 Unicode 排序规则处理查询与名称；ASCII 资源键先转换字符集，通配符按字面量匹配。
-                text = page.q.replace("/", "//").replace("%", "/%").replace("_", "/_")
-                collation = "utf8mb4_0900_as_cs"
-                pattern = func.lower(literal(f"%{text}%").collate(collation))
-                query = query.where(
-                    or_(
-                        func.lower(
-                            Resource.key.cast(CHAR(charset="utf8mb4")).collate(collation)
-                        ).like(pattern, escape="/"),
-                        func.lower(Resource.name.collate(collation)).like(pattern, escape="/"),
-                    )
-                )
-            rows, total = await page.rows(s, query.order_by(Resource.key, Resource.id))
+                if self.action == "resources"
+                else ResourceFilters()
+            )
             self.respond(
-                page.result(
-                    await _resource_list_items(
-                        repo,
-                        [row for (row,) in rows],
-                        dataset_summary=self.action == "resources"
-                        and selected_kinds == ["DATASET"],
-                    ),
-                    total,
+                await list_resources(
+                    s,
+                    repo,
+                    workspace_id,
+                    page,
+                    filters,
+                    dependent_of=resource_id if self.action == "dependents" else None,
+                    dataset_summary=filters.kinds == ("DATASET",),
                 )
             )
 
