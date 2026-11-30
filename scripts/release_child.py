@@ -113,7 +113,8 @@ def _wait_for_tree(
                         "finished": time.time(),
                     }
                 )
-                + "\n"
+                + "\n",
+                encoding="utf-8",
             )
             if (requested := cancelled()) is not None:
                 return 128 + requested

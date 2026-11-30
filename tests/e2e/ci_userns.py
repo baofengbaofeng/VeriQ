@@ -145,7 +145,7 @@ def snapshot(evidence: Path) -> dict[str, Any]:
     这些观测只用于核对官方路径例外的适用条件，任何步骤都不写 sysctl 或改变其它应用的安全设置。
     """
     values = {
-        key: Path(path).read_text().strip() if Path(path).exists() else None
+        key: Path(path).read_text(encoding="ascii").strip() if Path(path).exists() else None
         for key, path in LIMITS.items()
     }
     profiles = invoke(
@@ -154,8 +154,10 @@ def snapshot(evidence: Path) -> dict[str, Any]:
     probe = invoke(evidence, ["unshare", "--user", "--map-root-user", "true"], required=False)
     return {
         "limits": values,
-        "apparmorEnabled": Path("/sys/module/apparmor/parameters/enabled").read_text().strip(),
-        "label": Path("/proc/self/attr/current").read_text().strip(),
+        "apparmorEnabled": Path("/sys/module/apparmor/parameters/enabled")
+        .read_text(encoding="ascii")
+        .strip(),
+        "label": os.fsdecode(Path("/proc/self/attr/current").read_bytes()).strip(),
         "profiles": sorted(profiles),
         "usernsProbe": {
             "code": probe.returncode,

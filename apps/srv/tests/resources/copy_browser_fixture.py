@@ -21,7 +21,7 @@ async def main(job_id: str) -> None:
     config = json.loads(
         Path(
             os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
-        ).read_text()
+        ).read_text(encoding="utf-8")
     )
     dsn = config["mysql_dsn"]
     if make_url(dsn).database != "veriq_test":

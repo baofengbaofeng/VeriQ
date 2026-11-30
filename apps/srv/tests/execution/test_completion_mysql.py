@@ -152,7 +152,7 @@ async def test_managed_real_compilation_finishes_once_and_can_publish(site, tmp_
     config = json.loads(
         Path(
             os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
-        ).read_text()
+        ).read_text(encoding="utf-8")
     )
     Path(config["approved_engine_inventory_path"]).write_bytes(
         canonical_bytes(records["inventory"])

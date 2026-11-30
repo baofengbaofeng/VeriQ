@@ -157,7 +157,7 @@ async def server_compile_once(db, release: Path) -> None:
     test_env = json.loads(
         Path(
             os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
-        ).read_text()
+        ).read_text(encoding="utf-8")
     )
     node = shutil.which("node")
     npm = shutil.which("npm")
@@ -351,7 +351,7 @@ async def test_server_compiler_completion_and_sanitized_failure_then_agent_execu
     config = json.loads(
         Path(
             os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
-        ).read_text()
+        ).read_text(encoding="utf-8")
     )
     Path(config["approved_engine_inventory_path"]).write_bytes(
         canonical_bytes(records["inventory"])
@@ -554,7 +554,7 @@ async def test_server_compiler_completion_and_sanitized_failure_then_agent_execu
         )
         pending_claim = json.loads((profile / "agent/claim-request.json").read_text())
         assert attempt_journal["claimRequestId"] == pending_claim["clientRequestId"]
-        assert Path(f"/proc/{journal['pid']}/comm").read_text().strip() == "veriq_runner"
+        assert Path(f"/proc/{journal['pid']}/comm").read_bytes().strip() == b"veriq_runner"
         os.killpg(journal["pid"], signal.SIGKILL)
         await crashing
         async with db.sessions() as session:

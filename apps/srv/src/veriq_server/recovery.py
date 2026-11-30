@@ -181,7 +181,7 @@ async def backup(
             path.parent.mkdir(mode=0o700, exist_ok=True)
             count = 0
             with os.fdopen(
-                os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w"
+                os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8"
             ) as stream:
                 result = await connection.stream(select(table))
                 async for row in result.mappings():
@@ -343,7 +343,7 @@ async def restore(
     manifest_path = safe_snapshot_file(source, "manifest.json")
     if len(expected_digest) != 64 or file_digest(manifest_path) != expected_digest:
         raise ValueError("BACKUP_MANIFEST_DIGEST_MISMATCH")
-    manifest = json.loads(manifest_path.read_text())
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     site = load_published_site(settings)
     if (
         manifest["format"] != "veriq-backup-1"
@@ -372,7 +372,7 @@ async def restore(
     if set(actual) != set(manifest["files"]) | {"manifest.json"}:
         raise ValueError("BACKUP_PAYLOAD_SET_MISMATCH")
     archived_settings = Settings.model_validate(
-        json.loads(safe_snapshot_file(source, "configuration.json").read_text())
+        json.loads(safe_snapshot_file(source, "configuration.json").read_text(encoding="utf-8"))
     )
     # 已确认的清单同时约束归档和目标的签名字节，避免私有配置与实际恢复使用的签名身份不一致。
     if (
@@ -382,7 +382,7 @@ async def restore(
     ):
         raise ValueError("BACKUP_KEY_MATERIAL_MISMATCH")
     version_entry = manifest["tables"]["veriq_alembic_version"]
-    with safe_snapshot_file(source, version_entry["file"]).open() as version_stream:
+    with safe_snapshot_file(source, version_entry["file"]).open(encoding="utf-8") as version_stream:
         archived_heads = [decode_value(json.loads(line)["version_num"]) for line in version_stream]
     if len(archived_heads) != version_entry["rows"] or set(archived_heads) != set(
         manifest["schemaHeads"]
@@ -487,7 +487,7 @@ async def restore(
                     if set(entry["columns"]) != set(table.c.keys()):
                         raise ValueError("BACKUP_COLUMNS_INCOMPATIBLE")
                     count = 0
-                    with safe_snapshot_file(source, entry["file"]).open() as stream:
+                    with safe_snapshot_file(source, entry["file"]).open(encoding="utf-8") as stream:
                         for line in stream:
                             row = json.loads(line)
                             if set(row) != set(table.c.keys()):

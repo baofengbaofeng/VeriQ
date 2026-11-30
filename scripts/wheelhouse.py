@@ -52,11 +52,9 @@ def wheelhouse(
         stdout=subprocess.PIPE,
     ).stdout
     destination.mkdir(parents=True, exist_ok=True)
-    (destination / "requirements.txt").write_text(exported)
-    packages = {
-        canonicalize_name(item["name"]): item
-        for item in tomllib.loads((root / "apps/srv/uv.lock").read_text())["package"]
-    }
+    (destination / "requirements.txt").write_text(exported, encoding="utf-8")
+    with (root / "apps/srv/uv.lock").open("rb") as lock:
+        packages = {canonicalize_name(item["name"]): item for item in tomllib.load(lock)["package"]}
     tags = list(sys_tags())
     rank = {tag: index for index, tag in enumerate(tags)}
     selected = []

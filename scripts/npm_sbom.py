@@ -95,7 +95,8 @@ def npm_sbom(
                     {"name": name, "version": version, "license": license_name},
                     indent=2,
                 )
-                + "\n"
+                + "\n",
+                encoding="utf-8",
             )
         dependencies = [visit(child) for child in node.get("dependencies", {}).values()]
         edges.setdefault(key, set()).update(str(child.bom_ref) for child in dependencies)
@@ -125,7 +126,7 @@ def npm_sbom(
     errors = JsonStrictValidator(SchemaVersion.V1_6).validate_str(raw)
     if errors:
         raise ValueError("Generated npm CycloneDX document failed validation")
-    (destination / "web-sbom.json").write_text(raw + "\n")
+    (destination / "web-sbom.json").write_text(raw + "\n", encoding="utf-8")
     return {
         "components": len(components),
         "scope": "pre-bundle production dependency closure",

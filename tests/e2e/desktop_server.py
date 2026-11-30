@@ -33,7 +33,7 @@ async def main():
     env = json.loads(
         Path(
             os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
-        ).read_text()
+        ).read_text(encoding="utf-8")
     )
     assert make_url(env["mysql_dsn"]).database == "veriq_test"
     evidence = Path(sys.argv[1])

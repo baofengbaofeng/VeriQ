@@ -199,7 +199,7 @@ def resolve_settings_values(path: Path, overrides: dict[str, Any] | None = None)
     resolve_settings_values 实现于 apps/srv/src/veriq_server/settings.py：请按该符号的输入校验、错误码与调用方契约阅读，
     勿假设通用成功默认值。
     """
-    values = json.loads(path.read_text()) if path.exists() else {}
+    values = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     if not isinstance(values, dict):
         raise ValueError("Configuration must be a JSON object")
     for key in dict(Settings.model_fields):

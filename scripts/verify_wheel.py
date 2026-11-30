@@ -190,7 +190,9 @@ def clean_install(
             check=True,
             cwd=root,
         )
-        (evidence / "clean-install.json").write_text(json.dumps(report, indent=2) + "\n")
+        (evidence / "clean-install.json").write_text(
+            json.dumps(report, indent=2) + "\n", encoding="utf-8"
+        )
         return report
 
 

@@ -123,7 +123,8 @@ class ReleaseProcesses:
                         "supervisorPid": process.pid,
                     }
                 )
-                + "\n"
+                + "\n",
+                encoding="utf-8",
             )
             raise RuntimeError("Release supervisor failed; build state quarantined") from None
 
@@ -194,7 +195,9 @@ class ReleaseProcesses:
                     "signal": self.cancel_signal,
                 }
             )
-            (self.evidence / "processes.json").write_text(json.dumps(self.records, indent=2) + "\n")
+            (self.evidence / "processes.json").write_text(
+                json.dumps(self.records, indent=2) + "\n", encoding="utf-8"
+            )
             self.cleaning = failed or self.cancel_signal is not None
             if self.cancel_signal is not None and not failed:
                 raise BuildCancelled(f"Build cancelled by signal {self.cancel_signal}")
@@ -226,7 +229,8 @@ def process_scope(evidence: Path, lock_fd: int) -> Iterator[ReleaseProcesses]:
                             "finished": time.time(),
                         }
                     )
-                    + "\n"
+                    + "\n",
+                    encoding="utf-8",
                 )
         finally:
             for number, handler in previous.items():

@@ -245,6 +245,7 @@ def run(evidence: Path, arguments: list[str]) -> int:
                 env=env,
                 capture_output=True,
                 timeout=2,
+                check=False,
             )
             if observed.returncode == 0 and observed.stdout.strip() == b"(<false>,)":
                 break

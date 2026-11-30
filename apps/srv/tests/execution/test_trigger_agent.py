@@ -59,7 +59,7 @@ async def test_real_service_plan_agent_ci_is_independent_of_creator_login(site, 
     env = json.loads(
         Path(
             os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
-        ).read_text()
+        ).read_text(encoding="utf-8")
     )
     inventory = Path(env["approved_engine_inventory_path"])
     previous = inventory.read_bytes() if inventory.exists() else None

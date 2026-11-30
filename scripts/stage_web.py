@@ -73,7 +73,9 @@ def stage_web(root: Path, commit: str, build_id: str, target: Path | None = None
             "buildId": build_id,
             "staticManifestHash": sha256(raw).hexdigest(),
         }
-        (candidate / "build-info.json").write_text(json.dumps(info, sort_keys=True) + "\n")
+        (candidate / "build-info.json").write_text(
+            json.dumps(info, sort_keys=True) + "\n", encoding="utf-8"
+        )
         validate_static(candidate, version)
         try:
             if expected.exists():

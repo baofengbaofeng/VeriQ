@@ -71,7 +71,7 @@ async def test_published_source_exact_bytes_integrity_scope_and_current_membersh
     env = json.loads(
         Path(
             os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
-        ).read_text()
+        ).read_text(encoding="utf-8")
     )
     approved = Path(env["approved_engine_inventory_path"])
     previous = approved.read_bytes() if approved.exists() else None
@@ -694,7 +694,7 @@ async def test_legacy_published_dataset_revalidation_uses_frozen_original(
     config = json.loads(
         Path(
             os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
-        ).read_text()
+        ).read_text(encoding="utf-8")
     )
     approved = Path(config["approved_engine_inventory_path"])
     previous = approved.read_bytes() if approved.exists() else None
