@@ -1000,7 +1000,7 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
                 saved,
             ) as Promise<{ id: string }>;
         };
-        // 在线只表示领取循环存活，冷准备沿用桌面启动预算；持久 RUNNING 提交后才计算原业务请求的五秒观察窗口。
+        // 冷准备沿用桌面启动预算。确认同一 Attempt 已编译且受监管进程存活后，才开始原五秒业务请求观察。
         const waitForAttemptReady = async (runId: string, runtimeId: string, profile: string, stage: string) => {
             preparation = { state: "PENDING" };
             await expect
