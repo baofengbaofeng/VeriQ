@@ -54,6 +54,7 @@ const suites = {
         "agent",
         "allocation-recovery",
         "broker-budget",
+        "claim-retry",
         "darwin-business-contract",
         "display-environment",
         "guardian-browser",

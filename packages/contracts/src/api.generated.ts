@@ -14052,6 +14052,19 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            /**
+             * @description OPERATION_BINDING_UNAVAILABLE. Retry on an instance with a compatible binding before the
+             * existing expiry. If the binding is permanently removed, the pending operation expires on its original
+             * deadline.
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
         };
     };
     decideMcpOperation: {
@@ -14140,6 +14153,19 @@ export interface operations {
              * @description Stable JSON domain error
              */
             410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description OPERATION_BINDING_UNAVAILABLE. Retry on an instance with a compatible binding before the
+             * existing expiry. If the binding is permanently removed, the pending operation expires on its original
+             * deadline.
+             */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

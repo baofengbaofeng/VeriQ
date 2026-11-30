@@ -4,6 +4,10 @@ from importlib import import_module
 
 import pytest
 
+from veriq_server.mcp_api.assets import asset_operations
+from veriq_server.mcp_api.catalog import load_catalog, manifest_entries
+from veriq_server.settings import Settings
+
 
 def build_catalog(effect="query", *, eligible=True, manifest_overrides=None, duplicate=False):
     """用已有 OpenAPI 操作名构造独立目录，并保留一个禁止公开的字段供输出投影验证。"""
@@ -67,3 +71,23 @@ def test_manifest_fails_closed_for_unapproved_binding(options, error):
     """分别向候选清单加入不符合授权规则的绑定，核对目录装载失败并返回对应绑定条件的错误说明。"""
     with pytest.raises(ValueError, match="(?i)" + error):
         build_catalog(**options)
+
+
+@pytest.mark.parametrize("field", ["operationId", "approvalUrl"])
+def test_approval_alias_retains_required_handoff_fields(field):
+    """从已发布资产变更清单派生别名，分别移除审批链接或操作标识，核对目录拒绝无法进入可信审批流程的工具。"""
+    settings = Settings(
+        database_url="mysql+asyncmy://local:local@127.0.0.1:1/veriq",
+        public_url="https://veriq.example.com",
+        master_key="a" * 64,
+        signing_key="b" * 64,
+    )
+    original = next(
+        entry for entry in manifest_entries() if entry["name"] == "prepare_resource_change"
+    )
+    alias = {**original, "name": "prepare_asset_alias"}
+    operations = asset_operations(settings)
+    assert alias["name"] in load_catalog([alias], operations)
+    alias["outputFields"] = [key for key in original["outputFields"] if key != field]
+    with pytest.raises(ValueError, match="required output"):
+        load_catalog([alias], operations)

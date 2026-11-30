@@ -39,7 +39,7 @@ class ApprovalBinding:
     input_schema: JsonObject | None = None
 
     def accepts(self, args: JsonObject) -> bool:
-        """优先按当前清单筛过的输入契约验证冻结参数，发布规则收紧时要求旧请求重新准备并审阅预览。"""
+        """按当前清单筛过的输入契约验证冻结参数，使节点只能处理能按原审批版本和现有约束解析的操作。"""
         return Draft202012Validator(self.input_schema or self.operation.input_schema).is_valid(args)
 
 
@@ -53,6 +53,12 @@ def _grant_key(call: EmployeeCall) -> str:
     if call.grant.client_id is None or call.grant.user_id != call.user.id:
         raise Problem(403, "MCP_GRANT_REQUIRED", "Original employee MCP authorization required")
     return call.grant.key
+
+
+def _binding_unavailable() -> Problem:
+    return Problem(
+        503, "OPERATION_BINDING_UNAVAILABLE", "No compatible approval binding on this instance"
+    )
 
 
 def _status(row: McpOperation, clock: datetime) -> str:
@@ -116,20 +122,20 @@ class ApprovalService:
         ).scalar_one()
         return observed
 
-    def _binding(self, row: McpOperation) -> ApprovalBinding | None:
+    def _require_binding(self, row: McpOperation) -> ApprovalBinding:
         binding = self.bindings.get(row.tool_name)
         if binding is None:
-            return None
+            raise _binding_unavailable()
         operation = binding.operation
         if (
-            operation.operation_id != row.operation_name
-            or operation.contract_version != row.contract_version
+            (operation.operation_id, operation.contract_version)
+            != (row.operation_name, row.contract_version)
             or operation.effect != "approval"
             or not operation.mcp_eligible
             or operation.approval is None
             or not binding.accepts(row.payload["args"])
         ):
-            return None
+            raise _binding_unavailable()
         return binding
 
     async def _load(
@@ -171,7 +177,7 @@ class ApprovalService:
             or policy is None
             or self.bindings.get(binding.name) is not binding
         ):
-            raise Problem(409, "OPERATION_STALE", "Operation binding is unavailable")
+            raise _binding_unavailable()
         if validate_schema("Id", client_request_id) or not binding.accepts(args):
             raise Problem(400, "INVALID_ARGUMENTS", "Arguments do not match the tool schema")
         client_request_id = str(UUID(client_request_id))
@@ -197,7 +203,8 @@ class ApprovalService:
         if row is not None:
             if not compare_digest(row.input_hash, input_hash):
                 raise Problem(409, "IDEMPOTENCY_CONFLICT", "Request ID already has different input")
-            return _preview_view(row, self._reconcile_status(row, clock))
+            self._reconcile_status(row, clock)
+            return _preview_view(row, row.status)
         preview = await policy.preview(self.session, call, loads(frozen))
         payload = {
             "args": loads(frozen),
@@ -227,22 +234,25 @@ class ApprovalService:
         audit(self.session, "mcp.operation_prepared", call.user.id, row.id, workspace_id=workspace)
         return _preview_view(row, row.status)
 
-    def _reconcile_status(self, row: McpOperation, clock: datetime) -> str:
+    def _reconcile_status(
+        self, row: McpOperation, clock: datetime
+    ) -> tuple[str, ApprovalBinding | None]:
+        """以数据库时钟维护到期边界，局部清单缺少绑定时保留共享状态，永久下线的待办沿用原到期时间。"""
         status = _status(row, clock)
-        if status in _WAITING and self._binding(row) is None:
-            status = "STALE"
+        binding = self._require_binding(row) if status in _WAITING else None
         row.status = status
-        return status
+        return status, binding
 
     async def get_operation(
         self, call: EmployeeCall, workspace_id: str, operation_id: str
     ) -> JsonObject:
-        """按原授权读取审批并持久化过期或失效状态，已经应用的操作可在回执保留期内跨目录变更读取。"""
+        """按原授权读取审批并持久化到期状态，已经应用的操作可在回执保留期内跨目录变更读取。"""
         await lock_installation(self.session)
         _, row = await self._load(
             call.user, workspace_id, operation_id, grant_key=_grant_key(call), update=True
         )
-        return _view(row, self._reconcile_status(row, await self._clock()))
+        status, _ = self._reconcile_status(row, await self._clock())
+        return _view(row, status)
 
     async def review_operation(
         self, actor: User, workspace_id: str, operation_id: str
@@ -250,10 +260,8 @@ class ApprovalService:
         """向原提交人的 Web 会话提供脱敏差异和审批摘要，等候决定时复核领域权限，返回载荷摘要供确认绑定。"""
         await lock_installation(self.session)
         workspace, row = await self._load(actor, workspace_id, operation_id, update=True)
-        status = self._reconcile_status(row, await self._clock())
-        if status in _WAITING:
-            binding = self._binding(row)
-            assert binding is not None
+        status, binding = self._reconcile_status(row, await self._clock())
+        if binding is not None:
             await binding.operation.authorize(self.session, actor, row.payload["args"])
         return {
             **_preview_view(row, status),
@@ -274,14 +282,9 @@ class ApprovalService:
         if not compare_digest(row.payload_hash, payload_hash):
             raise Problem(409, "OPERATION_STALE", "Operation summary has changed")
         clock = await self._clock()
-        status = _status(row, clock)
-        if status not in _WAITING:
-            row.status = status
-            return _view(row, status)
-        binding = self._binding(row)
+        status, binding = self._reconcile_status(row, clock)
         if binding is None:
-            row.status = "STALE"
-            return _view(row, row.status)
+            return _view(row, status)
         await binding.operation.authorize(self.session, actor, row.payload["args"])
         if status == "APPROVED":
             if decision != "APPROVE":
@@ -306,15 +309,9 @@ class ApprovalService:
         _, row = await self._load(
             call.user, workspace_id, operation_id, grant_key=_grant_key(call), update=True
         )
-        clock = await self._clock()
-        status = _status(row, clock)
-        if status not in _WAITING:
-            row.status = status
-            return _view(row, status)
-        binding = self._binding(row)
+        status, binding = self._reconcile_status(row, await self._clock())
         if binding is None:
-            row.status = "STALE"
-            return _view(row, row.status)
+            return _view(row, status)
         operation = binding.operation
         args = row.payload["args"]
         await operation.authorize(self.session, call.user, args)

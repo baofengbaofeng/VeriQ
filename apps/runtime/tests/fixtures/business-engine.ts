@@ -634,9 +634,9 @@ export async function onlineBusiness(
             res.setHeader("Content-Type", "application/json");
             res.end(JSON.stringify({ data, requestId: "test" }));
         };
-        if (path.startsWith("/internal/")) {
+        if (path.startsWith("/api/v1/runtime/")) {
             assert.equal(req.headers.authorization, `Bearer ${currentToken}`);
-            if (path.endsWith("/rotate")) {
+            if (path === "/api/v1/runtime/token/rotate") {
                 currentToken = JSON.parse(bytes.toString()).replacementToken;
                 reply({
                     runnerId: id(70),
@@ -692,7 +692,8 @@ export async function onlineBusiness(
                 reply({ acceptedThrough: value.events.at(-1).sequence });
                 return;
             }
-            if (path.endsWith("/artifact-uploads")) {
+            const uploadsPath = `/api/v1/runtime/attempts/${id(80 + run)}/artifact-uploads`;
+            if (path === uploadsPath) {
                 const value = JSON.parse(bytes.toString());
                 const key = randomUUID();
                 uploads.set(key, {
@@ -703,7 +704,7 @@ export async function onlineBusiness(
                 reply(
                     {
                         artifactId: key,
-                        uploadUrl: `/internal/uploads/${key}`,
+                        uploadUrl: `${uploadsPath}/${key}`,
                         method: "PUT",
                         expiresAt: "2027-01-01T00:00:00Z",
                     },
@@ -711,7 +712,7 @@ export async function onlineBusiness(
                 );
                 return;
             }
-            if (path.startsWith("/internal/uploads/")) {
+            if (path.startsWith(`${uploadsPath}/`)) {
                 const upload = uploads.get(path.split("/").pop()!)!;
                 upload.bytes = Buffer.concat([upload.bytes, bytes]);
                 reply({

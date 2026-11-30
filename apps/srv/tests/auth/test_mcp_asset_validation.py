@@ -26,7 +26,7 @@ CATALOG = {
 
 
 async def compiler_settings():
-    """构建真实候选引擎并配置测试实例自身要启动的编译 Worker。"""
+    """准备真实候选引擎，将生成的批准库存写入当前测试实例的专用配置，供 MCP 生命周期启动本地 Worker。"""
     build = await asyncio.create_subprocess_exec("node", "apps/web/tests/prepare-editor-agent.mjs")
     assert await build.wait() == 0
     release = Path(".superpowers/cache/t11/release").resolve()
@@ -68,7 +68,7 @@ async def test_validation_and_publish_reuse_worker_receipt(oauth_deployment, sit
     ) as call:
 
         async def wait_for_validation(job_id):
-            """通过正式 MCP 工具等待本实例的 Worker 回执，测试进程不手动领取。"""
+            """只通过正式 MCP 工具轮询指定作业的终态与回执，使测试能验证服务生命周期自身的领取和编译流程。"""
             async with asyncio.timeout(30):
                 while True:
                     result = await call("get_validation", workspaceId=ws, jobId=job_id)
