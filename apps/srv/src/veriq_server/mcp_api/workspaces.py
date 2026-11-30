@@ -10,9 +10,7 @@ from ..services.workspace import list_workspaces
 from ..validation import api_document
 
 
-async def _authorize_employee(
-    _session: AsyncSession, user: User, _args: JsonObject
-) -> None:
+async def _authorize_employee(_session: AsyncSession, user: User, _args: JsonObject) -> None:
     """工作区发现只面向启用员工，逐条成员范围仍由共享查询决定。"""
     if user.disabled:
         raise Problem(403, "WORKSPACE_FORBIDDEN", "Active employee required")

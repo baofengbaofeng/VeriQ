@@ -654,7 +654,6 @@ async def test_oauth_paging_merge_upgrades_each_published_parent(site, parent):
         await connection.execute(sa.text("SELECT public_base_url FROM veriq_ai_providers LIMIT 1"))
 
 
-
 async def test_mcp_operations_upgrade_from_previous_head(site):
     """真实升级合并版本，检查审批数据的冻结输入、去重键和回执列。"""
     web, database = site
@@ -671,14 +670,14 @@ async def test_mcp_operations_upgrade_from_previous_head(site):
             lambda sync: sa.inspect(sync).get_unique_constraints("veriq_mcp_operations")
         )
         assert any(
-            key["name"] == "uq_mcp_operation_request" and key["column_names"] == [
-                "workspace_id", "employee_id", "grant_key", "tool_name", "client_request_id"
-            ]
+            key["name"] == "uq_mcp_operation_request"
+            and key["column_names"]
+            == ["workspace_id", "employee_id", "grant_key", "tool_name", "client_request_id"]
             for key in unique_keys
         )
         assert not (
-            await connection.execute(sa.text(
-                "SELECT payload_hash, payload, receipt FROM veriq_mcp_operations LIMIT 1"
-            ))
+            await connection.execute(
+                sa.text("SELECT payload_hash, payload, receipt FROM veriq_mcp_operations LIMIT 1")
+            )
         ).all()
     assert (await web.get(f"/api/v1/workspaces/{workspace_id}")).status_code == 200

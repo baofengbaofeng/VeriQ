@@ -42,7 +42,7 @@ async def approve(web, workspace_id, operation_id):
 
 
 @pytest.mark.usefixtures("enable_mcp_review")
-async def test_reviewed_asset_changes_recheck_revision_and_metadata(oauth_deployment, site):  # noqa: F811
+async def test_asset_approval_rechecks_revision(oauth_deployment, site):  # noqa: F811
     web, db = site
     _, owner = await authorize(web, oauth_deployment)
     ws = await workspace(web, "mcp-assets")

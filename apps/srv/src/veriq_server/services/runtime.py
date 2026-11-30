@@ -29,7 +29,6 @@ from ..db import (
 from ..service import Problem, audit, digest, now, stamp
 from .workspace import WorkspaceRepository
 
-
 RUNTIME_ONLINE_WINDOW = timedelta(seconds=60)
 
 

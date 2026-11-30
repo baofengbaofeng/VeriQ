@@ -562,7 +562,9 @@ class ReportService:
         Trace。
         """
         offline = (
-            await self.session.get(OfflineAttempt, attempt_id) if offline_source is not False else None
+            await self.session.get(OfflineAttempt, attempt_id)
+            if offline_source is not False
+            else None
         )
         if offline and offline.workspace_id == scope.workspace_id:
             await WorkspaceRepository(self.session, scope).authorize(self.employee())
@@ -938,16 +940,15 @@ class ReportService:
         history = await self.events(
             scope, attempt_id, after, limit=20, offline_source=run.source == "OFFLINE_IMPORT"
         )
-        steps = {
-            step["id"]: step for step in (metadata["display"] or {}).get("steps", [])
-        }
+        steps = {step["id"]: step for step in (metadata["display"] or {}).get("steps", [])}
         failures = []
         for event in history["items"]:
             event_type = event["type"]
             payload = event["payload"]
             status = payload.get("status")
             if event_type not in {"STEP_FINISHED", "ASSERTION_RESULT"} or status not in {
-                "FAILED", "ERROR"
+                "FAILED",
+                "ERROR",
             }:
                 continue
             failure = {"sequence": event["sequence"], "type": event_type, "status": status}

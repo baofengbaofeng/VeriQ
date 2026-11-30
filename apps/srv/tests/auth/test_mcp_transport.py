@@ -11,7 +11,7 @@ from test_workspace import client, new_member
 from veriq_server.settings import Settings
 
 
-async def test_workspace_discovery_uses_same_employee_and_active_page(oauth_deployment, site):  # noqa: F811
+async def test_workspace_discovery_uses_rest_memberships(oauth_deployment, site):  # noqa: F811
     """REST 和 MCP 必须看见相同的活动成员，且归档和分页不得引入其他结果。"""
     c, db = site
     desktop_token, _ = await authorize(c, oauth_deployment)

@@ -267,9 +267,13 @@ async def job_detail(session: AsyncSession, job: Job) -> dict[str, Any]:
     result = job_dto(job)
     facts = {}
     if (
-        job.kind == "VALIDATE" and job.state == "FINISHED" and job.outcome == "ERROR"
-        and job.server_compilation_id is not None and job.server_compile_expires_at is None
-        and job.active_attempt_id is None and isinstance(job.server_compile_result, dict)
+        job.kind == "VALIDATE"
+        and job.state == "FINISHED"
+        and job.outcome == "ERROR"
+        and job.server_compilation_id is not None
+        and job.server_compile_expires_at is None
+        and job.active_attempt_id is None
+        and isinstance(job.server_compile_result, dict)
     ):
         facts = job.server_compile_result
     if job.active_attempt_id:
@@ -519,7 +523,11 @@ class ResourceService:
             else:
                 resource.status = "PUBLISHED" if resource.latest_version_id else "DRAFT"
         audit(
-            self.session, "resource.updated", self.user.id, resource.id, workspace_id=scope.workspace_id
+            self.session,
+            "resource.updated",
+            self.user.id,
+            resource.id,
+            workspace_id=scope.workspace_id,
         )
         if self.form_origin is not None and previous != (resource.name, resource.status):
             await self.record_draft_form(await repo.draft(resource.id), "resource.updated")

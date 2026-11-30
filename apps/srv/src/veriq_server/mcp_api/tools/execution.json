@@ -1,88 +1,55 @@
 [
-  {
-    "name": "list_runtimes",
-    "description": "List visible execution devices in an explicitly selected workspace. Dispatch eligibility is checked when submitting execution.",
-    "operationId": "listRuntimes",
-    "mode": "query",
-    "contractVersion": 1,
-    "inputs": [
-      "workspaceId",
-      "page",
-      "size",
-      "q",
-      "excludeStatus"
-    ],
-    "outputFields": [
-      "items",
-      "page",
-      "size",
-      "total"
-    ],
-    "itemFields": [
-      "id",
-      "name",
-      "location",
-      "status",
-      "browsers",
-      "allowCredentialDelivery"
-    ]
-  },
-  {
-    "name": "list_execution_plans",
-    "description": "Find execution plans by name or archival state in an explicitly selected workspace.",
-    "operationId": "listExecutionPlans",
-    "mode": "query",
-    "contractVersion": 1,
-    "inputs": [
-      "workspaceId",
-      "page",
-      "size",
-      "q",
-      "archived",
-      "name"
-    ],
-    "outputFields": [
-      "items",
-      "page",
-      "size",
-      "total"
-    ],
-    "itemFields": [
-      "planId",
-      "name",
-      "revision",
-      "archived",
-      "suiteVersionId",
-      "environmentVersionId",
-      "roleKeys",
-      "browsers",
-      "runtimeIds",
-      "overlapPolicy",
-      "maxCaseRetries"
-    ]
-  },
-  {
-    "name": "get_execution_plan",
-    "description": "Read an execution plan and its revision and published selections in the selected workspace.",
-    "operationId": "getExecutionPlan",
-    "mode": "query",
-    "contractVersion": 1,
-    "inputs": [
-      "workspaceId",
-      "planId"
-    ],
-    "outputFields": [
-      "planId",
-      "name",
-      "revision",
-      "archived",
-      "suiteVersionId",
-      "environmentVersionId",
-      "roleKeys",
-      "browsers",
-      "runtimeIds",
-      "overlapPolicy",
-      "maxCaseRetries"
-    ]
-  }
+    {
+        "name": "list_runtimes",
+        "description": "List visible execution devices in an explicitly selected workspace. Dispatch eligibility is checked when submitting execution.",
+        "operationId": "listRuntimes",
+        "mode": "query",
+        "contractVersion": 1,
+        "inputs": ["workspaceId", "page", "size", "q", "excludeStatus"],
+        "outputFields": ["items", "page", "size", "total"],
+        "itemFields": ["id", "name", "location", "status", "browsers", "allowCredentialDelivery"]
+    },
+    {
+        "name": "list_execution_plans",
+        "description": "Find execution plans by name or archival state in an explicitly selected workspace.",
+        "operationId": "listExecutionPlans",
+        "mode": "query",
+        "contractVersion": 1,
+        "inputs": ["workspaceId", "page", "size", "q", "archived", "name"],
+        "outputFields": ["items", "page", "size", "total"],
+        "itemFields": [
+            "planId",
+            "name",
+            "revision",
+            "archived",
+            "suiteVersionId",
+            "environmentVersionId",
+            "roleKeys",
+            "browsers",
+            "runtimeIds",
+            "overlapPolicy",
+            "maxCaseRetries"
+        ]
+    },
+    {
+        "name": "get_execution_plan",
+        "description": "Read an execution plan and its revision and published selections in the selected workspace.",
+        "operationId": "getExecutionPlan",
+        "mode": "query",
+        "contractVersion": 1,
+        "inputs": ["workspaceId", "planId"],
+        "outputFields": [
+            "planId",
+            "name",
+            "revision",
+            "archived",
+            "suiteVersionId",
+            "environmentVersionId",
+            "roleKeys",
+            "browsers",
+            "runtimeIds",
+            "overlapPolicy",
+            "maxCaseRetries"
+        ]
+    }
 ]

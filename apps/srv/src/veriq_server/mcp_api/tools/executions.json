@@ -1,10 +1,31 @@
 [
-  {
-    "name": "prepare_execution",
-    "description": "Review CREATE_PLAN, UPDATE_PLAN, ARCHIVE_PLAN, TRIGGER_PLAN, RUN_ONCE or CANCEL_RUN in the selected workspace. Open the returned approvalUrl and submit with commit_operation after approval. Use the precise selected revision for plan changes or triggers.",
-    "operationId": "createExecutionPlan",
-    "mode": "approval",
-    "inputs": ["workspaceId", "clientRequestId", "action", "plan", "planId", "revision", "buildSha", "reason", "selection", "runId"],
-    "outputFields": ["operationId", "action", "status", "expiresAt", "summary", "diff", "referenceIds", "approvalUrl", "receipt"]
-  }
+    {
+        "name": "prepare_execution",
+        "description": "Review CREATE_PLAN, UPDATE_PLAN, ARCHIVE_PLAN, TRIGGER_PLAN, RUN_ONCE or CANCEL_RUN in the selected workspace. Open the returned approvalUrl and submit with commit_operation after approval. Use the precise selected revision for plan changes or triggers.",
+        "operationId": "createExecutionPlan",
+        "mode": "approval",
+        "inputs": [
+            "workspaceId",
+            "clientRequestId",
+            "action",
+            "plan",
+            "planId",
+            "revision",
+            "buildSha",
+            "reason",
+            "selection",
+            "runId"
+        ],
+        "outputFields": [
+            "operationId",
+            "action",
+            "status",
+            "expiresAt",
+            "summary",
+            "diff",
+            "referenceIds",
+            "approvalUrl",
+            "receipt"
+        ]
+    }
 ]

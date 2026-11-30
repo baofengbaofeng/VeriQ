@@ -14,6 +14,7 @@ from ..services.resource_queries import (
 from ..services.workspace import WorkspaceRepository
 from .base import API
 
+
 class ResourceVersionOptionsAPI(API):
     """工作区级选项查询只在授权后联查版本头，精确详情同样验证版本所属，防止前端通过标识跨空间取正文。"""
 

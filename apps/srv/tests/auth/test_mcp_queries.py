@@ -13,7 +13,7 @@ from veriq_server.mcp_api.http import create_mcp_app
 from veriq_server.settings import Settings
 
 
-async def test_asset_query_reuses_rest_filters_and_limits_content(oauth_deployment, site):  # noqa: F811
+async def test_asset_queries_share_rest_filters(oauth_deployment, site):  # noqa: F811
     """同名资源经过服务端筛选和分页，资产详情只在授权工作区内读取。"""
     web, db = site
     _, owner = await authorize(web, oauth_deployment)

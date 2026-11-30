@@ -30,12 +30,8 @@ def checkout_fixture(tmp_path: Path) -> Path:
     target = tmp_path / "checkout"
     shutil.copytree(ROOT / "apps/srv/src", target / "apps/srv/src")
     shutil.rmtree(target / "apps/srv/src/veriq_server/static", ignore_errors=True)
-    shutil.copytree(
-        ROOT / "packages/contracts/schemas", target / "packages/contracts/schemas"
-    )
-    shutil.copytree(
-        ROOT / "packages/contracts/openapi", target / "packages/contracts/openapi"
-    )
+    shutil.copytree(ROOT / "packages/contracts/schemas", target / "packages/contracts/schemas")
+    shutil.copytree(ROOT / "packages/contracts/openapi", target / "packages/contracts/openapi")
     for filename in ("pyproject.toml", "hatch_build.py", "release_support.py"):
         source = ROOT / "apps/srv" / filename
         if source.exists():
@@ -43,14 +39,10 @@ def checkout_fixture(tmp_path: Path) -> Path:
     shutil.copy2(ROOT / "LICENSE", target / "LICENSE")
     shutil.copy2(ROOT / "THIRD_PARTY_NOTICES.md", target / "THIRD_PARTY_NOTICES.md")
     (target / "deploy").mkdir()
-    shutil.copy2(
-        ROOT / "deploy/server.example.json", target / "deploy/server.example.json"
-    )
+    shutil.copy2(ROOT / "deploy/server.example.json", target / "deploy/server.example.json")
     metadata = target / "apps/srv/src/veriq_server/release"
     metadata.mkdir(exist_ok=True)
-    (metadata / "engine-inventory.json").write_text(
-        '{"schemaVersion":"1.0","engines":[]}'
-    )
+    (metadata / "engine-inventory.json").write_text('{"schemaVersion":"1.0","engines":[]}')
     return target
 
 
@@ -78,9 +70,7 @@ def test_standard_wheel_refuses_missing_frontend(checkout: Path) -> None:
         text=True,
         check=False,
     )
-    assert result.returncode != 0, (
-        "Standard wheel incorrectly accepted missing frontend"
-    )
+    assert result.returncode != 0, "Standard wheel incorrectly accepted missing frontend"
     assert "frontend" in (result.stdout + result.stderr).lower()
     assert not list((checkout / "wheels").glob("*.whl"))
 
@@ -94,9 +84,7 @@ def test_editable_install_does_not_require_frontend(checkout: Path) -> None:
 
     """
     environment = checkout / "editable"
-    subprocess.run(
-        ["uv", "venv", "--python", sys.executable, str(environment)], check=True
-    )
+    subprocess.run(["uv", "venv", "--python", sys.executable, str(environment)], check=True)
     result = subprocess.run(
         [
             "uv",
@@ -168,8 +156,7 @@ def test_wheel_verifier_checks_real_resources_and_rejects_tampering(
         assert "veriq_server/static/dist/index.html" in archive.namelist()
         assert "veriq_server/static/dist/worker.js" in archive.namelist()
         assert any(
-            name.startswith("veriq_server/migrations/versions/")
-            for name in archive.namelist()
+            name.startswith("veriq_server/migrations/versions/") for name in archive.namelist()
         )
         assert "veriq_server/_openapi.json" in archive.namelist()
         assert len(archive.namelist()) == len(set(archive.namelist()))

@@ -17,7 +17,6 @@ from test_workspace import workspace
 from veriq_server.services.server_compilation import compile_next
 from veriq_server.settings import Settings
 
-
 CATALOG = {
     "kind": "ELEMENT_CATALOG",
     "document": {

@@ -170,7 +170,11 @@ class McpOperation(Base):
     __tablename__ = "veriq_mcp_operations"
     __table_args__ = (
         UniqueConstraint(
-            "workspace_id", "employee_id", "grant_key", "tool_name", "client_request_id",
+            "workspace_id",
+            "employee_id",
+            "grant_key",
+            "tool_name",
+            "client_request_id",
             name="uq_mcp_operation_request",
         ),
         CheckConstraint(

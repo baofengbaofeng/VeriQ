@@ -170,9 +170,7 @@ async def validated_run_source(
         asset_source_hash(source) != source["sourceHash"]
         or source["sourceHash"] != receipt.source_hash
     ):
-        raise Problem(
-            409, "COMPILED_PROVENANCE_REQUIRED", "Published source identity differs"
-        )
+        raise Problem(409, "COMPILED_PROVENANCE_REQUIRED", "Published source identity differs")
     bundle = json.loads((await repo.artifact(receipt.compiled_bundle_sha256)).content)
     if (
         validate_schema("CompiledAssetBundle", bundle)

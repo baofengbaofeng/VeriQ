@@ -23,7 +23,6 @@ from .publish import PublishService, validation_receipt
 from .resource import ResourceService, asset_references, check_document, document_hash, job_detail
 from .workspace import WorkspaceRepository
 
-
 _RESOURCE_PATHS = {
     "ELEMENT_CATALOG": "element-catalogs",
     "DATASET": "datasets",
@@ -164,9 +163,9 @@ class AssetChanges:
             action=action,
             summary=f"{action.replace('_', ' ').title()} {kind}: {name}",
             diff=diff,
-            reference_ids=sorted({vid for vid, _ in asset_references(content)})[:100]
-            if content
-            else [],
+            reference_ids=(
+                sorted({vid for vid, _ in asset_references(content)})[:100] if content else []
+            ),
             base_revisions=base,
         )
 

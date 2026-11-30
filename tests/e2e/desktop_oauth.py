@@ -89,9 +89,11 @@ class DesktopOAuth:
         handler.write(
             {
                 "status": response.status_code,
-                "employee": response.json()["data"]["user"]["email"]
-                if response.status_code == 200
-                else None,
+                "employee": (
+                    response.json()["data"]["user"]["email"]
+                    if response.status_code == 200
+                    else None
+                ),
                 "platformRevoked": grant.revoked if grant else None,
                 "issuerRevoked": identity.grant_id in self.revoked,
             }

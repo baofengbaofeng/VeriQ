@@ -5186,8 +5186,18 @@
                         "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 25 }
                     },
                     { "name": "q", "in": "query", "required": false, "schema": { "type": "string", "maxLength": 254 } },
-                    { "name": "order", "in": "query", "required": false, "schema": { "type": "string", "enum": ["ID_ASC", "CREATED_DESC"], "default": "ID_ASC" } },
-                    { "name": "outcome", "in": "query", "required": false, "schema": { "$ref": "#/components/schemas/Outcome" } }
+                    {
+                        "name": "order",
+                        "in": "query",
+                        "required": false,
+                        "schema": { "type": "string", "enum": ["ID_ASC", "CREATED_DESC"], "default": "ID_ASC" }
+                    },
+                    {
+                        "name": "outcome",
+                        "in": "query",
+                        "required": false,
+                        "schema": { "$ref": "#/components/schemas/Outcome" }
+                    }
                 ],
                 "responses": {
                     "200": {
@@ -12849,7 +12859,12 @@
                         "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 25 }
                     },
                     { "name": "q", "in": "query", "required": false, "schema": { "type": "string", "maxLength": 254 } },
-                    { "name": "outcome", "in": "query", "required": false, "schema": { "$ref": "#/components/schemas/Outcome" } }
+                    {
+                        "name": "outcome",
+                        "in": "query",
+                        "required": false,
+                        "schema": { "$ref": "#/components/schemas/Outcome" }
+                    }
                 ],
                 "responses": {
                     "200": {
@@ -14173,19 +14188,13 @@
                 "properties": {
                     "decision": {
                         "type": "string",
-                        "enum": [
-                            "APPROVE",
-                            "REJECT"
-                        ]
+                        "enum": ["APPROVE", "REJECT"]
                     },
                     "payloadHash": {
                         "$ref": "#/components/schemas/Sha256"
                     }
                 },
-                "required": [
-                    "decision",
-                    "payloadHash"
-                ],
+                "required": ["decision", "payloadHash"],
                 "additionalProperties": false
             },
             "McpOperationReviewDTO": {
@@ -14200,14 +14209,7 @@
                     },
                     "status": {
                         "type": "string",
-                        "enum": [
-                            "PENDING_APPROVAL",
-                            "APPROVED",
-                            "APPLIED",
-                            "REJECTED",
-                            "EXPIRED",
-                            "STALE"
-                        ]
+                        "enum": ["PENDING_APPROVAL", "APPROVED", "APPLIED", "REJECTED", "EXPIRED", "STALE"]
                     },
                     "expiresAt": {
                         "$ref": "#/components/schemas/Timestamp"
@@ -14240,10 +14242,7 @@
                                     "type": "boolean"
                                 }
                             },
-                            "required": [
-                                "path",
-                                "changeType"
-                            ],
+                            "required": ["path", "changeType"],
                             "additionalProperties": false
                         }
                     },
@@ -14292,10 +14291,7 @@
                         "$ref": "#/components/schemas/McpOperationReviewDTO"
                     }
                 },
-                "required": [
-                    "requestId",
-                    "data"
-                ],
+                "required": ["requestId", "data"],
                 "additionalProperties": false
             },
             "McpOperationStateDTO": {
@@ -14310,25 +14306,13 @@
                     },
                     "status": {
                         "type": "string",
-                        "enum": [
-                            "PENDING_APPROVAL",
-                            "APPROVED",
-                            "APPLIED",
-                            "REJECTED",
-                            "EXPIRED",
-                            "STALE"
-                        ]
+                        "enum": ["PENDING_APPROVAL", "APPROVED", "APPLIED", "REJECTED", "EXPIRED", "STALE"]
                     },
                     "expiresAt": {
                         "$ref": "#/components/schemas/Timestamp"
                     }
                 },
-                "required": [
-                    "operationId",
-                    "action",
-                    "status",
-                    "expiresAt"
-                ],
+                "required": ["operationId", "action", "status", "expiresAt"],
                 "additionalProperties": false
             },
             "McpOperationStateEnvelope": {
@@ -14341,10 +14325,7 @@
                         "$ref": "#/components/schemas/McpOperationStateDTO"
                     }
                 },
-                "required": [
-                    "requestId",
-                    "data"
-                ],
+                "required": ["requestId", "data"],
                 "additionalProperties": false
             },
             "RunDTO": {

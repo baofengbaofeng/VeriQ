@@ -165,7 +165,7 @@ async def test_plan_and_runtime_queries_share_rest_visibility(oauth_deployment, 
         ]
 
 
-async def test_run_and_report_queries_use_authoritative_results(oauth_deployment, site):  # noqa: F811
+async def test_run_queries_use_authoritative_results(oauth_deployment, site):  # noqa: F811
     web, db = site
     _, owner = await authorize(web, oauth_deployment)
     chosen = await workspace(web, "reports")

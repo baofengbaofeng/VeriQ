@@ -9,7 +9,14 @@ from typing import Any
 from sqlalchemy import func, select
 from ..auth.authorization import Permission, WorkspaceScope
 from ..contracts import canonical_bytes, validate_schema
-from ..db import Job, Resource, ResourceDraft, ResourceVersion, ResourceDependency, ValidationReceipt
+from ..db import (
+    Job,
+    Resource,
+    ResourceDraft,
+    ResourceVersion,
+    ResourceDependency,
+    ValidationReceipt,
+)
 from ..repositories.resource import ResourceRepository
 from ..service import Problem, audit, now, stamp
 from .compilation_provenance import compilation_identity_fields, validation_origin_matches
