@@ -64,7 +64,10 @@ export function FormDialog({
                     onPointerDownOutside={(event) => event.preventDefault()}
                     onCloseAutoFocus={(event) => {
                         event.preventDefault();
-                        if (trigger.current?.isConnected) trigger.current.focus({ preventScroll: true });
+                        // 表单卸载后浏览器将焦点还给文档。若用户已聚焦其它控件，延迟执行的回调应保留其新位置。
+                        if (document.activeElement === document.body && trigger.current?.isConnected) {
+                            trigger.current.focus({ preventScroll: true });
+                        }
                         onAfterClose?.();
                     }}
                 >

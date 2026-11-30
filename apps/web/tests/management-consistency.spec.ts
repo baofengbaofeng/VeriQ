@@ -168,6 +168,36 @@ test("provider directory opens creation in a modal and keeps rejected values", a
     await page.keyboard.press("Escape");
     await expect(trigger).toBeFocused();
 });
+/**
+ * 表单卸载后的回焦可能晚于用户打开筛选子菜单，推进真实组件的回调后核对选项焦点，再按退出键逐层返回对应菜单入口。
+ */
+test("closing a provider form preserves focus in a newly opened filter submenu", async ({ page }) => {
+    await consoleFixture(page);
+    await page.goto("/workspaces?tab=ai-providers");
+    const panel = page.getByRole("tabpanel", { name: "AI providers", exact: true });
+    const create = panel.getByRole("button", { name: "New provider", exact: true });
+    const form = page.getByRole("dialog", { name: "New provider", exact: true });
+    const filter = panel.getByRole("button", { name: "Filter", exact: true });
+    await create.press("Enter");
+    await expect(form.getByRole("textbox", { name: "Name", exact: true })).toBeFocused();
+    await page.clock.install({ time: new Date("2026-11-29T00:00:00Z") });
+    await page.clock.pauseAt(new Date("2026-11-29T00:00:01Z"));
+    await page.keyboard.press("Escape");
+    await expect(form).toHaveCount(0);
+    await filter.press("Enter");
+    const adapter = page.getByRole("menuitem", { name: "Adapter", exact: true });
+    await adapter.press("ArrowRight");
+    const all = page.getByRole("menuitemradio", { name: "All", exact: true });
+    await expect(all).toBeFocused();
+    await page.clock.runFor(1);
+    await expect(all).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(adapter).toBeFocused();
+    await page.keyboard.press("Escape");
+    await page.clock.runFor(1);
+    await expect(filter).toBeFocused();
+});
+
 test("administrator creation uses a centered modal and restores focus", async ({ page }) => {
     await consoleFixture(page);
     await page.goto("/admin/users");
