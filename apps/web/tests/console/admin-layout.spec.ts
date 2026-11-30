@@ -1322,6 +1322,9 @@ test("Workspace toolbar browses paginated members and opens workspace settings",
     await expect(trigger).toBeFocused();
     await page.getByRole("link", { name: "Datasets", exact: true }).click();
     await expect(page).toHaveURL("/resources/datasets");
+    // 地址更新先于导航布局的焦点交接，等新页面的标题或主区接到焦点后再用键盘打开工作区菜单。
+    await expect(page.getByRole("heading", { name: "Dataset", level: 1, exact: true })).toBeVisible();
+    await expect(page.locator("#main-content:focus, #main-content h1:focus")).toHaveCount(1);
     await trigger.press("Enter");
     await expect(menu).toBeVisible();
     await page.keyboard.press("Escape");
