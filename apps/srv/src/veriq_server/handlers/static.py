@@ -291,7 +291,8 @@ class PublishedFileHandler(StaticFileHandler, API):
 
         Tornado 已做一次 URL 解码，因此剩余百分号由路径校验拒绝。目录遍历与链接检查发生在父类访问文件之前，
         禁止二次解码。路径白名单先于父类文件传输检查，不能靠文件存在性取得权限。精确页面路由映射后仍必须检查
-        index 文件不是链接。静态文件路由捕获的名称必须在冻结的公开集合中。路径校验成功后等待父类发送文件，出错时沿用已有 JSON 错误边界。
+        index 文件不是链接。静态文件路由捕获的名称必须在冻结的公开集合中。
+        路径校验成功后等待父类发送文件，出错时沿用已有 JSON 错误边界。
         """
         relative = "index.html" if self.spa else path
         try:
