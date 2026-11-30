@@ -40,6 +40,7 @@ from .handlers.resource import DATASET_WRITE_ACTIONS, DATASET_WRITE_BODY_LIMIT, 
 from .handlers.credential import CredentialAPI, CredentialResolveAPI, AuthAdapterAPI
 from .handlers.service_account import ServiceAccountAPI
 from .handlers.execution import ExecutionAPI
+from .handlers.dataset_runtime import HttpDatasetAPI, StaticDatasetAPI
 from .handlers.run import RunAPI, AttemptAuditAPI
 from .handlers.mcp_review import McpReviewAPI
 from .handlers.trigger import ExecutionPlanAPI, TriggerAPI, CIReportAPI
@@ -116,161 +117,142 @@ class UnknownAPI(API):
     put = get
 
 
+# 动作表保留历史离线夹具使用的处理器选择。正式 HTTP 路径及方法仍由下方应用工厂登记，表项本身不开放端点。
+_ACTION_HANDLERS: dict[str, type[API]] = {
+    "mcp-review": McpReviewAPI,
+    "mcp-decision": McpReviewAPI,
+    "version-options": ResourceVersionOptionsAPI,
+    "version-option": ResourceVersionOptionsAPI,
+    "table-queries": TableQueryAPI,
+    "table-query": TableQueryAPI,
+    "table-import-preview": TableQueryAPI,
+    "operations-metrics": OperationsAPI,
+    "execution-plans": ExecutionPlanAPI,
+    "execution-plan": ExecutionPlanAPI,
+    "resolve-plan": ExecutionPlanAPI,
+    "plan-trigger": TriggerAPI,
+    "ci-report": CIReportAPI,
+    "ci-junit": CIReportAPI,
+    "native-result-imports": NativeImportAPI,
+    "native-result-import-uploads": NativeImportUploadAPI,
+    "result-import-uploads": ImportUploadAPI,
+    "result-imports": ImportAPI,
+    "issuer-trust": NativeBundleAPI,
+    "native-bundle-download": NativeBundleAPI,
+    "bundles": BundleAPI,
+    "bundle-history": BundleAPI,
+    "bundle": BundleAPI,
+    "bundle-manifest": BundleAPI,
+    "bundle-download": BundleAPI,
+    "dataset-http": HttpDatasetAPI,
+    "dataset-static": StaticDatasetAPI,
+    "report": ReportAPI,
+    "report-cases": ReportAPI,
+    "report-header": ReportAPI,
+    "report-artifacts": ReportAPI,
+    "report-artifact": ReportAPI,
+    "report-history": ReportAPI,
+    "report-stream": ReportAPI,
+    "report-audit": ReportAPI,
+    "report-display": ReportAPI,
+    "attempt-audit": AttemptAuditAPI,
+    "runs": RunAPI,
+    "run": RunAPI,
+    "run-cancel": RunAPI,
+    "finish": ExecutionAPI,
+    "events": ExecutionAPI,
+    "upload-create": ExecutionAPI,
+    "upload-chunk": ExecutionAPI,
+    "content": ExecutionAPI,
+    "claim": ExecutionAPI,
+    "activate": ExecutionAPI,
+    "heartbeat": ExecutionAPI,
+    "reconcile": ExecutionAPI,
+    "expired-leases/reap": ExecutionAPI,
+    "fixture-cleanups/reconcile": ExecutionAPI,
+    "capacity/reconcile": ExecutionAPI,
+    "artifacts/expire": ExecutionAPI,
+    "lifecycle/expire": ExecutionAPI,
+    "service-accounts": ServiceAccountAPI,
+    "service-token-issue": ServiceAccountAPI,
+    "service-account-disable": ServiceAccountAPI,
+    "service-token-revoke": ServiceAccountAPI,
+    "service-enroll": DeviceAPI,
+    "enrollment-request": DeviceAPI,
+    "enrollment-poll": DeviceAPI,
+    "device-info": DeviceAPI,
+    "device-rotate": DeviceAPI,
+    "device-logout": DeviceAPI,
+    "enrollment-inspect": EnrollmentAPI,
+    "enrollment-approve": EnrollmentAPI,
+    "runtimes": RuntimeAPI,
+    "runtime": RuntimeAPI,
+    "runtime-grants": RuntimeAPI,
+    "runtime-trust": RuntimeAPI,
+    "runtime-delivery": RuntimeAPI,
+    "runtime-revoke": RuntimeAPI,
+    "auth-adapters": AuthAdapterAPI,
+    "auth-adapter-revoke": AuthAdapterAPI,
+    "credentials": CredentialAPI,
+    "credential-versions": CredentialAPI,
+    "credential-revoke": CredentialAPI,
+    "credential-resolve": CredentialResolveAPI,
+    "dataset-copies": ResourceAPI,
+    "http-preview": ResourceAPI,
+    "resources": ResourceAPI,
+    "resource": ResourceAPI,
+    "draft": ResourceAPI,
+    "validation-preview": ResourceAPI,
+    "validate": ResourceAPI,
+    "publish": ResourceAPI,
+    "versions": ResourceAPI,
+    "version": ResourceAPI,
+    "dependents": ResourceAPI,
+    "job": ResourceAPI,
+    "validation-receipt": ResourceAPI,
+    "compiled-source": ResourceAPI,
+    "compiled-files": ResourceAPI,
+    "workspaces": WorkspaceAPI,
+    "workspace": WorkspaceAPI,
+    "members": WorkspaceAPI,
+    "member": WorkspaceAPI,
+    "invitations": WorkspaceAPI,
+    "invitation": WorkspaceAPI,
+    "accept-invitation": WorkspaceAPI,
+    "setup": AuthAPI,
+    "session": AuthAPI,
+    "login": AuthAPI,
+    "logout": AuthAPI,
+    "reset-request": AuthAPI,
+    "reset-confirm": AuthAPI,
+    "oauth-config": AuthAPI,
+    "account": AccountAPI,
+    "sessions": AccountAPI,
+    "password": AccountAPI,
+    "revoke-own": AccountAPI,
+    "revoke-session": AccountAPI,
+    "users": AdminAPI,
+    "user": AdminAPI,
+    "reset-link": AdminAPI,
+    "revoke-user": AdminAPI,
+    "health": HealthAPI,
+    "live": HealthAPI,
+}
+_PREFIX_HANDLERS: tuple[tuple[str, type[API]], ...] = (
+    ("agent-", AgentAPI),
+    ("notification-", NotificationAPI),
+    ("ai-", AiAPI),
+)
+
+
 def handler_for(action: str) -> type[API]:
-    """按路由动作名选择具体 API 处理器类；当动作未匹配时回退到 UnknownAPI，handler_for 的失败路径返回稳定错误。
-    handler_for 实现于 apps/srv/src/veriq_server/app.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
-    """
-    if action in {"mcp-review", "mcp-decision"}:
-        return McpReviewAPI
-    if action in {"version-options", "version-option"}:
-        return ResourceVersionOptionsAPI
-    if action in {"table-queries", "table-query", "table-import-preview"}:
-        return TableQueryAPI
-    if action == "operations-metrics":
-        return OperationsAPI
-    if action in {"execution-plans", "execution-plan", "resolve-plan"}:
-        return ExecutionPlanAPI
-    if action == "plan-trigger":
-        return TriggerAPI
-    if action in {"ci-report", "ci-junit"}:
-        return CIReportAPI
-    if action == "native-result-imports":
-        return NativeImportAPI
-    if action == "native-result-import-uploads":
-        return NativeImportUploadAPI
-    if action == "result-import-uploads":
-        return ImportUploadAPI
-    if action == "result-imports":
-        return ImportAPI
-    if action in {"issuer-trust", "native-bundle-download"}:
-        return NativeBundleAPI
-    if action in {"bundles", "bundle-history", "bundle", "bundle-manifest", "bundle-download"}:
-        return BundleAPI
-    if action.startswith("agent-"):
-        return AgentAPI
-    if action.startswith("notification-"):
-        return NotificationAPI
-    if action.startswith("ai-"):
-        return AiAPI
-    if action == "dataset-http":
-        from .handlers.dataset_runtime import HttpDatasetAPI
-
-        return HttpDatasetAPI
-    if action == "dataset-static":
-        from .handlers.dataset_runtime import StaticDatasetAPI
-
-        return StaticDatasetAPI
-    if action in {
-        "report",
-        "report-cases",
-        "report-header",
-        "report-artifacts",
-        "report-artifact",
-        "report-history",
-        "report-stream",
-        "report-audit",
-        "report-display",
-    }:
-        return ReportAPI
-    if action == "attempt-audit":
-        return AttemptAuditAPI
-    if action in {"runs", "run", "run-cancel"}:
-        return RunAPI
-    if action in {
-        "finish",
-        "events",
-        "upload-create",
-        "upload-chunk",
-        "content",
-        "claim",
-        "activate",
-        "heartbeat",
-        "reconcile",
-        "expired-leases/reap",
-        "fixture-cleanups/reconcile",
-        "capacity/reconcile",
-        "artifacts/expire",
-        "lifecycle/expire",
-    }:
-        return ExecutionAPI
-    if action in {
-        "service-accounts",
-        "service-token-issue",
-        "service-account-disable",
-        "service-token-revoke",
-    }:
-        return ServiceAccountAPI
-    if action in {
-        "service-enroll",
-        "enrollment-request",
-        "enrollment-poll",
-        "device-info",
-        "device-rotate",
-        "device-logout",
-    }:
-        return DeviceAPI
-    if action in {"enrollment-inspect", "enrollment-approve"}:
-        return EnrollmentAPI
-    if action in {
-        "runtimes",
-        "runtime",
-        "runtime-grants",
-        "runtime-trust",
-        "runtime-delivery",
-        "runtime-revoke",
-    }:
-        return RuntimeAPI
-    if action in {"auth-adapters", "auth-adapter-revoke"}:
-        return AuthAdapterAPI
-    if action in {"credentials", "credential-versions", "credential-revoke"}:
-        return CredentialAPI
-    if action == "credential-resolve":
-        return CredentialResolveAPI
-    if action in {
-        "dataset-copies",
-        "http-preview",
-        "resources",
-        "resource",
-        "draft",
-        "validation-preview",
-        "validate",
-        "publish",
-        "versions",
-        "version",
-        "dependents",
-        "job",
-        "validation-receipt",
-        "compiled-source",
-        "compiled-files",
-    }:
-        return ResourceAPI
-    if action in {
-        "workspaces",
-        "workspace",
-        "members",
-        "member",
-        "invitations",
-        "invitation",
-        "accept-invitation",
-    }:
-        return WorkspaceAPI
-    if action in {
-        "setup",
-        "session",
-        "login",
-        "logout",
-        "reset-request",
-        "reset-confirm",
-        "oauth-config",
-    }:
-        return AuthAPI
-    if action in {"account", "sessions", "password", "revoke-own", "revoke-session"}:
-        return AccountAPI
-    if action in {"users", "user", "reset-link", "revoke-user"}:
-        return AdminAPI
-    if action in {"health", "live"}:
-        return HealthAPI
+    """先按完整动作匹配，再识别代理、通知和 AI 的保留前缀。其余动作交给统一的结构化错误处理器。"""
+    handler = _ACTION_HANDLERS.get(action)
+    if handler is not None:
+        return handler
+    for prefix, handler in _PREFIX_HANDLERS:
+        if action.startswith(prefix):
+            return handler
     return UnknownAPI
 
 

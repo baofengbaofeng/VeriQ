@@ -6,9 +6,10 @@ const states = new Set(["ALLOCATED", "ACTIVATING", "ACTIVATED", "SPAWNING", "RUN
 const id = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * 同一受控档案的日志通过有限只读句柄观察，只有成员尚未创建可以继续等待，权限、链接和损坏均保留原失败。
+ * 同一受控档案的记录通过有限只读句柄观察。编译器直接写入固定的小结果，文件刚建立且内容未写入时可继续等待。
+ * 其它空记录、权限、链接和非空损坏均立即失败。
  */
-async function record(path: string): Promise<Record<string, unknown> | undefined> {
+async function record(path: string, allowPendingWrite = false): Promise<Record<string, unknown> | undefined> {
     let file: FileHandle;
     try {
         file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -20,11 +21,14 @@ async function record(path: string): Promise<Record<string, unknown> | undefined
         const state = await file.stat();
         if (
             !state.isFile() ||
-            state.size < 1 ||
             state.size > 65536 ||
             (process.getuid && (state.uid !== process.getuid() || state.mode & 0o077))
         )
             throw new Error("TEST_ATTEMPT_JOURNAL_UNSAFE");
+        if (state.size === 0) {
+            if (allowPendingWrite) return undefined;
+            throw new Error("TEST_ATTEMPT_JOURNAL_UNSAFE");
+        }
         const bytes = Buffer.alloc(state.size);
         let offset = 0;
         while (offset < bytes.length) {
@@ -57,7 +61,7 @@ async function processStat(pid: number): Promise<{ raw: string; uid: number } | 
 }
 
 /**
- * 只把平台指定 Attempt 的持久运行记录及仍存活的同代 worker、guardian 视为准备完成，不把在线标志或平台心跳当作启动证明。
+ * 同一 Attempt 的日志和同代 worker、guardian 证明进程归属。读到编译 READY 回执后开始观察业务请求。
  */
 export async function observeAttemptReadiness(
     profile: string,
@@ -117,9 +121,14 @@ export async function observeAttemptReadiness(
         if (!fields || ["Z", "X"].includes(fields[0]!) || fields[19] !== start)
             throw new Error("TEST_ATTEMPT_PROCESS_EXITED");
     }
-    return phase === "RUNNING"
-        ? { state: "RUNNING", pid: child.pid as number, guardianPid: child.guardianPid as number }
-        : { state: phase };
+    if (phase !== "RUNNING") return { state: phase };
+    const compilerResult = await record(join(profile, "agent", "work", attemptId, "worker-result.json"), true);
+    if (compilerResult && compilerResult.kind !== "READY") throw new Error("TEST_ATTEMPT_COMPILER_NOT_READY");
+    return {
+        state: compilerResult ? "RUNNING" : "PREPARING",
+        pid: child.pid as number,
+        guardianPid: child.guardianPid as number,
+    };
 }
 
 /**

@@ -11,6 +11,7 @@ import type { Server } from "node:http";
 import { test, expect, type BrowserContext, type Page, type Response as BrowserResponse } from "@playwright/test";
 import type { PlatformComponents } from "@veriq/contracts";
 import { acknowledgeOperation, editorScope, type EditorScope } from "./editor-fixture";
+import { captureTextResponse } from "./support/capture-text-response";
 
 type S = PlatformComponents["schemas"];
 const modelPort = Number(process.env.VERIQ_TEST_MODEL_PORT ?? "18890");
@@ -952,16 +953,17 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
             (response) => response.url().endsWith(detailPath) && response.request().method() === "GET",
         );
         const afterWriteHistory = view.waitForResponse(historyRead);
-        const forbiddenWrite = view.waitForResponse(
-            (response) =>
-                new URL(response.url()).pathname === `${historyPath}/stream` && response.request().method() === "POST",
-        );
         await message.fill("This member can still read but cannot write");
-        await send.click();
-        const refused = await forbiddenWrite;
-        expect(refused.status()).toBe(200);
-        expect(refused.headers()["content-type"]).toContain("text/event-stream");
-        expect(await refused.text()).toBe('event: error\ndata: {"code": "WORKSPACE_FORBIDDEN"}\n\n');
+        const refused = await captureTextResponse(
+            view,
+            "POST",
+            (url) => url.origin === memberOrigin && url.pathname === `${historyPath}/stream`,
+            // 拒绝回包触发两条并行读取，等它们交付响应后再卸载观察路由，以免拦截切换干扰同一批请求。
+            () => Promise.all([send.click(), afterWriteDetail, afterWriteHistory]),
+        );
+        expect(refused.status).toBe(200);
+        expect(refused.contentType).toContain("text/event-stream");
+        expect(refused.body).toBe('event: error\ndata: {"code": "WORKSPACE_FORBIDDEN"}\n\n');
         expect((await afterWriteDetail).status()).toBe(200);
         const stillReadable = await afterWriteHistory;
         expect(stillReadable.status()).toBe(200);

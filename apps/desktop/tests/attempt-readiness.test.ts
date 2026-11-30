@@ -12,9 +12,11 @@ const guardian = "222 (owned guardian) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 
 async function fixture() {
     const profile = await mkdtemp(join(tmpdir(), "veriq-attempt-ready-"));
     const attempts = join(profile, "agent", "attempts"),
-        processes = join(profile, "agent", "processes");
+        processes = join(profile, "agent", "processes"),
+        work = join(profile, "agent", "work", attemptId);
     await mkdir(attempts, { recursive: true, mode: 0o700 });
     await mkdir(processes, { recursive: true, mode: 0o700 });
+    await mkdir(work, { recursive: true, mode: 0o700 });
     const journal = { claim: { attemptId }, runnerId: runtimeId, state: "ALLOCATED" };
     const processJournal = {
         attemptId,
@@ -44,13 +46,14 @@ async function fixture() {
         processJournal,
         attempt,
         child,
+        compilerResult: join(work, "worker-result.json"),
         save,
         read,
         close: () => rm(profile, { recursive: true, force: true }),
     };
 }
 
-test("readiness separates missing and allocated work from a genuinely running owned child", async () => {
+test("business readiness waits for the owned attempt's compiler result after its worker starts", async () => {
     const f = await fixture();
     try {
         assert.deepEqual(await f.read(), { state: "PENDING" });
@@ -58,7 +61,28 @@ test("readiness separates missing and allocated work from a genuinely running ow
         assert.deepEqual(await f.read(), { state: "ALLOCATED" });
         f.journal.state = "RUNNING";
         await f.save();
+        assert.deepEqual(await f.read(), { state: "PREPARING", pid: 111, guardianPid: 222 });
+        await writeFile(f.compilerResult, "", { mode: 0o600 });
+        assert.deepEqual(await f.read(), { state: "PREPARING", pid: 111, guardianPid: 222 });
+        await writeFile(f.compilerResult, JSON.stringify({ kind: "READY" }), { mode: 0o600 });
         assert.deepEqual(await f.read(), { state: "RUNNING", pid: 111, guardianPid: 222 });
+    } finally {
+        await f.close();
+    }
+});
+
+test("business readiness rejects an invalid, non-ready, or linked compiler result", async () => {
+    const f = await fixture();
+    try {
+        f.journal.state = "RUNNING";
+        await f.save();
+        await writeFile(f.compilerResult, "{", { mode: 0o600 });
+        await assert.rejects(f.read(), /TEST_ATTEMPT_JOURNAL_INVALID/);
+        await writeFile(f.compilerResult, JSON.stringify({ kind: "TEST" }), { mode: 0o600 });
+        await assert.rejects(f.read(), /TEST_ATTEMPT_COMPILER_NOT_READY/);
+        await rm(f.compilerResult);
+        await symlink(f.attempt, f.compilerResult);
+        await assert.rejects(f.read(), { code: "ELOOP" });
     } finally {
         await f.close();
     }
