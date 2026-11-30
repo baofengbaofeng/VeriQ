@@ -154,9 +154,9 @@ jobs:
             - name: Run desktop OAuth and native IPC regressions
               run: |
                   set -o pipefail
-                  python tests/e2e/cookie_session.py xvfb-run -a -s '-screen 0 1280x800x24 -nolisten tcp' bash -ec '
+                  python tests/e2e/cookie_session.py xvfb-run -a -s '-screen 0 1440x900x24 -nolisten tcp' bash -ec '
                       pnpm --filter @veriq/desktop test:e2e:oauth
-                      pnpm --filter @veriq/desktop exec node --import tsx --test tests/native/local-pages.test.ts tests/native/locator-form.test.ts
+                      pnpm --filter @veriq/desktop exec node --import tsx --test --test-concurrency=1 tests/native/local-pages.test.ts tests/native/locator-form.test.ts
                   ' 2>&1 | tee "$VERIQ_DESKTOP_EVIDENCE/desktop-focused.log"
             - name: Run the composed actual GUI suite with visible Chromium acceptance
               env:

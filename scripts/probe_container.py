@@ -243,9 +243,8 @@ def _exercise(project: _Compose, build: dict[str, Any]) -> dict[str, Any]:
     checks["restart"] = _probe(project, build)
     if project.identity() != initial or project.artifact("read") != artifact:
         raise ValueError("Compose restart did not retain the original containers and artifact")
-    project.run(
-        "up", "--no-build", "--force-recreate", "--wait", "--wait-timeout", "120", "database", "api"
-    )
+    project.run("down", "--remove-orphans")
+    project.run("up", "--no-build", "--wait", "--wait-timeout", "120", "api")
     checks["recreate"] = _probe(project, build)
     recreated = project.identity()
     if any(before == after for before, after in zip(initial, recreated, strict=True)):
