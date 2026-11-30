@@ -6,6 +6,8 @@ import tempfile
 from functools import partialmethod
 from hashlib import sha256
 from pathlib import Path
+from types import SimpleNamespace
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -208,7 +210,6 @@ async def test_published_source_exact_bytes_integrity_scope_and_current_membersh
 
 
 async def test_static_fetch_is_scoped_to_attempt_fence_and_version(site):
-    from uuid import uuid4
     from test_lease_mysql import auth, claim_body, queued_browser_jobs
     from veriq_server.auth.authorization import WorkspaceScope
     from veriq_server.contracts import canonical_bytes, asset_source_hash
@@ -488,7 +489,6 @@ async def _dataset_wire(monkeypatch):
 async def test_legacy_published_dataset_revalidation_uses_frozen_original(
     site, business, dataset_deployment, dataset_wire, live
 ):
-    from uuid import uuid4
     from sqlalchemy import select
     from test_publish import create, publish
     from test_runs_mysql import environment, published
@@ -1210,7 +1210,6 @@ def test_protected_occurrences_expand_only_frozen_case_and_resolve_parameter_pro
 
 async def test_http_dataset_rechecks_access_before_delivery(dataset_deployment, site, monkeypatch):
     """在独立的回环上游收到请求后撤销真实凭证，证明交付前重新校验，同时观察未绑定版本与旧围栏不会发包。"""
-    from uuid import uuid4
     from test_http_datasets import REF, config, connection
     from test_lease_mysql import auth, claim_body
     from test_runs_mysql import environment, published
@@ -1584,7 +1583,6 @@ def test_protected_sample_is_accepted_only_for_the_frozen_http_assertion():
 
 async def test_old_http_projection_reuses_only_the_live_capable_revalidation():
     """相同投影摘要不能证明旧版 SDK 能够在线取数，以当前请求者已有的合格重验证替换旧回执，保持版本不可变。"""
-    from types import SimpleNamespace
     from unittest.mock import AsyncMock, Mock
     from test_http_datasets import config
     from veriq_server.services.connected_datasets import checksum, project_source, revalidate_bundle
@@ -1709,7 +1707,6 @@ async def test_previously_projected_http_job_revalidates_its_immutable_bundle(
     site, historical_http_case
 ):
     """复现旧式投影回执与已排队测试同时跨版本升级；新增运行及既有运行应共享同一份从冻结原稿生成的重验证。"""
-    from uuid import uuid4
     from sqlalchemy import select
     from test_lease_mysql import auth, claim_body
     from test_publish import completed, queue
@@ -1821,7 +1818,6 @@ async def test_historical_scheduler_redirect_keeps_only_its_original_lineage(
     site, historical_http_case, dataset_deployment, monkeypatch, ready, tmp_path
 ):
     """使用旧代调度器的真实重定向写入与撤权发布方，只有原清单所派生的验证可恢复执行，其它同源验证不能借用。"""
-    from uuid import uuid4
     from sqlalchemy import select
     from test_http_datasets import REF
     from test_lease_mysql import auth, claim_body

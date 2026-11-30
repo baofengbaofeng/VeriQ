@@ -1,7 +1,7 @@
 """通过真实工作区核对跨资源版本选择器和会话深链接，指定目标不需要在前端遍历此前列表页。"""
 
 from datetime import timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
@@ -306,7 +306,6 @@ async def test_report_cases_direct_page_and_search_preserve_expiry(site):
 
 async def test_runtime_status_filter_precedes_count_and_direct_page(site):
     """录制设备选择器先由SQL排除已撤销设备再计数分页，不能只在当前页隐藏它们而漏掉后续可用设备。"""
-    from uuid import UUID
     from veriq_server.db import Runtime, RuntimeBinding
 
     client, db = site

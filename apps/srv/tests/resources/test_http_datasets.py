@@ -1,5 +1,6 @@
 """用隔离的 HTTP 传输夹具检查签名原始字节、授权和完整分页，响应中的私有字段绝不能出现在预览中。"""
 
+import base64
 from copy import deepcopy
 from datetime import UTC, datetime
 import errno
@@ -655,8 +656,6 @@ async def test_explicit_pages_form_a_complete_tree_and_retries_only_approved_get
             ],
             "more": first,
         }
-        import json
-
         return httpx.Response(200, stream=httpx.ByteStream(json.dumps(body).encode()))
 
     rows = await fetch_rows(
@@ -692,7 +691,6 @@ def test_untrusted_headers_and_metadata_cannot_enter_drafts_or_private_routes():
 
 def test_sorted_signature_and_encryption_verify_outside_builder():
     """独立解密检查认证密文的随机 nonce 与可验证排序结果，参数筛选仅用于签名且不改变请求的发送顺序。"""
-    import base64
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     from veriq_server.datasets.policy import bind_connection
     from veriq_server.datasets.request import build_request
@@ -744,7 +742,6 @@ def test_credential_modes_cannot_be_substituted_on_the_same_origin():
 
 async def test_repeated_mapping_pointers_respect_total_mapped_byte_budget():
     """多个业务字段可选择同一响应位置，但投影后的总正文也必须受限，避免少量网络字节放大成超大执行参数。"""
-    import json
     from veriq_server.datasets.request import fetch_rows
 
     doc = config()

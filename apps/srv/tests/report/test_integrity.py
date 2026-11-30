@@ -1,3 +1,6 @@
+from datetime import timedelta
+from uuid import uuid4
+
 from test_auth import setup, login
 from test_workspace import workspace
 from test_lease_mysql import queued_browser_jobs
@@ -67,8 +70,6 @@ async def test_raw_trace_claimed_redacted_requires_current_environment_permissio
         member.role = "EXECUTOR"
     assert (await c.get(path)).status_code == 403
     # 保留期用例让此前实际上传的制品过期，核对下载入口失效后原执行尝试的结果和证据状态仍然可读。
-    from datetime import timedelta
-    from uuid import uuid4
     from veriq_server.service import now
 
     async with db.sessions.begin() as session:

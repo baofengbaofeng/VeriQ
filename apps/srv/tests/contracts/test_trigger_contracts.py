@@ -3,6 +3,8 @@
 """
 
 from uuid import uuid4
+from xml.etree.ElementTree import fromstring
+
 import pytest
 from jsonschema import ValidationError
 from veriq_server.validation import validate_api, api_document
@@ -128,7 +130,6 @@ def test_safe_junit_preserves_nonpassing_gate_for_all_terminal_outcomes(outcome)
     """所有非通过终态都必须生成标准 JUnit 可识别的失败节点，即便用例本身看似成功或整体被跳过也不能得到零失败；
     额外放入的原始业务字段不得流入 XML，确保安全投影只输出允许的事实。
     """
-    from xml.etree.ElementTree import fromstring
     from veriq_server.handlers.trigger import sanitized_junit
 
     report = {

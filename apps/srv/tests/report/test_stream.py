@@ -1,5 +1,7 @@
 import asyncio
 import json
+from uuid import uuid4
+
 import httpx
 from test_auth import setup, login
 from test_workspace import workspace
@@ -70,7 +72,6 @@ async def test_sse_replays_once_and_closes_after_membership_revocation(site):
     async with db.sessions() as session:
         run_id = (await session.get(Job, jobs[0])).run_id
     path = f"/api/v1/workspaces/{ws}/runs/{run_id}/events/stream"
-    from uuid import uuid4
     from veriq_server.handlers.report import encode_cursor
 
     actor = (await c.get("/api/v1/account")).json()["data"]["id"]
