@@ -181,7 +181,7 @@ async def test_manifest_only_extension_and_two_instance_receipts(
         status = await web.get(base + f"/runs/{run_id}")
         assert status.json()["data"]["state"] == "QUEUED"
         claim = await web.post(
-            "/internal/v1/jobs/claim",
+            "/api/v1/runtime/jobs/claim",
             headers=auth(runtime),
             json=claim_body(runtime),
         )
