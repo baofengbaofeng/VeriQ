@@ -91,17 +91,10 @@ class ExecutionPlanService:
             raise Problem(404, "PLAN_NOT_FOUND", "Execution plan not found")
         return plan
 
-    async def write(
-        self,
-        workspace_id: str,
-        data: dict[str, Any],
-        plan_id: str | None = None,
-        *,
-        resolve: bool = False,
-    ) -> ExecutionPlan:
-        """管理写入验证真实已发布套件和环境、当前设备派发权与角色集合，更新以修订号防止覆盖并保留原序号；
-        计划只能引用本空间资源，变量和值会随触发复制到不可变运行快照。
-        """
+    async def check_write(
+        self, workspace_id: str, data: dict[str, Any], plan_id: str | None = None
+    ) -> ExecutionPlan | None:
+        """复用计划修改前的权限、修订、引用和设备检查，预览不保存计划。"""
         if isinstance(self.actor, ServicePrincipal):
             raise Problem(403, "PLAN_MANAGEMENT_FORBIDDEN", "Employee editor permission required")
         await WorkspaceRepository(self.session, WorkspaceScope(workspace_id)).authorize(
@@ -134,6 +127,19 @@ class ExecutionPlanService:
             await RuntimeService(self.session).require_dispatch(
                 self.actor, workspace_id, runtime_id
             )
+        return plan
+
+    async def write(
+        self,
+        workspace_id: str,
+        data: dict[str, Any],
+        plan_id: str | None = None,
+        *,
+        resolve: bool = False,
+    ) -> ExecutionPlan:
+        """保存或复用已通过计划准入的选择。"""
+        plan = await self.check_write(workspace_id, data, plan_id)
+        assert isinstance(self.actor, User)
         selection = {k: v for k, v in data.items() if k not in {"name", "revision"}}
         if resolve:
             # 安装锁内精确比较 MySQL JSON 值，忽略对象键顺序并保留数组顺序和类型。

@@ -70,6 +70,32 @@ class McpSettings(BaseModel):
     host: Literal["127.0.0.1", "::1", "0.0.0.0"] = "127.0.0.1"
     port: int = Field(default=8890, ge=1, le=65535)
     tool_manifest_dir: str | None = None
+    variable_keys: dict[str, tuple[str, ...]] = Field(default_factory=dict)
+    draft_debug_environments: dict[str, tuple[str, ...]] = Field(default_factory=dict)
+
+    @field_validator("variable_keys")
+    @classmethod
+    def workspace_variables(cls, value: dict[str, tuple[str, ...]]) -> dict[str, tuple[str, ...]]:
+        """变量白名单只接受实际工作区标识和有限的键，并固定工作区 ID 拼写。"""
+        from ..contracts import validate_schema
+
+        if any(
+            len(keys) > 128 or any(validate_schema("Key", key) for key in keys)
+            for keys in value.values()
+        ):
+            raise ValueError("MCP workspace variable keys are invalid")
+        return {str(UUID(workspace)): keys for workspace, keys in value.items()}
+
+    @field_validator("draft_debug_environments")
+    @classmethod
+    def workspace_debug_environments(
+        cls, value: dict[str, tuple[str, ...]]
+    ) -> dict[str, tuple[str, ...]]:
+        """必须同时配置工作区和确切发布环境版本。"""
+        return {
+            str(UUID(workspace)): tuple(str(UUID(environment)) for environment in environments)
+            for workspace, environments in value.items()
+        }
 
     @model_validator(mode="after")
     def validate_profile(self) -> "McpSettings":

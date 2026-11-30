@@ -59,6 +59,8 @@ def _check_selection(
     devices = [runtimes[rid] for rid in selection["runtimeIds"] if rid in runtimes]
     if len(devices) != len(selection["runtimeIds"]) or len({d["location"] for d in devices}) != 1:
         raise _invalid()
+    if selection.get("executionLocation") and selection["executionLocation"] != devices[0]["location"]:
+        raise _invalid()
     if not set(selection["browsers"]) <= {b for d in devices for b in d["browsers"]}:
         raise _invalid()
 

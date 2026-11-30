@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth.authorization import Permission, WorkspaceScope
 from ..contracts import _schema, canonical_bytes, validate_schema, asset_source_hash
 from ..credentials.registry import IdentityRegistry, uses_browser_sso, validate_browser_sso_scope
-from ..db import Run, CaseExecution, Job, User, ResourceVersion, Attempt
+from ..db import Run, CaseExecution, Job, User, ResourceVersion, Attempt, ValidationReceipt
 from ..pagination import Page
 from ..repositories.resource import ResourceRepository
 from ..service import Problem, now, stamp
@@ -130,6 +130,54 @@ def selected_axes(
         b for b in variant.get("browsers", selection["browsers"]) if b in selection["browsers"]
     ]
     return roles, browsers
+
+
+async def validated_run_source(
+    repo: ResourceRepository, version: ResourceVersion
+) -> tuple[Job, dict[str, Any], dict[str, Any], ValidationReceipt]:
+    """读取已发布用例的可信编译来源，供预览和真实准入共用。"""
+    receipt = await repo.receipt(version.receipt_id)
+    if (
+        not receipt
+        or receipt.resource_id != version.resource_id
+        or receipt.revision != version.draft_revision
+        or receipt.engine_version != version.engine_version
+    ):
+        raise Problem(
+            409,
+            "COMPILED_PROVENANCE_REQUIRED",
+            "Published executable requires managed provenance",
+        )
+    validation = await repo.job(receipt.job_id)
+    if not validation_origin_matches(validation, receipt):
+        raise Problem(
+            409,
+            "COMPILED_PROVENANCE_REQUIRED",
+            "Published receipt no longer matches completed validation",
+        )
+    source = json.loads((await repo.artifact(validation.snapshot_hash)).content)
+    if (
+        asset_source_hash(source) != source["sourceHash"]
+        or source["sourceHash"] != receipt.source_hash
+        or receipt.source_hash != version.source_hash
+    ):
+        raise Problem(
+            409, "COMPILED_PROVENANCE_REQUIRED", "Published source identity differs"
+        )
+    bundle = json.loads((await repo.artifact(receipt.compiled_bundle_sha256)).content)
+    if (
+        validate_schema("CompiledAssetBundle", bundle)
+        or bundle["sourceHash"] != source["sourceHash"]
+    ):
+        raise Problem(
+            409,
+            "COMPILED_PROVENANCE_REQUIRED",
+            "Compiled descriptor differs from source",
+        )
+    for file in bundle["files"]:
+        if (await repo.artifact(file["sha256"])).size_bytes != file["sizeBytes"]:
+            raise Problem(409, "COMPILED_PROVENANCE_REQUIRED", "Compiled bytes differ")
+    return validation, source, bundle, receipt
 
 
 class RunService:
@@ -288,47 +336,7 @@ class RunService:
                 version = await repo.version(version_id)
                 if version.kind != ("SUITE" if "suiteVersionId" in data else "CASE"):
                     raise Problem(422, "INVALID_SELECTION", "Resource kind differs from selection")
-                receipt = await repo.receipt(version.receipt_id)
-                if (
-                    not receipt
-                    or receipt.resource_id != version.resource_id
-                    or receipt.revision != version.draft_revision
-                    or receipt.engine_version != version.engine_version
-                ):
-                    raise Problem(
-                        409,
-                        "COMPILED_PROVENANCE_REQUIRED",
-                        "Published executable requires managed provenance",
-                    )
-                validation = await repo.job(receipt.job_id)
-                if not validation_origin_matches(validation, receipt):
-                    raise Problem(
-                        409,
-                        "COMPILED_PROVENANCE_REQUIRED",
-                        "Published receipt no longer matches completed validation",
-                    )
-                source = json.loads((await repo.artifact(validation.snapshot_hash)).content)
-                if (
-                    asset_source_hash(source) != source["sourceHash"]
-                    or source["sourceHash"] != receipt.source_hash
-                    or receipt.source_hash != version.source_hash
-                ):
-                    raise Problem(
-                        409, "COMPILED_PROVENANCE_REQUIRED", "Published source identity differs"
-                    )
-                bundle = json.loads((await repo.artifact(receipt.compiled_bundle_sha256)).content)
-                if (
-                    validate_schema("CompiledAssetBundle", bundle)
-                    or bundle["sourceHash"] != source["sourceHash"]
-                ):
-                    raise Problem(
-                        409,
-                        "COMPILED_PROVENANCE_REQUIRED",
-                        "Compiled descriptor differs from source",
-                    )
-                for file in bundle["files"]:
-                    if (await repo.artifact(file["sha256"])).size_bytes != file["sizeBytes"]:
-                        raise Problem(409, "COMPILED_PROVENANCE_REQUIRED", "Compiled bytes differ")
+                validation, source, bundle, receipt = await validated_run_source(repo, version)
                 root = next(a for a in source["assets"] if a["versionId"] == version.id)
                 validation, bundle_hash = await revalidate_bundle(
                     repo,

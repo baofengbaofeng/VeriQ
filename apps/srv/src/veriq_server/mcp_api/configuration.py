@@ -8,6 +8,7 @@ from .approvals import approval_operations
 from .assets import asset_operations
 from .catalog import Tool, load_catalog, manifest_entries
 from .execution import execution_operations
+from .execution_actions import execution_action_operations
 from .reports import report_operations
 from .resources import resource_operations
 from .workspaces import workspace_operation
@@ -23,6 +24,7 @@ def configured_tools(settings: Settings) -> dict[str, Tool]:
             workspace_operation(),
             *resource_operations(settings),
             *execution_operations(),
+            *execution_action_operations(settings),
             *report_operations(settings),
             *approval_operations(),
             *asset_operations(settings),
