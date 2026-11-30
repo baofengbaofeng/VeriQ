@@ -12,6 +12,8 @@ from ..db import User
 type JsonObject = dict[str, Any]
 type Effect = Literal["query", "approval", "async"]
 
+COMMIT_MCP_OPERATION = "commitMcpOperation"
+
 
 @dataclass(frozen=True)
 class EmployeeCall:
@@ -22,8 +24,28 @@ class EmployeeCall:
     grant: OAuthIdentity
 
 
-type ReadAuthorization = Callable[[AsyncSession, EmployeeCall, JsonObject], Awaitable[None]]
+type AuthorizeOperation = Callable[[AsyncSession, User, JsonObject], Awaitable[None]]
 type ExecuteOperation = Callable[[AsyncSession, EmployeeCall, JsonObject], Awaitable[JsonObject]]
+
+
+@dataclass(frozen=True, kw_only=True)
+class ApprovalPreview:
+    """领域校验得出的可审阅差异与提交时需要复核的基准。"""
+
+    action: str
+    summary: str
+    diff: list[JsonObject]
+    reference_ids: list[str]
+    base_revisions: JsonObject
+
+
+@dataclass(frozen=True, kw_only=True)
+class ApprovalPolicy:
+    """登记审批操作的预览、基准检查与安全回执契约。"""
+
+    preview: Callable[[AsyncSession, EmployeeCall, JsonObject], Awaitable[ApprovalPreview]]
+    is_current: Callable[[AsyncSession, EmployeeCall, JsonObject, JsonObject], Awaitable[bool]]
+    receipt_schema: JsonObject
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -35,8 +57,9 @@ class BusinessOperation:
     input_schema: JsonObject
     output_schema: JsonObject
     allowed_output_fields: Set[str]
-    authorize: ReadAuthorization
+    authorize: AuthorizeOperation
     execute: ExecuteOperation
     allowed_item_fields: Set[str] = frozenset()
     mcp_eligible: bool = False
     contract_version: int = 1
+    approval: ApprovalPolicy | None = None

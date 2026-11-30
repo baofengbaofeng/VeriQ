@@ -1,0 +1,63 @@
+import { expect, test } from "@playwright/test";
+
+test("employee reviews and approves a frozen MCP operation", async ({ page }) => {
+    const workspaceId = "00000000-0000-4000-8000-000000000021";
+    const operationId = "00000000-0000-4000-8000-000000000022";
+    const path = `/api/v1/workspaces/${workspaceId}/mcp-operations/${operationId}`;
+    const user = { id: "employee", email: "employee@example.test", displayName: "Employee" };
+    const workspace = { id: workspaceId, name: "Checkout QA", key: "checkout-qa", role: "OWNER" };
+    const state = {
+        operationId,
+        action: "SAVE_EXECUTION_PLAN",
+        status: "PENDING_APPROVAL",
+        expiresAt: "2030-06-01T12:00:00Z",
+    };
+    const payloadHash = "a".repeat(64);
+    let decisions = 0;
+    await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+    await page.route("**/api/v1/**", async (route) => {
+        const url = new URL(route.request().url());
+        const response = (data: unknown) => route.fulfill({ json: { data, requestId: "fixture" } });
+        if (route.request().method() === "POST") {
+            expect(url.pathname).toBe(path + "/decision");
+            expect(route.request().headers()["x-csrf-token"]).toBe("review-csrf-fixture");
+            expect(route.request().postDataJSON()).toEqual({ decision: "APPROVE", payloadHash });
+            decisions += 1;
+            return response({ ...state, status: "APPROVED" });
+        }
+        switch (url.pathname) {
+            case "/api/v1/setup":
+                return response({ initialized: true });
+            case "/api/v1/auth/session":
+                return response({ user, csrfToken: "review-csrf-fixture" });
+            case "/api/v1/account":
+                return response(user);
+            case `/api/v1/workspaces/${workspaceId}`:
+                return response(workspace);
+            case "/api/v1/workspaces":
+                return response({ items: [workspace], page: 1, size: 25, total: 1 });
+            case path:
+                return response({
+                    ...state,
+                    summary: "Update browser selection",
+                    payloadHash,
+                    workspaceId,
+                    workspaceName: workspace.name,
+                    workspaceKey: workspace.key,
+                    diff: [{ path: "/browsers", changeType: "UPDATE", before: "firefox", after: "chromium" }],
+                    referenceIds: [],
+                });
+            default:
+                return response({ items: [], page: 1, size: 25, total: 0 });
+        }
+    });
+    await page.goto(`/integrations/mcp/review?workspaceId=${workspaceId}&operationId=${operationId}`);
+    await expect(page.getByRole("heading", { name: "Review MCP operation" })).toBeVisible();
+    await expect(page.getByText("checkout-qa", { exact: true })).toBeVisible();
+    await expect(page.getByRole("cell", { name: "firefox" })).toBeVisible();
+    await expect(page.getByRole("cell", { name: "chromium" })).toBeVisible();
+    await page.getByRole("button", { name: "Approve operation" }).click();
+    await expect(page.getByText("Approved. Return to the AI conversation to submit.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Approve operation" })).toHaveCount(0);
+    expect(decisions).toBe(1);
+});

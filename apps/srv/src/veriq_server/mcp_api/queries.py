@@ -4,8 +4,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth.authorization import WorkspaceScope
 from ..contracts import MAX_SAFE_INTEGER, _schema
+from ..db import User
 from ..pagination import Page
-from ..services.mcp_operations import BusinessOperation, EmployeeCall, ExecuteOperation, JsonObject
+from ..services.mcp_operations import BusinessOperation, ExecuteOperation, JsonObject
 from ..services.workspace import WorkspaceRepository
 
 IDENTIFIER = _schema()["$defs"]["Id"]
@@ -34,9 +35,9 @@ def object_schema(fields: JsonObject, required: tuple[str, ...] = ()) -> JsonObj
     }
 
 
-async def _authorize_workspace(session: AsyncSession, call: EmployeeCall, args: JsonObject) -> None:
+async def _authorize_workspace(session: AsyncSession, user: User, args: JsonObject) -> None:
     """每个查询重新核对目标工作区和当前员工查看权限。"""
-    await WorkspaceRepository(session, WorkspaceScope(args["workspaceId"])).authorize(call.user)
+    await WorkspaceRepository(session, WorkspaceScope(args["workspaceId"])).authorize(user)
 
 
 def query_operation(

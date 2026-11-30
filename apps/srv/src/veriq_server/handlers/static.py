@@ -49,6 +49,7 @@ SPA_PATHS = (
     "/agent",
     "/reports",
     "/notifications",
+    "/integrations/mcp/review",
     "/execution-plans",
     "/invitations/accept",
 )

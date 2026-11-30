@@ -10,6 +10,7 @@ import { installBrowserDiagnostics } from "./browser-logging";
 import { ExecutionPlansPage } from "./features/runs/ExecutionPlansPage";
 import { AgentPage } from "./features/agent/AgentPage";
 import { AiPage } from "./features/ai/AiPage";
+import { McpOperationReviewPage, mcpOperationReviewPath } from "./features/mcp/McpOperationReviewPage";
 import { ReportPage } from "./features/reports/ReportPage";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { createRoot } from "react-dom/client";
@@ -210,6 +211,7 @@ function App() {
                 <Route path="/agent" element={<AgentPage />} />
                 <Route path="/ai" element={<AiPage />} />
                 <Route path="/reports" element={<ReportPage />} />
+                <Route path={mcpOperationReviewPath} element={<McpOperationReviewPage />} />
                 <Route path="/notifications" element={<NotificationsPage />} />
                 <Route path="/execution-plans" element={<ExecutionPlansPage />} />
                 <Route path="/invitations/accept" element={invitation} />
@@ -228,8 +230,9 @@ function App() {
         if (
             !user &&
             initialized &&
-            new URLSearchParams(search).get("fromAgentForm") === "1" &&
-            (isScopedFormPath(pathname) || pathname === "/notifications")
+            (pathname === mcpOperationReviewPath ||
+                (new URLSearchParams(search).get("fromAgentForm") === "1" &&
+                    (isScopedFormPath(pathname) || pathname === "/notifications")))
         ) {
             return (
                 <Routes>

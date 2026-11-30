@@ -4,7 +4,6 @@ import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
-from pathlib import Path
 from time import monotonic
 from uuid import uuid4
 from urllib.parse import urlsplit
@@ -27,12 +26,8 @@ from ..logging_context import inbound_trace, use_trace
 from ..service import Problem
 from ..services.mcp_operations import JsonObject
 from ..settings import Settings
-from .catalog import load_catalog, manifest_entries
+from .configuration import approval_bindings, configured_tools
 from .dispatcher import McpCaller, dispatch_tool
-from .execution import execution_operations
-from .reports import report_operations
-from .resources import resource_operations
-from .workspaces import workspace_operation
 
 
 def create_mcp_app(settings: Settings, db: Database) -> Starlette:
@@ -44,14 +39,8 @@ def create_mcp_app(settings: Settings, db: Database) -> Starlette:
     origin = f"{domain.scheme}://{domain.netloc}"
     discovery = "/.well-known/oauth-protected-resource/mcp"
     verifier = OAuthVerifier(profile.oauth, mcp_client_ids=profile.allowed_client_ids)
-    directory = Path(profile.tool_manifest_dir) if profile.tool_manifest_dir else None
-    tools = load_catalog(
-        manifest_entries(directory),
-        [
-            workspace_operation(), *resource_operations(settings), *execution_operations(),
-            *report_operations(settings),
-        ],
-    )
+    tools = configured_tools(settings)
+    approvals = approval_bindings(tools)
     selected_caller: ContextVar[McpCaller] = ContextVar("veriq_mcp_caller")
     server: Server = Server("VeriQ")
 
@@ -76,7 +65,14 @@ def create_mcp_app(settings: Settings, db: Database) -> Starlette:
         caller, request_id = selected_caller.get(), str(uuid4())
         with use_trace(inbound_trace({}, request_id)):
             result = await dispatch_tool(
-                name, arguments, caller, tools=tools, db=db, request_id=request_id
+                name,
+                arguments,
+                caller,
+                tools=tools,
+                approvals=approvals,
+                public_url=settings.public_url,
+                db=db,
+                request_id=request_id,
             )
             log(
                 "_undef",

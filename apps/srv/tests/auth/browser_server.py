@@ -91,6 +91,7 @@ async def main():
         "veriq_users",
         "veriq_user_sessions",
         "veriq_oauth_grants",
+        "veriq_mcp_operations",
         "veriq_user_tokens",
         "veriq_audit_logs",
         "veriq_alembic_version",

@@ -10,7 +10,8 @@ from pathlib import Path
 from jsonschema import Draft202012Validator
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..services.mcp_operations import BusinessOperation, Effect, JsonObject
+from ..contracts import _schema
+from ..services.mcp_operations import COMMIT_MCP_OPERATION, BusinessOperation, Effect, JsonObject
 from ..validation import api_document
 
 _ERROR = {
@@ -92,6 +93,21 @@ def _bind(manifest: ToolManifest, operation: BusinessOperation) -> Tool:
     if manifest.contractVersion != operation.contract_version:
         raise ValueError("MCP tool contract version is incompatible")
     source_input = operation.input_schema
+    if operation.effect == "approval" and operation.operation_id != COMMIT_MCP_OPERATION:
+        policy = operation.approval
+        if policy is None:
+            raise ValueError("MCP approval operation requires a preview and commit policy")
+        if policy.receipt_schema.get("additionalProperties") is not False:
+            raise ValueError("MCP approval receipt must declare its fields")
+        Draft202012Validator.check_schema(policy.receipt_schema)
+        source_input = {
+            **source_input,
+            "properties": {
+                **source_input["properties"],
+                "clientRequestId": _schema()["$defs"]["Id"],
+            },
+            "required": [*source_input.get("required", []), "clientRequestId"],
+        }
     source_output = operation.output_schema
     _selection(manifest.inputs, source_input.get("properties", {}), "input")
     if not set(source_input.get("required", [])) <= set(manifest.inputs):
@@ -136,7 +152,9 @@ def load_catalog(
     for entry in manifests:
         manifest = ToolManifest.model_validate(entry)
         binding = index.get(manifest.operationId)
-        if binding is None or manifest.operationId not in rest_ids:
+        if binding is None or (
+            manifest.operationId not in rest_ids and manifest.operationId != COMMIT_MCP_OPERATION
+        ):
             raise ValueError("MCP tool must target a registered OpenAPI operation")
         if not binding.mcp_eligible:
             raise ValueError("Business operation is not eligible for MCP")

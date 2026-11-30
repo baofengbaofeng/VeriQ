@@ -1,0 +1,31 @@
+export const mcpMessages = {
+    "Review MCP operation": ["审阅 MCP 操作", "Review MCP operation"],
+    "This operation review link is invalid.": ["操作审阅链接无效。", "This operation review link is invalid."],
+    "Unable to load the MCP operation.": ["无法加载 MCP 操作。", "Unable to load the MCP operation."],
+    "Unable to save the decision. Refresh the review and try again.": [
+        "无法保存审批决定。请刷新审阅页后重试。",
+        "Unable to save the decision. Refresh the review and try again.",
+    ],
+    "Loading operation…": ["正在加载操作…", "Loading operation…"],
+    "Awaiting approval": ["等待审批", "Awaiting approval"],
+    "Approved. Return to the AI conversation to submit.": [
+        "审批已通过。请返回 AI 对话提交操作。",
+        "Approved. Return to the AI conversation to submit.",
+    ],
+    "Operation applied": ["操作已提交", "Operation applied"],
+    "Operation rejected": ["操作已拒绝", "Operation rejected"],
+    "Approval expired": ["审批已过期", "Approval expired"],
+    "Operation has changed. Request a new preview.": [
+        "操作已变化，请重新生成预览。",
+        "Operation has changed. Request a new preview.",
+    ],
+    "Approve operation": ["批准操作", "Approve operation"],
+    "Reject operation": ["拒绝操作", "Reject operation"],
+    "Expires at": ["到期时间", "Expires at"],
+    Field: ["字段", "Field"],
+    Change: ["变更", "Change"],
+    Before: ["变更前", "Before"],
+    After: ["变更后", "After"],
+    References: ["关联对象", "References"],
+    Redacted: ["已隐藏", "Redacted"],
+} as const;

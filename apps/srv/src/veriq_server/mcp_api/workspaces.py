@@ -2,6 +2,7 @@
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..db import User
 from ..pagination import Page
 from ..service import Problem
 from ..services.mcp_operations import BusinessOperation, EmployeeCall, JsonObject
@@ -10,10 +11,10 @@ from ..validation import api_document
 
 
 async def _authorize_employee(
-    _session: AsyncSession, call: EmployeeCall, _args: JsonObject
+    _session: AsyncSession, user: User, _args: JsonObject
 ) -> None:
     """工作区发现只面向启用员工，逐条成员范围仍由共享查询决定。"""
-    if call.user.disabled:
+    if user.disabled:
         raise Problem(403, "WORKSPACE_FORBIDDEN", "Active employee required")
 
 

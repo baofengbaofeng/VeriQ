@@ -41,6 +41,8 @@ def expected_security(handler, action, method):
     if method != "GET":
         session["CsrfToken"] = []
     options = [session]
+    if action in {"mcp-review", "mcp-decision"}:
+        return options
     if action in {"plan-trigger", "ci-report", "ci-junit", "run", "run-cancel"}:
         options.append({"ServiceToken": []})
     options.append({"EmployeeOAuth": ["veriq:employee"]})

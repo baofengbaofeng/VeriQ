@@ -76,7 +76,7 @@ async def _published(static_package, production_settings):
         "/ /login /setup /reset /reset/confirm /account /admin/users /workspaces "
         "/runtimes /resources /resources/element-catalogs /resources/datasets /resources/fixtures "
         "/resources/assertion /resources/environments /resources/flows /resources/cases /resources/suites "
-        "/ai /agent /reports /notifications /execution-plans /invitations/accept"
+        "/ai /agent /reports /notifications /execution-plans /invitations/accept /integrations/mcp/review"
     ).split(),
 )
 async def test_registered_spa_refresh_and_head(published, static_package, path):

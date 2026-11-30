@@ -646,9 +646,39 @@ async def test_oauth_paging_merge_upgrades_each_published_parent(site, parent):
         await change(parent)
         version = sa.text("SELECT version_num FROM veriq_alembic_version")
         assert (await connection.execute(version)).scalars().all() == [parent]
-        await change("head")
+        await change("0033_merge_oauth_paging")
         assert (await connection.execute(version)).scalars().all() == ["0033_merge_oauth_paging"]
         await connection.execute(sa.text("SELECT oauth_revoked_before FROM veriq_users LIMIT 1"))
         await connection.execute(sa.text("SELECT session_id FROM veriq_oauth_grants LIMIT 1"))
         await connection.execute(sa.text("SELECT revision FROM veriq_table_queries LIMIT 1"))
         await connection.execute(sa.text("SELECT public_base_url FROM veriq_ai_providers LIMIT 1"))
+
+
+
+async def test_mcp_operations_upgrade_from_previous_head(site):
+    """真实升级合并版本，检查审批数据的冻结输入、去重键和回执列。"""
+    web, database = site
+    await test_auth.setup(web)
+    await test_auth.login(web)
+    workspace_id = await test_workspace.workspace(web)
+    async with _migration_connection(database) as (connection, change):
+        await change("0033_merge_oauth_paging", downgrade=True)
+        assert not await connection.run_sync(
+            lambda sync: sa.inspect(sync).has_table("veriq_mcp_operations")
+        )
+        await change("head")
+        unique_keys = await connection.run_sync(
+            lambda sync: sa.inspect(sync).get_unique_constraints("veriq_mcp_operations")
+        )
+        assert any(
+            key["name"] == "uq_mcp_operation_request" and key["column_names"] == [
+                "workspace_id", "employee_id", "grant_key", "tool_name", "client_request_id"
+            ]
+            for key in unique_keys
+        )
+        assert not (
+            await connection.execute(sa.text(
+                "SELECT payload_hash, payload, receipt FROM veriq_mcp_operations LIMIT 1"
+            ))
+        ).all()
+    assert (await web.get(f"/api/v1/workspaces/{workspace_id}")).status_code == 200

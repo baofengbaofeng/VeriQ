@@ -1,0 +1,20 @@
+[
+  {
+    "name": "get_operation",
+    "description": "Check the approval and application status of a prepared operation using its original employee authorization and workspace.",
+    "operationId": "getMcpOperation",
+    "mode": "query",
+    "contractVersion": 1,
+    "inputs": ["workspaceId", "operationId"],
+    "outputFields": ["operationId", "action", "status", "expiresAt", "receipt"]
+  },
+  {
+    "name": "commit_operation",
+    "description": "Submit the frozen operation using its original employee authorization after the user approves it in VeriQ Web. A successful replay returns the original receipt.",
+    "operationId": "commitMcpOperation",
+    "mode": "approval",
+    "contractVersion": 1,
+    "inputs": ["workspaceId", "operationId"],
+    "outputFields": ["operationId", "action", "status", "expiresAt", "receipt"]
+  }
+]

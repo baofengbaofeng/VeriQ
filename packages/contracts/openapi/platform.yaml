@@ -4948,6 +4948,219 @@
                 }
             }
         },
+        "/api/v1/workspaces/{workspaceId}/mcp-operations/{operationId}": {
+            "get": {
+                "operationId": "getMcpOperation",
+                "summary": "通过 VeriQ Web 审阅待确认的操作",
+                "security": [
+                    {
+                        "WebSession": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    },
+                    {
+                        "name": "operationId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/McpOperationReviewEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Stable JSON domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Stable JSON domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Stable JSON domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Stable JSON domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Stable JSON domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "410": {
+                        "description": "Stable JSON domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/workspaces/{workspaceId}/mcp-operations/{operationId}/decision": {
+            "post": {
+                "operationId": "decideMcpOperation",
+                "summary": "批准或拒绝冻结的 MCP 操作",
+                "security": [
+                    {
+                        "WebSession": [],
+                        "CsrfToken": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    },
+                    {
+                        "name": "operationId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/McpOperationStateEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Stable JSON domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Stable JSON domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Stable JSON domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Stable JSON domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Stable JSON domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "410": {
+                        "description": "Stable JSON domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                },
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/McpOperationDecision"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/workspaces/{workspaceId}/runs": {
             "get": {
                 "operationId": "listRuns",
@@ -13953,6 +14166,185 @@
                     }
                 },
                 "required": ["environmentVersionId", "roleKeys", "browsers", "runtimeIds"],
+                "additionalProperties": false
+            },
+            "McpOperationDecision": {
+                "type": "object",
+                "properties": {
+                    "decision": {
+                        "type": "string",
+                        "enum": [
+                            "APPROVE",
+                            "REJECT"
+                        ]
+                    },
+                    "payloadHash": {
+                        "$ref": "#/components/schemas/Sha256"
+                    }
+                },
+                "required": [
+                    "decision",
+                    "payloadHash"
+                ],
+                "additionalProperties": false
+            },
+            "McpOperationReviewDTO": {
+                "type": "object",
+                "properties": {
+                    "operationId": {
+                        "$ref": "#/components/schemas/Id"
+                    },
+                    "action": {
+                        "type": "string",
+                        "maxLength": 128
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": [
+                            "PENDING_APPROVAL",
+                            "APPROVED",
+                            "APPLIED",
+                            "REJECTED",
+                            "EXPIRED",
+                            "STALE"
+                        ]
+                    },
+                    "expiresAt": {
+                        "$ref": "#/components/schemas/Timestamp"
+                    },
+                    "summary": {
+                        "type": "string",
+                        "maxLength": 2000
+                    },
+                    "diff": {
+                        "type": "array",
+                        "maxItems": 100,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "path": {
+                                    "type": "string",
+                                    "maxLength": 500
+                                },
+                                "changeType": {
+                                    "type": "string",
+                                    "maxLength": 40
+                                },
+                                "before": {
+                                    "$ref": "#/components/schemas/JsonValue"
+                                },
+                                "after": {
+                                    "$ref": "#/components/schemas/JsonValue"
+                                },
+                                "redacted": {
+                                    "type": "boolean"
+                                }
+                            },
+                            "required": [
+                                "path",
+                                "changeType"
+                            ],
+                            "additionalProperties": false
+                        }
+                    },
+                    "referenceIds": {
+                        "type": "array",
+                        "maxItems": 100,
+                        "items": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    },
+                    "payloadHash": {
+                        "$ref": "#/components/schemas/Sha256"
+                    },
+                    "workspaceId": {
+                        "$ref": "#/components/schemas/Id"
+                    },
+                    "workspaceName": {
+                        "type": "string"
+                    },
+                    "workspaceKey": {
+                        "$ref": "#/components/schemas/Key"
+                    }
+                },
+                "required": [
+                    "operationId",
+                    "action",
+                    "status",
+                    "expiresAt",
+                    "summary",
+                    "diff",
+                    "referenceIds",
+                    "payloadHash",
+                    "workspaceId",
+                    "workspaceName",
+                    "workspaceKey"
+                ],
+                "additionalProperties": false
+            },
+            "McpOperationReviewEnvelope": {
+                "type": "object",
+                "properties": {
+                    "requestId": {
+                        "type": "string"
+                    },
+                    "data": {
+                        "$ref": "#/components/schemas/McpOperationReviewDTO"
+                    }
+                },
+                "required": [
+                    "requestId",
+                    "data"
+                ],
+                "additionalProperties": false
+            },
+            "McpOperationStateDTO": {
+                "type": "object",
+                "properties": {
+                    "operationId": {
+                        "$ref": "#/components/schemas/Id"
+                    },
+                    "action": {
+                        "type": "string",
+                        "maxLength": 128
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": [
+                            "PENDING_APPROVAL",
+                            "APPROVED",
+                            "APPLIED",
+                            "REJECTED",
+                            "EXPIRED",
+                            "STALE"
+                        ]
+                    },
+                    "expiresAt": {
+                        "$ref": "#/components/schemas/Timestamp"
+                    }
+                },
+                "required": [
+                    "operationId",
+                    "action",
+                    "status",
+                    "expiresAt"
+                ],
+                "additionalProperties": false
+            },
+            "McpOperationStateEnvelope": {
+                "type": "object",
+                "properties": {
+                    "requestId": {
+                        "type": "string"
+                    },
+                    "data": {
+                        "$ref": "#/components/schemas/McpOperationStateDTO"
+                    }
+                },
+                "required": [
+                    "requestId",
+                    "data"
+                ],
                 "additionalProperties": false
             },
             "RunDTO": {
