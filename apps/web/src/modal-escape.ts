@@ -3,6 +3,13 @@
  */
 import { useLayoutEffect, type RefObject } from "react";
 
+/**
+ * 表单和操作结果都以主区或其可聚焦标题作为临时回退位置，以便表单卸载后仍能将焦点归还到原来的入口。
+ */
+export function modalPageFocusFallback() {
+    return document.querySelector<HTMLElement>("main h1[tabindex='-1'], main[tabindex='-1']");
+}
+
 export function useModalEscape(content: RefObject<HTMLElement>, dismiss: (() => void) | undefined) {
     useLayoutEffect(() => {
         if (!dismiss) return;

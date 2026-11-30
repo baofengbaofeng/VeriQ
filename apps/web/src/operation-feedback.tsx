@@ -4,7 +4,7 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { tx, useAppLocale } from "./locale";
-import { useModalEscape } from "./modal-escape";
+import { modalPageFocusFallback, useModalEscape } from "./modal-escape";
 import "./operation-feedback.css";
 
 /**
@@ -153,9 +153,7 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
                                     previous.focus({ preventScroll: true });
                                 }
                                 if (document.activeElement === document.body) {
-                                    document
-                                        .querySelector<HTMLElement>("main h1[tabindex='-1'], main[tabindex='-1']")
-                                        ?.focus({ preventScroll: true });
+                                    modalPageFocusFallback()?.focus({ preventScroll: true });
                                 }
                                 returnFocus.current = null;
                                 // 结果队列清空且 Radix 归还焦点后，再启动后续抽屉，避免两个模态同时争用焦点与访问范围。

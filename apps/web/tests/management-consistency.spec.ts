@@ -163,15 +163,19 @@ test("provider directory opens creation in a modal and keeps rejected values", a
     await form.getByRole("button", { name: "Save provider", exact: true }).click();
     const result = page.locator(".vq-operation-result");
     await expect(result).toHaveAttribute("data-result", "failure");
-    await result.getByRole("button", { name: "OK", exact: true }).click();
+    await page.clock.install({ time: new Date("2026-11-29T00:00:00Z") });
+    await page.clock.pauseAt(new Date("2026-11-29T00:00:01Z"));
+    await result.getByRole("button", { name: "OK", exact: true }).press("Enter");
     await expect(form.getByLabel("Write-only API key", { exact: true })).toHaveValue("keep-on-failure");
     await page.keyboard.press("Escape");
+    await expect(form).toHaveCount(0);
+    await page.clock.runFor(1);
     await expect(trigger).toBeFocused();
 });
 /**
- * 表单卸载后的回焦可能晚于用户打开筛选子菜单，推进真实组件的回调后核对选项焦点，再按退出键逐层返回对应菜单入口。
+ * 表单卸载后的回焦可能晚于用户的下次操作，分别核对筛选子菜单及搜索框中的焦点，并验证菜单逐层退出。
  */
-test("closing a provider form preserves focus in a newly opened filter submenu", async ({ page }) => {
+test("closing a provider form preserves focus in a newly opened filter submenu and search field", async ({ page }) => {
     await consoleFixture(page);
     await page.goto("/workspaces?tab=ai-providers");
     const panel = page.getByRole("tabpanel", { name: "AI providers", exact: true });
@@ -196,6 +200,15 @@ test("closing a provider form preserves focus in a newly opened filter submenu",
     await page.keyboard.press("Escape");
     await page.clock.runFor(1);
     await expect(filter).toBeFocused();
+
+    await create.press("Enter");
+    await expect(form.getByRole("textbox", { name: "Name", exact: true })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(form).toHaveCount(0);
+    const search = panel.getByRole("searchbox", { name: "Search providers", exact: true });
+    await search.fill("example");
+    await page.clock.runFor(1);
+    await expect(search).toBeFocused();
 });
 
 test("administrator creation uses a centered modal and restores focus", async ({ page }) => {
