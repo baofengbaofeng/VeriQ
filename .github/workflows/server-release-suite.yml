@@ -230,13 +230,6 @@ jobs:
                   set -euo pipefail
                   evidence="work/runtime-regression-$GITHUB_SHA"
                   mkdir -p "$evidence"
-                  legacy_source="10379f05b95facb4db78591d930f60d2cfe34b81"
-                  if git cat-file -e "$legacy_source^{commit}"; then
-                      git rev-parse --verify "$legacy_source^{commit}" > "$evidence/legacy-source.log"
-                  else
-                      printf 'MISSING immutable legacy source: %s\n' "$legacy_source" \
-                          | tee "$evidence/legacy-source.log"
-                  fi
                   test "$(pnpm --filter @veriq/runtime exec node -p 'process.execPath')" = "$VERIQ_SERVER_RUNTIME_NODE"
                   pnpm --filter @veriq/runtime test:linux 2>&1 | tee "$evidence/runtime.log"
             - name: Full normal release

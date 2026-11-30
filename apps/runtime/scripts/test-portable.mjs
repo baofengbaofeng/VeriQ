@@ -73,11 +73,11 @@ const suites = {
         "vault-history",
         "vault-integration",
         "windows-journal-sql",
-        // 已安装或源码发行身份、历史 Git 引擎、真实浏览器，以及 Linux 沙箱和凭据 helper。
+        // 已安装或源码发行身份、当前源码构建的引擎、真实浏览器，以及 Linux 沙箱和凭据 helper。
         "cli-engine-identity",
         "distribution",
         "doctor-distribution",
-        "legacy-compiler",
+        "current-compiler",
         "restricted-fixture-stage",
         "runtime",
         "trace-native",
