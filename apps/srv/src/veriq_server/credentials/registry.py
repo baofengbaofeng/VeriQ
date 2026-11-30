@@ -1,3 +1,5 @@
+"""冻结执行角色到可用的认证适配器和凭据版本。浏览器单点登录还需校验目标环境的来源，以防把身份交给另一站点。"""
+
 from typing import Any
 from hashlib import sha256
 from urllib.parse import urlsplit

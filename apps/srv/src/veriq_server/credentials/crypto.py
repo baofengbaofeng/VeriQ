@@ -1,3 +1,7 @@
+"""凭据值按规范 JSON 编码并使用 AES-GCM 加密。
+附加认证数据绑定用途、工作区、密钥引用和版本，读取时按保存的密钥标识解密。
+"""
+
 from dataclasses import dataclass
 import json
 import os

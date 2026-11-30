@@ -1,3 +1,5 @@
+"""将管理端的凭据版本、认证适配器操作与设备的秘密解析分开。Runtime 解析使用尝试证明，管理端返回可引用的元数据。"""
+
 from sqlalchemy import case, func
 from sqlalchemy import select
 from ..auth.authorization import WorkspaceScope

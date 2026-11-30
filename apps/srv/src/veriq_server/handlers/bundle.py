@@ -1,3 +1,5 @@
+"""提供工作区归档的查询，并为离线夹具保留清单与文件导出处理器。原生设备入口还处理签发者的公开信任信息。"""
+
 import asyncio
 import json
 from sqlalchemy import select

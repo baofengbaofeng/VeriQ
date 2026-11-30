@@ -1,3 +1,5 @@
+"""提供安装初始化、员工登录、会话探测和口令重置。客户端可单独读取原生 OAuth 配置，重置请求经投递调度器处理。"""
+
 import secrets
 from datetime import datetime, timedelta
 from uuid import uuid4

@@ -1,3 +1,5 @@
+"""设备登记使用请求及轮询流程，员工在平台审批。工作区负责人另行配置设备共享范围、信任状态和凭据投递许可。"""
+
 from typing import Any
 from sqlalchemy import select
 

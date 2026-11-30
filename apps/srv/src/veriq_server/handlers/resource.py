@@ -1,3 +1,7 @@
+"""按工作区读取和编辑资源草稿，提供校验及发布入口。
+数据集的创建、写入使用专属正文额度，已发布版本和依赖单独查询。
+"""
+
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any

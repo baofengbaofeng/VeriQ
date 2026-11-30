@@ -1,3 +1,5 @@
+"""管理工作区内的凭据版本及撤销。写入使用当前主密钥，版本投影只提供引用和状态，供管理端选择后续执行所用的版本。"""
+
 from typing import Any
 from uuid import uuid4
 from sqlalchemy import select

@@ -1,3 +1,5 @@
+"""工作区内创建、取消和查询测试运行。单次运行可按授权交给计划主体读取，列出工作区运行则需要员工成员身份。"""
+
 from ..auth.authorization import WorkspaceScope
 from ..pagination import Page, enums
 from ..service import lock_installation

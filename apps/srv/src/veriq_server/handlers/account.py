@@ -1,3 +1,5 @@
+"""当前员工可查看账户、修改口令和撤销自己的会话。列表摘要区分当前会话，设备信息缺失的旧记录仍可读取。"""
+
 from typing import Any, cast
 from sqlalchemy.engine import CursorResult
 from sqlalchemy import and_, case, func

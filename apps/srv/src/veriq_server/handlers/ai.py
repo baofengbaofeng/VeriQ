@@ -1,3 +1,7 @@
+"""管理工作区的模型供应方、连接测试和生成任务。
+生成、取消与评审依各自操作进入领域服务，模型配置与任务状态分别读取。
+"""
+
 from typing import Any
 
 from ..contracts import canonical_bytes
