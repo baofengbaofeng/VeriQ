@@ -8,7 +8,9 @@ export type ChromiumVersionPolicy = "pinned" | "local-patch";
 const PINNED_CHROMIUM_VERSION = "158.0.8127.18";
 const [pinnedMajor, pinnedMinor, pinnedBuild, pinnedPatch] = PINNED_CHROMIUM_VERSION.split(".");
 
-/** 本机浏览器只接受同一构建的同版或更高补丁，安装发行仍须精确匹配。 */
+/**
+ * 源码宿主可使用同一 Chromium 构建上的当前或更新补丁，安装发行始终精确匹配钉选版本。
+ */
 export function chromiumVersionAllowed(version: string, policy: ChromiumVersionPolicy): boolean {
     if (policy !== "local-patch") return version === PINNED_CHROMIUM_VERSION;
     const parts = version.split(".");
