@@ -1,22 +1,26 @@
-"""真实审批与已有执行准入共享计划、运行和取消语义。"""
+"""用真实审批流程和现有执行准入执行计划变更、发起运行和取消，再核对 REST 中的业务结果。"""
 
 from uuid import uuid4
 
 import pytest
 
-from test_employee_oauth_http import authorize, oauth_deployment  # noqa: F401
-from test_mcp_asset_changes import approve, enable_mcp_review  # noqa: F401
+import test_employee_oauth_http
+import test_mcp_asset_changes
 from test_mcp_execution_queries import mcp_queries
 from test_trigger import plan_assets
 from test_workspace import workspace
 
 from veriq_server.db import AuditLog
 
+oauth_fixture = test_employee_oauth_http.oauth_fixture
+mcp_review_fixture = test_mcp_asset_changes.mcp_review_fixture
+
 
 @pytest.mark.usefixtures("enable_mcp_review")
-async def test_reviewed_plan_and_run_actions(oauth_deployment, site):  # noqa: F811
+async def test_reviewed_plan_and_run_actions(oauth_deployment, site):
+    """经浏览器批准后提交执行操作，核对旧修订冲突、变量可见性、重复回执及计划触发和取消结果。"""
     web, db = site
-    _, owner = await authorize(web, oauth_deployment)
+    _, owner = await test_employee_oauth_http.authorize(web, oauth_deployment)
     ws = await workspace(web, "mcp-execute")
     runtime, environment, suite = await plan_assets(web, db, ws)
     plan = {
@@ -45,7 +49,7 @@ async def test_reviewed_plan_and_run_actions(oauth_deployment, site):  # noqa: F
             response = await prepare(action, **args)
             assert response.get("data"), response
             operation_id = response["data"]["operationId"]
-            await approve(web, ws, operation_id)
+            await test_mcp_asset_changes.approve(web, ws, operation_id)
             return {"workspaceId": ws, "operationId": operation_id}
 
         create = await approved("CREATE_PLAN", plan=plan)

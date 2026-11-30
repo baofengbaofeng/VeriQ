@@ -1,4 +1,4 @@
-"""真实 Worker 编译、审批发布和过期回执的 MCP 验收。"""
+"""让真实 Worker 编译通过 MCP 提交的草稿，并从模型和浏览器核对预览、审批发布及过期回执。"""
 
 import asyncio
 import json
@@ -9,14 +9,16 @@ from uuid import uuid4
 
 import pytest
 
-from test_employee_oauth_http import authorize, oauth_deployment  # noqa: F401
-from test_mcp_asset_changes import approve, enable_mcp_review  # noqa: F401
+import test_employee_oauth_http
+import test_mcp_asset_changes
 from test_mcp_execution_queries import mcp_queries
 from test_workspace import workspace
 
 from veriq_server.services.server_compilation import compile_next
 from veriq_server.settings import Settings
 
+oauth_fixture = test_employee_oauth_http.oauth_fixture
+mcp_review_fixture = test_mcp_asset_changes.mcp_review_fixture
 CATALOG = {
     "kind": "ELEMENT_CATALOG",
     "document": {
@@ -27,8 +29,9 @@ CATALOG = {
 
 
 async def compile_job(db):
+    """将当前引擎发行库存写入用例配置，在同一数据库中领取并编译一个待验证任务供审批流程读取。"""
     release = Path(".superpowers/cache/t11/release").resolve()
-    test_env = json.loads(Path(os.environ["VERIQ_TEST_ENV_PATH"]).read_text())
+    test_env = json.loads(Path(os.environ["VERIQ_TEST_ENV_PATH"]).read_text(encoding="utf-8"))
     Path(test_env["approved_engine_inventory_path"]).write_bytes(
         (release / "inventory.json").read_bytes()
     )
@@ -52,9 +55,10 @@ async def compile_job(db):
 
 
 @pytest.mark.usefixtures("enable_mcp_review")
-async def test_validation_and_publish_reuse_worker_receipt(oauth_deployment, site):  # noqa: F811
+async def test_validation_and_publish_reuse_worker_receipt(oauth_deployment, site):
+    """对照 Worker 与网页返回的验证回执，验证 MCP 只能发布匹配草稿修订和有效验证任务的资源。"""
     web, db = site
-    _, owner = await authorize(web, oauth_deployment)
+    _, owner = await test_employee_oauth_http.authorize(web, oauth_deployment)
     ws = await workspace(web, "compile-mcp")
     base = f"/api/v1/workspaces/{ws}/resources"
     created = await web.post(
@@ -90,7 +94,7 @@ async def test_validation_and_publish_reuse_worker_receipt(oauth_deployment, sit
         assert progress["receipt"]["resourceId"] == rid
         assert progress["receipt"]["revision"] == 1
         publish = (await prepare_publish())["data"]
-        await approve(web, ws, publish["operationId"])
+        await test_mcp_asset_changes.approve(web, ws, publish["operationId"])
         args = {"workspaceId": ws, "operationId": publish["operationId"]}
         version = (await call("commit_operation", **args))["data"]
         assert (await call("commit_operation", **args))["data"] == version
@@ -124,7 +128,7 @@ async def test_validation_and_publish_reuse_worker_receipt(oauth_deployment, sit
             )
             assert preview.get("data"), preview
             op = preview["data"]["operationId"]
-            await approve(web, ws, op)
+            await test_mcp_asset_changes.approve(web, ws, op)
             return (await call("commit_operation", workspaceId=ws, operationId=op))["data"][
                 "receipt"
             ]
@@ -187,6 +191,6 @@ async def test_validation_and_publish_reuse_worker_receipt(oauth_deployment, sit
         )
         assert publish.get("data"), publish
         op = publish["data"]["operationId"]
-        await approve(web, ws, op)
+        await test_mcp_asset_changes.approve(web, ws, op)
         exported = await call("commit_operation", workspaceId=ws, operationId=op)
         assert exported["data"]["receipt"]["versionNo"] == 1

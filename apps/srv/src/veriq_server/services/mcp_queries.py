@@ -1,4 +1,4 @@
-"""员工 REST 与 MCP 共用的集合查询。"""
+"""REST 和 MCP 共享执行计划及设备查询，在工作区授权范围内由后端完成筛选和分页。"""
 
 from collections.abc import Sequence
 from typing import Any
@@ -18,7 +18,7 @@ RUNTIME_STATUSES = {"PENDING", "ONLINE", "OFFLINE", "REVOKED"}
 
 
 def execution_plan_summary(plan: ExecutionPlan) -> dict[str, Any]:
-    """只公开可用于后续选择或预览的计划字段。"""
+    """在供操作者选择的计划摘要中加入计划标识和归档状态，执行选择投影排除变量及未登记字段。"""
     return {"planId": plan.id, "archived": plan.archived, **safe_plan(plan)}
 
 
@@ -31,7 +31,7 @@ async def list_execution_plans(
     name: str | None = None,
     summary: bool = False,
 ) -> dict[str, Any]:
-    """根据已授权工作区内的计划属性过滤，再分页。"""
+    """先按已授权工作区、归档状态和精确名称限定计划，再按稳定标识分页并根据调用界面选择响应投影。"""
     query = select(ExecutionPlan).where(ExecutionPlan.workspace_id == workspace_id)
     if archived is not None:
         query = query.where(ExecutionPlan.archived.is_(archived))
@@ -60,7 +60,7 @@ async def list_runtimes(
     excluded: Sequence[str] = (),
     summary: bool = False,
 ) -> dict[str, Any]:
-    """按当前成员能查看的设备过滤，再分页。"""
+    """先按绑定范围、所有权、共享状态或员工授予筛选设备，按同一观察时刻处理在线状态后分页。"""
     workspace_id = member.workspace_id
     grants = select(RuntimeGrant.runtime_id).where(
         RuntimeGrant.workspace_id == workspace_id, RuntimeGrant.user_id == user.id

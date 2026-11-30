@@ -16,7 +16,7 @@ from .resource import resource_dto, version_dto
 
 @dataclass(frozen=True)
 class ResourceFilters:
-    """只包含现有资产目录支持的精确资源条件。"""
+    """用固定字段表达资产键、类型与状态的精确筛选，列表服务根据工作区范围统一应用这些查询条件。"""
 
     key: str | None = None
     kinds: tuple[str, ...] = ()
@@ -35,7 +35,7 @@ async def list_resources(
     dependent_of: str | None = None,
     dataset_summary: bool = False,
 ) -> dict[str, Any]:
-    """只对当前工作区应用筛选、依赖边与搜索，计数和分页使用同一 SQL。"""
+    """先按工作区限定资产及已发布依赖边，再查询匹配总数和稳定排序的一页，使二者使用同一过滤集合。"""
     query = select(Resource).where(Resource.workspace_id == workspace_id)
     if dependent_of is not None:
         targets = select(ResourceVersion.id).where(
@@ -68,7 +68,7 @@ async def list_resources(
     if filters.excluded_statuses:
         query = query.where(Resource.status.not_in(filters.excluded_statuses))
     if page.q:
-        # 中文名称和 ASCII 键沿用同一规则，作为字面文本转义 LIKE 模式。
+        # 对中文名称和 ASCII 键均使用字面子串搜索，先转义模式中的斜杠和通配符，再按同一排序规则比较。
         text = page.q.replace("/", "//").replace("%", "/%").replace("_", "/_")
         collation = "utf8mb4_0900_as_cs"
         pattern = func.lower(literal(f"%{text}%").collate(collation))
@@ -98,7 +98,7 @@ async def list_resource_versions(
     *,
     include_content: bool = True,
 ) -> dict[str, Any]:
-    """版本列表可只选择头部列，供不需要文档正文的工具使用。"""
+    """为只需要版本摘要的调用方选择版本号、摘要及发布日期等列，避免查询侧读取不可变文档正文。"""
     columns = (
         (ResourceVersion,)
         if include_content
@@ -144,7 +144,7 @@ async def list_resource_versions(
 async def resource_version(
     repo: ResourceRepository, resource_id: str, version_id: str
 ) -> ResourceVersion:
-    """某资源的版本查询同时要求工作区和父资源绑定。"""
+    """先通过工作区仓储加载版本，再核对路径指定的父资源，借用同空间另一资源的版本标识也返回未找到。"""
     version = await repo.version(version_id)
     if version.resource_id != resource_id:
         raise Problem(404, "VERSION_NOT_FOUND", "Version not found")
@@ -186,7 +186,7 @@ async def list_resource_version_options(
     resource_id: str | None = None,
     exclude_archived: bool = False,
 ) -> dict[str, Any]:
-    """为已授权的工作区分页查询发布版本候选，避免载入文档正文。"""
+    """联接已发布版本与其父资源后按空间和条件分页，只读取选择器需要的标识、显示名及版本元数据。"""
     statement = (
         select(
             ResourceVersion.id,

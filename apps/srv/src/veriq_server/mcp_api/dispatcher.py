@@ -1,5 +1,7 @@
-"""以当前员工身份验证 MCP 工具参数，在授权快照内执行已登记操作。"""
+"""分派器以当前员工身份调用已发布工具，先验证入参，再于授权事务内校验输出投影和回执结构。"""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from logging import WARNING
 from urllib.parse import urlencode
@@ -20,14 +22,24 @@ from .catalog import Tool
 
 @dataclass(frozen=True)
 class McpCaller:
-    """HTTP 层已验证的授权与数据库会话，不由模型参数构造。"""
+    """携带 HTTP 层已验证的 OAuth 身份和内部会话标识，供分派器在业务事务中重新解析当前员工。"""
 
     identity: OAuthIdentity
     session_id: str
 
 
+@dataclass(frozen=True)
+class McpDispatchContext:
+    """保存由同一个 MCP 应用创建的目录、审批绑定和数据库句柄，让请求参数只携带当前工具和员工身份。"""
+
+    tools: dict[str, Tool]
+    approvals: dict[str, ApprovalBinding]
+    public_url: str
+    db: Database
+
+
 def _failure(request_id: str, code: str, message: str, retryable: bool = False) -> JsonObject:
-    """工具错误仅带受控字段，不回显原请求或未验证的异常。"""
+    """工具错误始终带请求标识、稳定错误码和可重试标记，消息由服务端提供以避免回显原始请求。"""
     return {
         "requestId": request_id,
         "error": {"code": code, "message": message, "retryable": retryable},
@@ -39,36 +51,35 @@ async def dispatch_tool(
     args: JsonObject,
     caller: McpCaller,
     *,
-    tools: dict[str, Tool],
-    approvals: dict[str, ApprovalBinding],
-    public_url: str,
-    db: Database,
+    context: McpDispatchContext,
     request_id: str,
 ) -> JsonObject:
-    """在只读快照或审批事务内执行当前已发布工具。"""
-    tool = tools.get(name)
+    """普通查询使用只读快照，审批查询等可能保存状态的操作使用安装锁保护的写事务并复核员工身份。"""
+    tool = context.tools.get(name)
     if tool is None:
         return _failure(request_id, "TOOL_NOT_FOUND", "Tool is not available")
     if not Draft202012Validator(tool.input_schema).is_valid(args):
         return _failure(request_id, "INVALID_ARGUMENTS", "Arguments do not match the tool schema")
     if tool.operation.effect == "async" and tool.operation.operation_id != "validateResource":
         return _failure(request_id, "TOOL_NOT_AVAILABLE", "The operation is not available")
-    write = tool.operation.effect != "query" or tool.operation.operation_id == GET_MCP_OPERATION
     try:
-        async with db.sessions.begin() if write else db.page_sessions() as session:
-            if write:
-                await lock_installation(session)
+        async with _tool_transaction(context.db, tool) as session:
             user, employee_session = await resolve_employee(
                 session, caller.identity, caller.session_id
             )
             call = EmployeeCall(user, request_id, caller.identity)
-            response = await _invoke(session, tool, call, args, approvals, public_url)
-            result = {"requestId": request_id, "data": tool.project(response)}
-            if tool.operation.operation_id == COMMIT_MCP_OPERATION:
-                result = _commit_result(request_id, result, response)
-            if not Draft202012Validator(tool.output_schema).is_valid(result):
-                raise ValueError("Operation returned an invalid projection")
-        db.record_session_activity(employee_session.id, now())
+            result = _project_response(
+                tool,
+                request_id,
+                await _invoke(
+                    ApprovalService(session, context.approvals),
+                    tool,
+                    call,
+                    args,
+                    context.public_url,
+                ),
+            )
+        context.db.record_session_activity(employee_session.id, now())
         return result
     except Problem as problem:
         return _failure(
@@ -82,16 +93,34 @@ async def dispatch_tool(
         return _failure(request_id, "UNAVAILABLE", "Tool result is unavailable", True)
 
 
+@asynccontextmanager
+async def _tool_transaction(db: Database, tool: Tool) -> AsyncIterator[AsyncSession]:
+    """普通读取只打开查询会话，可能改写审批状态的查询与写操作先取得安装锁，再进入员工和工作区的业务授权。"""
+    write = tool.operation.effect != "query" or tool.operation.operation_id == GET_MCP_OPERATION
+    async with db.sessions.begin() if write else db.page_sessions() as session:
+        if write:
+            await lock_installation(session)
+        yield session
+
+
+def _project_response(tool: Tool, request_id: str, response: JsonObject) -> JsonObject:
+    """在提交事务前按照已发布工具清单裁剪响应，同时检验成功数据和审批未生效时返回的标准错误信封。"""
+    result = {"requestId": request_id, "data": tool.project(response)}
+    if tool.operation.operation_id == COMMIT_MCP_OPERATION:
+        result = _commit_result(request_id, result, response)
+    if not Draft202012Validator(tool.output_schema).is_valid(result):
+        raise ValueError("Operation returned an invalid projection")
+    return result
+
+
 async def _invoke(
-    session: AsyncSession,
+    state: ApprovalService,
     tool: Tool,
     call: EmployeeCall,
     args: JsonObject,
-    approvals: dict[str, ApprovalBinding],
     public_url: str,
 ) -> JsonObject:
     operation = tool.operation
-    state = ApprovalService(session, approvals)
     if operation.operation_id == GET_MCP_OPERATION:
         return await state.get_operation(call, args["workspaceId"], args["operationId"])
     if operation.operation_id == COMMIT_MCP_OPERATION:
@@ -99,7 +128,7 @@ async def _invoke(
     if operation.effect == "approval":
         payload = {key: value for key, value in args.items() if key != "clientRequestId"}
         preview = await state.prepare_operation(
-            call, approvals[tool.manifest.name], payload, args["clientRequestId"]
+            call, state.bindings[tool.manifest.name], payload, args["clientRequestId"]
         )
         query = urlencode(
             {"workspaceId": args["workspaceId"], "operationId": preview["operationId"]}
@@ -108,12 +137,12 @@ async def _invoke(
         if not Draft202012Validator(APPROVAL_PREVIEW_SCHEMA).is_valid(result):
             raise ValueError("Operation returned an invalid approval preview")
         return result
-    await operation.authorize(session, call.user, args)
-    return await operation.execute(session, call, args)
+    await operation.authorize(state.session, call.user, args)
+    return await operation.execute(state.session, call, args)
 
 
 def _commit_result(request_id: str, output: JsonObject, response: JsonObject) -> JsonObject:
-    """通过返回值报告拒绝状态，让过期或基准失效可以在当前事务保存。"""
+    """将等待审批、过期或基准失效转换成错误响应并正常返回，让事务能够持久化相应的审批状态。"""
     status = response["status"]
     if status == "APPLIED":
         return output

@@ -1,4 +1,6 @@
-"""资产生命周期的静态绑定，工具清单控制公开入口。"""
+"""为资产草稿、验证和发布登记固定业务绑定，部署清单从这些绑定中选择工具及其可公开字段。"""
+
+from dataclasses import replace
 
 from ..contracts import _schema
 from ..services.mcp_asset_operations import (
@@ -49,6 +51,7 @@ _CHANGES = [
 
 
 def asset_operations(settings: Settings) -> list[BusinessOperation]:
+    """登记资源草稿与元数据写入、校验投递和版本发布，并按业务动作绑定当前员工授权、审批策略及回执字段。"""
     service = AssetChanges(settings)
     policy = ApprovalPolicy(
         preview=service.preview,
@@ -85,8 +88,6 @@ def asset_operations(settings: Settings) -> list[BusinessOperation]:
 
 
 def _validation_operations(settings: Settings) -> list[BusinessOperation]:
-    from dataclasses import replace
-
     service = AssetValidation(settings)
     string = {"type": "string"}
     document = {"resourceId": IDENTIFIER, "revision": INTEGER}

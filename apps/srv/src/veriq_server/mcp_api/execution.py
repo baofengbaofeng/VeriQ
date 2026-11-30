@@ -1,4 +1,4 @@
-"""执行计划和 Runtime 的员工只读操作。"""
+"""登记执行计划及 Runtime 的员工只读工具，供操作者选择目标版本和设备时获取有权查看的摘要字段。"""
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,7 +13,15 @@ from ..services.mcp_queries import (
     list_runtimes,
 )
 from ..services.workspace import WorkspaceRepository
-from .queries import IDENTIFIER, INTEGER, KEY, PAGE_FIELDS, page_args, query_operation
+from .queries import (
+    IDENTIFIER,
+    INTEGER,
+    KEY,
+    PAGE_FIELDS,
+    page_args,
+    paginated_query_operation,
+    query_operation,
+)
 
 _STRING = {"type": "string"}
 _BOOLEAN = {"type": "boolean"}
@@ -73,16 +81,15 @@ async def _plan(session: AsyncSession, call: EmployeeCall, args: JsonObject) -> 
 
 
 def execution_operations() -> list[BusinessOperation]:
+    """登记设备与执行计划的空间内查询，将设备派发摘要和不含变量值的计划字段提供给工具清单按需选择。"""
     return [
-        query_operation(
+        paginated_query_operation(
             "listRuntimes",
             _runtimes,
             inputs={**PAGE_FIELDS, "excludeStatus": _RUNTIME_STATUS},
-            required=(),
             outputs=_RUNTIME,
-            items=True,
         ),
-        query_operation(
+        paginated_query_operation(
             "listExecutionPlans",
             _plans,
             inputs={
@@ -90,9 +97,7 @@ def execution_operations() -> list[BusinessOperation]:
                 "archived": _BOOLEAN,
                 "name": {**_STRING, "minLength": 1, "maxLength": 160},
             },
-            required=(),
             outputs=_PLAN,
-            items=True,
         ),
         query_operation(
             "getExecutionPlan",

@@ -1,4 +1,4 @@
-"""面向模型的资产搜索、精确详情和版本查询，不把未获准的正文作为工具结果。"""
+"""提供资源搜索、精确详情和版本查询，列表以资产或版本标识供后续选择，详情按敏感性和大小裁剪正文。"""
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,7 +19,15 @@ from ..services.resource_queries import (
     resource_version,
 )
 from ..settings import Settings
-from .queries import IDENTIFIER, INTEGER, KEY, PAGE_FIELDS, page_args, query_operation
+from .queries import (
+    IDENTIFIER,
+    INTEGER,
+    KEY,
+    PAGE_FIELDS,
+    page_args,
+    paginated_query_operation,
+    query_operation,
+)
 
 _STRING = {"type": "string"}
 _KINDS = _schema()["$defs"]["ResourceKind"]
@@ -43,7 +51,7 @@ _DOCUMENT_LIMIT = 64 * 1024
 
 
 async def _search(session: AsyncSession, _call: EmployeeCall, args: JsonObject) -> JsonObject:
-    """复用资源目录 SQL，字段投影在工具层限定。"""
+    """复用资源目录 SQL 的工作区范围、精确条件和分页规则，工具分派层再执行清单约束的字段投影。"""
     workspace = args["workspaceId"]
     return await list_resources(
         session,
@@ -59,7 +67,7 @@ async def _search(session: AsyncSession, _call: EmployeeCall, args: JsonObject) 
 
 
 async def _dependents(session: AsyncSession, _call: EmployeeCall, args: JsonObject) -> JsonObject:
-    """限定准确资源后查询当前工作区的已发布版本依赖方。"""
+    """先在当前工作区确认目标资源存在，再分页查询依赖其已发布版本的资产，保证依赖边与列表同域。"""
     workspace = args["workspaceId"]
     repo = ResourceRepository(session, WorkspaceScope(workspace))
     await repo.resource(args["resourceId"])
@@ -74,7 +82,7 @@ async def _dependents(session: AsyncSession, _call: EmployeeCall, args: JsonObje
 
 
 async def _versions(session: AsyncSession, _call: EmployeeCall, args: JsonObject) -> JsonObject:
-    """只读取版本元数据，完整文档需要显式请求指定版本。"""
+    """确认父资源属于当前工作区后，只查询已发布版本的元数据，正文需通过明确版本的详情视图读取。"""
     workspace, resource_id = args["workspaceId"], args["resourceId"]
     await ResourceRepository(session, WorkspaceScope(workspace)).resource(resource_id)
     return await list_resource_versions(
@@ -96,7 +104,7 @@ async def _version_options(
 
 
 def _content_view(content: JsonObject, url: str) -> JsonObject:
-    """涉及敏感类型、字段或超限正文时返回状态和稳定的编辑链接。"""
+    """超限或含敏感配置的正文返回明确的省略状态和编辑链接，环境仅额外公开后续选择所需的角色键。"""
     if len(canonical_bytes(content)) > _DOCUMENT_LIMIT:
         return {"contentStatus": "OMITTED_SIZE", "resourceUrl": url}
     doc = content["document"]
@@ -113,12 +121,12 @@ def _content_view(content: JsonObject, url: str) -> JsonObject:
 
 
 def resource_operations(settings: Settings) -> list[BusinessOperation]:
-    """注册与 REST 对等的领域查询以及一个组合的精确资源详情工具。"""
+    """登记资源目录、版本选项和依赖方查询，并为同一个资源详情工具声明头部、草稿和已发布版本的视图。"""
 
     async def get_resource(
         session: AsyncSession, _call: EmployeeCall, args: JsonObject
     ) -> JsonObject:
-        """根据所选视图返回头部、草稿修订或不可变版本，核对父资源。"""
+        """先校验工作区与父资源归属，再按选定视图读取头部、草稿或指定发布版本，正文统一应用大小和敏感限制。"""
         workspace, resource_id = args["workspaceId"], args["resourceId"]
         repo = ResourceRepository(session, WorkspaceScope(workspace))
         asset = await repo.resource(resource_id)
@@ -138,13 +146,11 @@ def resource_operations(settings: Settings) -> list[BusinessOperation]:
         return {**data, **_content_view(content, url)}
 
     return [
-        query_operation(
+        paginated_query_operation(
             "listResources",
             _search,
             inputs={**PAGE_FIELDS, "kind": _KINDS, "status": _STATUS, "key": KEY},
-            required=(),
             outputs=_HEADER,
-            items=True,
         ),
         query_operation(
             "getResource",
@@ -169,15 +175,14 @@ def resource_operations(settings: Settings) -> list[BusinessOperation]:
                 "roleKeys": {"type": "array", "items": _STRING},
             },
         ),
-        query_operation(
+        paginated_query_operation(
             "listVersions",
             _versions,
             inputs={**PAGE_FIELDS, "resourceId": IDENTIFIER},
             required=("resourceId",),
             outputs=_VERSION,
-            items=True,
         ),
-        query_operation(
+        paginated_query_operation(
             "listResourceVersionOptions",
             _version_options,
             inputs={
@@ -186,7 +191,6 @@ def resource_operations(settings: Settings) -> list[BusinessOperation]:
                 "resourceId": IDENTIFIER,
                 "excludeArchived": {"type": "boolean"},
             },
-            required=(),
             outputs={
                 "id": IDENTIFIER,
                 "resourceId": IDENTIFIER,
@@ -196,14 +200,12 @@ def resource_operations(settings: Settings) -> list[BusinessOperation]:
                 "resourceKey": KEY,
                 "sha256": _STRING,
             },
-            items=True,
         ),
-        query_operation(
+        paginated_query_operation(
             "listDependents",
             _dependents,
             inputs={**PAGE_FIELDS, "resourceId": IDENTIFIER},
             required=("resourceId",),
             outputs=_HEADER,
-            items=True,
         ),
     ]

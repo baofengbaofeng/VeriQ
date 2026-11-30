@@ -1,4 +1,4 @@
-"""变更目录快照后发现模型工具，复用 Web 审批和两实例回执。"""
+"""用临时目录扩展模型工具清单，通过 Web 审批，再验证两个 MCP 实例读取同一持久化回执。"""
 
 import asyncio
 import json
@@ -7,23 +7,25 @@ from uuid import uuid4
 import pytest
 
 from test_auth import login
-from test_employee_oauth_http import authorize, oauth_deployment  # noqa: F401
+import test_employee_oauth_http
 from test_lease_mysql import auth, claim_body
 from test_mcp_asset_changes import approve
 from test_mcp_execution_queries import mcp_queries
 from test_trigger import plan_assets
 from test_workspace import workspace
 
+from veriq_server import app
 from veriq_server.db import Database
 from veriq_server.mcp_api.catalog import manifest_entries
 from veriq_server.mcp_api.configuration import configured_approval_bindings
 from veriq_server.settings import McpSettings, Settings
 
+oauth_fixture = test_employee_oauth_http.oauth_fixture
 
-@pytest.fixture
-def manifest_candidate(tmp_path, monkeypatch, oauth_deployment):  # noqa: F811
-    from veriq_server import app
 
+@pytest.fixture(name="manifest_candidate")
+def _manifest_candidate(tmp_path, monkeypatch, oauth_deployment):
+    """扩展临时工具清单并让 HTTP 站点读取对应审批绑定，原始目录仍可用于核对工具默认未公开。"""
     manifest = list(manifest_entries())
     manifest.extend(
         (
@@ -77,12 +79,13 @@ def manifest_candidate(tmp_path, monkeypatch, oauth_deployment):  # noqa: F811
 
 @pytest.mark.usefixtures("manifest_candidate")
 async def test_manifest_only_extension_and_two_instance_receipts(
-    oauth_deployment,  # noqa: F811
+    oauth_deployment,
     site,
     manifest_candidate,
 ):
+    """确认扩展工具只在指定目录中可发现，并核对两个共享数据库实例的审批提交、回执和计划修订。"""
     web, db = site
-    _, owner = await authorize(web, oauth_deployment)
+    _, owner = await test_employee_oauth_http.authorize(web, oauth_deployment)
     ws = await workspace(web, "catalog-extension")
     runtime, env, suite = await plan_assets(web, db, ws)
     base = f"/api/v1/workspaces/{ws}"

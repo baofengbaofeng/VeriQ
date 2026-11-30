@@ -63,7 +63,7 @@ async def list_runs(
     order: str,
     outcome: str | None = None,
 ) -> dict[str, Any]:
-    """在入口已授权的工作区内先筛选运行，再查询同一范围的总数及当前页。"""
+    """将结果和搜索条件限制在调用方已授权的工作区，以运行标识稳定排序或打破时间并列，再计数和分页。"""
     query = select(Run).where(Run.workspace_id == workspace_id)
     if outcome is not None:
         query = query.where(Run.outcome == outcome)
@@ -135,7 +135,7 @@ def selected_axes(
 async def validated_run_receipt(
     repo: ResourceRepository, version: ResourceVersion
 ) -> tuple[Job, ValidationReceipt]:
-    """复用关联和受管来源约束，无需在预览中加载编译正文。"""
+    """确认发布版本、验证回执和受管作业的来源及修订一致，预览可完成来源复核而无需加载编译正文。"""
     receipt = await repo.receipt(version.receipt_id)
     if (
         not receipt
@@ -163,7 +163,7 @@ async def validated_run_receipt(
 async def validated_run_source(
     repo: ResourceRepository, version: ResourceVersion
 ) -> tuple[Job, dict[str, Any], dict[str, Any], ValidationReceipt]:
-    """仅在创建 Run 时核对冻结源和编译文件的完整性。"""
+    """创建 Run 时进一步校验冻结源摘要和编译描述的契约，再核对描述所列文件的实际大小。"""
     validation, receipt = await validated_run_receipt(repo, version)
     source = json.loads((await repo.artifact(validation.snapshot_hash)).content)
     if (

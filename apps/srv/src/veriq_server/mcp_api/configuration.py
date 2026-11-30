@@ -1,4 +1,4 @@
-"""Web 审阅与 MCP 服务在启动时装载同一套已校验的业务绑定。"""
+"""Web 审阅与 MCP 服务在启动时使用同一套目录校验逻辑，使审批侧能按当前发布配置复核冻结请求。"""
 
 from pathlib import Path
 
@@ -15,6 +15,7 @@ from .workspaces import workspace_operation
 
 
 def configured_tools(settings: Settings) -> dict[str, Tool]:
+    """按进程启动配置加载发布清单，并与当前版本登记的业务操作逐一校验，以确定本实例实际提供的工具契约。"""
     if settings.mcp is None:
         return {}
     custom_directory = settings.mcp.tool_manifest_dir
@@ -33,7 +34,7 @@ def configured_tools(settings: Settings) -> dict[str, Tool]:
 
 
 def approval_bindings(tools: dict[str, Tool]) -> dict[str, ApprovalBinding]:
-    """只接收当前发布目录中已配置预览和提交规则的业务操作。"""
+    """只绑定当前发布目录中具备审批策略的工具，移除传输层的请求标识约束，以复核已冻结的业务参数。"""
     return {
         name: ApprovalBinding(
             name=name,
@@ -56,4 +57,5 @@ def approval_bindings(tools: dict[str, Tool]) -> dict[str, ApprovalBinding]:
 
 
 def configured_approval_bindings(settings: Settings) -> dict[str, ApprovalBinding]:
+    """为可信网页审阅加载与模型服务相同的清单快照，仅保留能够按已发布输入契约完成预览和提交的业务绑定。"""
     return approval_bindings(configured_tools(settings))

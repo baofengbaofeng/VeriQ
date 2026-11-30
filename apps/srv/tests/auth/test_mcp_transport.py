@@ -1,4 +1,4 @@
-"""真实授权服务、测试库和 MCP HTTP 请求验证对话的工作区发现。"""
+"""让真实授权服务和测试数据库共同验证 MCP 工作区发现、令牌生命周期及 HTTP 错误语义。"""
 
 from importlib import import_module
 import time
@@ -6,15 +6,17 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from test_employee_oauth_http import authorize, oauth_deployment  # noqa: F401
+import test_employee_oauth_http
 from test_workspace import client, new_member
 from veriq_server.settings import Settings
 
+oauth_fixture = test_employee_oauth_http.oauth_fixture
 
-async def test_workspace_discovery_uses_rest_memberships(oauth_deployment, site):  # noqa: F811
-    """REST 和 MCP 必须看见相同的活动成员，且归档和分页不得引入其他结果。"""
+
+async def test_workspace_discovery_uses_rest_memberships(oauth_deployment, site):
+    """从同一测试账号分别调用 REST 和 MCP，核对活动成员、归档和分页语义，并覆盖令牌拒绝。"""
     c, db = site
-    desktop_token, _ = await authorize(c, oauth_deployment)
+    desktop_token, _ = await test_employee_oauth_http.authorize(c, oauth_deployment)
     ids = {}
     for key in ("alpha", "beta", "retired"):
         response = await c.post("/api/v1/workspaces", json={"key": key, "name": "Regression"})

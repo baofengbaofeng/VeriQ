@@ -54,7 +54,7 @@ class OAuthVerifier:
         client: httpx.AsyncClient | None = None,
         mcp_client_ids: tuple[str, ...] | None = None,
     ):
-        """桌面保留原固定客户端和授权指纹；MCP 令牌额外绑定明确配置的客户端。"""
+        """桌面继续使用固定客户端和旧授权指纹，MCP 则把令牌的客户端标识纳入授权家族指纹。"""
         self.settings = settings
         self.client = client
         self.mcp_profile = mcp_client_ids is not None

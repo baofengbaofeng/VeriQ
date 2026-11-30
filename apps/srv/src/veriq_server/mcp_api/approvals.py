@@ -1,4 +1,4 @@
-"""MCP 审批状态与原授权提交的协议接口。"""
+"""定义 MCP 审批预览、状态查询和提交的公开字段，模型仅能通过原员工授权获取操作状态及回执。"""
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -57,11 +57,12 @@ APPROVAL_PREVIEW_SCHEMA = object_schema(
 async def _approval_dispatch(
     _session: AsyncSession, _call: EmployeeCall, _args: JsonObject
 ) -> JsonObject:
-    """审批协议由分派器在绑定当前目录的事务内处理。"""
+    """审批状态和提交由分派器在绑定当前目录的事务中处理，误走通用执行路径时直接返回服务不可用。"""
     raise Problem(503, "UNAVAILABLE", "Approval dispatcher is unavailable")
 
 
 def approval_operations() -> list[BusinessOperation]:
+    """登记审批状态查询和原授权提交的协议契约，由工具分派器在当前员工事务中解析操作记录及业务绑定。"""
     status = query_operation(
         GET_MCP_OPERATION,
         _approval_dispatch,

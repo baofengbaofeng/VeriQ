@@ -1,4 +1,4 @@
-"""以受控清单派生 MCP 工具契约，拒绝未登记的业务绑定和越界字段。"""
+"""以部署清单派生 MCP 工具契约，加载时逐项检查操作来源、参数选择、作用类型和允许公开的字段。"""
 
 import json
 from collections.abc import Iterable
@@ -27,7 +27,7 @@ _ERROR = {
 
 
 class ToolManifest(BaseModel):
-    """部署清单只选择已登记的操作、字段与调用约束。"""
+    """一个清单项只能选择已经登记的业务操作，并通过契约版本和副作用类别确认部署配置与实现兼容。"""
 
     model_config = ConfigDict(extra="forbid", strict=True)
     name: str = Field(pattern=r"^[A-Za-z0-9_.-]{1,128}$")
@@ -41,7 +41,7 @@ class ToolManifest(BaseModel):
 
 
 def _envelope(key: str, schema: JsonObject) -> JsonObject:
-    """构造统一成功或错误响应对象。"""
+    """成功数据和错误详情分别使用封闭对象结构，两类响应均保留请求标识供调用方关联诊断记录。"""
     return {
         "type": "object",
         "properties": {"requestId": {"type": "string"}, key: schema},
@@ -51,13 +51,13 @@ def _envelope(key: str, schema: JsonObject) -> JsonObject:
 
 
 def _selection(fields: list[str], permitted: Iterable[str], kind: str) -> None:
-    """名单只能缩减领域定义的字段，且每个字段只出现一次。"""
+    """清单只允许选择领域契约已公开的字段，重复字段与超范围字段都会在目录加载时使校验失败。"""
     if len(set(fields)) != len(fields) or not set(fields) <= set(permitted):
         raise ValueError(f"Invalid MCP {kind} field selection")
 
 
 def _select_schema(schema: JsonObject, fields: list[str]) -> JsonObject:
-    """在保留默认值及共享定义的同时限制可见属性。"""
+    """从原有定义复制保留字段及其默认值，并同步收紧必填列表和额外属性约束，避免修改共享定义。"""
     return {
         **deepcopy(schema),
         "properties": {key: deepcopy(schema["properties"][key]) for key in fields},
@@ -68,7 +68,7 @@ def _select_schema(schema: JsonObject, fields: list[str]) -> JsonObject:
 
 @dataclass(frozen=True)
 class Tool:
-    """一个经过静态验证的工具以及与公开契约一致的运行时投影。"""
+    """保存经验证的清单和业务绑定，使工具发现所公布的输入输出结构与分派时使用的投影规则一致。"""
 
     manifest: ToolManifest
     operation: BusinessOperation
@@ -76,7 +76,7 @@ class Tool:
     output_schema: JsonObject
 
     def project(self, data: JsonObject) -> JsonObject:
-        """对每次响应执行显式字段投影，集合行也只返回公开字段。"""
+        """按清单筛选每次响应的顶层字段，集合返回时再逐行应用字段白名单，并保留领域响应中的缺省字段行为。"""
         result = {key: data[key] for key in self.manifest.outputFields if key in data}
         if self.manifest.itemFields and "items" in result:
             result["items"] = [
@@ -87,7 +87,7 @@ class Tool:
 
 
 def _bind(manifest: ToolManifest, operation: BusinessOperation) -> Tool:
-    """在发布目录前验证副作用、参数和逐行投影，拒绝超出领域约定的扩大。"""
+    """绑定前检查契约版本与副作用，确认清单未隐藏必填输入，也未扩大单项结果或集合行的公开范围。"""
     if manifest.mode != operation.effect:
         raise ValueError("MCP tool effect must match its registered operation")
     if manifest.contractVersion != operation.contract_version:
@@ -136,7 +136,7 @@ def _bind(manifest: ToolManifest, operation: BusinessOperation) -> Tool:
 def load_catalog(
     manifests: Iterable[JsonObject], operations: Iterable[BusinessOperation]
 ) -> dict[str, Tool]:
-    """全量验证目录内容，任一未知操作或重名工具都阻止该快照加载。"""
+    """将清单与受支持的 OpenAPI 操作核对，任何未登记操作、不可公开绑定或重名都会拒绝整个目录。"""
     index: dict[str, BusinessOperation] = {}
     for operation in operations:
         if operation.operation_id in index:
@@ -165,7 +165,7 @@ def load_catalog(
 
 
 def manifest_entries(directory: Path | None = None) -> Iterable[JsonObject]:
-    """按固定文件名顺序加载内置清单或部署方提供的完整目录。"""
+    """按文件名顺序读取内置清单或部署目录中的 JSON，逐个限制文件大小并要求顶层为工具条目数组。"""
     root = directory if directory is not None else files("veriq_server").joinpath("mcp_api/tools")
     for entry in sorted(root.iterdir(), key=lambda path: path.name):
         if entry.name.endswith(".json") and entry.is_file():

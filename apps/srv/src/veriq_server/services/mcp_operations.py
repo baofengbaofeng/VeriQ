@@ -1,4 +1,4 @@
-"""登记共享业务操作及其 MCP 可公开的契约，调用主体由平台认证产生。"""
+"""将可执行领域操作与 MCP 可公开的输入、输出和副作用契约绑定，员工身份始终来自平台认证。"""
 
 from collections.abc import Awaitable, Callable, Set
 from dataclasses import dataclass
@@ -18,7 +18,7 @@ COMMIT_MCP_OPERATION = "commitMcpOperation"
 
 @dataclass(frozen=True)
 class EmployeeCall:
-    """调用期间经 VeriQ 校验的员工与授权家族。"""
+    """将平台校验的员工和 OAuth 授权家族传给领域执行函数，实际提交时还携带冻结的审批基准。"""
 
     user: User
     request_id: str
@@ -33,7 +33,7 @@ type ExecuteOperation = Callable[[AsyncSession, EmployeeCall, JsonObject], Await
 
 @dataclass(frozen=True, kw_only=True)
 class ApprovalPreview:
-    """领域校验得出的可审阅差异与提交时需要复核的基准。"""
+    """领域预览分别产出面向人员的审阅差异和服务端需复核的版本基准，两者随输入冻结在同一审批记录中。"""
 
     action: str
     summary: str
@@ -44,7 +44,7 @@ class ApprovalPreview:
 
 @dataclass(frozen=True, kw_only=True)
 class ApprovalPolicy:
-    """登记审批操作的预览、基准检查与安全回执契约。"""
+    """审批策略分别指定领域预览、提交前基准复核和回执契约，供审批服务在事务内验证三个阶段的结果。"""
 
     preview: Callable[[AsyncSession, EmployeeCall, JsonObject], Awaitable[ApprovalPreview]]
     is_current: Callable[[AsyncSession, EmployeeCall, JsonObject, JsonObject], Awaitable[bool]]
@@ -53,7 +53,7 @@ class ApprovalPolicy:
 
 @dataclass(frozen=True, kw_only=True)
 class BusinessOperation:
-    """固定操作绑定持有可执行函数，其公开字段和副作用约束由代码确定。"""
+    """由代码登记可执行函数及其公开字段、副作用和契约版本，部署清单只能在这些约束范围内派生工具。"""
 
     operation_id: str
     effect: Effect
@@ -69,7 +69,7 @@ class BusinessOperation:
 
 
 class StaleApproval(Problem):
-    """审批基准已改变，提交事务持久关闭原操作。"""
+    """领域基准发生变化时携带明确的冲突码，审批服务捕获此信号并在事务内将原操作标记为失效。"""
 
     def __init__(self, code: str, message: str):
         super().__init__(409, code, message)

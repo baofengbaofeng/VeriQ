@@ -1,4 +1,4 @@
-"""可信 Web 审批与 MCP 原授权提交共用的持久状态机。"""
+"""持久状态机把可信 Web 作出的审批决定与原 MCP 授权的实际提交分开，保留幂等状态和应用回执。"""
 
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
@@ -32,31 +32,31 @@ _WAITING = {"PENDING_APPROVAL", "APPROVED"}
 
 @dataclass(frozen=True)
 class ApprovalBinding:
-    """一个已发布审批工具的稳定名称和领域契约。"""
+    """保留已发布工具名和领域操作，绑定可收紧的输入契约，供旧请求在审批与提交时对照当前目录。"""
 
     name: str
     operation: BusinessOperation
     input_schema: JsonObject | None = None
 
     def accepts(self, args: JsonObject) -> bool:
-        """发布清单收紧参数后，冻结在旧目录中的请求必须重新预览。"""
+        """优先按当前清单筛过的输入契约验证冻结参数，发布规则收紧时要求旧请求重新准备并审阅预览。"""
         return Draft202012Validator(self.input_schema or self.operation.input_schema).is_valid(args)
 
 
 def _fingerprint(data: JsonObject) -> str:
-    """计算与 JSON 字段顺序无关的规范摘要。"""
+    """对审批载荷的规范 JSON 字节计算摘要，使字段顺序变化时审批端仍能比对同一冻结载荷。"""
     return sha256(canonical_bytes(data)).hexdigest()
 
 
 def _grant_key(call: EmployeeCall) -> str:
-    """仅接受已经验证的 MCP 员工授权，避免桌面或其他协议的授权指纹进入审批。"""
+    """仅接受已绑定客户端的员工授权，并要求令牌用户与事务内员工相同，避免使用桌面授权指纹访问审批。"""
     if call.grant.client_id is None or call.grant.user_id != call.user.id:
         raise Problem(403, "MCP_GRANT_REQUIRED", "Original employee MCP authorization required")
     return call.grant.key
 
 
 def _status(row: McpOperation, clock: datetime) -> str:
-    """待审批的有效期与应用后回执的有效期分别计算。"""
+    """待定或已批准的请求以预览到期时间为准，已应用操作则从实际提交时间单独计算回执保留期。"""
     if row.status == "APPLIED":
         if row.applied_at is None or row.applied_at + _RECEIPT_TTL <= clock:
             raise Problem(410, "OPERATION_EXPIRED", "Operation receipt has expired")
@@ -78,7 +78,7 @@ def _view(row: McpOperation, status: str) -> JsonObject:
 
 
 def _safe_diff(changes: list[JsonObject]) -> list[JsonObject]:
-    """遮蔽标记同时约束存储和两个响应，原值无需进入审阅记录。"""
+    """差异记录只允许固定字段，标记遮蔽时丢弃变更前后的值，使冻结记录和两端预览均只保留安全字段。"""
     result = []
     for change in changes:
         if change.keys() - {"path", "changeType", "redacted", "before", "after"}:
@@ -103,14 +103,14 @@ def _preview_view(row: McpOperation, status: str) -> JsonObject:
 
 
 class ApprovalService:
-    """调用方在安装锁内解析当前身份，并负责提交边界和业务失败回滚。"""
+    """调用方在安装锁内解析当前员工，审批服务使用调用方提供的事务，由调用方提交或统一回滚领域错误。"""
 
     def __init__(self, session: AsyncSession, bindings: Mapping[str, ApprovalBinding]):
         self.session = session
         self.bindings = bindings
 
     async def _clock(self) -> datetime:
-        """不同服务节点使用相同的 MySQL UTC 时钟来计算审批和回执期限。"""
+        """读取 MySQL 的微秒级 UTC 时间计算审批与回执期限，使不同节点的判定不受各自系统时钟影响。"""
         observed: datetime = (
             await self.session.execute(text("SELECT UTC_TIMESTAMP(6)"))
         ).scalar_one()
@@ -141,7 +141,7 @@ class ApprovalService:
         grant_key: str | None = None,
         update: bool = False,
     ) -> tuple[Workspace, McpOperation]:
-        """校验当前成员、原提交人及路径域。MCP 入口附加原授权指纹约束。"""
+        """先复核工作区成员资格，再限定审批属于当前员工和路径指定工作区，MCP 请求还须匹配原授权指纹。"""
         workspace, _ = await WorkspaceRepository(
             self.session, WorkspaceScope(workspace_id)
         ).authorize(actor)
@@ -162,7 +162,7 @@ class ApprovalService:
     async def prepare_operation(
         self, call: EmployeeCall, binding: ApprovalBinding, args: JsonObject, client_request_id: str
     ) -> JsonObject:
-        """原授权范围内重放相同输入，首次请求只固定预览和基准。"""
+        """原授权家族内用请求标识重放相同输入，首次调用只冻结可审阅差异和领域基准，实际操作留待提交。"""
         operation = binding.operation
         policy = operation.approval
         if (
@@ -180,7 +180,7 @@ class ApprovalService:
         workspace = args["workspaceId"]
         await operation.authorize(self.session, call.user, args)
         clock = await self._clock()
-        # 按已验证的规范字节冻结输入，回执处理仅使用服务端存储值。
+        # 将通过契约校验的参数转为规范字节，使同一输入可稳定去重，并让后续提交只依赖服务端冻结副本。
         frozen = canonical_bytes(args)
         input_hash = sha256(frozen).hexdigest()
         row = await self.session.scalar(
@@ -237,7 +237,7 @@ class ApprovalService:
     async def get_operation(
         self, call: EmployeeCall, workspace_id: str, operation_id: str
     ) -> JsonObject:
-        """查询有效状态，已应用回执独立于后续目录变更。"""
+        """按原授权读取审批并持久化过期或失效状态，已经应用的操作可在回执保留期内跨目录变更读取。"""
         await lock_installation(self.session)
         _, row = await self._load(
             call.user, workspace_id, operation_id, grant_key=_grant_key(call), update=True
@@ -247,7 +247,7 @@ class ApprovalService:
     async def review_operation(
         self, actor: User, workspace_id: str, operation_id: str
     ) -> JsonObject:
-        """Web 仅展示原提交人的服务端差异、安全摘要和摘要指纹。"""
+        """向原提交人的 Web 会话提供脱敏差异和审批摘要，等候决定时复核领域权限，返回载荷摘要供确认绑定。"""
         await lock_installation(self.session)
         workspace, row = await self._load(actor, workspace_id, operation_id, update=True)
         status = self._reconcile_status(row, await self._clock())
@@ -266,7 +266,7 @@ class ApprovalService:
     async def decide_operation(
         self, actor: User, workspace_id: str, operation_id: str, decision: str, payload_hash: str
     ) -> JsonObject:
-        """更新审批状态。批准与领域业务执行分属不同请求。"""
+        """核对浏览器确认的冻结载荷摘要和当前权限后记录审批决定，批准状态只供随后原授权的提交请求使用。"""
         if decision not in {"APPROVE", "REJECT"} or validate_schema("Sha256", payload_hash):
             raise Problem(400, "INVALID_ARGUMENTS", "Invalid operation decision")
         await lock_installation(self.session)
@@ -301,7 +301,7 @@ class ApprovalService:
     async def commit_operation(
         self, call: EmployeeCall, workspace_id: str, operation_id: str
     ) -> JsonObject:
-        """把领域变更、审核回执和应用状态一起提交，错误由调用方回滚整笔事务。"""
+        """在同一事务内执行领域变更、校验并保存回执，再标记审批已应用，任意失败由调用方回滚整笔事务。"""
         await lock_installation(self.session)
         _, row = await self._load(
             call.user, workspace_id, operation_id, grant_key=_grant_key(call), update=True

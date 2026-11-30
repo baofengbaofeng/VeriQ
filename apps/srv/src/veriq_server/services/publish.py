@@ -44,7 +44,7 @@ def receipt_dto(row: ValidationReceipt) -> dict[str, Any]:
 
 
 async def validation_receipt(repo: ResourceRepository, job: Job) -> ValidationReceipt:
-    """查询和发布预览共用实际已通过作业的受管来源检查。"""
+    """根据工作区和作业标识读取回执，并核对实际完成的受管验证来源，供状态查询与发布预览共享。"""
     receipt = await repo.session.scalar(
         select(ValidationReceipt).where(
             ValidationReceipt.workspace_id == job.workspace_id,
@@ -68,7 +68,7 @@ class PublishService(ResourceService):
     async def check_publication(
         self, scope: WorkspaceScope, resource_id: str, draft_revision: int, receipt_id: str
     ) -> tuple[Resource, ResourceDraft, ValidationReceipt, dict[str, Any]]:
-        """预览与提交都校验草稿、冻结源、回执与编译文件的完整性。"""
+        """预览和提交同样要求回执匹配当前草稿修订、冻结源和引擎，并检查受管验证保存的编译文件完整性。"""
         resource = await self.editable(scope, resource_id, Permission.PUBLISH)
         repo = ResourceRepository(self.session, scope)
         draft = await repo.draft(resource_id)
@@ -143,7 +143,7 @@ class PublishService(ResourceService):
     async def publish(
         self, scope: WorkspaceScope, resource_id: str, draft_revision: int, receipt_id: str
     ) -> dict[str, Any]:
-        """验证回执后写入不可变版本与已发布指针。"""
+        """验证发布回执后写入不可变版本和资源最新指针，重放已有修订时须与已发布编译结果及源一致。"""
         resource, draft, receipt, snapshot = await self.check_publication(
             scope, resource_id, draft_revision, receipt_id
         )

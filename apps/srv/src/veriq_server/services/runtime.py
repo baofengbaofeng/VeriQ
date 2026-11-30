@@ -33,7 +33,7 @@ RUNTIME_ONLINE_WINDOW = timedelta(seconds=60)
 
 
 def runtime_status(runtime: Runtime, observed: datetime) -> str:
-    """使用查询快照同一时间点确定 Runtime 在线状态。"""
+    """撤销状态优先于心跳，在线判断使用调用方为整次查询提供的同一观察时刻，确保筛选和显示一致。"""
     if runtime.trust_status == "REVOKED":
         return "REVOKED"
     if runtime.last_seen_at and runtime.last_seen_at > observed - RUNTIME_ONLINE_WINDOW:

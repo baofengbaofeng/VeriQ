@@ -1,4 +1,4 @@
-"""持久保存 MCP 审批与幂等回执，记录跨进程共享的业务提交状态。"""
+"""建立 Web 审阅和 MCP 应用进程共享的审批存储，通过唯一请求约束持久保留幂等记录与业务回执。"""
 
 import sqlalchemy as sa
 from alembic import op
@@ -11,7 +11,7 @@ depends_on = None
 
 
 def upgrade() -> None:
-    """创建审批存储，保留现有工作区、账户和 OAuth 授权。"""
+    """新建审批表并引用既有工作区和员工主键，在同一授权家族和工具的范围内限制请求标识唯一。"""
     identifier = sa.String(36, collation="ascii_bin")
     digest = sa.String(64, collation="ascii_bin")
     operation_name = sa.String(128, collation="ascii_bin")
@@ -50,7 +50,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """有审批历史时保留操作和去重记录，降级需使用对应备份。"""
+    """只有空表可以直接降级，已有审批记录时必须恢复对应备份，以保存审阅历史和提交去重依据。"""
     if op.get_bind().execute(sa.text("SELECT 1 FROM veriq_mcp_operations LIMIT 1")).first():
         raise RuntimeError("MCP operation history must be retained; restore a paired backup")
     op.drop_table("veriq_mcp_operations")

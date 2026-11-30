@@ -816,7 +816,7 @@ class ReportService:
     async def _attempt_display(
         self, scope: WorkspaceScope, run: Run, attempt_id: str, *, check_report: bool = False
     ) -> dict[str, Any]:
-        """先核对实际 Run 归属，再检查保留期并读取已发布的展示元数据。"""
+        """在查询展示元数据前先确认尝试属于目标 Run，再检查保留期与相关报告范围，离线导入使用受限投影。"""
         from ..repositories.resource import ResourceRepository
 
         self.employee()
@@ -934,7 +934,7 @@ class ReportService:
     async def attempt_failure_page(
         self, scope: WorkspaceScope, run_id: str, attempt_id: str, after: int = 0
     ) -> dict[str, Any]:
-        """从当前授权快照中读取失败事件，可用的编译元数据只用于补充标签。"""
+        """在当前授权范围内按序读取一批尝试事件，仅返回失败步骤或断言，并用可用的编译元数据补充标签。"""
         run = await self.run(scope, run_id)
         metadata = await self._attempt_display(scope, run, attempt_id, check_report=True)
         history = await self.events(

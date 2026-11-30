@@ -26,7 +26,7 @@ async def list_workspaces(
     excluded: str | None = None,
     key: str | None = None,
 ) -> dict[str, Any]:
-    """在同一只读快照中按当前员工的活跃成员资格过滤、计数和查询。"""
+    """先限定当前员工的生效成员关系，再在调用方的只读快照内对符合条件的工作区计数和稳定分页。"""
     query = (
         select(Workspace, WorkspaceMember)
         .join(WorkspaceMember)

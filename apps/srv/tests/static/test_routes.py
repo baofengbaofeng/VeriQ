@@ -11,6 +11,8 @@
 
 import hashlib
 import json
+import mimetypes
+from importlib import resources
 
 import httpx
 import pytest
@@ -23,8 +25,8 @@ from veriq_server.settings import Settings
 from veriq_server.validation import validate_api
 
 
-@pytest.fixture
-def production_settings(tmp_path):
+@pytest.fixture(name="production_settings")
+def _production_settings(tmp_path):
     """路由检查仅创建未连接的数据库句柄并使用生产 HTTPS 公网源，避免用开发模式掩盖缺包检查或 Secure Cookie 差异；
     需要鉴权的集成另由现有真实 MySQL 测试承担。
 
@@ -54,6 +56,8 @@ async def _published(static_package, production_settings):
     测试请求不需要为匿名静态文件伪造用户。HTTP 客户端在 yield 范围内共享连接池。退出时先停止监听，再关闭尚存连接。
     最后释放数据库句柄，避免跨事件循环留存连接池。这里不模拟 StaticFileHandler、路由或请求结果。
     """
+    # 该夹具必须先把包资源定位到临时目录，服务启动时通过资源 API 读取内容，无需直接访问该路径。
+    del static_package
     db = Database(production_settings)
     app = make_app(production_settings, db)
     sockets = bind_sockets(0, "127.0.0.1")
@@ -211,7 +215,7 @@ async def test_encoded_paths_are_rejected(published, path):
     assert (await published[0].get(path)).status_code in {403, 404}
 
 
-async def test_symlink_file_is_rejected_after_startup(published, static_package, tmp_path):
+async def test_symlink_file_is_rejected_after_startup(published, static_package):
     """发布资源被替换成符号链接后即使目标仍在静态目录内也不能被服务，防止链接绕过发布清单职责；
     处理器每次访问检查路径组件，而非只在启动时检查一次。
 
@@ -300,31 +304,34 @@ async def test_invalid_package_metadata_is_rejected(static_package, production_s
     """
     metadata_path = static_package / "build-info.json"
     metadata = json.loads(metadata_path.read_text())
-    if change == "hash":
-        metadata["staticManifestHash"] = "0" * 64
-    elif change == "version":
-        metadata["version"] = "999.0.0"
-    elif change == "secret":
-        metadata["masterKey"] = "synthetic-private-value"
-    elif change in {"path", "missing-entry"}:
-        manifest_path = static_package / ".vite/manifest.json"
-        manifest = (
-            {"index.html": {"file": "../outside.js", "isEntry": True}} if change == "path" else {}
-        )
-        raw = json.dumps(manifest).encode()
-        manifest_path.write_bytes(raw)
-        inventory_path = static_package / "static-manifest.json"
-        inventory = json.loads(inventory_path.read_text())
-        for entry in inventory["files"]:
-            if entry["path"] == ".vite/manifest.json":
-                entry.update(sha256=hashlib.sha256(raw).hexdigest(), sizeBytes=len(raw))
-        inventory_raw = json.dumps(inventory).encode()
-        inventory_path.write_bytes(inventory_raw)
-        metadata["staticManifestHash"] = hashlib.sha256(inventory_raw).hexdigest()
-    else:
-        index = static_package / "index.html"
-        index.unlink()
-        index.symlink_to(static_package / "favicon.svg")
+    match change:
+        case "hash":
+            metadata["staticManifestHash"] = "0" * 64
+        case "version":
+            metadata["version"] = "999.0.0"
+        case "secret":
+            metadata["masterKey"] = "synthetic-private-value"
+        case "path" | "missing-entry":
+            manifest_path = static_package / ".vite/manifest.json"
+            manifest = (
+                {"index.html": {"file": "../outside.js", "isEntry": True}}
+                if change == "path"
+                else {}
+            )
+            raw = json.dumps(manifest).encode()
+            manifest_path.write_bytes(raw)
+            inventory_path = static_package / "static-manifest.json"
+            inventory = json.loads(inventory_path.read_text())
+            for entry in inventory["files"]:
+                if entry["path"] == ".vite/manifest.json":
+                    entry.update(sha256=hashlib.sha256(raw).hexdigest(), sizeBytes=len(raw))
+            inventory_raw = json.dumps(inventory).encode()
+            inventory_path.write_bytes(inventory_raw)
+            metadata["staticManifestHash"] = hashlib.sha256(inventory_raw).hexdigest()
+        case _:
+            index = static_package / "index.html"
+            index.unlink()
+            index.symlink_to(static_package / "favicon.svg")
     metadata_path.write_text(json.dumps(metadata))
     db = Database(production_settings)
     try:
@@ -345,8 +352,6 @@ async def test_development_boots_without_dist_and_does_not_claim_release(
     和稳定错误码。登录页在后端开发端口仍然是结构化 404。这说明前后端可以分别调试而无需预先 stage。测试结束关闭连接，
     避免随机端口持续占用。
     """
-    from importlib import resources
-
     monkeypatch.setattr(resources, "files", lambda anchor: tmp_path / "absent-package")
     settings = production_settings.model_copy(
         update={"environment": "development", "public_url": "http://127.0.0.1:5173"}
@@ -405,22 +410,23 @@ async def test_complete_inventory_is_verified_before_boot(
     """
     inventory_path = static_package / "static-manifest.json"
     inventory = json.loads(inventory_path.read_text())
-    if change == "bytes":
-        (static_package / "favicon.svg").write_text("changed public bytes")
-    elif change == "size":
-        inventory["files"][0]["sizeBytes"] += 1
-    elif change == "duplicate":
-        inventory["files"].append(inventory["files"][0])
-    elif change == "extra-field":
-        inventory["files"][0]["privateValue"] = "synthetic"
-    elif change == "traversal":
-        inventory["files"][0]["path"] = "../outside"
-    elif change == "missing-index":
-        inventory["files"] = [
-            entry for entry in inventory["files"] if entry["path"] != "index.html"
-        ]
-    else:
-        (static_package / "forgotten-worker.js").write_text("unexpected output")
+    match change:
+        case "bytes":
+            (static_package / "favicon.svg").write_text("changed public bytes")
+        case "size":
+            inventory["files"][0]["sizeBytes"] += 1
+        case "duplicate":
+            inventory["files"].append(inventory["files"][0])
+        case "extra-field":
+            inventory["files"][0]["privateValue"] = "synthetic"
+        case "traversal":
+            inventory["files"][0]["path"] = "../outside"
+        case "missing-index":
+            inventory["files"] = [
+                entry for entry in inventory["files"] if entry["path"] != "index.html"
+            ]
+        case _:
+            (static_package / "forgotten-worker.js").write_text("unexpected output")
     raw = json.dumps(inventory).encode()
     inventory_path.write_bytes(raw)
     info_path = static_package / "build-info.json"
@@ -435,8 +441,9 @@ async def test_complete_inventory_is_verified_before_boot(
         await db.close()
 
 
+@pytest.mark.usefixtures("static_package")
 async def test_complete_inventory_allows_public_file_absent_from_vite_graph(
-    static_package, production_settings, monkeypatch, tmp_path
+    production_settings, monkeypatch, tmp_path
 ):
     """合法完整清单应允许 Vite 模块图之外的复制公开文件通过启动与 HTTP 读取，确保库存格式变化的 RED
     是真实缺功能而非非法测试输入；不把模块导入图当成完整产物闭包。
@@ -577,8 +584,6 @@ async def test_non_entry_html_mime_is_rejected_with_valid_inventory(
     新文件路径使用相对 POSIX 形式。目录实际文件集合与库存记录同步变化。生产配置保持原有 HTTPS 约束与合成密钥。
     启动前拒绝无需浏览器或数据库身份参与。
     """
-    import mimetypes
-
     # MIME 类型表由标准库懒加载，先完成初始化再修改公开映射，确保定制后缀确实走真实文件处理器采用的类型判断；
     # monkeypatch 只恢复当前测试注册的后缀，不替换查询函数。全部别名分别覆盖 HTML 和 XHTML，
     # 不靠硬编码后缀列表通过。普通默认扩展名不进行任何类型表修改。

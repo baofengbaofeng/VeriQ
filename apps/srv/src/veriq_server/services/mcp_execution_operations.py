@@ -1,4 +1,4 @@
-"""计划和 Run 的员工审阅、修订绑定及现有准入事务。"""
+"""将员工审批绑定到计划修订和本次执行选择，提交时复核领域基准，并沿用实际运行的准入事务。"""
 
 import json
 from urllib.parse import urlencode
@@ -71,7 +71,7 @@ def _reference_ids(selection: JsonObject) -> list[str]:
 def _variable_diff(
     before: JsonObject, after: JsonObject, public_keys: frozenset[str]
 ) -> list[JsonObject]:
-    """即使新值与旧值使用同一键，也显示变更类型。历史私有键只显示移除数量。"""
+    """只列出白名单变量键的新增、删除或更新，判断同键变更时比较规范字节，历史私有键仅统计数量。"""
     changes = []
     for key in sorted(public_keys & (before.keys() | after.keys())):
         if key not in before:

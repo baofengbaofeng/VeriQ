@@ -1,4 +1,4 @@
-"""按 action 注册计划与 Run 的审批操作。"""
+"""按操作类型登记计划与 Run 的审批绑定，并限定动作专有参数、预览字段和成功回执的可公开范围。"""
 
 from ..contracts import _schema
 from ..services.mcp_execution_operations import ExecutionActions, authorize_execution
@@ -11,9 +11,11 @@ from .queries import IDENTIFIER, WORKSPACE, object_schema
 _STRING = {"type": "string"}
 _REVISION = {"type": "integer", "minimum": 1, "maximum": 2147483646}
 
+type _Action = tuple[str, str, JsonObject, tuple[str, ...]]
+
 
 def _inline(value: object) -> object:
-    """执行参数复用当前 OpenAPI 子结构并保留 MCP 独立引用。"""
+    """展开 OpenAPI 子结构中的文档引用，使独立发布的 MCP 工具参数无需同时装载整份接口文档。"""
     if isinstance(value, dict):
         if "$ref" in value:
             name = value["$ref"].rsplit("/", 1)[-1]
@@ -35,11 +37,7 @@ def _array(schema: JsonObject, *, maximum: int) -> JsonObject:
     return {**schema, "minItems": 1, "maxItems": maximum, "uniqueItems": True}
 
 
-def execution_action_operations(settings: Settings) -> list[BusinessOperation]:
-    service = ExecutionActions(settings)
-    plan = _properties("ExecutionPlanWrite")
-    plan.pop("revision")
-    plan_schema = object_schema(plan, tuple(k for k in plan if k != "variables"))
+def _run_selection_schema() -> JsonObject:
     selected = _properties("RunCreate")
     for field, maximum in (
         ("caseVersionIds", 1000),
@@ -48,21 +46,31 @@ def execution_action_operations(settings: Settings) -> list[BusinessOperation]:
         ("runtimeIds", 20),
     ):
         selected[field] = _array(selected[field], maximum=maximum)
-    selection = {
+    return {
         **object_schema(selected, ("environmentVersionId", "roleKeys", "browsers", "runtimeIds")),
         "oneOf": [
             {"required": [key]}
             for key in ("caseVersionIds", "suiteVersionId", "draftValidationJobId")
         ],
     }
+
+
+def _execution_actions() -> list[_Action]:
+    plan = _properties("ExecutionPlanWrite")
+    plan.pop("revision")
+    plan_schema = object_schema(plan, tuple(k for k in plan if k != "variables"))
     target = {"planId": IDENTIFIER, "revision": _REVISION}
-    trigger = _properties("TriggerRequest")
-    choices = [
+    return [
         ("createExecutionPlan", "CREATE_PLAN", {"plan": plan_schema}, ("plan",)),
         ("updateExecutionPlan", "UPDATE_PLAN", {**target, "plan": plan_schema}, (*target, "plan")),
         ("deleteExecutionPlan", "ARCHIVE_PLAN", target, tuple(target)),
-        ("triggerExecutionPlan", "TRIGGER_PLAN", {**target, **trigger}, tuple(target)),
-        ("createRun", "RUN_ONCE", {"selection": selection}, ("selection",)),
+        (
+            "triggerExecutionPlan",
+            "TRIGGER_PLAN",
+            {**target, **_properties("TriggerRequest")},
+            tuple(target),
+        ),
+        ("createRun", "RUN_ONCE", {"selection": _run_selection_schema()}, ("selection",)),
         (
             "cancelRun",
             "CANCEL_RUN",
@@ -73,6 +81,9 @@ def execution_action_operations(settings: Settings) -> list[BusinessOperation]:
             ("runId", "reason"),
         ),
     ]
+
+
+def _combined_action_schema(choices: list[_Action]) -> JsonObject:
     options = {field: schema for _, _, fields, _ in choices for field, schema in fields.items()}
     cases = [
         {
@@ -82,6 +93,19 @@ def execution_action_operations(settings: Settings) -> list[BusinessOperation]:
         }
         for _, action, properties, required in choices
     ]
+    return {
+        **object_schema(
+            {**WORKSPACE, "action": {"enum": [choice[1] for choice in choices]}, **options},
+            ("workspaceId", "action"),
+        ),
+        "oneOf": cases,
+    }
+
+
+def execution_action_operations(settings: Settings) -> list[BusinessOperation]:
+    """为执行计划和运行操作绑定同一审批策略，并同时发布按动作区分的组合入口及各独立操作的参数契约。"""
+    service = ExecutionActions(settings)
+    choices = _execution_actions()
     receipt = {
         "planId": IDENTIFIER,
         "revision": _REVISION,
@@ -108,13 +132,7 @@ def execution_action_operations(settings: Settings) -> list[BusinessOperation]:
     operations = []
     for index, (operation_id, action, fields, required) in enumerate(choices):
         if index == 0:
-            inputs = {
-                **object_schema(
-                    {**WORKSPACE, "action": {"enum": [c[1] for c in choices]}, **options},
-                    ("workspaceId", "action"),
-                ),
-                "oneOf": cases,
-            }
+            inputs = _combined_action_schema(choices)
         else:
             inputs = object_schema(
                 {**WORKSPACE, "action": {"const": action}, **fields},

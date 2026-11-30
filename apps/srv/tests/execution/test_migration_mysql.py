@@ -655,7 +655,7 @@ async def test_oauth_paging_merge_upgrades_each_published_parent(site, parent):
 
 
 async def test_mcp_operations_upgrade_from_previous_head(site):
-    """真实升级合并版本，检查审批数据的冻结输入、去重键和回执列。"""
+    """把专用数据库迁回前一合并版本再升级，核对审批表的冻结输入、去重键、回执列及原工作区可读性。"""
     web, database = site
     await test_auth.setup(web)
     await test_auth.login(web)

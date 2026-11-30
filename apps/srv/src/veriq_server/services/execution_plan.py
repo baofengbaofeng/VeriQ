@@ -95,7 +95,7 @@ class ExecutionPlanService:
     async def check_write(
         self, workspace_id: str, data: dict[str, Any], plan_id: str | None = None
     ) -> ExecutionPlan | None:
-        """复用计划修改前的权限、修订、引用和设备检查，预览不保存计划。"""
+        """保存与预览共用计划准入检查，确认编辑权限、活动修订、发布版本及选定设备后返回当前计划记录。"""
         if isinstance(self.actor, ServicePrincipal):
             raise Problem(403, "PLAN_MANAGEMENT_FORBIDDEN", "Employee editor permission required")
         await WorkspaceRepository(self.session, WorkspaceScope(workspace_id)).authorize(
@@ -138,7 +138,7 @@ class ExecutionPlanService:
         *,
         resolve: bool = False,
     ) -> ExecutionPlan:
-        """保存或复用已通过计划准入的选择。"""
+        """通过计划准入后保存选择和新修订，调用方要求复用时先查找名称、工作区与完整选择一致的活动计划。"""
         plan = await self.check_write(workspace_id, data, plan_id)
         assert isinstance(self.actor, User)
         selection = {k: v for k, v in data.items() if k not in {"name", "revision"}}
@@ -160,7 +160,7 @@ class ExecutionPlanService:
                 return existing
         if plan:
             plan.name, plan.selection, plan.revision = data["name"], selection, plan.revision + 1
-            # 保存实际变量 JSON，避免同键的布尔值与数值变化被 ORM 相等判定忽略。
+            # 显式标记选择字段已修改，让 ORM 写入实际 JSON，避免布尔值和数值判为相等而漏存变量变更。
             flag_modified(plan, "selection")
         else:
             plan = ExecutionPlan(

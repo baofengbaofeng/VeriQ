@@ -1,4 +1,4 @@
-"""Verify the employee MCP execution tools over the authenticated HTTP transport."""
+"""使用员工授权和实际 HTTP 路由查询执行计划、设备和运行报告，核对分页、授权与结果字段范围。"""
 
 from contextlib import asynccontextmanager
 from datetime import timedelta
@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import httpx
 
-from test_employee_oauth_http import authorize, oauth_deployment  # noqa: F401
+import test_employee_oauth_http
 from test_workspace import client, new_member, workspace
 
 from veriq_server.contracts import canonical_bytes
@@ -27,9 +27,12 @@ from veriq_server.mcp_api.reports import _case_view
 from veriq_server.service import now, stamp
 from veriq_server.settings import Settings
 
+oauth_fixture = test_employee_oauth_http.oauth_fixture
+
 
 @asynccontextmanager
 async def mcp_queries(web, db, deployment, user_id, *, manifest_dir=None, token=None):
+    """以真实员工令牌启动 MCP 应用并交出工具调用入口，支持指定清单目录和跨实例复用同一令牌。"""
     deployment.configuration.subjects["member"] = user_id
     endpoint = "http://127.0.0.1:18891/mcp"
     oauth = deployment.configuration.model_dump()
@@ -72,9 +75,10 @@ async def mcp_queries(web, db, deployment, user_id, *, manifest_dir=None, token=
         yield call
 
 
-async def test_plan_and_runtime_queries_share_rest_visibility(oauth_deployment, site):  # noqa: F811
+async def test_plan_and_runtime_queries_share_rest_visibility(oauth_deployment, site):
+    """用同一普通成员身份比较 REST 与 MCP 的计划和运行设备可见性，验证分页及工作区归属。"""
     web, db = site
-    _, owner = await authorize(web, oauth_deployment)
+    _, owner = await test_employee_oauth_http.authorize(web, oauth_deployment)
     chosen = await workspace(web, "execution")
     other = await workspace(web, "private")
     member_id = await new_member(web, chosen)
@@ -165,9 +169,10 @@ async def test_plan_and_runtime_queries_share_rest_visibility(oauth_deployment, 
         ]
 
 
-async def test_run_queries_use_authoritative_results(oauth_deployment, site):  # noqa: F811
+async def test_run_queries_use_authoritative_results(oauth_deployment, site):
+    """将执行详情和工件写入专用库，再通过 MCP 对照运行结果、断言、分页以及元数据过期边界。"""
     web, db = site
-    _, owner = await authorize(web, oauth_deployment)
+    _, owner = await test_employee_oauth_http.authorize(web, oauth_deployment)
     chosen = await workspace(web, "reports")
     other = await workspace(web, "private")
     member_id = await new_member(web, chosen)
@@ -459,6 +464,7 @@ async def test_run_queries_use_authoritative_results(oauth_deployment, site):  #
 
 
 def test_case_projection_caps_attempt_history():
+    """按时间顺序提交五次执行尝试，核对用例投影只返回最后三次尝试并省略只有内部诊断使用的错误字段。"""
     attempts = [
         {
             "id": str(uuid4()),

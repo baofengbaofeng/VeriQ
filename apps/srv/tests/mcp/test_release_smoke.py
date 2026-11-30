@@ -1,4 +1,4 @@
-"""部署模板启停 MCP 时保持控制面原有入口。"""
+"""核对启用独立 MCP 进程所用的部署模板、默认配置和 Shell 启动入口保持一致的进程选择语义。"""
 
 import json
 from pathlib import Path
@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[4]
 
 
 def test_release_ships_independent_mcp_process(tmp_path):
+    """检查系统服务、容器和示例配置中的 MCP 入口，并运行启动脚本核对传给 Python 的参数。"""
     deploy = ROOT / "deploy"
     service = (deploy / "veriq-mcp.service").read_text()
     assert "After=network-online.target veriq-migrate.service" in service

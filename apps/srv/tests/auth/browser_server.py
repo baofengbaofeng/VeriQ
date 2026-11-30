@@ -1,3 +1,5 @@
+"""为浏览器验收启动独立回环服务，在专用库中完成迁移并装载生成的签发密钥及数据连接夹具。"""
+
 import asyncio
 import json
 import os
@@ -7,7 +9,10 @@ from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from tornado.httpserver import HTTPServer
 
+from http_dataset_fixture import install
+
 from veriq_server.app import make_app
+from veriq_server.bundles.issuer import Issuer
 from veriq_server.db import Database
 from veriq_server.migrate import migrate
 from veriq_server.service import provision_setup_secret
@@ -15,20 +20,19 @@ from veriq_server.settings import Settings
 
 
 async def main():
+    """在清理前校验专用数据库名称和表名单，安装浏览器所需的配置，最后关闭服务连接及后台任务。"""
     env = json.loads(
         Path(
             os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
-        ).read_text()
+        ).read_text(encoding="utf-8")
     )
     model_port = int(os.environ.get("VERIQ_TEST_MODEL_PORT", "18890"))
     assert make_url(env["mysql_dsn"]).database == "veriq_test"
     # 浏览器夹具复用缓存中的签发密钥，缺少密钥文件时才初始化签发器，并单独写出公钥供测试调用方读取。
-    from veriq_server.bundles.issuer import Issuer
-
     issuer_path = Path(".superpowers/cache/t14/browser-issuer/issuer.json")
     issuer = Issuer(issuer_path) if issuer_path.exists() else Issuer.initialize(issuer_path)
     Path(".superpowers/cache/t14/browser-issuer-public.json").write_text(
-        json.dumps(issuer.public())
+        json.dumps(issuer.public()), encoding="utf-8"
     )
     settings = Settings(
         database_url=env["mysql_dsn"],
@@ -44,8 +48,6 @@ async def main():
         bundle_issuer_path=str(issuer_path),
         approved_engine_inventory_path=os.environ.get("VERIQ_TEST_ENGINE_INVENTORY"),
     )
-    from http_dataset_fixture import install
-
     install(settings)
     db = Database(settings)
     owned = {

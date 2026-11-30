@@ -1,4 +1,4 @@
-"""把已授权的工作区列表纳入固定操作目录，复用 REST 查询与分页。"""
+"""工作区发现复用 REST 的员工成员查询与分页契约，让调用方可以取得后续工具请求所需的工作区标识。"""
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,13 +11,13 @@ from ..validation import api_document
 
 
 async def _authorize_employee(_session: AsyncSession, user: User, _args: JsonObject) -> None:
-    """工作区发现只面向启用员工，逐条成员范围仍由共享查询决定。"""
+    """先拒绝停用员工调用工作区发现工具，启用员工能看到的条目仍由共享查询中的当前成员资格决定。"""
     if user.disabled:
         raise Problem(403, "WORKSPACE_FORBIDDEN", "Active employee required")
 
 
 async def _list(session: AsyncSession, call: EmployeeCall, args: JsonObject) -> JsonObject:
-    """使用当前员工过滤工作区，工具调用方不能指定成员或角色。"""
+    """按当前员工的成员关系查询工作区，用同样的页码、搜索和归档条件分页，员工标识由已验证身份提供。"""
     page = Page(args.get("page", 1), args.get("size", 25), args.get("q", "").strip())
     return await list_workspaces(session, call.user, page, archived=args.get("archived"))
 

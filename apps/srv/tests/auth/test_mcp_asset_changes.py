@@ -1,21 +1,23 @@
-"""真实 MCP、MySQL 和 Web 会话覆盖资产审批与修订边界。"""
+"""通过真实 MCP 调用准备资产变更并经 Web 审批，再从专用数据库验证修订检查、回执和数据类型。"""
 
 from uuid import uuid4
 
 import pytest
 
-from test_employee_oauth_http import authorize, oauth_deployment  # noqa: F401
+import test_employee_oauth_http
 from test_mcp_execution_queries import mcp_queries
 from test_workspace import workspace
 
+from veriq_server import app
 from veriq_server.mcp_api.configuration import approval_bindings, configured_tools
+from veriq_server.settings import McpSettings
+
+oauth_fixture = test_employee_oauth_http.oauth_fixture
 
 
-@pytest.fixture
-def enable_mcp_review(monkeypatch, oauth_deployment):  # noqa: F811
-    from veriq_server import app
-    from veriq_server.settings import McpSettings
-
+@pytest.fixture(name="enable_mcp_review")
+def mcp_review_fixture(monkeypatch, oauth_deployment):
+    """在站点创建前将合成 OAuth 配置绑定至审批目录，使浏览器与模型客户端引用同一组业务操作。"""
     endpoint = "http://127.0.0.1:18891/mcp"
     oauth = oauth_deployment.configuration.model_dump()
     oauth.update(audience=endpoint, client_id="test-mcp")
@@ -30,6 +32,7 @@ def enable_mcp_review(monkeypatch, oauth_deployment):  # noqa: F811
 
 
 async def approve(web, workspace_id, operation_id):
+    """从浏览器会话读取待审批操作和冻结摘要，再凭相同摘要提交批准并核对服务器返回的操作状态。"""
     path = f"/api/v1/workspaces/{workspace_id}/mcp-operations/{operation_id}"
     review = await web.get(path)
     assert review.status_code == 200, review.text
@@ -42,9 +45,10 @@ async def approve(web, workspace_id, operation_id):
 
 
 @pytest.mark.usefixtures("enable_mcp_review")
-async def test_asset_approval_rechecks_revision(oauth_deployment, site):  # noqa: F811
+async def test_asset_approval_rechecks_revision(oauth_deployment, site):
+    """验证创建回执可重放，审批后的草稿修订或元数据变化会使提交失败，并核对整数草稿未变为布尔值。"""
     web, db = site
-    _, owner = await authorize(web, oauth_deployment)
+    _, owner = await test_employee_oauth_http.authorize(web, oauth_deployment)
     ws = await workspace(web, "mcp-assets")
     base = f"/api/v1/workspaces/{ws}/resources"
     doc = {
@@ -70,7 +74,13 @@ async def test_asset_approval_rechecks_revision(oauth_deployment, site):  # noqa
             )
 
         request_id = str(uuid4())
-        create = dict(action="CREATE", kind=doc["kind"], key="orders", name="Orders", content=doc)
+        create = {
+            "action": "CREATE",
+            "kind": doc["kind"],
+            "key": "orders",
+            "name": "Orders",
+            "content": doc,
+        }
         response = await prepare(create, request_id)
         assert response.get("data"), response
         preview = response["data"]
@@ -91,20 +101,25 @@ async def test_asset_approval_rechecks_revision(oauth_deployment, site):  # noqa
                 "elements": [{"key": "save", "locator": {"by": "veriqId", "value": "save"}}],
             },
         }
-        update = dict(action="UPDATE_DRAFT", resourceId=resource_id, revision=1, content=change)
+        update = {
+            "action": "UPDATE_DRAFT",
+            "resourceId": resource_id,
+            "revision": 1,
+            "content": change,
+        }
         pending = (await prepare(update))["data"]
         await approve(web, ws, pending["operationId"])
         saved = await web.put(f"{base}/{resource_id}/draft", json={"revision": 1, "content": doc})
         assert saved.status_code == 200, saved.text
         assert (await commit(pending))["error"]["code"] == "STALE_REVISION"
 
-        metadata = dict(
-            action="UPDATE_METADATA",
-            resourceId=resource_id,
-            expectedStatus="DRAFT",
-            expectedName="Orders",
-            name="Reviewed",
-        )
+        metadata = {
+            "action": "UPDATE_METADATA",
+            "resourceId": resource_id,
+            "expectedStatus": "DRAFT",
+            "expectedName": "Orders",
+            "name": "Reviewed",
+        }
         pending = (await prepare(metadata))["data"]
         await approve(web, ws, pending["operationId"])
         assert (
@@ -162,5 +177,5 @@ async def test_asset_approval_rechecks_revision(oauth_deployment, site):  # noqa
         applied = (await commit(updated["data"]))["data"]["receipt"]
         saved = (await web.get(f"{base}/{applied['resourceId']}/draft")).json()["data"]
         value = saved["content"]["document"]["source"]["rows"][0]["values"]["data"]["flag"]
-        assert type(value) is int and value == 1
+        assert isinstance(value, int) and not isinstance(value, bool) and value == 1
         assert applied["revision"] == 2 and applied["documentHash"] == saved["documentHash"]

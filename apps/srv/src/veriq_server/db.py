@@ -165,7 +165,7 @@ class Workspace(Base):
 
 
 class McpOperation(Base):
-    """持久保存授权家族内的审批、冻结输入和原子提交回执。"""
+    """审批记录以工作区、员工、授权家族、工具和请求标识去重，冻结输入与应用回执随业务事务持久化。"""
 
     __tablename__ = "veriq_mcp_operations"
     __table_args__ = (

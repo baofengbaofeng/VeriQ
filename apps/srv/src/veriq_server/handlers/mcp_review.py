@@ -1,4 +1,4 @@
-"""可信浏览器会话审阅和决定审批，实际操作由原 MCP 授权提交。"""
+"""可信浏览器会话读取冻结预览并记录审批决定，实际业务提交仍要求原员工 MCP 授权家族。"""
 
 from ..service import Problem, lock_installation
 from ..services.mcp_approval import ApprovalService
@@ -7,7 +7,7 @@ from .base import API
 
 class McpReviewAPI(API):
     def employee_bearer(self) -> bool:
-        """与通用 REST 不同，此入口仅接受浏览器会话。"""
+        """审批路由关闭员工 Bearer 认证，由 Web 会话识别当前审阅人并沿用浏览器请求保护。"""
         return False
 
     async def prepare(self) -> None:

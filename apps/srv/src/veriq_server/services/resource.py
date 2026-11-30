@@ -263,7 +263,7 @@ def job_dto(row: Job) -> dict[str, Any]:
 
 
 async def job_detail(session: AsyncSession, job: Job) -> dict[str, Any]:
-    """共享 REST 作业事实的来源和归属检查。"""
+    """从满足条件的服务端编译结果读取作业诊断，存在尝试时只采用同一工作区和作业下的尝试记录。"""
     result = job_dto(job)
     facts = {}
     if (
@@ -508,7 +508,7 @@ class ResourceService:
     async def update_metadata(
         self, scope: WorkspaceScope, resource_id: str, data: dict[str, Any]
     ) -> dict[str, Any]:
-        """复用 REST 的重命名、归档、恢复和表单回执规则。"""
+        """编辑授权通过后处理重命名或归档，恢复状态由已发布指针决定，浏览器表单仅在元数据变化时保存回执。"""
         await WorkspaceRepository(self.session, scope).authorize(
             self.user, Permission.EDIT, write=True
         )

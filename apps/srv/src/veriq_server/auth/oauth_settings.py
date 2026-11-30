@@ -61,7 +61,7 @@ class EmployeeOAuthSettings(BaseModel):
 
 
 class McpSettings(BaseModel):
-    """MCP 入口拥有独立资源受众及显式允许的员工 OAuth 客户端。"""
+    """为 MCP 单独配置资源受众和员工客户端范围，避免桌面令牌因共享员工映射而获得入口权限。"""
 
     model_config = ConfigDict(extra="forbid")
     resource_url: str
@@ -76,7 +76,7 @@ class McpSettings(BaseModel):
     @field_validator("variable_keys")
     @classmethod
     def workspace_variables(cls, value: dict[str, tuple[str, ...]]) -> dict[str, tuple[str, ...]]:
-        """变量白名单只接受实际工作区标识和有限的键，并固定工作区 ID 拼写。"""
+        """先限制各工作区可公开的变量键格式和数量，再将工作区 UUID 转为服务端索引使用的规范拼写。"""
         from ..contracts import validate_schema
 
         if any(
@@ -91,7 +91,7 @@ class McpSettings(BaseModel):
     def workspace_debug_environments(
         cls, value: dict[str, tuple[str, ...]]
     ) -> dict[str, tuple[str, ...]]:
-        """必须同时配置工作区和确切发布环境版本。"""
+        """将工作区和已发布环境版本统一为 UUID 格式，运行时只按部署配置中的确切版本判断草稿调试资格。"""
         return {
             str(UUID(workspace)): tuple(str(UUID(environment)) for environment in environments)
             for workspace, environments in value.items()
@@ -99,7 +99,7 @@ class McpSettings(BaseModel):
 
     @model_validator(mode="after")
     def validate_profile(self) -> "McpSettings":
-        """规范资源 URL 必须与客户端请求和令牌受众一致，开发态可使用环回 HTTP。"""
+        """资源 URL 必须精确指向公开的 /mcp 路径并匹配令牌受众，开发环境沿用环回 HTTP 例外。"""
         resource = EmployeeOAuthSettings.endpoint(self.resource_url)
         url = urlsplit(resource)
         if (

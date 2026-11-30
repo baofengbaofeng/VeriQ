@@ -1,10 +1,10 @@
-"""从真实 HTTP 工具调用验证测试资源读取与工作区授权。"""
+"""通过真实 HTTP 调用比较模型工具和平台资源接口，核对同名资源的筛选、分页与工作区授权。"""
 
 from uuid import uuid4
 
 import httpx
 
-from test_employee_oauth_http import authorize, oauth_deployment  # noqa: F401
+import test_employee_oauth_http
 from test_workspace import client, new_member, workspace
 
 from veriq_server.db import ResourceDependency, ResourceDraft, ResourceVersion
@@ -12,11 +12,13 @@ from veriq_server.service import now
 from veriq_server.mcp_api.http import create_mcp_app
 from veriq_server.settings import Settings
 
+oauth_fixture = test_employee_oauth_http.oauth_fixture
 
-async def test_asset_queries_share_rest_filters(oauth_deployment, site):  # noqa: F811
-    """同名资源经过服务端筛选和分页，资产详情只在授权工作区内读取。"""
+
+async def test_asset_queries_share_rest_filters(oauth_deployment, site):
+    """在两个工作区建立同名资源后比较服务端筛选和分页结果，并核对资产详情只在授权工作区内可读。"""
     web, db = site
-    _, owner = await authorize(web, oauth_deployment)
+    _, owner = await test_employee_oauth_http.authorize(web, oauth_deployment)
     chosen = await workspace(web, "assets")
     other = await workspace(web, "other")
     docs = {

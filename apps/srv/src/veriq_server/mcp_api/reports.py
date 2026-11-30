@@ -1,4 +1,4 @@
-"""面向对话的 Run 列表、报告摘要及有界失败诊断。"""
+"""提供 Run 列表、报告摘要和失败诊断，保留可回查的报告链接，尝试摘要仅展示最近三次记录。"""
 
 from urllib.parse import urlencode
 
@@ -10,7 +10,15 @@ from ..services.mcp_operations import BusinessOperation, EmployeeCall, JsonObjec
 from ..services.report import ReportService
 from ..services.runs import RUN_ORDERS, RunService, list_runs, run_dto
 from ..settings import Settings
-from .queries import IDENTIFIER, KEY, PAGE_FIELDS, object_schema, page_args, query_operation
+from .queries import (
+    IDENTIFIER,
+    KEY,
+    PAGE_FIELDS,
+    object_schema,
+    page_args,
+    paginated_query_operation,
+    query_operation,
+)
 
 _DEFS = _schema()["$defs"]
 _STRING = {"type": "string"}
@@ -86,6 +94,8 @@ def _case_view(case: JsonObject) -> JsonObject:
 
 
 def report_operations(settings: Settings) -> list[BusinessOperation]:
+    """登记运行和报告的安全查询投影，保留精确的工作区与运行引用，并将完整报告交给具备授权的网页入口查看。"""
+
     def report_url(workspace_id: str, run_id: str) -> str:
         query = urlencode({"workspaceId": workspace_id, "runId": run_id})
         return f"{settings.public_url}/reports?{query}"
@@ -139,7 +149,7 @@ def report_operations(settings: Settings) -> list[BusinessOperation]:
 
     run = {"runId": IDENTIFIER}
     return [
-        query_operation(
+        paginated_query_operation(
             "listRuns",
             runs,
             inputs={
@@ -147,9 +157,7 @@ def report_operations(settings: Settings) -> list[BusinessOperation]:
                 "order": {"type": "string", "enum": sorted(RUN_ORDERS), "default": "CREATED_DESC"},
                 "outcome": _OUTCOME,
             },
-            required=(),
             outputs=_RUN,
-            items=True,
         ),
         query_operation("getRun", run_detail, inputs=run, required=("runId",), outputs=_RUN),
         query_operation(
@@ -166,13 +174,12 @@ def report_operations(settings: Settings) -> list[BusinessOperation]:
                 "reportUrl": _STRING,
             },
         ),
-        query_operation(
+        paginated_query_operation(
             "listRunReportCases",
             cases,
             inputs={**run, **PAGE_FIELDS, "outcome": _OUTCOME},
             required=("runId",),
             outputs=_CASE,
-            items=True,
         ),
         query_operation(
             "getAttemptHistory",
