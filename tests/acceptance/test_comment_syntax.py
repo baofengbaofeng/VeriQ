@@ -559,6 +559,9 @@ def test_all_tracked_actual_html_keeps_original_bytes_and_no_comments() -> None:
     """
     expected = {
         "apps/desktop/src/renderer/index.html": "200abad5c14d5758e5601f11e0292eb8159d64adb1befbb541580daf63ceb295",
+        "apps/desktop/tests/renderer-feedback.html": (
+            "bdd503b71e0f262d07b8bcb3e1727ce87b118f7479444d573911e3b2d549ead2"
+        ),
         "apps/web/index.html": "988c5af3c5d95ddb35359d25ac262049afb20d37a01d39cc310a7e15bed3037c",
         "apps/web/tests/agent-strict-fixture.html": (
             "d7a8c188fddbc1f6e9a721ccb0889cdd140a77c37a8809a1ebf0e38084f8868d"
