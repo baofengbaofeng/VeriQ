@@ -2,7 +2,7 @@
 能够发现开发 checkout 隐式补齐资源的包装缺陷。
 
 进程环境没有 Node、pnpm 或 Chrome 的可执行搜索路径。包文件改成只读，制品与状态目录使用独立临时数据根。
-探测成功只代表当前操作系统上的安装与启动，不冒充其他 ABI 验证。
+使用没有外部依赖的静态启动场景，核对服务存活与业务就绪的不同结果。数据库和制品存储的生产就绪在目标部署单独验收。
 """
 
 import importlib.metadata
@@ -41,13 +41,19 @@ config.write_text(
             "port": port,
             "environment": "production",
             "artifact_directory": str(data),
+            # FILE 服务启动时需要用真实 MySQL 核对卷绑定，静态安装探测使用只有本地占位端点的 S3 配置隔离外部依赖。
+            "artifact_backend": "S3",
+            "artifact_s3_bucket": "veriq-install-probe",
+            "artifact_s3_endpoint": "http://127.0.0.1:1",
+            "readiness_s3_strategy": "disabled",
         }
     )
 )
 config.chmod(0o600)
 log = Path.cwd() / "server.log"
-with log.open("w") as stream:
-    process = subprocess.Popen(
+with (
+    log.open("w") as stream,
+    subprocess.Popen(
         [
             sys.executable,
             "-I",
@@ -60,13 +66,14 @@ with log.open("w") as stream:
         ],
         stdout=stream,
         stderr=stream,
-        env={"PATH": "", "PYTHONDONTWRITEBYTECODE": "1"},
-    )
+        env={"PATH": "", "PYTHONDONTWRITEBYTECODE": "1", "AWS_EC2_METADATA_DISABLED": "true"},
+    ) as process,
+):
     try:
         deadline = time.monotonic() + 15
         while True:
             if process.poll() is not None:
-                raise RuntimeError("Installed production server exited before readiness")
+                raise RuntimeError("Installed production server exited before serving liveness")
             try:
                 with urllib.request.urlopen(
                     f"http://127.0.0.1:{port}/health/live", timeout=1
@@ -80,6 +87,7 @@ with log.open("w") as stream:
         for route, expected in [
             ("/reports", 200),
             ("/api/v1/build-info", 200),
+            ("/health/ready", 503),
             ("/api/v1/missing", 404),
             ("/assets/missing.js", 404),
             ("/.vite/manifest.json", 404),
@@ -98,6 +106,7 @@ with log.open("w") as stream:
                     "productionStartsWithoutNodeOrChrome": True,
                     "readOnlyPackage": True,
                     "outsideCheckout": True,
+                    "externalDependenciesReady": False,
                     "version": importlib.metadata.version("veriq-server"),
                     "os": platform.freedesktop_os_release(),
                     "python": platform.python_version(),

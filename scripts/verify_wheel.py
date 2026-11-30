@@ -114,7 +114,7 @@ def clean_install(
     行为及进程退出任何一步失败都不能形成成功证明。
 
     临时环境验证后删除，避免占用发行构建机的有限空间。安装日志写入调用方指定证据目录，而非输出机密配置。
-    探测只使用合成配置，不读取实际签发者或业务凭证。不验证 MySQL 迁移，这个独立断言负责包安装与静态运行闭包。
+    探测使用合成的 S3 配置和回环占位端点，只核对安装后的静态运行与依赖缺失时的健康状态。数据库迁移独立验收。
     """
     evidence.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="veriq-clean-install-") as directory:
