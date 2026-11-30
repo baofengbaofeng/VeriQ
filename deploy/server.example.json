@@ -8,6 +8,7 @@
     "bundle_issuer_path": "/var/lib/veriq/issuer/issuer.json",
     "approved_engine_inventory_path": "/etc/veriq/approved-engine-inventory.json",
     "validation_engine_version": "1.0.0",
+    "server_compiler_workers": 1,
     "metadata_retention_days": 90,
     "export_retention_days": 14,
     "upload_retention_days": 1,

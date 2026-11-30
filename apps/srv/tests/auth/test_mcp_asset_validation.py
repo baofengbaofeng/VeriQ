@@ -14,9 +14,6 @@ import test_mcp_asset_changes
 from test_mcp_execution_queries import mcp_queries
 from test_workspace import workspace
 
-from veriq_server.services.server_compilation import compile_next
-from veriq_server.settings import Settings
-
 oauth_fixture = test_employee_oauth_http.oauth_fixture
 mcp_review_fixture = test_mcp_asset_changes.mcp_review_fixture
 CATALOG = {
@@ -28,8 +25,10 @@ CATALOG = {
 }
 
 
-async def compile_job(db):
-    """将当前引擎发行库存写入用例配置，在同一数据库中领取并编译一个待验证任务供审批流程读取。"""
+async def compiler_settings():
+    """构建真实候选引擎并配置测试实例自身要启动的编译 Worker。"""
+    build = await asyncio.create_subprocess_exec("node", "apps/web/tests/prepare-editor-agent.mjs")
+    assert await build.wait() == 0
     release = Path(".superpowers/cache/t11/release").resolve()
     test_env = json.loads(Path(os.environ["VERIQ_TEST_ENV_PATH"]).read_text(encoding="utf-8"))
     Path(test_env["approved_engine_inventory_path"]).write_bytes(
@@ -37,21 +36,16 @@ async def compile_job(db):
     )
     node, npm = shutil.which("node"), shutil.which("npm")
     assert node and npm
-    settings = Settings(
-        database_url=db.engine.url.render_as_string(hide_password=False),
-        public_url="http://127.0.0.1:18889",
-        master_key="a" * 64,
-        signing_key="b" * 64,
-        environment="development",
-        approved_engine_inventory_path=test_env["approved_engine_inventory_path"],
-        server_compiler_release_dir=str(release),
-        server_compiler_node_path=str(Path(node).resolve()),
-        server_compiler_npm_cli_path=str(Path(npm).resolve()),
-        server_compiler_tsx_path=str(
+    return {
+        "approved_engine_inventory_path": test_env["approved_engine_inventory_path"],
+        "server_compiler_release_dir": str(release),
+        "server_compiler_node_path": str(Path(node).resolve()),
+        "server_compiler_npm_cli_path": str(Path(npm).resolve()),
+        "server_compiler_tsx_path": str(
             Path("packages/contracts/node_modules/tsx/dist/loader.mjs").resolve()
         ),
-    )
-    assert await compile_next(db, settings)
+        "server_compiler_workers": 2,
+    }
 
 
 @pytest.mark.usefixtures("enable_mcp_review")
@@ -68,7 +62,21 @@ async def test_validation_and_publish_reuse_worker_receipt(oauth_deployment, sit
     assert created.status_code == 201, created.text
     rid = created.json()["data"]["id"]
     resource = {"workspaceId": ws, "resourceId": rid, "revision": 1}
-    async with mcp_queries(web, db, oauth_deployment, owner["id"]) as call:
+    config = await compiler_settings()
+    async with mcp_queries(
+        web, db, oauth_deployment, owner["id"], compiler_settings=config
+    ) as call:
+
+        async def wait_for_validation(job_id):
+            """通过正式 MCP 工具等待本实例的 Worker 回执，测试进程不手动领取。"""
+            async with asyncio.timeout(30):
+                while True:
+                    result = await call("get_validation", workspaceId=ws, jobId=job_id)
+                    assert result.get("data"), result
+                    if result["data"]["state"] == "FINISHED":
+                        return result["data"]
+                    await asyncio.sleep(0.05)
+
         result = await call("validate_resource", **resource)
         assert result.get("data"), result
         pending = result["data"]
@@ -83,13 +91,7 @@ async def test_validation_and_publish_reuse_worker_receipt(oauth_deployment, sit
                 clientRequestId=str(uuid4()),
             )
 
-        assert (await prepare_publish())["error"]["code"] == "VALIDATION_RECEIPT_UNAVAILABLE"
-        build = await asyncio.create_subprocess_exec(
-            "node", "apps/web/tests/prepare-editor-agent.mjs"
-        )
-        assert await build.wait() == 0
-        await compile_job(db)
-        progress = (await call("get_validation", workspaceId=ws, jobId=pending["jobId"]))["data"]
+        progress = await wait_for_validation(pending["jobId"])
         assert progress["outcome"] == "PASSED"
         assert progress["receipt"]["resourceId"] == rid
         assert progress["receipt"]["revision"] == 1
@@ -158,8 +160,7 @@ async def test_validation_and_publish_reuse_worker_receipt(oauth_deployment, sit
         )
         locator = {"workspaceId": ws, "resourceId": case["resourceId"], "revision": 1}
         job = (await call("validate_resource", **locator))["data"]
-        await compile_job(db)
-        failed = (await call("get_validation", workspaceId=ws, jobId=job["jobId"]))["data"]
+        failed = await wait_for_validation(job["jobId"])
         assert failed["outcome"] == "ERROR"
         assert failed["diagnostics"][0]["code"] == "UNKNOWN_ELEMENT"
         assert "message" not in failed["diagnostics"][0]
@@ -182,7 +183,7 @@ async def test_validation_and_publish_reuse_worker_receipt(oauth_deployment, sit
         assert updated["revision"] == 2
         locator["revision"] = 2
         fixed = (await call("validate_resource", **locator))["data"]
-        await compile_job(db)
+        assert (await wait_for_validation(fixed["jobId"]))["outcome"] == "PASSED"
         publish = await call(
             "prepare_publish_resource",
             **locator,

@@ -257,46 +257,54 @@ async def run(args: argparse.Namespace) -> None:
             else:
                 await serve_agent_tasks(db, settings)
         else:
-            from tornado.httpserver import HTTPServer
+            from .services.server_compilation import embedded_compilers
 
-            from .app import make_app
-            from .handlers.base import MAX_HTTP_BODY_BYTES
-            from .services.agent_tasks import serve_agent_tasks
-
-            application = make_app(settings, db)
-            server = HTTPServer(application, max_body_size=MAX_HTTP_BODY_BYTES)
-            agent_worker = asyncio.create_task(serve_agent_tasks(db, settings))
-            stop = asyncio.Event()
-            shutdown = asyncio.create_task(stop.wait())
-            try:
-                server.listen(settings.port, address=settings.host)
-                loop = asyncio.get_running_loop()
-                for sig in (signal.SIGINT, signal.SIGTERM):
-                    loop.add_signal_handler(sig, stop.set)
-                log("_undef", "server.listening", port=settings.port)
-                completed, _ = await asyncio.wait(
-                    (shutdown, agent_worker), return_when=asyncio.FIRST_COMPLETED
-                )
-                if agent_worker in completed:
-                    agent_worker.result()
-            finally:
-                agent_worker.cancel()
-                shutdown.cancel()
-                await asyncio.gather(agent_worker, shutdown, return_exceptions=True)
-                server.stop()
-                await server.close_all_connections()
-                try:
-                    try:
-                        await application.settings["table_query_sweeper"].close()
-                    finally:
-                        await application.settings["notification_watcher"].close()
-                finally:
-                    try:
-                        await application.settings["reset_dispatcher"].close()
-                    finally:
-                        await application.settings["readiness_monitor"].close()
+            async with embedded_compilers(db, settings):
+                await _serve_web(db, settings)
     finally:
         await db.close()
+
+
+async def _serve_web(db: Database, settings: Settings) -> None:
+    """运行控制面监听器，结束时先回收请求和后台组件，再由调用者关闭本地 Worker 和数据库。"""
+    from tornado.httpserver import HTTPServer
+
+    from .app import make_app
+    from .handlers.base import MAX_HTTP_BODY_BYTES
+    from .services.agent_tasks import serve_agent_tasks
+
+    application = make_app(settings, db)
+    server = HTTPServer(application, max_body_size=MAX_HTTP_BODY_BYTES)
+    agent_worker = asyncio.create_task(serve_agent_tasks(db, settings))
+    stop = asyncio.Event()
+    shutdown = asyncio.create_task(stop.wait())
+    try:
+        server.listen(settings.port, address=settings.host)
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            loop.add_signal_handler(sig, stop.set)
+        log("_undef", "server.listening", port=settings.port)
+        completed, _ = await asyncio.wait(
+            (shutdown, agent_worker), return_when=asyncio.FIRST_COMPLETED
+        )
+        if agent_worker in completed:
+            agent_worker.result()
+    finally:
+        agent_worker.cancel()
+        shutdown.cancel()
+        await asyncio.gather(agent_worker, shutdown, return_exceptions=True)
+        server.stop()
+        await server.close_all_connections()
+        try:
+            try:
+                await application.settings["table_query_sweeper"].close()
+            finally:
+                await application.settings["notification_watcher"].close()
+        finally:
+            try:
+                await application.settings["reset_dispatcher"].close()
+            finally:
+                await application.settings["readiness_monitor"].close()
 
 
 def _run_command(args: argparse.Namespace) -> None:

@@ -15,6 +15,7 @@ from ..db import Attempt, CaseExecution, Job, Run, ValidationReceipt
 from ..repositories.resource import ResourceRepository
 from ..service import Problem, now
 from .compilation_provenance import validation_origin_filter, validation_origin_matches
+from .local_compiler import queue_validation
 from .snapshots import case_step_lists, execution_data_row
 
 
@@ -441,7 +442,7 @@ async def revalidate_bundle(
         created_by=requester,
         created_at=now(),
     )
-    repo.session.add(job)
+    await queue_validation(repo.session, job)
     await repo.session.flush()
     return job, None
 
