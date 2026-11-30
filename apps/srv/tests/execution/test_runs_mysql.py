@@ -8,7 +8,7 @@ from sqlalchemy import select
 from test_auth import setup, login
 from test_workspace import workspace
 from test_publish import create, publish
-from test_completion_mysql import seed_historical_validation_attempt
+from historical_validation import seed_historical_validation_attempt
 from test_lease_mysql import device
 from test_server_compilation import _settings as compiler_settings
 from veriq_server.services.server_compilation import _claim as claim_validation

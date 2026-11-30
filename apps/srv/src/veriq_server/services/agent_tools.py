@@ -12,7 +12,8 @@ from ..contracts import _schema, canonical_bytes
 from ..db import User
 from ..service import Problem
 from ..settings import Settings
-from .agent_actions import current_selection, proposal_preview
+from .agent_selection import current_selection
+from .agent_actions import proposal_preview
 from .agent_capabilities import workspace_form_tool
 from .agent_context import run_summary
 from .agent_resource_batch import RESOURCE_BATCH_ACTION, resource_batch_tool

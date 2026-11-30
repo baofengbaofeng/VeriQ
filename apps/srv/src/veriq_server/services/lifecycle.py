@@ -8,6 +8,7 @@ import json
 from sqlalchemy import select, delete, or_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..db import (
+    database_time,
     Attempt,
     AttemptEvent,
     AttemptUpload,
@@ -27,7 +28,6 @@ from ..db import (
 )
 from ..service import Problem, stamp
 from ..settings import Settings
-from .jobs import database_time
 
 PHASES = (
     "online",

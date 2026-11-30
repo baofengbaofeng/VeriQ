@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from ..db import Attempt, Job, Runtime, RuntimeBinding, CaseExecution, RuntimeGrant
 from ..service import Problem
-from .jobs import require_requester
+from .execution_principal import require_requester
 
 
 def gate(

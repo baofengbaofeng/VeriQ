@@ -10,7 +10,16 @@ from datetime import timedelta
 from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..credentials.resolve import CredentialProofTransport, VerifiedAttempt
-from ..db import Attempt, Job, Runtime, RuntimeBinding, Run, CaseExecution, ServiceToken
+from ..db import (
+    database_time,
+    Attempt,
+    Job,
+    Runtime,
+    RuntimeBinding,
+    Run,
+    CaseExecution,
+    ServiceToken,
+)
 from ..contracts import asset_source_hash
 from ..datasets.bindings import authorize_dataset
 from ..datasets.policy import DatasetBinding
@@ -19,7 +28,7 @@ from ..auth.authorization import WorkspaceScope
 from ..repositories.resource import ResourceRepository
 from ..service import Problem, digest, stamp
 from ..settings import Settings
-from .jobs import database_time, require_requester
+from .execution_principal import require_requester
 from .runtime import RuntimeService
 
 

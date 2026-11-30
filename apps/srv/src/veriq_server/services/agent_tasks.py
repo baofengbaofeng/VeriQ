@@ -11,13 +11,21 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth.authorization import Permission, WorkspaceScope
-from ..db import AgentSession, AgentTask, AiGeneration, AiProvider, Database, Run, User
+from ..db import (
+    database_time,
+    AgentSession,
+    AgentTask,
+    AiGeneration,
+    AiProvider,
+    Database,
+    Run,
+    User,
+)
 from ..pagination import Page
 from ..service import Problem, audit
 from ..settings import Settings
 from .agent_task_analysis import analyze_task, require_report_metadata
 from .ai_endpoints import endpoint_allowed
-from .jobs import database_time
 from .runs import RunService
 from .workspace import WorkspaceRepository
 

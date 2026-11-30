@@ -16,14 +16,24 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth.authorization import WorkspaceScope
 from ..contracts import canonical_bytes, validate_schema
 from ..credentials.resolve import CredentialProofTransport
-from ..db import Attempt, AttemptEvent, AttemptUpload, Job, ValidationReceipt, CaseExecution, Run
+from ..db import (
+    database_time,
+    Attempt,
+    AttemptEvent,
+    AttemptUpload,
+    Job,
+    ValidationReceipt,
+    CaseExecution,
+    Run,
+)
 from ..repositories.resource import ResourceRepository
 from ..service import Problem
 from ..settings import Settings
 from .connected_datasets import protected_test, protected_event_context, protected_event
 from .capacity import CapacityService
 from .engines import ApprovedEngines
-from .jobs import require_requester, database_time, unactivated_lease
+from .execution_principal import require_requester
+from .lease_evidence import unactivated_lease
 from .lease import LeaseService
 from .results import reduce_test, aggregate
 from .runtime import RuntimeService

@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth.authorization import Permission, WorkspaceScope
 from ..db import (
+    database_time,
     AgentSession,
     AgentTask,
     AiGeneration,
@@ -36,7 +37,6 @@ from .agent_run_operations import read_run_report
 from .agent_sessions import AgentSessionService
 from .ai import ADVICE_SCHEMA, AGENT_PURPOSE, micros, priced, sanitize
 from .ai_endpoints import require_endpoint
-from .jobs import database_time
 from .report import ReportService
 from .workspace import WorkspaceRepository
 

@@ -10,6 +10,7 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth.authorization import WorkspaceScope
 from ..db import (
+    database_time,
     Resource,
     ResourceDraft,
     ResourceVersion,
@@ -284,7 +285,6 @@ class ResourceRepository:
                     existing.storage_backend,
                     existing.storage_incarnation,
                 )
-            from ..services.jobs import database_time
 
             existing.created_at = await database_time(self.session)
             existing.content = content

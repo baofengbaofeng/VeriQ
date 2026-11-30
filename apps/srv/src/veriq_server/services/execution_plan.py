@@ -10,7 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 from ..auth.authorization import Permission, WorkspaceScope
 from ..contracts import canonical_bytes
-from ..db import ExecutionPlan, Run, Attempt, Job, User
+from ..db import ExecutionPlan, Run, User
+from ..repositories.plan_work import earlier_plan_work
 from ..repositories.resource import ResourceRepository
 from ..service import Problem, now, audit
 from .workspace import WorkspaceRepository
@@ -28,28 +29,6 @@ class TriggerReceipt(TypedDict):
     decision: Literal["ENQUEUED", "REUSED", "SKIPPED"]
     runId: str
     statusUrl: str
-
-
-async def earlier_plan_work(
-    session: AsyncSession, plan_id: str, sequence: int | None = None
-) -> bool:
-    """后续运行既等待前驱逻辑终态，也等待其真实进程占用已释放；序号由安装锁串行分配而不依赖同一微秒时间排序，
-    未知物理进程即使已标记失败也继续阻止重叠运行领取。
-    """
-    query = select(Run.id).where(Run.plan_id == plan_id)
-    if sequence is not None:
-        query = query.where(Run.plan_sequence < sequence)
-    pending = await session.scalar(query.where(Run.state != "FINISHED").limit(1))
-    held = await session.scalar(
-        select(Attempt.id)
-        .join(Job, Attempt.job_id == Job.id)
-        .where(
-            Job.run_id.in_(query),
-            Attempt.capacity_state != "RELEASED",
-        )
-        .limit(1)
-    )
-    return pending is not None or held is not None
 
 
 def plan_dto(plan: ExecutionPlan) -> dict[str, Any]:
