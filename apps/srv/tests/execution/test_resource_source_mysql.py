@@ -17,7 +17,24 @@ from test_lease_mysql import device
 import test_agent_mysql
 import test_http_datasets
 from test_engine_capabilities_mysql import _settings_with_inventory, _write_inventory
-from veriq_server.db import Artifact
+from sqlalchemy import select
+from veriq_server.auth.authorization import WorkspaceScope
+from veriq_server.contracts import asset_source_hash, canonical_bytes, validate_schema
+from veriq_server.db import (
+    Artifact,
+    Attempt,
+    AttemptEvent,
+    AttemptUpload,
+    CapacityPool,
+    CaseExecution,
+    ExecutionPlan,
+    Job,
+    ResourceVersion,
+    Run,
+    Runtime,
+    ValidationReceipt,
+)
+from veriq_server.repositories.resource import ResourceRepository
 from veriq_server.settings import Settings
 
 business_service = test_agent_mysql.business_service
@@ -211,10 +228,6 @@ async def test_published_source_exact_bytes_integrity_scope_and_current_membersh
 
 async def test_static_fetch_is_scoped_to_attempt_fence_and_version(site):
     from test_lease_mysql import auth, claim_body, queued_browser_jobs
-    from veriq_server.auth.authorization import WorkspaceScope
-    from veriq_server.contracts import canonical_bytes, asset_source_hash
-    from veriq_server.db import Job, CaseExecution
-    from veriq_server.repositories.resource import ResourceRepository
 
     c, db = site
     await setup(c)
@@ -300,7 +313,6 @@ async def test_static_fetch_is_scoped_to_attempt_fence_and_version(site):
                 }
             ],
         }
-        from veriq_server.contracts import validate_schema
 
         assert not validate_schema("ReportDisplayV1", display)
         file = await repo.store(canonical_bytes(display))
@@ -377,7 +389,6 @@ async def test_static_fetch_is_scoped_to_attempt_fence_and_version(site):
         headers={**headers, "Content-Type": "application/octet-stream"},
     )
     assert blocked.status_code == 409 and blocked.json()["code"] == "DATASET_EVIDENCE_FORBIDDEN"
-    from veriq_server.db import AttemptUpload
 
     async with db.sessions() as session:
         retained = await session.get(AttemptUpload, upload["artifactId"])
@@ -401,7 +412,6 @@ async def test_static_fetch_is_scoped_to_attempt_fence_and_version(site):
     }
     blocked = await c.post(base + "/events", json={**proof, "events": [unsafe]}, headers=auth(d))
     assert blocked.status_code == 409 and blocked.json()["code"] == "DATASET_EVIDENCE_FORBIDDEN"
-    from veriq_server.db import AttemptEvent
 
     location = {k: v for k, v in unsafe.items() if k not in {"payload", "stepId", "assertionId"}}
     private = "private_echo_marker"
@@ -489,20 +499,9 @@ async def _dataset_wire(monkeypatch):
 async def test_legacy_published_dataset_revalidation_uses_frozen_original(
     site, business, dataset_deployment, dataset_wire, live
 ):
-    from sqlalchemy import select
     from test_publish import create, publish
     from test_runs_mysql import environment, published
     from test_lease_mysql import auth, claim_body
-    from veriq_server.db import (
-        Attempt,
-        AttemptEvent,
-        AttemptUpload,
-        Job,
-        ResourceVersion,
-        Runtime,
-        ValidationReceipt,
-    )
-    from veriq_server.contracts import canonical_bytes
 
     c, db = site
     await setup(c)
@@ -711,9 +710,6 @@ async def test_legacy_published_dataset_revalidation_uses_frozen_original(
             "runtimeIds": [d["runnerId"]],
         }
         async with db.sessions.begin() as session:
-            from veriq_server.repositories.resource import ResourceRepository
-            from veriq_server.auth.authorization import WorkspaceScope
-
             repo = ResourceRepository(session, WorkspaceScope(ws))
             frozen_receipt = await session.get(ValidationReceipt, original_receipt)
             original_bundle = frozen_receipt.compiled_bundle_sha256
@@ -1214,11 +1210,8 @@ async def test_http_dataset_rechecks_access_before_delivery(dataset_deployment, 
     from test_lease_mysql import auth, claim_body
     from test_runs_mysql import environment, published
     from test_publish import create, queue, completed
-    from veriq_server.auth.authorization import WorkspaceScope
     from veriq_server.services.connected_datasets import protected_event_context
     from veriq_server.datasets import request
-    from veriq_server.db import Job, Attempt
-    from veriq_server.repositories.resource import ResourceRepository
 
     c, db = site
     await setup(c)
@@ -1484,7 +1477,6 @@ async def test_http_dataset_rechecks_access_before_delivery(dataset_deployment, 
         await asyncio.wait_for(disconnected.wait(), 1.5)
         started.clear()
         # 以实际计划绑定和服务令牌重新读取。创建者仍然获准使用此连接，但不能代替服务账号自己的明确授权。
-        from veriq_server.db import ExecutionPlan, Run
         from veriq_server.service import now
 
         plan = str(uuid4())
@@ -1707,10 +1699,8 @@ async def test_previously_projected_http_job_revalidates_its_immutable_bundle(
     site, historical_http_case
 ):
     """复现旧式投影回执与已排队测试同时跨版本升级；新增运行及既有运行应共享同一份从冻结原稿生成的重验证。"""
-    from sqlalchemy import select
     from test_lease_mysql import auth, claim_body
     from test_publish import completed, queue
-    from veriq_server.db import Job, ValidationReceipt
 
     c, db = site
     ws, d, env, path = historical_http_case
@@ -1737,10 +1727,6 @@ async def test_previously_projected_http_job_revalidates_its_immutable_bundle(
         assert response.status_code == 202, response.text
         return response.json()["data"]["id"]
 
-    from veriq_server.auth.authorization import WorkspaceScope
-    from veriq_server.repositories.resource import ResourceRepository
-    from veriq_server.contracts import canonical_bytes
-    from veriq_server.db import Attempt
     from veriq_server.services.connected_datasets import frozen_object
 
     malformed = [await submit() for _ in range(4)]
@@ -1818,15 +1804,10 @@ async def test_historical_scheduler_redirect_keeps_only_its_original_lineage(
     site, historical_http_case, dataset_deployment, monkeypatch, ready, tmp_path
 ):
     """使用旧代调度器的真实重定向写入与撤权发布方，只有原清单所派生的验证可恢复执行，其它同源验证不能借用。"""
-    from sqlalchemy import select
     from test_http_datasets import REF
     from test_lease_mysql import auth, claim_body
     from test_publish import completed, queue
-    from veriq_server.auth.authorization import WorkspaceScope
-    from veriq_server.repositories.resource import ResourceRepository
     from veriq_server.services import connected_datasets as connected, runs
-    from veriq_server.db import Attempt, CaseExecution, Job, ValidationReceipt, CapacityPool
-    from veriq_server.contracts import canonical_bytes
 
     c, db = site
     ws, d, env, path = historical_http_case
