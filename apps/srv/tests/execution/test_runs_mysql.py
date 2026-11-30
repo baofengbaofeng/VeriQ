@@ -4,7 +4,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import Select, event, select
 from test_auth import setup, login
 from test_workspace import workspace
 from test_publish import create, publish
@@ -518,10 +518,30 @@ async def test_draft_run_selects_frozen_rows(site):
     assert rejected.status_code == 422
     assert rejected.json()["code"] == "INVALID_DATA_ROW_SELECTION"
 
-    subset = await create_run({**request, "dataRowKeys": ["c", "a"]})
+    async def measured_create_run(data):
+        """在真实数据库连接上统计发布版本查询，增加同一候选用例的数据行数不应增加此类查询次数。"""
+        version_reads = 0
+
+        def count_versions(_conn, statement, _multiparams, _params, _options):
+            nonlocal version_reads
+            if isinstance(statement, Select) and any(
+                column.get("entity") is veriq_server.db.ResourceVersion
+                for column in statement.column_descriptions
+            ):
+                version_reads += 1
+
+        event.listen(db.engine.sync_engine, "before_execute", count_versions)
+        try:
+            response = await create_run(data)
+        finally:
+            event.remove(db.engine.sync_engine, "before_execute", count_versions)
+        return response, version_reads
+
+    subset, subset_reads = await measured_create_run({**request, "dataRowKeys": ["c", "a"]})
     assert subset.status_code == 202, subset.text
-    full = await create_run(request)
+    full, full_reads = await measured_create_run(request)
     assert full.status_code == 202, full.text
+    assert 0 < full_reads == subset_reads
     async with db.sessions() as session:
         runs = (await session.execute(select(Run).where(Run.workspace_id == ws))).scalars().all()
         assert len(runs) == 3
