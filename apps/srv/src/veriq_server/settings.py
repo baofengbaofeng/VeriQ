@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
 from .datasets.connection import DatasetConnection
-from .auth.oauth_settings import EmployeeOAuthSettings
+from .auth.oauth_settings import EmployeeOAuthSettings, McpSettings
 
 
 class Settings(BaseModel):
@@ -35,6 +35,7 @@ class Settings(BaseModel):
     session_hours: int = Field(default=12, ge=1, le=168)
     reset_minutes: int = Field(default=30, ge=1, le=60)
     employee_oauth: EmployeeOAuthSettings | None = None
+    mcp: McpSettings | None = None
 
     bundle_issuer_path: str | None = None
     bundle_lifetime_days: int = Field(default=30, ge=1, le=365)
@@ -118,6 +119,19 @@ class Settings(BaseModel):
             )
         ):
             raise ValueError("Production OAuth requires HTTPS endpoints")
+        if self.mcp:
+            if self.employee_oauth and self.employee_oauth.audience == self.mcp.oauth.audience:
+                raise ValueError("MCP and desktop must use distinct OAuth audiences")
+            if self.environment == "production" and any(
+                not value.startswith("https://")
+                for value in (
+                    self.mcp.resource_url,
+                    self.mcp.oauth.issuer,
+                    self.mcp.oauth.jwks_url,
+                    self.mcp.oauth.introspection_url,
+                )
+            ):
+                raise ValueError("Production MCP requires HTTPS endpoints")
         if self.smtp_host:
             sender = self.smtp_from or ""
             if not sender or "@" not in sender or any(c in sender for c in "\r\n"):
@@ -198,6 +212,7 @@ def resolve_settings_values(path: Path, overrides: dict[str, Any] | None = None)
                     "dataset_connections",
                     "server_compiler_release_dirs",
                     "employee_oauth",
+                    "mcp",
                 }
                 else value
             )

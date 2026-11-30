@@ -11,8 +11,42 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth.authorization import Actor, Authorization, Permission, WorkspaceScope
 from ..db import User, Workspace, WorkspaceMember, WorkspaceInvite
+from ..pagination import Page
 from ..service import Problem, audit, stamp
 from .notification_events import invalidate_inbox, notification_time
+
+
+async def list_workspaces(
+    session: AsyncSession,
+    user: User,
+    page: Page,
+    *,
+    archived: bool | None = None,
+    roles: list[str] | None = None,
+    excluded: str | None = None,
+    key: str | None = None,
+) -> dict[str, Any]:
+    """在同一只读快照中按当前员工的活跃成员资格过滤、计数和查询。"""
+    query = (
+        select(Workspace, WorkspaceMember)
+        .join(WorkspaceMember)
+        .where(
+            WorkspaceMember.user_id == user.id,
+            WorkspaceMember.status == "ACTIVE",
+        )
+    )
+    if roles:
+        query = query.where(WorkspaceMember.role.in_(roles))
+    if excluded is not None:
+        query = query.where(Workspace.id != excluded)
+    if key is not None:
+        query = query.where(Workspace.key == key)
+    if archived is not None:
+        query = query.where(Workspace.archived.is_(archived))
+    rows, total = await page.rows(
+        session, query.order_by(Workspace.key, Workspace.id), Workspace.key, Workspace.name
+    )
+    return page.result([workspace_dto(workspace, member.role) for workspace, member in rows], total)
 
 
 class WorkspaceRepository:

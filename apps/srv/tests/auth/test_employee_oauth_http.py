@@ -36,7 +36,7 @@ async def oauth_deployment():
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     public = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key()))
     public.update(kid="fixture-one", alg="RS256", use="sig")
-    state = SimpleNamespace(tokens={}, inactive=set(), calls=0)
+    state = SimpleNamespace(tokens={}, inactive=set(), calls=0, introspection_available=True)
 
     class Keys(RequestHandler):
         def get(self):
@@ -47,6 +47,10 @@ async def oauth_deployment():
             expected = "Basic " + base64.b64encode(b"veriq-resource:synthetic-only").decode()
             if self.request.headers.get("Authorization") != expected:
                 self.set_status(401)
+                self.finish()
+                return
+            if not state.introspection_available:
+                self.set_status(503)
                 self.finish()
                 return
             state.calls += 1

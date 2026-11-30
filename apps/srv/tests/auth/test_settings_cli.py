@@ -232,6 +232,13 @@ def test_resolve_settings_reads_every_declared_environment_field(tmp_path, monke
         "introspection_client_secret": "synthetic-introspection-secret",
         "subjects": {"employee": "11111111-1111-4111-8111-111111111111"},
     }
+    expected["mcp"] = {
+        "resource_url": "https://control.example.com/mcp",
+        "oauth": {
+            **expected["employee_oauth"],
+            "audience": "https://control.example.com/mcp",
+        },
+    }
     for key, value in expected.items():
         monkeypatch.setenv(
             "VERIQ_" + key.upper(), value if isinstance(value, str) else json.dumps(value)
@@ -248,7 +255,7 @@ def test_resolve_settings_reads_every_declared_environment_field(tmp_path, monke
 
 
 @pytest.mark.parametrize(
-    "field", ["dataset_connections", "server_compiler_release_dirs", "employee_oauth"]
+    "field", ["dataset_connections", "server_compiler_release_dirs", "employee_oauth", "mcp"]
 )
 def test_structured_environment_rejects_invalid_json(tmp_path, monkeypatch, field):
     """环境变量携带结构化配置时必须给出完整的 JSON，语法错误应在合并阶段直接失败并保留原文件。"""

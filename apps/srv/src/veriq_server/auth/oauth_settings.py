@@ -4,7 +4,7 @@ from urllib.parse import urlsplit
 from uuid import UUID
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
 
 class EmployeeOAuthSettings(BaseModel):
@@ -58,3 +58,29 @@ class EmployeeOAuthSettings(BaseModel):
             "audience": self.audience,
             "scope": f"openid offline_access {self.scope}",
         }
+
+
+class McpSettings(BaseModel):
+    """MCP 入口拥有独立资源受众及显式允许的员工 OAuth 客户端。"""
+
+    model_config = ConfigDict(extra="forbid")
+    resource_url: str
+    oauth: EmployeeOAuthSettings
+    allowed_client_ids: tuple[str, ...] = Field(default=(), max_length=20)
+    host: Literal["127.0.0.1", "::1", "0.0.0.0"] = "127.0.0.1"
+    port: int = Field(default=8890, ge=1, le=65535)
+    tool_manifest_dir: str | None = None
+
+    @model_validator(mode="after")
+    def validate_profile(self) -> "McpSettings":
+        """规范资源 URL 必须与客户端请求和令牌受众一致，开发态可使用环回 HTTP。"""
+        resource = EmployeeOAuthSettings.endpoint(self.resource_url)
+        url = urlsplit(resource)
+        if (
+            resource != self.resource_url
+            or url.path != "/mcp"
+            or self.oauth.audience != resource
+            or any(not client or len(client) > 256 for client in self.allowed_client_ids)
+        ):
+            raise ValueError("MCP OAuth audience must match the public /mcp resource URL")
+        return self

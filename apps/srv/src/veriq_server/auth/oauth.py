@@ -33,19 +33,32 @@ class OAuthIdentity:
     auth_time: int
     expires_at: datetime
     issuer: str
+    client_id: str | None = None
 
     @property
     def key(self) -> str:
         """数据库只保存不可重放的授权指纹，分隔采用规范数组编码，避免不同字段拼接产生相同授权身份。"""
-        return digest(json.dumps([self.issuer, self.subject, self.grant_id], separators=(",", ":")))
+        parts = [self.issuer, self.subject, self.grant_id]
+        if self.client_id is not None:
+            parts.extend(("mcp", self.client_id))
+        return digest(json.dumps(parts, separators=(",", ":")))
 
 
 class OAuthVerifier:
     """签名算法只接受非对称资源令牌，每次请求重新 introspection，短期公钥缓存不会把已撤销令牌缓存为有效。"""
 
-    def __init__(self, settings: EmployeeOAuthSettings, *, client: httpx.AsyncClient | None = None):
+    def __init__(
+        self,
+        settings: EmployeeOAuthSettings,
+        *,
+        client: httpx.AsyncClient | None = None,
+        mcp_client_ids: tuple[str, ...] | None = None,
+    ):
+        """桌面保留原固定客户端和授权指纹；MCP 令牌额外绑定明确配置的客户端。"""
         self.settings = settings
         self.client = client
+        self.mcp_profile = mcp_client_ids is not None
+        self.allowed_clients = frozenset((settings.client_id, *(mcp_client_ids or ())))
         self._keys: list[dict[str, Any]] = []
         self._keys_until = 0.0
         self._last_fetch = 0.0
@@ -117,6 +130,7 @@ class OAuthVerifier:
             grant = claims.get(cfg.grant_claim)
             authorized_at = claims.get(cfg.auth_time_claim)
             subject = claims["sub"]
+            client_id = claims.get("client_id", claims.get("azp"))
             if (
                 not isinstance(grant, str)
                 or not 1 <= len(grant) <= 256
@@ -124,7 +138,8 @@ class OAuthVerifier:
                 or authorized_at > time.time()
                 or authorized_at < 0
                 or authorized_at > claims["iat"]
-                or claims.get("client_id", claims.get("azp")) != cfg.client_id
+                or not isinstance(client_id, str)
+                or client_id not in self.allowed_clients
                 or cfg.scope not in str(claims.get("scope", "")).split()
                 or subject not in cfg.subjects
             ):
@@ -144,7 +159,7 @@ class OAuthVerifier:
                 if live.get(name) != claims.get(name):
                     raise ValueError("Introspection disagrees with signed token")
             if (
-                live.get("client_id", live.get("azp")) != cfg.client_id
+                live.get("client_id", live.get("azp")) != client_id
                 or cfg.scope not in str(live.get("scope", "")).split()
             ):
                 raise ValueError("Introspection scope is invalid")
@@ -155,6 +170,7 @@ class OAuthVerifier:
                 authorized_at,
                 datetime.fromtimestamp(claims["exp"], UTC).replace(tzinfo=None),
                 cfg.issuer,
+                client_id if self.mcp_profile else None,
             )
         except (jwt.PyJWTError, ValueError, TypeError, KeyError, OverflowError):
             raise Problem(401, "OAUTH_TOKEN_INVALID", "Employee access token is invalid") from None
@@ -209,7 +225,7 @@ async def establish_employee(db: Database, settings: Settings, identity: OAuthId
                 token_hash=digest("oauth:" + identity.key),
                 created_at=clock,
                 expires_at=expires,
-                browser="ELECTRON",
+                browser="ELECTRON" if identity.client_id is None else "OTHER",
                 last_active_at=clock,
             )
         )

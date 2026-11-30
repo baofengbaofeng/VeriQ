@@ -52,6 +52,8 @@ class CustomBuildHook(BuildHookInterface[Any]):
         engine = root / "src/veriq_server/release/engine-inventory.json"
         if not engine.is_file():
             raise ValueError("Missing candidate engine inventory")
+        if not (root / "src/veriq_server/mcp_api/tools/workspaces.json").is_file():
+            raise ValueError("Missing default MCP tool catalog")
         if not list((root / "src/veriq_server/migrations/versions").glob("*.py")):
             raise ValueError("Missing server migrations")
         destination = (

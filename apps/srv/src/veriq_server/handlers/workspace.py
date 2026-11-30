@@ -21,6 +21,7 @@ from ..services.workspace import (
     WorkspaceRepository,
     add_invited_member,
     invitation_dto,
+    list_workspaces,
     member_dto,
     require_open_invitation,
     workspace_dto,
@@ -64,27 +65,20 @@ class WorkspaceAPI(API):
             if self.action == "workspaces":
                 archived = boolean_filter(self, "archived")
                 page = Page.read(self)
-                query = (
-                    select(Workspace, WorkspaceMember)
-                    .join(WorkspaceMember)
-                    .where(WorkspaceMember.user_id == user.id, WorkspaceMember.status == "ACTIVE")
-                )
                 roles = enums(
                     self, "role", set(Authorization.roles(Permission.VIEW)), multiple=True
                 )
-                if roles:
-                    query = query.where(WorkspaceMember.role.in_(roles))
-                excluded = identifier_filter(self, "excludeId")
-                if excluded is not None:
-                    query = query.where(Workspace.id != excluded)
-                if (key := text_filter(self, "key", key=True)) is not None:
-                    query = query.where(Workspace.key == key)
-                if archived is not None:
-                    query = query.where(Workspace.archived.is_(archived))
-                workspaces, total = await page.rows(
-                    s, query.order_by(Workspace.key, Workspace.id), Workspace.key, Workspace.name
+                self.respond(
+                    await list_workspaces(
+                        s,
+                        user,
+                        page,
+                        archived=archived,
+                        roles=roles,
+                        excluded=identifier_filter(self, "excludeId"),
+                        key=text_filter(self, "key", key=True),
+                    )
                 )
-                self.respond(page.result([workspace_dto(w, m.role) for w, m in workspaces], total))
                 return
             assert workspace_id is not None
             repo = WorkspaceRepository(s, WorkspaceScope(workspace_id))

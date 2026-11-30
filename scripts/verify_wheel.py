@@ -74,6 +74,7 @@ def verify_wheel(wheel: Path) -> dict[str, Any]:
             "veriq_server/__init__.py",
             "veriq_server/__main__.py",
             "veriq_server/migrations/env.py",
+            "veriq_server/mcp_api/tools/workspaces.json",
             "veriq_server/release/engine-inventory.json",
             "veriq_server/release/LICENSE",
             "veriq_server/release/NOTICE",
