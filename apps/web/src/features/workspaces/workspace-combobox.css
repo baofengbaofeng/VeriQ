@@ -1,0 +1,301 @@
+/*
+ * * 顶栏使用 TailAdmin 可搜索选择器的紧凑输入和圆角选项，独立列表滚动让增减加载入口始终留在浮层底部。
+ */
+.vq-workspace-combobox {
+    position: relative;
+    min-width: 0;
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    font-size: var(--vq-console-text-size, 12px);
+}
+
+.vq-workspace-combobox .vq-workspace-picker {
+    display: inline-flex;
+    align-items: center;
+    gap: 0;
+    padding: 0 4px 0 10px;
+    margin: 0;
+    border: 1px solid var(--vq-border);
+    border-radius: 8px;
+    box-shadow: 0 1px 2px rgb(16 24 40 / 5%);
+    overflow: hidden;
+    background: var(--vq-surface);
+    color: var(--vq-profile-body);
+    font-size: inherit;
+    font-weight: 500;
+    line-height: 16px;
+}
+
+.vq-workspace-combobox .vq-workspace-picker svg {
+    width: 12px;
+    height: 12px;
+    flex: none;
+}
+
+.vq-workspace-combobox .vq-workspace-picker:focus-within {
+    border-color: #465fff;
+    background: var(--vq-surface);
+    box-shadow: none;
+}
+
+.vq-workspace-combobox .vq-workspace-picker > input {
+    flex: 1;
+    width: 0;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    outline: none;
+    box-shadow: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-overflow: ellipsis;
+}
+
+.vq-workspace-combobox input::placeholder {
+    color: var(--vq-profile-muted);
+}
+
+.vq-workspace-combobox .vq-workspace-picker > button {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 24px;
+    height: 24px;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--vq-profile-muted);
+}
+
+.vq-workspace-combobox .vq-workspace-combobox-popup {
+    position: absolute;
+    inset-block-start: calc(100% + 6px);
+    inset-inline-end: 0;
+    z-index: 50;
+    width: max-content;
+    min-width: 100%;
+    max-width: min(24rem, calc(100vw - 24px));
+    max-height: min(360px, 65vh);
+    gap: 4px;
+    padding: 6px;
+    font-size: inherit;
+}
+
+.vq-workspace-combobox-popup [role="listbox"] {
+    min-height: 0;
+    max-height: 256px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+
+.vq-workspace-combobox-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: var(--vq-banner-control-size);
+    padding: 6px 10px;
+    border-radius: 6px;
+    color: var(--vq-profile-body);
+    font: inherit;
+    font-weight: 500;
+    line-height: 18px;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.vq-workspace-combobox-option > span {
+    min-width: 0;
+}
+
+.vq-workspace-combobox-option > svg {
+    flex: none;
+    color: #465fff;
+}
+
+.vq-workspace-combobox-option[data-highlighted] {
+    background: var(--vq-hover);
+}
+
+.vq-workspace-combobox-option[data-highlighted][data-keyboard] {
+    background: #ecf3ff;
+    color: #3641f5;
+}
+
+.vq-workspace-combobox-status {
+    padding: 6px 10px;
+    color: var(--vq-profile-muted);
+    line-height: 18px;
+}
+
+.vq-workspace-combobox-status:empty {
+    display: none;
+}
+
+.vq-workspace-combobox-actions {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-top: 1px solid var(--vq-profile-border);
+    padding-top: 4px;
+}
+
+.vq-workspace-combobox-actions > button,
+.vq-workspace-combobox-popup > .vq-workspace-combobox-action {
+    flex: 1;
+    min-height: 28px;
+    margin: 0;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: #465fff;
+    font: inherit;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.vq-workspace-combobox button:not(:disabled):hover {
+    background: var(--vq-hover);
+}
+
+:root .vq-workspace-combobox .vq-workspace-picker,
+:root .vq-workspace-combobox .vq-workspace-picker > input,
+:root .vq-workspace-combobox .vq-workspace-picker > button:hover:where(:not(:focus-visible)) {
+    background: var(--vq-surface);
+}
+
+.vq-workspace-combobox button:focus-visible {
+    outline: none;
+    background: #ecf3ff;
+    color: #3641f5;
+}
+
+.vq-workspace-combobox button:disabled {
+    opacity: 0.5;
+    cursor: wait;
+}
+
+[data-theme="dark"] .vq-workspace-combobox-option[data-highlighted][data-keyboard],
+[data-theme="dark"] .vq-workspace-combobox button:focus-visible {
+    background: #1d2939;
+    color: #9cb9ff;
+}
+
+[data-theme="dark"] .vq-workspace-combobox-actions > button,
+[data-theme="dark"] .vq-workspace-combobox-popup > .vq-workspace-combobox-action {
+    color: #9cb9ff;
+    background: transparent;
+}
+
+@media (forced-colors: active) {
+    .vq-workspace-combobox .vq-workspace-picker:focus-within {
+        border-color: Highlight;
+    }
+
+    .vq-workspace-combobox-option[data-highlighted][data-keyboard],
+    .vq-workspace-combobox button:focus-visible {
+        background: Highlight;
+        color: HighlightText;
+    }
+}
+
+/*
+ * 表单及弹窗内复用组合框的尺寸、向上展开和禁用选项样式。
+ */
+.vq-agent-combobox {
+    flex: 1;
+    min-width: 0;
+}
+.vq-agent-session-picker .vq-workspace-icon {
+    --vq-banner-control-size: 32px;
+}
+.vq-agent-session-picker .vq-agent-rename {
+    width: 34px;
+    height: 34px;
+}
+
+.vq-agent-toolbar,
+.vq-agent-model-state {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.65rem;
+}
+
+.vq-agent-toolbar h3,
+.vq-agent-card h4,
+.vq-agent-sessions h3 {
+    margin: 0;
+}
+
+.vq-agent-settings,
+.vq-agent-sessions form {
+    display: grid;
+    gap: 0.65rem;
+    margin-block-start: 0.85rem;
+}
+
+.vq-agent-settings {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+    align-items: start;
+}
+
+.vq-agent-combobox {
+    --vq-banner-control-size: 34px;
+    width: 100%;
+}
+
+.vq-agent-combobox .vq-workspace-picker {
+    width: 100%;
+    height: var(--vq-banner-control-size);
+}
+
+.vq-agent-combobox .vq-workspace-combobox-popup {
+    z-index: 3000;
+    width: 100%;
+    max-width: 100%;
+}
+
+.vq-agent-combobox .vq-workspace-combobox-popup[data-side="top"] {
+    inset-block-start: auto;
+    inset-block-end: calc(100% + 6px);
+}
+
+.vq-agent-combobox .vq-workspace-combobox-option[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.vq-agent-combobox :is(.vq-workspace-combobox-status, .vq-workspace-combobox-actions) {
+    flex-shrink: 0;
+}
+
+/*
+ * 表格内的选择浮层脱离横向滚动容器，继续使用同一套组合框外观。
+ */
+.vq-combobox-portal {
+    z-index: 4000;
+    margin: 0;
+}
+.vq-combobox-portal .vq-workspace-combobox-popup {
+    position: static;
+    min-width: 100%;
+    font-size: var(--vq-console-text-size, 12px);
+}

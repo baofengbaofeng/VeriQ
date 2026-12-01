@@ -120,7 +120,11 @@ export function ReportWorkspaceView({
                     </Button>
                 </div>
             )}
-            {runs.isPending && <p role="status">{t("loading")}</p>}
+            {runs.isPending && (
+                <p role="status" className="vq-table-loading">
+                    {t("loading")}
+                </p>
+            )}
             {!runs.isError && (
                 <DataTable
                     label={t("history")}

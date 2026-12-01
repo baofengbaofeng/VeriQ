@@ -51,6 +51,7 @@ async def test_session_summary_and_activity_follow_authenticated_use(site):
     assert (await login(c)).status_code == 200
     summary = (await c.get(SESSIONS)).json()["data"]["items"][0]
     assert summary["browser"] == "CHROME"
+    assert summary["browserVersion"] == "130"
     assert summary["operatingSystem"] == "MACOS"
     assert summary["lastActiveAt"] == summary["createdAt"]
     assert set(summary) == {
@@ -59,6 +60,7 @@ async def test_session_summary_and_activity_follow_authenticated_use(site):
         "createdAt",
         "expiresAt",
         "browser",
+        "browserVersion",
         "operatingSystem",
         "lastActiveAt",
     }

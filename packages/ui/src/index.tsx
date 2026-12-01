@@ -36,6 +36,8 @@ export function ConfirmDialog({
     trigger,
     onConfirm,
     triggerClassName,
+    triggerIcon,
+    triggerTitle,
     confirmClassName,
     disabled,
     confirmAfterClose = false,
@@ -47,6 +49,8 @@ export function ConfirmDialog({
     trigger: string;
     onConfirm: (trigger: HTMLButtonElement | null) => void;
     triggerClassName?: string;
+    triggerIcon?: ReactNode;
+    triggerTitle?: string;
     confirmClassName?: string;
     disabled?: boolean;
     confirmAfterClose?: boolean;
@@ -58,8 +62,15 @@ export function ConfirmDialog({
     return (
         <Dialog.Root>
             <Dialog.Trigger asChild>
-                <Button ref={triggerButton} tone="secondary" className={triggerClassName} disabled={disabled}>
-                    {trigger}
+                <Button
+                    ref={triggerButton}
+                    tone="secondary"
+                    className={triggerClassName}
+                    disabled={disabled}
+                    aria-label={triggerIcon ? trigger : undefined}
+                    title={triggerTitle ?? (triggerIcon ? trigger : undefined)}
+                >
+                    {triggerIcon ?? trigger}
                 </Button>
             </Dialog.Trigger>
             <Dialog.Portal>

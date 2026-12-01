@@ -7,14 +7,28 @@ from datetime import timedelta
 from typing import Any, cast
 from uuid import uuid4
 
-from sqlalchemy import delete, func, insert, select
+from sqlalchemy import (
+    JSON,
+    Integer,
+    String,
+    Text,
+    column,
+    cast as sql_cast,
+    literal,
+    delete,
+    func,
+    insert,
+    literal_column,
+    select,
+    true,
+)
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.engine import CursorResult
 
 from ..auth.authorization import WorkspaceScope
 from ..contracts import canonical_bytes
-from ..db import Database, User
+from ..db import Database, Resource, ResourceDraft, User
 from ..log import log
 from ..pagination import Page
 from ..service import Problem, now, stamp
@@ -25,6 +39,8 @@ from .workspace import WorkspaceRepository
 # 业务正文仍独立限制十MiB；传输为UUID、位置和JSON包装留空间，不能缩小既有草稿可查询范围。
 TABLE_QUERY_BYTES = 64 * 1024 * 1024
 TABLE_QUERY_TTL = timedelta(minutes=30)
+_PACKED_DATASET = "DATASET_ROWS_PACKED"
+_DRAFT_DATASET = "DATASET_DRAFT_ROWS"
 TABLE_QUERY_KINDS = {
     "DATASET_FIELDS",
     "DATASET_ROWS",
@@ -138,6 +154,20 @@ def _prepare(kind: str, rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]
     return prepared, size
 
 
+def _storage(kind: str, rows: list[dict[str, Any]], size: int) -> tuple[str, list[dict[str, Any]]]:
+    """中等字节量的大数据集一次写入快照，保留已校验的 ID、原值和搜索投影，避免逐条建索引阻塞首屏。"""
+    if kind != "DATASET_ROWS" or len(rows) < 4096 or size > 16 * 1024 * 1024:
+        return kind, rows
+    return _PACKED_DATASET, [
+        {
+            "row_id": "rows",
+            "position": 0,
+            "value": [[row["row_id"], row["value"], row["search_text"]] for row in rows],
+            "search_text": "",
+        }
+    ]
+
+
 async def cleanup_table_queries(session: AsyncSession, *, owner: str | None = None) -> int:
     """每批最多删除一百个已过期上下文，行由外键级联回收，多服务节点可安全重复执行此清理。"""
     cutoff = now()
@@ -229,6 +259,72 @@ class TableQueryService:
         prepared, size = _prepare(kind, rows)
         return await self._register(kind, prepared, size)
 
+    async def create_from_draft(self, resource_id: str, revision: int) -> dict[str, Any]:
+        """在授权与修订锁内直接复制已保存行，形成独立快照，不改草稿也不等待浏览器回传正文。"""
+        await self._authorize()
+        payload = func.json_extract(ResourceDraft.document_json, "$.document.source.rows")
+        draft = (
+            await self.session.execute(
+                select(
+                    ResourceDraft.revision,
+                    Resource.kind,
+                    func.json_unquote(
+                        func.json_extract(ResourceDraft.document_json, "$.document.source.kind")
+                    ),
+                    func.json_type(payload),
+                    func.octet_length(payload),
+                    func.json_length(payload),
+                )
+                .join(
+                    Resource,
+                    (Resource.id == ResourceDraft.resource_id)
+                    & (Resource.workspace_id == ResourceDraft.workspace_id),
+                )
+                .where(
+                    ResourceDraft.workspace_id == self.scope.workspace_id,
+                    ResourceDraft.resource_id == resource_id,
+                )
+                .with_for_update()
+            )
+        ).one_or_none()
+        if draft is None:
+            raise Problem(404, "DRAFT_NOT_FOUND", "Draft not found")
+        if draft[0] != revision:
+            raise Problem(409, "STALE_REVISION", "Draft revision changed")
+        if draft[1:4] != ("DATASET", "STATIC", "ARRAY"):
+            raise Problem(400, "INVALID_TABLE_SOURCE", "A saved static dataset draft is required")
+        if int(draft[5]) > 500000:
+            raise Problem(400, "INVALID_REQUEST", "Invalid temporary table kind or rows")
+        size = int(draft[4])
+        if size > TABLE_QUERY_BYTES:
+            raise Problem(413, "BODY_TOO_LARGE", "Temporary table exceeds its size limit")
+        await cleanup_table_queries(self.session, owner=self.user.id)
+        await self._quota(size)
+        context = TableQuery(
+            id=str(uuid4()),
+            user_id=self.user.id,
+            workspace_id=self.scope.workspace_id,
+            kind=_DRAFT_DATASET,
+            revision=1,
+            byte_count=size,
+            expires_at=now() + TABLE_QUERY_TTL,
+        )
+        self.session.add(context)
+        await self.session.flush()
+        await self.session.execute(
+            insert(TableQueryRow).from_select(
+                ["query_id", "row_id", "position", "value", "search_text"],
+                select(
+                    literal(context.id), literal("rows"), literal(0), payload, literal("")
+                ).where(
+                    ResourceDraft.workspace_id == self.scope.workspace_id,
+                    ResourceDraft.resource_id == resource_id,
+                    ResourceDraft.revision == revision,
+                ),
+            )
+        )
+        return self.metadata(context)
+
     async def register_sample(self, binding: str, sample: list[dict[str, Any]]) -> dict[str, Any]:
         """样本仅登记首次出站返回的前十行字段名，另存不可逆的范围摘要以区分资源、草稿和预览参数。"""
         await self._authorize()
@@ -252,6 +348,7 @@ class TableQueryService:
             raise Problem(413, "BODY_TOO_LARGE", "Temporary table exceeds its size limit")
         await cleanup_table_queries(self.session, owner=self.user.id)
         await self._quota(size)
+        kind, prepared = _storage(kind, prepared, size)
         context = TableQuery(
             id=str(uuid4()),
             user_id=self.user.id,
@@ -276,11 +373,78 @@ class TableQueryService:
         index: int | None = None,
         exact: str | None = None,
         sample_binding: str | None = None,
+        row_type: str | None = None,
     ) -> dict[str, Any]:
         """搜索作用于工作副本的全部行，SQL 在排序和页码定位前执行匹配，响应保留稳定行标识。"""
         context = await self._context(identifier)
         if revision != context.revision:
             raise Problem(409, "STALE_TABLE_QUERY", "Temporary table revision changed")
+        if context.kind in {_PACKED_DATASET, _DRAFT_DATASET}:
+            saved_rows = context.kind == _DRAFT_DATASET
+            if sample_binding is not None:
+                raise Problem(404, "TABLE_QUERY_NOT_FOUND", "Temporary sample is unavailable")
+            if field is not None or index is not None or exact is not None:
+                raise Problem(400, "INVALID_FILTER", "Choice filters require an editor context")
+            if row_type is not None:
+                raise Problem(
+                    400,
+                    "INVALID_FILTER",
+                    "Row type requires a form-row context and 1–64 characters",
+                )
+            source = TableQueryRow.__table__.alias("snapshot")
+            bounds = (source.c.query_id == context.id, source.c.row_id == "rows")
+            payload = source.c.value
+            total = None
+            offset = 0
+            if not page.q:
+                total = int(
+                    await self.session.scalar(select(func.json_length(payload)).where(*bounds)) or 0
+                )
+                offset = (page.page - 1) * page.size
+                if offset >= total:
+                    return {**page.result([], total), "revision": context.revision}
+                payload = func.json_extract(payload, f"$[{offset} to {offset + page.size - 1}]")
+            # 所有 SQL 路径及类型固定在服务端；快照行由数据库展开、搜索、排序和分页，不能在 Python 或前端切片。
+            columns = (
+                "'$[*]' COLUMNS(position FOR ORDINALITY, value JSON PATH '$', search_text MEDIUMTEXT PATH '$.key')"
+                if saved_rows
+                else (
+                    "'$[*]' COLUMNS(position FOR ORDINALITY, row_id VARCHAR(160) "
+                    "CHARACTER SET utf8mb4 COLLATE utf8mb4_bin PATH '$[0]', "
+                    "value JSON PATH '$[1]', search_text MEDIUMTEXT PATH '$[2]')"
+                )
+            )
+            packed = func.JSON_TABLE(payload, literal_column(columns)).table_valued(
+                column("position", Integer),
+                column("row_id", String(160)),
+                column("value", JSON),
+                column("search_text", Text),
+            )
+            position = packed.c.position + offset - 1
+            identifier_column = sql_cast(position, String(160)) if saved_rows else packed.c.row_id
+            value_column = (
+                func.json_object("row", packed.c.value, "index", position)
+                if saved_rows
+                else packed.c.value
+            )
+            if saved_rows:
+                value_column = sql_cast(value_column, JSON)
+            query = (
+                select(identifier_column, value_column)
+                .select_from(source.join(packed, true()))
+                .where(*bounds)
+                .order_by(packed.c.position)
+            )
+            if total is None:
+                rows, total = await page.rows(self.session, query, packed.c.search_text)
+            else:
+                rows = (await self.session.execute(query)).tuples().all()
+            return {
+                **page.result(
+                    [{"id": identifier, "value": value} for identifier, value in rows], total
+                ),
+                "revision": context.revision,
+            }
         query = (
             select(TableQueryRow)
             .where(TableQueryRow.query_id == context.id)
@@ -315,6 +479,14 @@ class TableQueryService:
                     )
         elif field is not None or index is not None or exact is not None:
             raise Problem(400, "INVALID_FILTER", "Choice filters require an editor context")
+        if row_type is not None:
+            if context.kind != "FORM_ROWS" or not row_type or len(row_type) > 64:
+                raise Problem(
+                    400,
+                    "INVALID_FILTER",
+                    "Row type requires a form-row context and 1–64 characters",
+                )
+            query = query.where(TableQueryRow.value["type"].as_string() == row_type)
         rows, total = await page.rows(self.session, query, TableQueryRow.search_text)
         return {
             **page.result(
@@ -334,12 +506,15 @@ class TableQueryService:
         context = await self._context(identifier)
         if context.revision != revision:
             raise Problem(409, "STALE_TABLE_QUERY", "Temporary table revision changed")
-        prepared, size = _prepare(context.kind, rows)
+        kind = "DATASET_ROWS" if context.kind in {_PACKED_DATASET, _DRAFT_DATASET} else context.kind
+        prepared, size = _prepare(kind, rows)
         await self._quota(size, replacing=context.id)
+        kind, prepared = _storage(kind, prepared, size)
         await self.session.execute(
             delete(TableQueryRow).where(TableQueryRow.query_id == context.id)
         )
         await self._store(context.id, prepared)
+        context.kind = kind
         context.byte_count, context.revision = size, context.revision + 1
         return self.metadata(context)
 

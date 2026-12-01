@@ -26,5 +26,6 @@ test("desktop standalone validators preserve contract sample results and errors"
         const original = schemaValidator(sample.schema);
         assert.equal(original(sample.value), valid, sample.schema);
         assert.deepEqual(fn.errors, original.errors, sample.schema);
+        assert.equal(generated.schemaValidator(sample.schema, true)(sample.value), valid, sample.schema);
     }
 });

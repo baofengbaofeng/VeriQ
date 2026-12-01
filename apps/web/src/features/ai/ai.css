@@ -55,7 +55,7 @@
     }
 }
 /*
- * AI 工作台和历史详情共用表单字段布局，选择器与直接输入使用相同高度，提示和行内筛选保持各自的间距。
+ * * AI 工作台和历史详情共用表单字段布局，选择器与直接输入使用相同高度，提示和行内筛选保持各自的间距。
  */
 .vq-ai-workbench :is(.vq-ai-request, .vq-ai-request-options),
 .vq-ai-review {
@@ -134,7 +134,7 @@
     gap: 1rem;
 }
 /*
- * 同一行字段共享标签、输入和提示的高度，使较长的英文标签或说明换行时仍能对齐相邻控件。
+ * * 同一行字段共享标签、输入和提示的高度，使较长的英文标签或说明换行时仍能对齐相邻控件。
  */
 .vq-ai-form-row > .vq-field {
     display: grid;
@@ -152,7 +152,7 @@
     display: contents;
 }
 /*
- * 子网格共享控件行，输入框和下拉框使用常规边框盒高度，行变高时仍在各自单元格内垂直居中。
+ * * 子网格共享控件行，输入框和下拉框使用常规边框盒高度，行变高时仍在各自单元格内垂直居中。
  */
 .vq-ai-form-row > .vq-field :is(input:not([type="checkbox"], [type="radio"]), .vq-select-trigger) {
     box-sizing: border-box;
@@ -183,7 +183,7 @@
     align-items: start;
 }
 /*
- * 新建和编辑共用最后一行的底部对齐，按钮与卡片边缘之间仍由卡片的内边距提供稳定空间。
+ * * 新建和编辑共用最后一行的底部对齐，按钮与卡片边缘之间仍由卡片的内边距提供稳定空间。
  */
 .vq-ai-form-actions > .vq-ai-provider-buttons {
     grid-column: -2 / -1;
@@ -191,7 +191,7 @@
     align-self: end;
 }
 /*
- * 宽布局下新建表单的保存按钮独占最右列，编辑表单出现多个相邻按钮时共用右侧三列以容纳操作。
+ * * 宽布局下新建表单的保存按钮独占最右列，编辑表单出现多个相邻按钮时共用右侧三列以容纳操作。
  */
 .vq-ai-form-actions > .vq-ai-provider-buttons:has(> button + button) {
     grid-column: 3 / -1;
@@ -215,7 +215,7 @@
     }
 }
 /*
- * 按钮共享最宽文案撑开的等宽列，空间收窄时可在列内换行，网格保持并排操作的点击区域同高。
+ * * 按钮共享最宽文案撑开的等宽列，空间收窄时可在列内换行，网格保持并排操作的点击区域同高。
  */
 .vq-ai-provider-buttons {
     display: grid;
@@ -292,7 +292,7 @@
 }
 
 /*
- * 供应商目录留在原页面，新增和编辑表单使用共享居中弹窗的边框与背景，避免在弹窗内再嵌套一层卡片。
+ * * 供应商目录留在原页面，新增和编辑表单使用共享居中弹窗的边框与背景，避免在弹窗内再嵌套一层卡片。
  */
 .vq-ai-provider-dialog .vq-ai-form {
     border: 0;
@@ -321,4 +321,36 @@
 }
 .vq-ai-provider-dialog .vq-field-hint {
     white-space: normal;
+}
+
+.vq-ai-provider-dialog .vq-ai-check {
+    justify-content: flex-start;
+    justify-self: start;
+    text-align: start;
+}
+
+.vq-ai-provider-dialog .vq-ai-check > input[type="checkbox"] {
+    flex: none;
+    inline-size: auto;
+    margin: 0;
+}
+
+/*
+ * 操作列整体靠右，表头文字与对应齿轮按钮的左侧对齐。
+ */
+.vq-ai-provider-table {
+    --vq-provider-action-size: 32px;
+}
+.vq-ai-provider-table :is(th, td).vq-ai-provider-edit-column {
+    text-align: end;
+}
+.vq-ai-provider-edit-label {
+    display: inline-block;
+    inline-size: var(--vq-provider-action-size);
+    text-align: start;
+}
+.vq-ai-provider-edit-column .vq-icon-button {
+    width: var(--vq-provider-action-size);
+    height: var(--vq-provider-action-size);
+    margin: 0;
 }

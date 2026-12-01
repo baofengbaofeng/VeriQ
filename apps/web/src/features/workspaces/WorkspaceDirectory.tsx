@@ -71,6 +71,7 @@ export function WorkspaceDirectory({ children }: { children: ReactNode }) {
     const directory = useCollectionPage({
         queryKey: ["workspaces", user?.id],
         queryFn: ({ pageParam, signal }) => api.workspaces(pageParam, signal),
+        initial: { page: 1, pageSize: 100, search: "" },
         enabled: !!user,
     });
     const { refetch } = directory;

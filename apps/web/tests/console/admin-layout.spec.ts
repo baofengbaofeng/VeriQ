@@ -595,19 +595,12 @@ test("dataset creation opens a centered dialog without replacing the current lis
     await expect(page).toHaveURL("/resources/datasets");
 });
 
-test("workspace title and import action share a row", async ({ page }) => {
+test("workspace settings omit the sample import entry", async ({ page }) => {
     await signIn(page);
     await page.goto("/workspaces");
-    const heading = page.getByRole("heading", { name: "Workspaces", level: 1 });
-    const importAction = page.getByRole("button", { name: "Import sample workspace" });
-    await expect(importAction).toBeVisible();
-    const title = await heading.boundingBox();
-    const button = await importAction.boundingBox();
-    if (!title || !button) throw new Error("Missing workspace title or import action");
-    expect(button.x).toBeGreaterThanOrEqual(title.x + title.width);
-    expect(Math.abs(button.y + button.height / 2 - title.y - title.height / 2)).toBeLessThan(1);
-    await importAction.press("Enter");
-    await expect(page.locator("#sample-wizard-title")).toBeFocused();
+    await expect(page.getByRole("heading", { name: "Workspaces", level: 1 })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Import sample workspace" })).toHaveCount(0);
+    await expect(page.locator("#sample-workspace-panel")).toHaveCount(0);
 });
 
 test.describe("desktop touch console", () => {

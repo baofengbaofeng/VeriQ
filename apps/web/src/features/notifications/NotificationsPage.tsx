@@ -198,7 +198,7 @@ export function NotificationsPage() {
                             ))}
                             {!unavailable && !rows.length && (
                                 <tr>
-                                    <td colSpan={5} className="vq-notification-empty" role="status">
+                                    <td colSpan={5} className="vq-notification-empty vq-table-empty" role="status">
                                         {tx(
                                             list.isPending
                                                 ? "Loading VeriQ…"

@@ -163,3 +163,31 @@ test("recording excludes disabled choices before count and validates import stru
     );
     assert.equal(localPreflight({ dataset: {}, columns: [] }).issues[0]?.code, "SCHEMA_VIOLATION");
 });
+
+test("form row type filters run in the host before count and direct paging", async () => {
+    const { LocalTables } = await import("../src/main/local-tables.ts");
+    const tables = new LocalTables();
+    const rows = Array.from({ length: 30 }, (_, index) => ({
+        id: String(index),
+        value: { index, type: index % 2 ? "xpath" : "css", terms: ["shared", String(index)] },
+    }));
+    const context = tables.create("owner", "FORM_ROWS", rows);
+    const result = tables.query("owner", context.id, context.revision, {
+        page: 2,
+        size: 5,
+        q: "shared",
+        rowType: "css",
+    });
+    assert.equal(result.total, 15);
+    assert.deepEqual(
+        result.items.map((row) => row.id),
+        ["10", "12", "14", "16", "18"],
+    );
+    assert.equal(tables.query("owner", context.id, context.revision, { rowType: "role" }).total, 0);
+    assert.throws(() => tables.query("owner", context.id, context.revision, { rowType: "" }), /INVALID_FILTER/);
+    assert.throws(
+        () => tables.query("other", context.id, context.revision, { rowType: "css" }),
+        /TABLE_QUERY_NOT_FOUND/,
+    );
+    tables.close("owner", context.id);
+});

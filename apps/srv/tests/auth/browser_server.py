@@ -3,13 +3,16 @@
 import asyncio
 import json
 import os
+import sys
 from pathlib import Path
 
 from sqlalchemy import text
-from sqlalchemy.engine import make_url
 from tornado.httpserver import HTTPServer
 
 from http_dataset_fixture import install
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from database_safety import assert_isolated_database  # noqa: E402
 
 from veriq_server.app import make_app
 from veriq_server.bundles.issuer import Issuer
@@ -27,7 +30,7 @@ async def main():
         ).read_text(encoding="utf-8")
     )
     model_port = int(os.environ.get("VERIQ_TEST_MODEL_PORT", "18890"))
-    assert make_url(env["mysql_dsn"]).database == "veriq_test"
+    assert_isolated_database(env["mysql_dsn"])
     # 浏览器夹具复用缓存中的签发密钥，缺少密钥文件时才初始化签发器，并单独写出公钥供测试调用方读取。
     issuer_path = Path(".superpowers/cache/t14/browser-issuer/issuer.json")
     issuer = Issuer(issuer_path) if issuer_path.exists() else Issuer.initialize(issuer_path)

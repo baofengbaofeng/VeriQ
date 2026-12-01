@@ -12241,32 +12241,69 @@
                         "name": "workspaceId",
                         "in": "path",
                         "required": true,
-                        "schema": { "$ref": "#/components/schemas/Id" }
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
                     },
                     {
                         "name": "queryId",
                         "in": "path",
                         "required": true,
-                        "schema": { "$ref": "#/components/schemas/Id" }
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
                     },
                     {
                         "name": "page",
                         "in": "query",
                         "required": false,
-                        "schema": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "default": 1 }
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991,
+                            "default": 1
+                        }
                     },
                     {
                         "name": "size",
                         "in": "query",
                         "required": false,
-                        "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 25 }
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100,
+                            "default": 25
+                        }
                     },
-                    { "name": "q", "in": "query", "required": false, "schema": { "type": "string", "maxLength": 254 } },
+                    {
+                        "name": "q",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 254
+                        }
+                    },
                     {
                         "name": "revision",
                         "in": "query",
                         "required": true,
-                        "schema": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                        }
+                    },
+                    {
+                        "name": "rowType",
+                        "in": "query",
+                        "required": false,
+                        "description": "Exact type filter for FORM_ROWS contexts; combined with q before stable paging. Other context kinds reject this filter.",
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 64
+                        }
                     },
                     {
                         "name": "choiceField",
@@ -12291,13 +12328,21 @@
                         "name": "stepIndex",
                         "in": "query",
                         "required": false,
-                        "schema": { "type": "integer", "minimum": 0, "maximum": 500000 }
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 500000
+                        }
                     },
                     {
                         "name": "exactChoice",
                         "in": "query",
                         "required": false,
-                        "schema": { "type": "string", "minLength": 1, "maxLength": 65535 }
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 65535
+                        }
                     }
                 ],
                 "responses": {
@@ -15684,19 +15729,56 @@
             "AccountSessionDTO": {
                 "type": "object",
                 "properties": {
-                    "id": { "$ref": "#/components/schemas/Id" },
-                    "createdAt": { "$ref": "#/components/schemas/Timestamp" },
-                    "expiresAt": { "$ref": "#/components/schemas/Timestamp" },
-                    "current": { "type": "boolean" },
+                    "id": {
+                        "$ref": "#/components/schemas/Id"
+                    },
+                    "createdAt": {
+                        "$ref": "#/components/schemas/Timestamp"
+                    },
+                    "expiresAt": {
+                        "$ref": "#/components/schemas/Timestamp"
+                    },
+                    "current": {
+                        "type": "boolean"
+                    },
                     "browser": {
                         "type": "string",
-                        "enum": ["CHROME", "CHROMIUM", "EDGE", "FIREFOX", "SAFARI", "OPERA", "ELECTRON", "OTHER"],
+                        "enum": [
+                            "CHROME",
+                            "CHROMIUM",
+                            "EDGE",
+                            "FIREFOX",
+                            "SAFARI",
+                            "OPERA",
+                            "ELECTRON",
+                            "OTHER"
+                        ],
                         "description": "Browser family inferred at sign-in. Omitted when unavailable."
                     },
                     "operatingSystem": {
                         "type": "string",
-                        "enum": ["WINDOWS", "MACOS", "LINUX", "IOS", "ANDROID", "CHROMEOS", "OTHER"],
+                        "enum": [
+                            "WINDOWS",
+                            "MACOS",
+                            "LINUX",
+                            "IOS",
+                            "ANDROID",
+                            "CHROMEOS",
+                            "OTHER"
+                        ],
                         "description": "Operating system family inferred at sign-in. Omitted when unavailable."
+                    },
+                    "browserVersion": {
+                        "type": "string",
+                        "maxLength": 32,
+                        "pattern": "^[0-9]{1,5}(\\.[0-9]{1,5}){0,3}$",
+                        "description": "Reported browser version for session identification. Omitted when unavailable."
+                    },
+                    "operatingSystemVersion": {
+                        "type": "string",
+                        "maxLength": 32,
+                        "pattern": "^[0-9]{1,5}(\\.[0-9]{1,5}){0,3}$",
+                        "description": "Known reported OS version. Frozen or ambiguous UA values are omitted."
                     },
                     "lastActiveAt": {
                         "$ref": "#/components/schemas/Timestamp",
@@ -16902,13 +16984,59 @@
                     },
                     "rows": {
                         "type": "array",
-                        "items": { "$ref": "#/components/schemas/TableQueryRow" },
+                        "items": {
+                            "$ref": "#/components/schemas/TableQueryRow"
+                        },
                         "maxItems": 500000,
                         "description": "EDITOR_CHOICES uses one editor row with value {fields, variables, steps}; project raw declarations and steps on the trusted backend."
+                    },
+                    "draft": {
+                        "type": "object",
+                        "properties": {
+                            "resourceId": {
+                                "$ref": "#/components/schemas/Id"
+                            },
+                            "revision": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                            }
+                        },
+                        "required": [
+                            "resourceId",
+                            "revision"
+                        ],
+                        "additionalProperties": false,
+                        "description": "DATASET_ROWS only: atomically copy rows from the authorized saved static dataset draft at this revision. Stable row IDs are zero-based source positions; later replacements use ordinary rows."
                     }
                 },
-                "required": ["kind", "rows"],
-                "additionalProperties": false
+                "required": [
+                    "kind"
+                ],
+                "additionalProperties": false,
+                "oneOf": [
+                    {
+                        "required": [
+                            "rows"
+                        ],
+                        "properties": {
+                            "draft": false,
+                            "rows": {}
+                        }
+                    },
+                    {
+                        "required": [
+                            "draft"
+                        ],
+                        "properties": {
+                            "rows": false,
+                            "draft": {},
+                            "kind": {
+                                "const": "DATASET_ROWS"
+                            }
+                        }
+                    }
+                ]
             },
             "TableQueryReplace": {
                 "type": "object",

@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Iterator
 from functools import cache
 from importlib.resources import files
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, TypedDict, cast
 
-from jsonschema import Draft202012Validator, FormatChecker
+from jsonschema import Draft202012Validator, FormatChecker, ValidationError
+from jsonschema.validators import extend
 
 MAX_SAFE_INTEGER = 9_007_199_254_740_991
 
@@ -50,8 +52,11 @@ def _validator(schema_name: str) -> Draft202012Validator:
     definitions = _schema()["$defs"]
     if schema_name not in definitions:
         raise ValueError(f"Unknown contract schema: {schema_name}")
-    return Draft202012Validator(
-        {"$ref": f"#/$defs/{schema_name}", "$defs": definitions}, format_checker=FormatChecker()
+    return cast(
+        Draft202012Validator,
+        _FastValidator(
+            {"$ref": f"#/$defs/{schema_name}", "$defs": definitions}, format_checker=FormatChecker()
+        ),
     )
 
 
@@ -83,6 +88,160 @@ def _portable_json(value: Any, ancestors: set[int]) -> bool:
         return all(_portable_json(item, ancestors) for item in value)
     finally:
         ancestors.remove(id(value))
+
+
+_JSON_VALUE_BRANCHES = [
+    {"type": "null"},
+    {"type": "boolean"},
+    {"type": "string"},
+    {"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991},
+    {"type": "number", "not": {"type": "integer"}},
+    {"type": "array", "items": {"$ref": "#/$defs/JsonValue"}, "minItems": 0},
+    {"type": "object", "additionalProperties": {"$ref": "#/$defs/JsonValue"}},
+]
+
+
+def _portable_any_of(
+    validator: Any, alternatives: list[dict[str, Any]], instance: Any, schema: dict[str, Any]
+) -> Iterator[ValidationError]:
+    """只对完全等价的 JsonValue 分支使用线性遍历；其它约束及非法值仍保留原校验与错误路径。"""
+    if (
+        set(schema) <= {"anyOf", "description", "title", "$comment"}
+        and alternatives == _JSON_VALUE_BRANCHES
+        and _portable_json(instance, set())
+    ):
+        return
+    matching = _matching_alternatives(validator, alternatives, instance)
+    if matching is not None and any(
+        next(validator.descend(instance, branch), None) is None for branch in matching
+    ):
+        return
+    yield from Draft202012Validator.VALIDATORS["anyOf"](validator, alternatives, instance, schema)
+
+
+def _matching_alternatives(
+    validator: Any, alternatives: list[Any], instance: Any
+) -> list[Any] | None:
+    """仅排除字符串 const/enum 已经不匹配的分支；失败路径仍由原校验器生成全部诊断。"""
+    if not isinstance(instance, dict):
+        return None
+    matching = []
+    for branch in alternatives:
+        resolved, resolver = branch, validator._resolver
+        for _ in range(8):
+            if not isinstance(resolved, dict) or "$ref" not in resolved:
+                break
+            target = resolver.lookup(resolved["$ref"])
+            resolved, resolver = target.contents, target.resolver
+        properties = resolved.get("properties", {}) if isinstance(resolved, dict) else {}
+        excluded = False
+        for key, rule in properties.items():
+            value = instance.get(key)
+            if not isinstance(value, str) or not isinstance(rule, dict):
+                continue
+            if isinstance(rule.get("const"), str) and value != rule["const"]:
+                excluded = True
+            choices = rule.get("enum")
+            if (
+                isinstance(choices, list)
+                and all(isinstance(item, str) for item in choices)
+                and value not in choices
+            ):
+                excluded = True
+        if not excluded:
+            matching.append(branch)
+    return matching if len(matching) != len(alternatives) else None
+
+
+def _discriminated_one_of(
+    validator: Any, alternatives: list[Any], instance: Any, schema: dict[str, Any]
+) -> Iterator[ValidationError]:
+    """合法文档按明确类型定位，仍要求仅一个分支通过，非法文档保留标准 oneOf 错误。"""
+    matching = _matching_alternatives(validator, alternatives, instance)
+    if (
+        matching is not None
+        and sum(next(validator.descend(instance, branch), None) is None for branch in matching) == 1
+    ):
+        return
+    yield from Draft202012Validator.VALIDATORS["oneOf"](validator, alternatives, instance, schema)
+
+
+_TABLE_ROW_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "id": {"type": "string", "minLength": 1, "maxLength": 160},
+        "value": {"$ref": "#/components/schemas/JsonValue"},
+    },
+    "required": ["id", "value"],
+    "additionalProperties": False,
+}
+
+
+def _table_row_items(
+    validator: Any, items: Any, instance: Any, schema: dict[str, Any]
+) -> Iterator[ValidationError]:
+    """批量私有行只解析一次相同引用；契约增加约束或任一值非法时仍使用完整校验与原错误路径。"""
+    if items == {"$ref": "#/components/schemas/TableQueryRow"} and isinstance(instance, list):
+        row = validator._resolver.lookup(items["$ref"])
+        shape = {
+            k: v for k, v in row.contents.items() if k not in {"description", "title", "$comment"}
+        }
+        literal = row.resolver.lookup("#/components/schemas/JsonValue")
+        while set(literal.contents) == {"$ref"}:
+            literal = literal.resolver.lookup(literal.contents["$ref"])
+        if (
+            shape == _TABLE_ROW_SCHEMA
+            and set(literal.contents) <= {"anyOf", "description", "title", "$comment"}
+            and literal.contents.get("anyOf") == _JSON_VALUE_BRANCHES
+            and all(
+                isinstance(value, dict)
+                and set(value) == {"id", "value"}
+                and isinstance(value["id"], str)
+                and 1 <= len(value["id"]) <= 160
+                and _portable_json(value["value"], set())
+                for value in instance
+            )
+        ):
+            return
+    yield from Draft202012Validator.VALIDATORS["items"](validator, items, instance, schema)
+
+
+def _portable_properties(
+    validator: Any, additional: Any, instance: Any, schema: dict[str, Any]
+) -> Iterator[ValidationError]:
+    """可移植值对象一次遍历其值，避免为每个标量重复解析相同 JSON 引用；其它字段约束照常执行。"""
+    if (
+        additional in ({"$ref": "#/$defs/JsonValue"}, {"$ref": "#/components/schemas/JsonValue"})
+        and isinstance(instance, dict)
+        and _portable_json(instance, set())
+    ):
+        literal = validator._resolver.lookup(additional["$ref"])
+        for _ in range(4):
+            if not isinstance(literal.contents, dict):
+                break
+            if set(literal.contents) == {"$ref"}:
+                literal = literal.resolver.lookup(literal.contents["$ref"])
+                continue
+            if (
+                set(literal.contents) <= {"anyOf", "description", "title", "$comment"}
+                and literal.contents.get("anyOf") == _JSON_VALUE_BRANCHES
+            ):
+                return
+            break
+    yield from Draft202012Validator.VALIDATORS["additionalProperties"](
+        validator, additional, instance, schema
+    )
+
+
+_FastValidator = extend(
+    Draft202012Validator,
+    {
+        "anyOf": _portable_any_of,
+        "oneOf": _discriminated_one_of,
+        "items": _table_row_items,
+        "additionalProperties": _portable_properties,
+    },
+)
 
 
 def validate_schema(schema_name: str, value: Any) -> list[ValidationIssue]:
@@ -146,6 +305,42 @@ def parse_contract(schema_name: str, text: str) -> Any:
     return value
 
 
+def _native_canonical(value: Any, ancestors: set[int]) -> bool:
+    """一次遍历同时检查可移植性和原生编码条件，避免大快照重复访问每个字段。"""
+    kind = type(value)
+    if value is None or kind in (str, bool):
+        return True
+    if kind is int:
+        if abs(value) > MAX_SAFE_INTEGER:
+            raise ValueError("Expected portable JSON")
+        return True
+    if kind is float:
+        if not math.isfinite(value) or (value.is_integer() and abs(value) > MAX_SAFE_INTEGER):
+            raise ValueError("Expected portable JSON")
+        return False
+    identity = id(value)
+    if kind not in (dict, list) or identity in ancestors:
+        raise ValueError("Expected portable JSON")
+    ancestors.add(identity)
+    try:
+        native = True
+        if kind is dict:
+            for key, item in value.items():
+                if type(key) is not str:
+                    raise ValueError("Expected portable JSON")
+                if not key.isascii():
+                    native = False
+                if not _native_canonical(item, ancestors):
+                    native = False
+        else:
+            for item in value:
+                if not _native_canonical(item, ancestors):
+                    native = False
+        return native
+    finally:
+        ancestors.remove(identity)
+
+
 def canonical_bytes(value: Any) -> bytes:
     """使用 rfc8785 生成规范字节作为内容寻址哈希输入；遇到不可移植值时直接拒绝，canonical_bytes 的失败路径返回稳定错误。
     canonical_bytes 实现于 apps/srv/src/veriq_server/contracts.py：请按该符号的输入校验、错误码与调用方契约阅读，
@@ -153,8 +348,14 @@ def canonical_bytes(value: Any) -> bytes:
     """
     import rfc8785
 
-    if not _portable_json(value, set()):
-        raise ValueError("Expected portable JSON")
+    if _native_canonical(value, set()):
+        try:
+            return json.dumps(
+                value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+            ).encode("utf-8")
+        except UnicodeEncodeError:
+            # 使用规范实现保留孤立代理字符的既有错误类型。
+            pass
     return rfc8785.dumps(value)
 
 

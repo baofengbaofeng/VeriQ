@@ -746,9 +746,15 @@ function validatedImport(
  * 递归处理通过 JSON 编辑器、文件以及服务器草稿进入表单的嵌套对象，不更改其可序列化表示。
  */
 export function formJson<T>(value: T): T {
-    return JSON.parse(JSON.stringify(value), (_key, node) =>
-        node && typeof node === "object" && Object.hasOwn(node, "__proto__")
-            ? Object.assign(Object.create(null), node)
-            : node,
+    const text = JSON.stringify(value);
+    // 普通 JSON 走原生复制；只有实际包含保留键时，才逐节点转换以保护表单库的属性赋值。
+    return JSON.parse(
+        text,
+        text?.includes('"__proto__":')
+            ? (_key, node) =>
+                  node && typeof node === "object" && Object.hasOwn(node, "__proto__")
+                      ? Object.assign(Object.create(null), node)
+                      : node
+            : undefined,
     );
 }

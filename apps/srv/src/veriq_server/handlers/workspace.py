@@ -386,6 +386,10 @@ class WorkspaceAPI(API):
                 await invalidate_workspace_inboxes(s, workspace_id)
             elif self.action == "member":
                 assert identifier is not None
+                if identifier == user.id:
+                    raise Problem(
+                        409, "SELF_REMOVAL_FORBIDDEN", "You cannot remove yourself from this Workspace"
+                    )
                 member = await repo.member(identifier)
                 if not member:
                     raise Problem(404, "MEMBER_NOT_FOUND", "Workspace member not found")

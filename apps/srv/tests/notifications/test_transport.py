@@ -6,10 +6,11 @@ import os
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 
+from database_safety import assert_isolated_database
+
 import httpx
 import pytest
 from sqlalchemy import delete, event, text
-from sqlalchemy.engine import make_url
 from tornado.httpserver import HTTPServer
 from tornado.netutil import bind_sockets
 
@@ -52,7 +53,7 @@ async def _notification_nodes(tmp_path):
             os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
         )
         dsn = json.loads(environment.read_text(encoding="utf-8"))["mysql_dsn"]
-    assert make_url(dsn).database == "veriq_test"
+    assert_isolated_database(dsn)
     settings = Settings(
         database_url=dsn,
         public_url=_ORIGIN,

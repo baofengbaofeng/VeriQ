@@ -3,9 +3,13 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { expect, type Page } from "@playwright/test";
-export async function serveFormPages(page: Page, pattern = "**/table-queries**") {
+export async function serveFormPages(
+    page: Page,
+    pattern = "**/table-queries**",
+    saved?: { resourceId: string; revision: number; rows: { key: string }[] },
+) {
     type Value =
-        | { terms: string[] }
+        | { terms: string[]; type?: string }
         | { name: string }
         | { declared: string[]; keys: string[] }
         | [string, { type: string }]
@@ -44,8 +48,15 @@ export async function serveFormPages(page: Page, pattern = "**/table-queries**")
         const existing = tables.get(id);
         if (req.method() === "POST" && [...ordinaryKinds, "V1_UNDECLARED_FIELDS"].includes(req.postDataJSON().kind)) {
             const key = randomUUID();
-            const { kind, rows } = req.postDataJSON();
-            tables.set(key, { kind, rows: project(kind, rows), revision: 1 });
+            const { kind, rows, draft } = req.postDataJSON();
+            if (draft && (!saved || saved.resourceId !== draft.resourceId || saved.revision !== draft.revision))
+                return route.fulfill({
+                    status: 409,
+                    json: { code: "STALE_REVISION", message: "Synthetic draft changed" },
+                });
+            const source =
+                draft && saved ? saved.rows.map((row, index) => ({ id: String(index), value: { row, index } })) : rows;
+            tables.set(key, { kind, rows: project(kind, source), revision: 1 });
             return route.fulfill({ json: { data: { id: key, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } } });
         }
         if (!existing) return route.fallback();
@@ -64,8 +75,11 @@ export async function serveFormPages(page: Page, pattern = "**/table-queries**")
         const n = Number(url.searchParams.get("page")),
             size = Number(url.searchParams.get("size")),
             q = url.searchParams.get("q")?.toLowerCase() ?? "";
-        const rows = existing.rows.filter((row) =>
-            searchableTerms(row.value).some((term) => term.toLowerCase().includes(q)),
+        const rows = existing.rows.filter(
+            (row) =>
+                (!url.searchParams.has("rowType") ||
+                    ("type" in row.value && row.value.type === url.searchParams.get("rowType"))) &&
+                searchableTerms(row.value).some((term) => term.toLowerCase().includes(q)),
         );
         return route.fulfill({
             json: {

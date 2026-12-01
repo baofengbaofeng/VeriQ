@@ -13,6 +13,12 @@ from typing import Any, cast
 from jsonschema import Draft202012Validator, FormatChecker
 from referencing import Registry, Resource
 
+from .contracts import (
+    _FastValidator,
+    _JSON_VALUE_BRANCHES as _JSON_VALUE_BRANCHES,
+    _TABLE_ROW_SCHEMA as _TABLE_ROW_SCHEMA,
+)
+
 
 @lru_cache
 def api_document() -> dict[str, Any]:
@@ -67,10 +73,13 @@ def _schema_registry() -> Registry[Any]:
 @lru_cache(maxsize=None)
 def _component_validator(name: str) -> Draft202012Validator:
     """组件名由服务端路由指定，同一进程复用相同组件的校验器，部署新契约后随进程重启重新构建。"""
-    return Draft202012Validator(
-        {"$ref": "https://veriq.local/openapi/platform.yaml#/components/schemas/" + name},
-        registry=_schema_registry(),
-        format_checker=FormatChecker(),
+    return cast(
+        Draft202012Validator,
+        _FastValidator(
+            {"$ref": "https://veriq.local/openapi/platform.yaml#/components/schemas/" + name},
+            registry=_schema_registry(),
+            format_checker=FormatChecker(),
+        ),
     )
 
 

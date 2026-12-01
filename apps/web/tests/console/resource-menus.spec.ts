@@ -772,18 +772,30 @@ test("dataset copy is placed beside create and retains its own tone and focus", 
     await expect(version).toBeDisabled();
     await workspace.press("Enter");
     await expect(menu).toBeVisible();
-    expect(Number(await menu.evaluate((element) => getComputedStyle(element).zIndex))).toBeGreaterThan(dialogLayer);
+    expect(
+        Number(
+            await dialog
+                .locator(".vq-workspace-combobox-popup")
+                .evaluate((element) => getComputedStyle(element).zIndex),
+        ),
+    ).toBeGreaterThan(dialogLayer);
     await page.keyboard.press("Escape");
     await expect(workspace).toBeFocused();
     await expect(dialog).toBeVisible();
     await workspace.click();
     await page.getByRole("option", { name: sourceName, exact: true }).click();
-    await expect(workspace).toContainText(sourceName);
-    await expect(dialog.getByText("This workspace has no published dataset versions.")).toBeVisible();
+    await expect(workspace).toHaveValue(sourceName);
     await version.click();
+    await expect(dialog.getByText("This workspace has no published dataset versions.")).toBeVisible();
     await expect(menu).toBeVisible();
-    expect(Number(await menu.evaluate((element) => getComputedStyle(element).zIndex))).toBeGreaterThan(dialogLayer);
-    await menu.getByRole("option", { name: "Select", exact: true }).click();
+    expect(
+        Number(
+            await dialog
+                .locator(".vq-workspace-combobox-popup")
+                .evaluate((element) => getComputedStyle(element).zIndex),
+        ),
+    ).toBeGreaterThan(dialogLayer);
+    await version.press("Escape");
     await expect(menu).toHaveCount(0);
     await expect(dialog).toBeVisible();
     await key.fill("not_copied");

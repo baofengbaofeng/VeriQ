@@ -69,7 +69,9 @@ function CapturePreview({ event }: { event: AnnotationActionEvent }) {
                             ))}
                             {!view.rows.length && (
                                 <tr>
-                                    <td colSpan={Math.max(1, headers.length)}>无可见数据 / No visible rows</td>
+                                    <td className="vq-table-empty" colSpan={Math.max(1, headers.length)}>
+                                        无可见数据 / No visible rows
+                                    </td>
                                 </tr>
                             )}
                         </tbody>

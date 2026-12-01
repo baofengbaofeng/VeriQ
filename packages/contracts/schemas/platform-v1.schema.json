@@ -7295,6 +7295,40 @@
             "else": { "properties": { "entryCount": false } },
             "additionalProperties": false
         },
+        "ElementCatalogSummary": {
+            "type": "object",
+            "properties": {
+                "elementCount": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "referenceCount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Distinct dependent resources across all published versions in the same workspace, matching the dependents query."
+                },
+                "lastSavedAt": {
+                    "$ref": "#/$defs/Timestamp"
+                },
+                "lastModifiedBy": {
+                    "type": "object",
+                    "properties": {
+                        "id": {
+                            "$ref": "#/$defs/Id"
+                        },
+                        "displayName": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 160
+                        }
+                    },
+                    "required": ["id", "displayName"],
+                    "additionalProperties": false
+                }
+            },
+            "required": ["elementCount", "referenceCount", "lastSavedAt", "lastModifiedBy"],
+            "additionalProperties": false
+        },
         "ResourceDTO": {
             "type": "object",
             "properties": {
@@ -7326,7 +7360,8 @@
                 },
                 "datasetSummary": {
                     "$ref": "#/$defs/DatasetSummary"
-                }
+                },
+                "catalogSummary": { "$ref": "#/$defs/ElementCatalogSummary" }
             },
             "required": ["id", "workspaceId", "kind", "key", "name", "status"],
             "additionalProperties": false

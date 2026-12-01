@@ -1,4 +1,5 @@
-import { useCollectionPage, CollectionControls } from "../../collection-page";
+import { useConversationHistory } from "./useConversationHistory";
+import { createPortal } from "react-dom";
 /**
  * 单条会话拥有自己的读写和报告取消边界。先显示服务器记录的轮次顺序，重新读取后以权威状态补齐正在处理的试验。
  */
@@ -8,7 +9,7 @@ import { EventSourceParserStream } from "eventsource-parser/stream";
 import { tx } from "../../locale";
 import * as Dialog from "@radix-ui/react-dialog";
 import icons from "../../admin-icons.svg?no-inline";
-import { Avatar } from "../../components";
+import { Avatar, Select, SelectItem } from "../../components";
 import { ApiError, type Workspace } from "../../api";
 import type { FormLauncher } from "./workspace-forms";
 import type { ReportAdapter } from "../reports/adapters";
@@ -107,6 +108,7 @@ interface ConversationProps {
     modelConfigured: boolean;
     supportsImages: boolean;
     ownerName?: string;
+    actionsHost?: HTMLElement | null;
 }
 
 // 本组件只接收当前挂载拥有的有效信号，角色和归档状态控制入口，服务器负责再次校验全部业务授权。
@@ -128,6 +130,7 @@ function Thread({
     modelConfigured,
     supportsImages,
     ownerName = "",
+    actionsHost,
 }: Omit<ConversationProps, "parentSignal"> & { signal: AbortSignal }) {
     const [text, setText] = useState(initialMessage);
     const [delegationMode, setDelegationMode] = useState<AgentSchemas["AgentDelegationMode"]>("AUTO");
@@ -141,6 +144,7 @@ function Thread({
     const mutation = useRef(false);
     const recovering = useRef<{ id: string; requestId: string }>();
     const messagesRef = useRef<HTMLDivElement>(null);
+    const autoScrolled = useRef(false);
     const requestedReply = useRef<HTMLDivElement>(null);
     const revealed = useRef<{ id: string; latest: string }>();
     const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -170,7 +174,7 @@ function Thread({
             return observeAgentRead(adapter.session(id, active), active, onReadDenied);
         },
     });
-    const history = useCollectionPage({
+    const history = useConversationHistory({
         queryKey: [...key, "turns"],
         queryFn: ({ pageParam, signal: request }) => {
             const active = AbortSignal.any([signal, request]);
@@ -198,6 +202,7 @@ function Thread({
             !!focusTurnId &&
             current.isSuccess &&
             history.isSuccess &&
+            history.data !== undefined &&
             !history.data.items.some((turn) => turn.id === focusTurnId),
         retry: false,
     });
@@ -244,10 +249,11 @@ function Thread({
     // 最新一条消息新增或状态变化时仅滚动消息区域，让用户看到返回内容且保留输入框与所在页面的位置。
     useEffect(() => {
         const messages = messagesRef.current;
-        if (!sessionId || !lastTurnKey || !messages) return;
+        if (!sessionId || !lastTurnKey || !messages || !history.atLatest) return;
         if (focusTurnId && (revealed.current?.id !== focusTurnId || revealed.current.latest === lastTurnKey)) return;
-        messages.scrollTo({ top: messages.scrollHeight, behavior: "smooth" });
-    }, [focusTurnId, lastTurnKey, sessionId]);
+        messages.scrollTo({ top: messages.scrollHeight, behavior: autoScrolled.current ? "smooth" : "instant" });
+        autoScrolled.current = true;
+    }, [focusTurnId, lastTurnKey, sessionId, history.atLatest]);
     const references = runReferences(turns);
     const tasks = useAgentTasks({
         runIds: references.map((run) => run.id),
@@ -267,8 +273,7 @@ function Thread({
         !!latest &&
         latest.id !== supersededTarget &&
         (!supersededTarget || (current.isSuccess && history.isSuccess && history.isFetchedAfterMount)) &&
-        !history.view.search.trim() &&
-        history.view.page === history.view.pageCount &&
+        history.atLatest &&
         currentTurns.some((turn) => turn.id === latest.id);
     useEffect(() => {
         if (
@@ -333,28 +338,8 @@ function Thread({
         signal.throwIfAborted();
         setUpdates((previous) => new Map(previous).set(turn.id, turn));
         if (turn.status === "COMPLETED") refreshTitles();
-        // 新轮次按服务端稳定次序追加到末页，提交后直接定位返回的总页数，实时回复不会因当前停在旧页而被隐藏，
-        // 也不遍历中间页。
-        if (history.view.search.trim()) {
-            void observeAgentRead(
-                adapter.turns(id, { page: 1, size: history.view.pageSize }, signal),
-                signal,
-                onReadDenied,
-            )
-                .then((page) => {
-                    if (signal.aborted) return;
-                    history.view.setSearch("");
-                    history.view.setPage(Math.max(1, page.totalPages));
-                })
-                .catch((error: unknown) => {
-                    if (!signal.aborted) showFailure(agentOperationError(error));
-                });
-        } else {
-            void history.refetch().then(({ data }) => {
-                if (data && !signal.aborted && data.totalPages > history.view.page)
-                    history.view.setPage(data.totalPages);
-            });
-        }
+        // 历史查询自动定位服务端的最新页，消息区保留滚动加载的旧轮次。
+        void history.refetch();
     };
 
     // 网络结果未知时，同一文本重试沿用同一个请求编号；收到已存轮次后清空编号，后续输入才是新的请求。
@@ -561,7 +546,6 @@ function Thread({
                 ) : (
                     <p role="alert">{tx("The requested Agent reply is no longer available.")}</p>
                 ))}
-            {session.archived && <p>{tx("This conversation is archived.")}</p>}
             {history.isSuccess && turns.length === 0 && <p className="vq-agent-centered">{tx("No messages yet.")}</p>}
             <ol className="vq-agent-history" aria-label={tx("Conversation history")}>
                 {turns.map((turn) => {
@@ -912,7 +896,6 @@ function Thread({
                     );
                 })}
             </ol>
-            <CollectionControls label={tx("Conversation history")} view={history.view} busy={history.isFetching} />
             {references.map((run) => (
                 <RunCard
                     key={run.id}
@@ -930,17 +913,64 @@ function Thread({
                     followingBusy={tasks.busy}
                 />
             ))}
+        </>
+    );
+    const toolbar = (
+        <>
+            {editable && (
+                <button
+                    type="button"
+                    className="vq-workspace-icon"
+                    disabled={busy}
+                    aria-label={tx("Archive conversation")}
+                    title={tx("Archive conversation")}
+                    onClick={() => setArchiveOpen(true)}
+                >
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
+                        <path
+                            d="M21 8v13H3V8M1 3h22v5H1zM10 12h4"
+                            stroke="currentColor"
+                            strokeWidth="1.5"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                        />
+                    </svg>
+                </button>
+            )}
+            <button
+                type="button"
+                className="vq-workspace-icon"
+                aria-label={tx("Refresh conversation")}
+                title={tx("Refresh conversation")}
+                disabled={current.isFetching || history.isFetching}
+                onClick={() => void refresh()}
+            >
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
+                    <path
+                        d="M20 7v5h-5M4 17v-5h5M6.1 6.1A8 8 0 0 1 20 12M4 12a8 8 0 0 0 13.9 5.9"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                    />
+                </svg>
+            </button>
             <BackgroundTasks tasks={tasks} editable={editable} canReadAnalysis={editor} />
         </>
     );
     return (
         <article className="vq-agent-thread">
-            <div className="vq-agent-message-scroll" ref={messagesRef}>
-                <div className="vq-agent-thread-actions">
-                    <button type="button" className="vq-filter-button" onClick={() => void refresh()}>
-                        {tx("Refresh conversation")}
-                    </button>
-                </div>
+            {actionsHost ? (
+                createPortal(toolbar, actionsHost)
+            ) : (
+                <div className="vq-agent-conversation-actions">{toolbar}</div>
+            )}
+            <div
+                className="vq-agent-message-scroll"
+                ref={messagesRef}
+                onScroll={() => history.loadEarlier(messagesRef.current)}
+            >
+                {history.loadingEarlier && <p role="status">{tx("Loading VeriQ…")}</p>}
                 {messages}
             </div>
             {execute && (plan || canRetryConfirmation || allowed(proposalType)) && (
@@ -949,7 +979,7 @@ function Thread({
                         ref={inputRef}
                         className="vq-agent-composer-input"
                         value={text}
-                        rows={3}
+                        rows={4}
                         maxLength={8_000}
                         placeholder={tx("Type your message…")}
                         aria-label={tx("Message")}
@@ -1015,40 +1045,22 @@ function Thread({
                             </div>
                         )}
                         <div className="vq-agent-composer-actions">
-                            <select
+                            <Select
                                 aria-label={tx("Run follow-up")}
-                                title={tx("Run follow-up")}
+                                appearance="default-dropdown"
+                                contentClassName="vq-agent-followup-menu"
+                                escapeClosesSelectOnly
                                 value={isConfirmation ? (latest?.delegationMode ?? "AUTO") : delegationMode}
                                 disabled={busy || isConfirmation || !modelConfigured}
-                                onChange={(event) => {
-                                    const mode = event.target.value;
+                                onValueChange={(mode) => {
                                     if (mode === "AUTO" || mode === "MAIN" || mode === "SUBAGENT")
                                         setDelegationMode(mode);
                                 }}
                             >
-                                <option value="AUTO">{tx("Auto follow-up")}</option>
-                                <option value="SUBAGENT">{tx("Delegate follow-up")}</option>
-                                <option value="MAIN">{tx("Main conversation only")}</option>
-                            </select>
-                            {editable && (
-                                <button
-                                    type="button"
-                                    className="vq-agent-archive"
-                                    disabled={busy}
-                                    aria-label={tx("Archive conversation")}
-                                    onClick={() => setArchiveOpen(true)}
-                                >
-                                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
-                                        <path
-                                            d="M21 8v13H3V8M1 3h22v5H1zM10 12h4"
-                                            stroke="currentColor"
-                                            strokeWidth="1.5"
-                                            strokeLinecap="round"
-                                            strokeLinejoin="round"
-                                        />
-                                    </svg>
-                                </button>
-                            )}
+                                <SelectItem value="AUTO">{tx("Auto follow-up")}</SelectItem>
+                                <SelectItem value="SUBAGENT">{tx("Delegate follow-up")}</SelectItem>
+                                <SelectItem value="MAIN">{tx("Main conversation only")}</SelectItem>
+                            </Select>
                             <button
                                 type="submit"
                                 className="vq-agent-send"

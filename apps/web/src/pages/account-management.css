@@ -87,12 +87,22 @@
 .vq-account-sessions-table .vq-account-session-action {
     width: 1%;
     min-width: 0;
+    text-align: end;
 }
-
-.vq-account-sessions-table .vq-account-session-revoke {
+.vq-account-session-action-label {
+    display: inline-block;
+    inline-size: 28px;
+    text-align: start;
+}
+.vq-account-sessions-table .vq-account-session-current:disabled {
+    cursor: default;
+}
+.vq-account-sessions-table .vq-account-session-action .vq-icon-button {
+    inline-size: 28px;
+    block-size: 28px;
     min-block-size: 28px;
     margin: 0;
-    padding: 2px 8px;
+    padding: 0;
     font-size: inherit;
 }
 

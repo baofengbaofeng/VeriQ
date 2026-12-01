@@ -103,11 +103,11 @@
     gap: 6px;
 }
 .vq-notice-actions .vq-btn,
-.vq-notification-heading .vq-btn,
-.vq-notification-view-all {
+.vq-notification-heading .vq-btn {
     font-size: calc(12px - var(--vq-font-reduction, 0px));
 }
-.vq-notification-view-all {
+.vq-notification-view-all.vq-btn {
+    font-size: var(--vq-console-text-size, 12px);
     display: block;
     margin-top: 10px;
     padding: 7px 10px;

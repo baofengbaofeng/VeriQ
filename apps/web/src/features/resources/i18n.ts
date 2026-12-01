@@ -46,6 +46,7 @@ const zh = {
     renameHint: "更新显示名称，保留资源标识。",
     columnKind: "类型",
     columnStatus: "状态",
+    catalogList: { elements: "元素数量", references: "引用数量", modifiedBy: "最近修改人", lastSaved: "最近保存时间" },
     datasetList: {
         format: "格式",
         size: "规模",
@@ -75,7 +76,7 @@ const zh = {
     save: "保存草稿",
     validate: "编译校验",
     publish: "发布版本",
-    published: "版本已发布",
+    published: "发布成功",
     publishing: "正在发布版本…",
     saved: "已保存",
     saving: "正在保存草稿…",
@@ -184,6 +185,12 @@ const en: typeof zh = {
     renameHint: "Updates the display name and keeps the resource key.",
     columnKind: "Kind",
     columnStatus: "Status",
+    catalogList: {
+        elements: "Elements",
+        references: "References",
+        modifiedBy: "Last modified by",
+        lastSaved: "Last saved",
+    },
     datasetList: {
         format: "Format",
         size: "Size",

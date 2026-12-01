@@ -423,3 +423,124 @@ async def test_private_v1_undeclared_fields_are_projected_before_paging(site):
     assert (await client.get(path, params={"revision": 2, "q": "odd."})).json()["data"][
         "total"
     ] == 0
+
+
+async def test_large_dataset_snapshot_keeps_backend_pages_search_and_replacement(site):
+    """大数据集以一份快照登记，SQL 仍按完整集合搜索和定位任意页，小修订可退回普通存储。"""
+    from sqlalchemy import func, select
+    from veriq_server.table_queries import TableQuery, TableQueryRow
+
+    client, db = site
+    base, _, _ = await _context(client)
+    rows = [
+        {
+            "id": f"id-{i}",
+            "value": {"row": {"key": f"row_{i}", "values": {"name": "北京"}}, "index": i},
+        }
+        for i in range(4100)
+    ]
+    rows[4099]["value"]["row"]["key"] = "Special_%_LAST"
+    created = await client.post(base, json={"kind": "DATASET_ROWS", "rows": rows})
+    assert created.status_code == 201, created.text
+    identifier = created.json()["data"]["id"]
+    path = f"{base}/{identifier}"
+    async with db.sessions() as session:
+        context = await session.get(TableQuery, identifier)
+        assert context.kind == "DATASET_ROWS_PACKED"
+        assert (
+            await session.scalar(
+                select(func.count())
+                .select_from(TableQueryRow)
+                .where(TableQueryRow.query_id == identifier)
+            )
+            == 1
+        )
+    last = await client.get(path, params={"revision": 1, "page": 41, "size": 100})
+    assert last.status_code == 200, last.text
+    assert last.json()["data"]["total"] == 4100
+    assert last.json()["data"]["items"][-1] == rows[-1]
+    found = await client.get(path, params={"revision": 1, "q": "special_%_last"})
+    assert found.status_code == 200, found.text
+    assert found.json()["data"]["total"] == 1
+    assert found.json()["data"]["items"] == [rows[-1]]
+    empty = await client.get(path, params={"revision": 1, "page": 1000})
+    assert empty.json()["data"]["items"] == []
+    assert empty.json()["data"]["total"] == 4100
+    replaced = await client.put(path, json={"revision": 1, "rows": rows[:3]})
+    assert replaced.status_code == 200, replaced.text
+    assert (await client.get(path, params={"revision": 1})).status_code == 409
+    current = await client.get(path, params={"revision": 2})
+    assert current.json()["data"]["items"] == rows[:3]
+    assert current.json()["data"]["total"] == 3
+    assert (await client.delete(path)).status_code == 204
+    assert (await client.get(path, params={"revision": 2})).status_code == 404
+
+
+async def test_saved_dataset_source_copies_authorized_revision_and_keeps_private_replacements(site):
+    """已保存数据可直接形成私有快照；后续保存、替换、越权和旧修订不能改变其来源边界。"""
+    client, _ = site
+    base, initial, _ = await _context(client)
+    await client.delete(base + "/" + initial["id"])
+    root = base.removesuffix("/table-queries")
+    rows = [{"key": f"item_{i}", "values": {"name": f"Name {i}"}} for i in range(61)]
+    content = {
+        "kind": "DATASET",
+        "document": {
+            "schemaVersion": "2.0",
+            "shape": "TABLE",
+            "fields": {"name": {"type": "string", "required": True, "nullable": False}},
+            "source": {"kind": "STATIC", "rows": rows},
+        },
+    }
+    resource = await client.post(
+        root + "/resources",
+        json={"kind": "DATASET", "key": "saved_rows", "name": "Saved rows", "content": content},
+    )
+    assert resource.status_code == 201, resource.text
+    resource_id = resource.json()["data"]["id"]
+    draft_path = root + "/resources/" + resource_id + "/draft"
+    draft = (await client.get(draft_path)).json()["data"]
+    body = {
+        "kind": "DATASET_ROWS",
+        "draft": {"resourceId": resource_id, "revision": draft["revision"]},
+    }
+    created = await client.post(base, json=body)
+    assert created.status_code == 201, created.text
+    context = created.json()["data"]
+    path = base + "/" + context["id"]
+    page = (await client.get(path, params={"revision": 1, "page": 3, "size": 20})).json()["data"]
+    assert page["total"] == 61
+    assert [item["id"] for item in page["items"]] == [str(i) for i in range(40, 60)]
+    assert page["items"][0]["value"] == {"row": rows[40], "index": 40}
+    found = (await client.get(path, params={"revision": 1, "q": "ITEM_60"})).json()["data"]
+    assert found["total"] == 1 and found["items"][0]["value"] == {"row": rows[60], "index": 60}
+    assert (await client.get(path, params={"revision": 1, "q": "%"})).json()["data"]["total"] == 0
+    outside = (await client.get(path, params={"revision": 1, "page": 99})).json()["data"]
+    assert outside["items"] == [] and outside["total"] == 61
+    other = (
+        await client.post(
+            "/api/v1/workspaces", json={"key": "other_source", "name": "Other source"}
+        )
+    ).json()["data"]["id"]
+    assert (
+        await client.post(f"/api/v1/workspaces/{other}/table-queries", json=body)
+    ).status_code == 404
+    assert (await client.post(base, json={**body, "kind": "MESSAGE_TABLE"})).status_code == 400
+    assert (await client.post(base, json={**body, "rows": []})).status_code == 400
+    content["document"]["source"]["rows"] = [rows[0]]
+    changed = await client.put(draft_path, json={"revision": draft["revision"], "content": content})
+    assert changed.status_code == 200, changed.text
+    assert (await client.post(base, json=body)).status_code == 409
+    unchanged = (await client.get(path, params={"revision": 1})).json()["data"]
+    assert unchanged["total"] == 61
+    replacement = await client.put(
+        path, json={"revision": 1, "rows": [{"id": "kept", "value": {"row": rows[0], "index": 0}}]}
+    )
+    assert replacement.status_code == 200, replacement.text
+    result = (await client.get(path, params={"revision": 2})).json()["data"]
+    assert result["total"] == 1 and result["items"][0]["id"] == "kept"
+    final = (await client.get(draft_path)).json()["data"]
+    assert final["revision"] == changed.json()["data"]["revision"]
+    assert final["documentHash"] == changed.json()["data"]["documentHash"]
+    assert (await client.delete(path)).status_code == 204
+    assert (await client.get(path, params={"revision": 2})).status_code == 404

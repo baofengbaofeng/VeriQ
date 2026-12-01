@@ -1,4 +1,3 @@
-import { useCollectionPage, useSelectedOptions, CollectionControls } from "../../collection-page";
 /**
  * 工作区对话的模型设置由服务端解析。顶栏按钮与生效状态由 AgentModelControls 持有，只读详情与编辑表单以弹窗呈现，
  * 避免占用对话首屏；保存与读取仍共用同一份设置缓存。
@@ -9,7 +8,8 @@ import { FormDialog } from "../../components/FormDialog";
 import { tx } from "../../locale";
 import icons from "../../admin-icons.svg?no-inline";
 import type { Workspace } from "../../api";
-import { Button, Field, Select, SelectItem } from "../../components";
+import { Button, Field } from "../../components";
+import { ProviderCombobox } from "./ProviderCombobox";
 import type { AiAdapter } from "../ai/adapters";
 import { agentErrorCode, agentWorkspaceReadDenied, type AgentSchemas, type CloudAgentAdapter } from "./adapters";
 import { AgentError, agentOperationError, agentProblem } from "./feedback";
@@ -24,8 +24,6 @@ import {
 type Settings = AgentSchemas["AgentSettingsWrite"];
 type SettingsDTO = AgentSchemas["AgentSettingsDTO"];
 const labels = { READY: "Ready", UNAVAILABLE: "Unavailable", UNCONFIGURED: "Unconfigured" };
-// Radix 保留空字符串供占位使用，无模型选项用非空的界面值表示，写入草稿时立即恢复为空引用。
-const noProvider = "no-provider";
 
 /**
  * 工作区对话的模型设置读取由服务端解析，模型状态与选择标识共享给会话视图与顶栏入口，二者读取同一份缓存。
@@ -94,39 +92,12 @@ function ModelSettingsForm({
     const [draft, setDraft] = useState<Settings>();
     const [saving, setSaving] = useState(false);
     const cache = useQueryClient();
-    const directory = useCollectionPage({
-        queryKey: ["workspace", workspace.id, "agent", owner, "providers"],
-        queryFn: ({ pageParam, signal: request }) => providers.providers(pageParam, AbortSignal.any([signal, request])),
-        enabled: manage,
-    });
+    const providerScope = ["workspace", workspace.id, "agent", owner];
     const current = settings.data;
     const choice = draft ?? {
         defaultProviderId: current?.defaultProviderId ?? null,
         agentProviderId: current?.agentProviderId ?? null,
     };
-
-    const available = useSelectedOptions(
-        ["workspace", workspace.id, "agent", owner, "provider-details"],
-        [choice.defaultProviderId ?? "", choice.agentProviderId ?? ""],
-        directory.data?.items ?? [],
-        (row) => row.id,
-        (id, qs) => providers.provider(id, AbortSignal.any([qs, signal])),
-    );
-    // 即使服务器的选定供应商已被删除或仍在后续页，选项也要保留对应 ID，避免无意间改写既有配置。
-    const choices = (selected: string | null) => (
-        <>
-            {selected && !available.some((item) => item.id === selected) && (
-                <SelectItem value={selected}>
-                    {selected} · {tx("Selected provider is missing from this page")}
-                </SelectItem>
-            )}
-            {available.map((item) => (
-                <SelectItem key={item.id} value={item.id} disabled={!item.enabled}>
-                    {item.name} · {item.model}
-                </SelectItem>
-            ))}
-        </>
-    );
 
     // 仅当前工作区仍拥有写入时发布结果。重新读取时采用回传的权威状态，并清理已成功提交的编辑草稿。
     async function save(event: FormEvent) {
@@ -193,21 +164,16 @@ function ModelSettingsForm({
                         hint={tx("Workspace default provider guidance")}
                         required
                     >
-                        <Select
+                        <ProviderCombobox
                             id={defaultField}
-                            value={choice.defaultProviderId ?? noProvider}
+                            scope={providerScope}
+                            providers={providers}
+                            signal={signal}
+                            value={choice.defaultProviderId}
+                            emptyLabel={tx("No default provider")}
                             disabled={!current || saving}
-                            appearance="default-dropdown"
-                            contentClassName="vq-agent-model-select"
-                            escapeClosesSelectOnly
-                            required
-                            onValueChange={(value) =>
-                                setDraft({ ...choice, defaultProviderId: value === noProvider ? null : value })
-                            }
-                        >
-                            <SelectItem value={noProvider}>{tx("No default provider")}</SelectItem>
-                            {choices(choice.defaultProviderId)}
-                        </Select>
+                            onChange={(defaultProviderId) => setDraft({ ...choice, defaultProviderId })}
+                        />
                     </Field>
                     <Field
                         label={tx("Conversation provider")}
@@ -215,28 +181,18 @@ function ModelSettingsForm({
                         hint={tx("Conversation provider guidance")}
                         required
                     >
-                        <Select
+                        <ProviderCombobox
                             id={conversationField}
-                            value={choice.agentProviderId ?? noProvider}
+                            scope={providerScope}
+                            providers={providers}
+                            signal={signal}
+                            value={choice.agentProviderId}
+                            emptyLabel={tx("Inherit workspace default")}
                             disabled={!current || saving}
-                            appearance="default-dropdown"
-                            contentClassName="vq-agent-model-select"
-                            escapeClosesSelectOnly
-                            required
-                            onValueChange={(value) =>
-                                setDraft({ ...choice, agentProviderId: value === noProvider ? null : value })
-                            }
-                        >
-                            <SelectItem value={noProvider}>{tx("Inherit workspace default")}</SelectItem>
-                            {choices(choice.agentProviderId)}
-                        </Select>
+                            onChange={(agentProviderId) => setDraft({ ...choice, agentProviderId })}
+                        />
                     </Field>
                     <div className="vq-agent-toolbar">
-                        <CollectionControls
-                            label={tx("More providers")}
-                            view={directory.view}
-                            busy={directory.isFetching}
-                        />
                         <Button
                             type="submit"
                             tone="primary"
@@ -246,7 +202,6 @@ function ModelSettingsForm({
                             {tx("Save model settings")}
                         </Button>
                     </div>
-                    <AgentError error={directory.error} retry={() => void directory.refetch()} />
                 </form>
             )}
         </div>

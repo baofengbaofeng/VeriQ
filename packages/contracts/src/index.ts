@@ -46,6 +46,9 @@ export function validateSchema(schemaName: string, value: unknown, propertyPaths
     if (!Object.hasOwn(schema.$defs, schemaName)) throw new Error(`Unknown contract schema: ${schemaName}`);
     if (!portableJson(value))
         return [{ path: "", code: "INVALID_JSON", message: "Expected finite, portable JSON values" }];
+    // 合法的大数据集无需为不匹配的其他分支收集整批错误；失败仍走原校验器，保留全部诊断及属性路径。
+    if (["DatasetDocument", "ResourceDocumentV1"].includes(schemaName) && schemaValidator(schemaName, true)(value))
+        return [];
     const validate = schemaValidator(schemaName);
     if (validate(value)) return [];
     return (validate.errors ?? []).map((error) => ({

@@ -144,6 +144,7 @@ class API(RequestHandler):
         self.set_header("Cache-Control", "no-store")
         self.set_header("X-Content-Type-Options", "nosniff")
         self.set_header("Referrer-Policy", "no-referrer")
+        self.set_header("Accept-CH", "Sec-CH-UA-Full-Version-List, Sec-CH-UA-Platform-Version")
 
     async def prepare(self) -> None:
         """在业务逻辑前检查正文字节上限，并对非安全方法强制 Origin 等于 public_url；GET/HEAD/OPTIONS 跳过 Origin

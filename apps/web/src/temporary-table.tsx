@@ -1,8 +1,8 @@
 /**
  * 临时表格先同步用户工作副本，再由可信后端查询当前页；前端只保留输入状态和后端选中的记录。
  */
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { request } from "./api";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { request, requestSerialized } from "./api";
 import { boundedTables } from "./temporary-table-leases";
 import { latestTask } from "./latest-task";
 import type { DatasetV2, DataFieldV2, DataRowV2 } from "@veriq/contracts";
@@ -27,6 +27,7 @@ export type TemporaryRow<Row> = { id: string; value: Row };
  * 传输可以使用已持有的完整 JSON 行快照，宿主在应用替换前仍需校验实际内容、范围、修订和容量预算。
  */
 export type TemporaryTableRows = TemporaryRow<unknown>[] | string;
+export type DatasetDraftSource = { resourceId: string; revision: number };
 export type TemporaryContext = { id: string; revision: number; expiresAt: string };
 export type TemporaryPage<Row> = {
     items: TemporaryRow<Row>[];
@@ -49,7 +50,12 @@ export interface TemporaryTableTransport {
         columns: { header: string; field: string; type: DataFieldV2["type"] }[],
         signal: AbortSignal,
     ): Promise<{ issues: { row: number; field: string; code: string }[] }>;
-    create(kind: TemporaryTableKind, rows: TemporaryTableRows, signal: AbortSignal): Promise<TemporaryContext>;
+    create(
+        kind: TemporaryTableKind,
+        rows: TemporaryTableRows,
+        signal: AbortSignal,
+        draft?: DatasetDraftSource,
+    ): Promise<TemporaryContext>;
     replace(id: string, revision: number, rows: TemporaryTableRows, signal: AbortSignal): Promise<TemporaryContext>;
     query<Row>(
         id: string,
@@ -58,7 +64,7 @@ export interface TemporaryTableTransport {
         size: number,
         q: string,
         signal: AbortSignal,
-        selector?: EditorChoiceFilter,
+        selector?: Partial<EditorChoiceFilter> & { rowType?: string },
     ): Promise<TemporaryPage<Row>>;
     close(id: string): Promise<void>;
 }
@@ -90,17 +96,42 @@ export function TemporaryTableScope({
 function cloudTransport(workspaceId: string): TemporaryTableTransport {
     const base = `/workspaces/${workspaceId}/table-queries`;
     return {
+        acceptsRowSnapshot: true,
         preflight: (dataset, columns, signal) =>
             request(`${base}/import-preview`, "POST", { dataset, columns }, signal),
-        create: (kind, rows, signal) =>
-            request(base, "POST", { kind, rows: typeof rows === "string" ? JSON.parse(rows) : rows }, signal),
+        create: async (kind, rows, signal, draft) => {
+            if (draft && kind === "DATASET_ROWS") {
+                try {
+                    return await request<TemporaryContext>(base, "POST", { kind, draft }, signal);
+                } catch (error) {
+                    if (
+                        !(
+                            error instanceof Error &&
+                            "code" in error &&
+                            ["STALE_REVISION", "INVALID_REQUEST"].includes(String(error.code))
+                        )
+                    )
+                        throw error;
+                }
+            }
+            return typeof rows === "string"
+                ? requestSerialized<TemporaryContext>(
+                      base,
+                      "POST",
+                      `{"kind":${JSON.stringify(kind)},"rows":${rows}}`,
+                      signal,
+                  )
+                : request<TemporaryContext>(base, "POST", { kind, rows }, signal);
+        },
         replace: (id, revision, rows, signal) =>
-            request(
-                `${base}/${id}`,
-                "PUT",
-                { revision, rows: typeof rows === "string" ? JSON.parse(rows) : rows },
-                signal,
-            ),
+            typeof rows === "string"
+                ? requestSerialized(
+                      `${base}/${id}`,
+                      "PUT",
+                      `{"revision":${JSON.stringify(revision)},"rows":${rows}}`,
+                      signal,
+                  )
+                : request(`${base}/${id}`, "PUT", { revision, rows }, signal),
         query: (id, revision, page, size, q, signal, selector) =>
             request(
                 `${base}/${id}?${new URLSearchParams({
@@ -108,7 +139,8 @@ function cloudTransport(workspaceId: string): TemporaryTableTransport {
                     page: String(page),
                     size: String(size),
                     ...(q ? { q } : {}),
-                    ...(selector ? { choiceField: selector.choiceField } : {}),
+                    ...(selector?.choiceField ? { choiceField: selector.choiceField } : {}),
+                    ...(selector?.rowType ? { rowType: selector.rowType } : {}),
                     ...(selector?.stepIndex !== undefined ? { stepIndex: String(selector.stepIndex) } : {}),
                     ...(selector?.exactChoice !== undefined ? { exactChoice: selector.exactChoice } : {}),
                 })}`,
@@ -145,6 +177,14 @@ type Lifetime = {
     closed: boolean;
     epoch: number;
 };
+type TableSource<Row> = {
+    lifetime?: Lifetime;
+    source: string;
+    pendingValues: Map<string, Row>;
+    ready?: { lifetime: Lifetime; source: string; context: TemporaryContext };
+    error?: Error;
+    retry(): void;
+};
 
 /**
  * 上传按修订串行处理；条件变化只查询后端当前页，工作副本变化不会通过浏览器筛选或切片决定可见记录。
@@ -155,12 +195,17 @@ export function useTemporaryTable<Row>(
         kind: TemporaryTableKind;
         enabled?: boolean;
         rowId?: (row: Row, index: number) => string;
+        rowType?: string;
+        initialPageSize?: 25 | 100;
+        shared?: TableSource<Row>;
+        draftSource?: DatasetDraftSource;
     },
 ) {
     const transport = useTemporaryTableTransport();
-    const lifetime = useMemo<Lifetime | undefined>(
+    const owned = !options.shared;
+    const ownedLifetime = useMemo<Lifetime | undefined>(
         () =>
-            transport && options.enabled !== false
+            owned && transport && options.enabled !== false
                 ? {
                       kind: options.kind,
                       transport,
@@ -171,17 +216,21 @@ export function useTemporaryTable<Row>(
                       epoch: 0,
                   }
                 : undefined,
-        [transport, options.kind, options.enabled],
+        [transport, options.kind, options.enabled, owned],
     );
+    const lifetime = options.enabled === false ? undefined : (options.shared?.lifetime ?? ownedLifetime);
     // 前端序列化只用于同步当前输入工作副本，搜索字段、记录匹配和页码成员均由后端决定，输入缓存不能作为本地查询后备。
     const { source, pendingValues } = useMemo(() => {
+        if (options.shared) return options.shared;
         const snapshots = rows.map((value, index) => ({ id: options.rowId?.(value, index) ?? String(index), value }));
         return {
             source: JSON.stringify(snapshots),
             pendingValues: new Map(snapshots.map((row) => [row.id, row.value])),
         };
-    }, [rows, options.rowId]);
-    const [ready, setReady] = useState<{ lifetime: Lifetime; source: string; context: TemporaryContext }>();
+    }, [rows, options.rowId, options.shared]);
+    const initialSnapshot = useRef({ source, draft: options.draftSource });
+    const [localReady, setReady] = useState<{ lifetime: Lifetime; source: string; context: TemporaryContext }>();
+    const ready = options.shared ? options.shared.ready : localReady;
     const [result, setResult] = useState<{
         lifetime: Lifetime;
         key: string;
@@ -191,17 +240,19 @@ export function useTemporaryTable<Row>(
     const [search, setSearchState] = useState("");
     const [term, setTerm] = useState("");
     const [page, setPage] = useState(1);
-    const [size, setSize] = useState(25);
+    const [size, setSize] = useState<number>(options.initialPageSize ?? 25);
     const [revealLast, setRevealLast] = useState(false);
     const [retryCount, setRetryCount] = useState(0);
     const [syncing, setSyncing] = useState(false);
     const [loading, setLoading] = useState(false);
-    const [error, setError] = useState<Error>();
+    const [localError, setError] = useState<Error>();
+    const error = localError ?? options.shared?.error;
     useEffect(() => {
         const timer = window.setTimeout(() => setTerm(search.trim()), 300);
         return () => window.clearTimeout(timer);
     }, [search]);
     useEffect(() => {
+        if (!owned) return;
         if (lifetime) {
             lifetime.closed = false;
             lifetime.controller = new AbortController();
@@ -222,7 +273,12 @@ export function useTemporaryTable<Row>(
                               currentRows,
                               lifetime.controller.signal,
                           )
-                        : await lifetime.transport.create(lifetime.kind, currentRows, lifetime.controller.signal);
+                        : await lifetime.transport.create(
+                              lifetime.kind,
+                              currentRows,
+                              lifetime.controller.signal,
+                              source === initialSnapshot.current.source ? initialSnapshot.current.draft : undefined,
+                          );
                     if (!active() || lifetime.retry !== retry) {
                         await lifetime.transport.close(context.id);
                         return;
@@ -259,15 +315,20 @@ export function useTemporaryTable<Row>(
             if (context)
                 void lifetime.transport.close(context.id).catch(() => console.warn("Temporary table cleanup failed."));
         };
-    }, [lifetime]);
+    }, [lifetime, owned]);
     useEffect(() => {
+        if (!owned) {
+            setError(undefined);
+            return;
+        }
         if (!lifetime) return;
         const version = ++lifetime.desired;
         lifetime.retry = retryCount;
         setError(undefined);
         lifetime.worker?.submit({ source, version, retry: retryCount });
-    }, [lifetime, source, retryCount]);
-    const key = JSON.stringify([page, size, term]);
+    }, [lifetime, source, retryCount, owned]);
+    const rowType = options.rowType;
+    const key = JSON.stringify([page, size, term, rowType]);
     useEffect(() => {
         if (!lifetime || !ready || ready.lifetime !== lifetime || ready.source !== source) return;
         const controller = new AbortController();
@@ -275,7 +336,15 @@ export function useTemporaryTable<Row>(
         setLoading(true);
         setError(undefined);
         void lifetime.transport
-            .query<Row>(ready.context.id, ready.context.revision, page, size, term, signal)
+            .query<Row>(
+                ready.context.id,
+                ready.context.revision,
+                page,
+                size,
+                term,
+                signal,
+                rowType ? { rowType } : undefined,
+            )
             .then((data) => {
                 if (signal.aborted) return;
                 setResult({ lifetime, key, source, data });
@@ -292,7 +361,7 @@ export function useTemporaryTable<Row>(
                 if (!signal.aborted) setLoading(false);
             });
         return () => controller.abort();
-    }, [lifetime, ready, source, key, page, size, term, revealLast]);
+    }, [lifetime, ready, source, key, page, size, term, rowType, revealLast]);
     const current = !error && result && result.lifetime === lifetime && result.key === key ? result.data : undefined;
     // 输入值可立即覆盖同一稳定记录的待提交编辑态，但哪些行属于当前页始终由后端返回的标识决定。
     const visible: Row[] = [];
@@ -310,7 +379,20 @@ export function useTemporaryTable<Row>(
         setSearchState(value);
         setPage(1);
     };
+    const retry = () => {
+        if (options.shared) {
+            options.shared.retry();
+            return;
+        }
+        if (lifetime) {
+            const old = lifetime.context;
+            lifetime.context = undefined;
+            if (old) void lifetime.transport.close(old.id).catch(() => console.warn("Temporary table cleanup failed."));
+        }
+        setRetryCount((value) => value + 1);
+    };
     return {
+        shared: { lifetime, source, pendingValues, ready, error, retry } satisfies TableSource<Row>,
         view: {
             rows: visible,
             search,
@@ -325,25 +407,19 @@ export function useTemporaryTable<Row>(
             setPage: (value: number) => setPage(Math.max(1, value)),
             filteredCount: current?.total,
             revealPage: (value: number) => {
+                setTerm("");
                 setSearch("");
                 setPage(Math.max(1, value));
             },
             revealLastPage: () => {
+                setTerm("");
                 setSearch("");
                 setRevealLast(true);
             },
         },
         busy,
         error,
-        retry: () => {
-            if (lifetime) {
-                const old = lifetime.context;
-                lifetime.context = undefined;
-                if (old)
-                    void lifetime.transport.close(old.id).catch(() => console.warn("Temporary table cleanup failed."));
-            }
-            setRetryCount((value) => value + 1);
-        },
+        retry,
     };
 }
 
@@ -358,5 +434,9 @@ export function TemporaryTableStatus({ state }: { state: { error?: Error; busy: 
                 {tx("Retry")}
             </Button>
         </div>
+    ) : state.busy ? (
+        <p className="vq-table-loading" role="status">
+            {tx("正在加载 / Loading…")}
+        </p>
     ) : null;
 }

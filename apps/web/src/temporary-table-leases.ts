@@ -3,6 +3,7 @@
  */
 import type {
     TemporaryContext,
+    DatasetDraftSource,
     TemporaryTableKind,
     TemporaryTableRows,
     TemporaryTableTransport,
@@ -11,6 +12,7 @@ import type {
 type LogicalTable = {
     kind: TemporaryTableKind;
     rows: TemporaryTableRows;
+    draft?: DatasetDraftSource;
     revision: number;
     epoch: AbortController;
     active: number;
@@ -83,9 +85,26 @@ export function boundedTables(
     workspaceId?: string,
 ): TemporaryTableTransport {
     const tables = new Map<string, LogicalTable>();
-    async function issue(kind: TemporaryTableKind, rows: TemporaryTableRows, signal: AbortSignal) {
+    async function issue(
+        kind: TemporaryTableKind,
+        rows: TemporaryTableRows,
+        signal: AbortSignal,
+        draft?: DatasetDraftSource,
+    ) {
+        // 严格模式会同步撤销首次挂载，尚未发出的创建无需占用服务端容量。
+        await Promise.resolve();
+        signal.throwIfAborted();
+        const create = async () => {
+            // 已提交的创建必须读到身份后才能精确归还，不能取消网络读取而遗失成功回执。
+            const receipt = await host.create(kind, rows, new AbortController().signal, draft);
+            if (signal.aborted) {
+                await host.close(receipt.id);
+                signal.throwIfAborted();
+            }
+            return receipt;
+        };
         try {
-            return await host.create(kind, rows, signal);
+            return await create();
         } catch (error) {
             if (errorCode(error) !== "TABLE_QUERY_LIMIT") throw error;
             signal.throwIfAborted();
@@ -96,16 +115,17 @@ export function boundedTables(
             if (!idle) throw error;
             await retire(idle);
             signal.throwIfAborted();
-            return host.create(kind, rows, signal);
+            return create();
         }
     }
     return {
         ...host,
-        async create(kind, rows, signal) {
+        async create(kind, rows, signal, draft) {
             signal.throwIfAborted();
             const table: LogicalTable = {
                 kind,
                 rows,
+                draft,
                 scope,
                 workspaceId,
                 host,
@@ -117,7 +137,7 @@ export function boundedTables(
             if (occupied < 8) {
                 occupied++;
                 try {
-                    receipt = await issue(kind, rows, signal);
+                    receipt = await issue(kind, rows, signal, draft);
                 } catch (error) {
                     occupied--;
                     throw error;
@@ -143,6 +163,7 @@ export function boundedTables(
                 table.epoch.abort(Error("STALE_TABLE_QUERY"));
                 table.epoch = new AbortController();
                 table.rows = rows;
+                table.draft = undefined;
                 table.revision = receipt.revision;
                 if (table.physical) table.physical = receipt.id;
                 return { ...receipt, id };
@@ -168,7 +189,7 @@ export function boundedTables(
             await acquire(gate);
             try {
                 gate.throwIfAborted();
-                const lease = await issue(table.kind, table.rows, gate);
+                const lease = await issue(table.kind, table.rows, gate, table.draft);
                 try {
                     gate.throwIfAborted();
                     const result = await host.query<Row>(lease.id, lease.revision, page, size, q, signal, selector);

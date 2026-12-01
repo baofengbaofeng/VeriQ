@@ -46,9 +46,11 @@ function ImportRowPreview({ rows, allowTableExport }: { rows: DataRowV2[]; allow
                         </tr>
                     </thead>
                     <tbody>
-                        {state.view.filteredCount === 0 && (
+                        {!state.busy && !state.error && state.view.filteredCount === 0 && (
                             <tr>
-                                <td colSpan={2}>{tx("No dataset rows.")}</td>
+                                <td className="vq-table-empty" colSpan={2}>
+                                    {tx("No dataset rows.")}
+                                </td>
                             </tr>
                         )}
                         {state.view.rows.map(({ row, index }) => (
@@ -197,7 +199,7 @@ export function ImportRows({
         },
         [],
     );
-    const baseline = JSON.stringify(dataset),
+    const baseline = useMemo(() => JSON.stringify(dataset), [dataset]),
         result = preview?.baseline === baseline ? preview.result : undefined;
     const fileExtension = format === "TEXT" ? undefined : acceptedFile[format];
     const clear = () => {
@@ -313,10 +315,9 @@ export function ImportRows({
                         <div
                             className="vq-dataset-import-formats"
                             role="radiogroup"
-                            aria-labelledby={formatId}
+                            aria-label={formatLabel}
                             aria-describedby={guidanceId}
                         >
-                            <span id={formatId}>{formatLabel}</span>
                             <div className="vq-dataset-import-options">
                                 {formatOptions.map((option) => (
                                     <label key={option}>
@@ -355,7 +356,7 @@ export function ImportRows({
                     )}
                     {fileExtension && (
                         <div className="vq-dataset-import-file">
-                            <span>{tx("Import file")}</span>
+                            {!standalone && <span>{tx("Import file")}</span>}
                             <input
                                 key={format}
                                 ref={input}
@@ -426,10 +427,11 @@ export function ImportRows({
                 </div>
                 {(format === "TEXT" || (!standalone && format !== "EXCEL")) && (
                     <label className="vq-dataset-import-text">
-                        {tx("Import text")}
+                        {!standalone && tx("Import text")}
                         <textarea
                             ref={textarea}
                             disabled={readOnly}
+                            aria-label={tx("Import text")}
                             aria-describedby={guidanceId}
                             value={text}
                             onChange={(e) => {

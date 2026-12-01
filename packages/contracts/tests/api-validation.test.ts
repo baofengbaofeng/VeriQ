@@ -24,6 +24,16 @@ ajv.addSchema({ $id: apiId, $defs: definitions });
 const validate = (name: string, value: unknown) => ajv.getSchema(`${apiId}#/$defs/${name}`)!(value);
 const fixtures = JSON.parse(readFileSync(new URL("../fixtures/compatibility.json", import.meta.url), "utf8"));
 
+test("temporary dataset queries accept exactly one explicit snapshot or saved draft source", () => {
+    const draft = { resourceId: "00000000-0000-4000-8000-000000000001", revision: 1 };
+    expect(validate("TableQueryCreate", { kind: "DATASET_ROWS", draft })).toBe(true);
+    expect(validate("TableQueryCreate", { kind: "DATASET_ROWS", rows: [] })).toBe(true);
+    expect(validate("TableQueryCreate", { kind: "DATASET_ROWS", draft, rows: [] })).toBe(false);
+    expect(validate("TableQueryCreate", { kind: "DATASET_ROWS" })).toBe(false);
+    expect(validate("TableQueryCreate", { kind: "IMPORT_MAPPING", draft })).toBe(false);
+    expect(validate("TableQueryCreate", { kind: "DATASET_ROWS", draft: { ...draft, revision: 0 } })).toBe(false);
+});
+
 /**
  * 每个公开组件独立执行同样的严格编译检查并保留默认超时，避免把整个 API 组件集合塞入一个用例的总预算。
  */
@@ -53,6 +63,27 @@ test("dataset summaries distinguish known static size from dynamic HTTP size", (
     expect(validate("ResourceDTO", { ...head, datasetSummary: http })).toBe(true);
     expect(validate("ResourceDTO", { ...head, datasetSummary: { ...http, entryCount: 1 } })).toBe(false);
     expect(validate("ResourceDTO", { ...head, datasetSummary: { ...http, format: "STATIC_TABLE" } })).toBe(false);
+});
+
+test("catalog summaries preserve zero counts and validate saved attribution", () => {
+    const id = "00000000-0000-4000-8000-000000000001";
+    const head = { id, workspaceId: id, kind: "ELEMENT_CATALOG", key: "catalog", name: "Catalog", status: "DRAFT" };
+    const summary = {
+        elementCount: 0,
+        referenceCount: 0,
+        lastSavedAt: "2026-12-01T02:30:00Z",
+        lastModifiedBy: { id, displayName: "Editor" },
+    };
+    expect(validate("ResourceDTO", head)).toBe(true);
+    expect(validate("ResourceDTO", { ...head, catalogSummary: summary })).toBe(true);
+    for (const invalid of [
+        { ...summary, elementCount: -1 },
+        { ...summary, referenceCount: 0.5 },
+        { ...summary, lastSavedAt: "invalid" },
+        { ...summary, lastModifiedBy: { id, displayName: "" } },
+    ]) {
+        expect(validate("ResourceDTO", { ...head, catalogSummary: invalid })).toBe(false);
+    }
 });
 
 test("success and error envelopes are strict and carry request correlation", () => {
@@ -93,7 +124,9 @@ test("account session summaries accept optional metadata and reject sensitive ex
         id: "22222222-2222-4222-8222-222222222222",
         current: false,
         browser: "CHROME",
+        browserVersion: "142.0.7444.175",
         operatingSystem: "MACOS",
+        operatingSystemVersion: "15.1.2",
         lastActiveAt: "2026-11-24T02:05:00Z",
     };
     const list = api.paths["/api/v1/account/sessions"].get;
@@ -108,6 +141,9 @@ test("account session summaries accept optional metadata and reject sensitive ex
         { browser: "unrecognized" },
         { operatingSystem: null },
         { lastActiveAt: "2026-11-24" },
+        { browserVersion: "142<script>" },
+        { browserVersion: "1.".repeat(30) },
+        { operatingSystemVersion: null },
         { userAgent: "Example raw client header" },
         { tokenHash: "example-opaque-verifier" },
     ]) {

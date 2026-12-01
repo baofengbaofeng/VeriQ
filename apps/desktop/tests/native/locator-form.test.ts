@@ -18,11 +18,21 @@ before(async () => {
             outDir: directory,
             emptyOutDir: false,
             lib: {
-                entry: resolve("src/preload/recording.ts"),
+                entry: resolve("tests/native/locator-form-preload.ts"),
                 formats: ["cjs"],
                 fileName: () => "recording.cjs",
             },
             rollupOptions: { external: ["electron"] },
+        },
+    });
+    await build({
+        configFile: false,
+        logLevel: "silent",
+        build: {
+            outDir: directory,
+            emptyOutDir: false,
+            lib: { entry: resolve("tests/native/locator-form-app.ts"), formats: ["cjs"], fileName: () => "main.cjs" },
+            rollupOptions: { external: (id) => id === "electron" || id.startsWith("node:") },
         },
     });
     await build({
@@ -71,7 +81,7 @@ test(
     async () => {
         const app = await _electron.launch({
             executablePath: process.env.VERIQ_TEST_ELECTRON ?? String(electronPath),
-            args: [resolve("tests/native/recording-app.cjs"), directory],
+            args: [join(directory, "main.cjs"), directory],
             chromiumSandbox: true,
         });
         try {
@@ -88,10 +98,10 @@ test(
                 for (const [label, by] of [
                     ["CSS", "css"],
                     ["XPath", "xpath"],
-                    [zh ? "文本（text）" : "Text", "text"],
-                    [zh ? "标签（label）" : "Label", "label"],
-                    [zh ? "占位文本（placeholder）" : "Placeholder", "placeholder"],
-                    ["veriqId", "veriqId"],
+                    [zh ? "文本（TEXT）" : "Text", "text"],
+                    [zh ? "标签（LABEL）" : "Label", "label"],
+                    [zh ? "占位文本（PLACEHOLDER）" : "Placeholder", "placeholder"],
+                    ["VeriQ-ID", "veriqId"],
                 ]) {
                     await types.click();
                     await page.getByRole("option", { name: label, exact: true }).click();
@@ -112,7 +122,7 @@ test(
                     }
                 }
                 await types.click();
-                await page.getByRole("option", { name: zh ? "角色（role）" : "Role", exact: true }).click();
+                await page.getByRole("option", { name: zh ? "角色（ROLE）" : "Role", exact: true }).click();
                 const role = page.getByRole("combobox", { name: zh ? "角色" : "Role", exact: true });
                 const exact = page.getByRole("checkbox", { name: zh ? "精确匹配" : "Exact match", exact: true });
                 assert.equal(await exact.isDisabled(), true);
@@ -122,14 +132,17 @@ test(
                 assert.equal(await exact.isEnabled(), true);
                 await role.focus();
                 await role.press("ArrowDown");
-                await page
-                    .getByRole("option", { name: zh ? "heading — 标题" : "heading — Heading", exact: true })
-                    .click();
+                await page.getByRole("option", { name: zh ? "Heading — 标题" : "Heading", exact: true }).click();
                 assert.equal(JSON.parse((await page.locator("output").textContent()) ?? "").role, "heading");
                 await role.press("ArrowDown");
                 await page.keyboard.press("End");
-                const last = page.getByRole("option", { name: zh ? /treeitem — 树/ : "treeitem — Tree item" });
+                const last = page.getByRole("option", { name: zh ? /Tree Item — 树/ : "Tree Item" });
                 await last.click();
+                assert.equal(JSON.parse((await page.locator("output").textContent()) ?? "").role, "treeitem");
+                await role.click();
+                await role.fill(zh ? "树节点" : "Tree Item");
+                await page.waitForFunction(() => document.querySelectorAll('[role="option"]').length === 1);
+                await page.getByRole("option", { name: zh ? "Tree Item — 树节点" : "Tree Item", exact: true }).click();
                 assert.equal(JSON.parse((await page.locator("output").textContent()) ?? "").role, "treeitem");
                 await role.press("ArrowDown");
                 await page.keyboard.press("Escape");
@@ -137,10 +150,7 @@ test(
                 assert.equal(await add.isEnabled(), true);
             }
             await page.getByRole("button", { name: "Restore invalid role", exact: true }).click();
-            assert.match(
-                (await page.getByRole("combobox", { name: "Role", exact: true }).textContent()) ?? "",
-                /retired/,
-            );
+            assert.match(await page.getByRole("combobox", { name: "Role", exact: true }).inputValue(), /retired/);
             assert.equal(await add.isDisabled(), true);
             assert.ok(await page.getByRole("alert").count());
             assert.deepEqual(await page.evaluate(() => ({ width: innerWidth, height: innerHeight })), {

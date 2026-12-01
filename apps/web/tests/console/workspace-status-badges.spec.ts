@@ -17,6 +17,7 @@ async function expectBadge(badge: Locator, background: string) {
     await expect(badge).toHaveCSS("display", "inline-flex");
     await expect(badge).toHaveCSS("border-radius", "999px");
     await expect(badge).toHaveCSS("background-color", background);
+    await expect.poll(() => badge.evaluate((element) => getComputedStyle(element, "::before").content)).toBe("none");
 }
 
 /**
@@ -126,6 +127,14 @@ test("Workspace invitation badges distinguish pending and revoked records", asyn
     const pending = row.getByText("Pending", { exact: true });
     await expectBadge(pending, "rgb(253, 242, 217)");
     const revoke = row.getByRole("button", { name: "Revoke invitation", exact: true });
+    await expect(revoke).toHaveText("");
+    await expect(revoke.locator("svg")).toBeVisible();
+    const actionsLabel = page
+        .getByRole("table", { name: "Invitations", exact: true })
+        .locator(".vq-workspace-invitation-actions-label");
+    const [actionsLabelBox, revokeBox] = await Promise.all([actionsLabel.boundingBox(), revoke.boundingBox()]);
+    if (!actionsLabelBox || !revokeBox) throw new Error("Invitation action heading and button must be visible");
+    expect(Math.abs(actionsLabelBox.x - revokeBox.x)).toBeLessThanOrEqual(1);
     await expect(revoke).toHaveCSS("background-color", "rgb(253, 242, 217)");
     await enableDarkMode(page);
     await expectBadge(pending, "rgb(66, 51, 25)");

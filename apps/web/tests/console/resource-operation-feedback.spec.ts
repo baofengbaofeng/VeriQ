@@ -424,12 +424,10 @@ test("static dataset fields and records share aligned, compact rows", async ({ p
     await chooseWorkspace(page, workspaceId);
     await page.getByRole("link", { name: "Details for Aligned dataset (aligned_dataset)" }).click();
     const editor = page.getByRole("main");
-    const fieldsTable = editor.getByRole("table", { name: "Dataset fields", exact: true });
+    const fieldsTable = editor.getByRole("group", { name: "Dataset fields", exact: true });
     const records = editor.getByRole("table", { name: "Dataset rows", exact: true });
-    await expect(fieldsTable.getByRole("row")).toHaveCount(6);
-    const fieldNames = await fieldsTable
-        .getByRole("textbox", { name: "Field name", exact: true })
-        .evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value));
+    await expect(fieldsTable.locator(".vq-dataset-field-card")).toHaveCount(5);
+    const fieldNames = await fieldsTable.locator(".vq-dataset-field-name").allTextContents();
     expect(fieldNames.toSorted()).toEqual(names.toSorted());
     await expect(records.getByRole("columnheader")).toHaveText([
         "Row key",
@@ -442,13 +440,13 @@ test("static dataset fields and records share aligned, compact rows", async ({ p
     const parent = records.getByRole("row").nth(1);
     const child = records.getByRole("row").nth(2);
     const [fieldBox, rowBox, keyBox, descriptionBox] = await Promise.all([
-        fieldsTable.getByRole("row").nth(1).boundingBox(),
+        fieldsTable.locator(".vq-dataset-field-card").first().boundingBox(),
         child.boundingBox(),
         child.getByRole("textbox", { name: "Row key", exact: true }).boundingBox(),
         child.getByRole("textbox", { name: "description", exact: true }).boundingBox(),
     ]);
     if (!fieldBox || !rowBox || !keyBox || !descriptionBox) throw new Error("Expected rendered table rows");
-    expect(fieldBox.height).toBeLessThan(60);
+    expect(fieldBox.height).toBeLessThan(90);
     expect(rowBox.height).toBeLessThan(60);
     expect(Math.abs(keyBox.y - descriptionBox.y)).toBeLessThan(5);
     const gutter = records.locator("..");

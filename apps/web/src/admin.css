@@ -792,18 +792,10 @@ tbody tr:hover td {
 .vq-state {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
     padding: 2px 7px;
     border-radius: 999px;
     color: var(--vq-secondary);
     background: var(--vq-hover);
-}
-.vq-state::before {
-    content: "";
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    background: currentColor;
 }
 .vq-state[data-status="PUBLISHED"],
 .vq-workspace-state[data-tone="success"] {

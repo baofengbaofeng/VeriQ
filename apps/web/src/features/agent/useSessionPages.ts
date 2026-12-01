@@ -1,0 +1,50 @@
+/**
+ * 会话选择器和宽屏侧栏按每批一百条累积用户已请求的后端页，活动与归档分别维护加载范围。
+ */
+import { useQueries, type QueryKey } from "@tanstack/react-query";
+import { useCollectionPage } from "../../collection-page";
+import type { PageQuery } from "../../page-query";
+import type { AgentSchemas } from "./adapters";
+
+type SessionPage = AgentSchemas["AgentSessionDTOPageEnvelope"]["data"];
+export function useSessionPages({
+    queryKey,
+    queryFn,
+    search,
+}: {
+    queryKey: QueryKey;
+    queryFn: (args: { pageParam: PageQuery; signal: AbortSignal }) => Promise<SessionPage>;
+    search: string;
+}) {
+    const current = useCollectionPage({
+        queryKey,
+        queryFn,
+        search,
+        initial: { page: 1, pageSize: 100, search: "" },
+    });
+    const loadedParams = Array.from({ length: current.params.page }, (_, index) => ({
+        ...current.params,
+        page: index + 1,
+    }));
+    const previous = useQueries({
+        queries: loadedParams.slice(0, -1).map((params) => ({
+            queryKey: [...queryKey, params],
+            queryFn: ({ signal }: { signal: AbortSignal }) => queryFn({ pageParam: params, signal }),
+        })),
+    });
+    const batches = [...previous, current];
+    const metadata = current.data ?? previous.find((batch) => batch.data)?.data;
+    return {
+        ...current,
+        loadedParams,
+        data: metadata && {
+            ...metadata,
+            items: [
+                ...new Map(batches.flatMap((batch) => batch.data?.items ?? []).map((item) => [item.id, item])).values(),
+            ],
+        },
+        error: batches.find((batch) => batch.error)?.error,
+        isFetching: batches.some((batch) => batch.isFetching),
+        refetch: () => Promise.all(batches.map((batch) => batch.refetch())),
+    };
+}

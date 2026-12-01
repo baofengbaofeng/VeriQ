@@ -7353,6 +7353,40 @@
             },
             "additionalProperties": false
         },
+        "ElementCatalogSummary": {
+            "type": "object",
+            "properties": {
+                "elementCount": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "referenceCount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Distinct dependent resources across all published versions in the same workspace, matching the dependents query."
+                },
+                "lastSavedAt": {
+                    "$ref": "#/$defs/Timestamp"
+                },
+                "lastModifiedBy": {
+                    "type": "object",
+                    "properties": {
+                        "id": {
+                            "$ref": "#/$defs/Id"
+                        },
+                        "displayName": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 160
+                        }
+                    },
+                    "required": ["id", "displayName"],
+                    "additionalProperties": false
+                }
+            },
+            "required": ["elementCount", "referenceCount", "lastSavedAt", "lastModifiedBy"],
+            "additionalProperties": false
+        },
         "ResourceDTO": {
             "type": "object",
             "properties": {
@@ -7384,6 +7418,9 @@
                 },
                 "datasetSummary": {
                     "$ref": "#/$defs/DatasetSummary"
+                },
+                "catalogSummary": {
+                    "$ref": "#/$defs/ElementCatalogSummary"
                 }
             },
             "required": ["id", "workspaceId", "kind", "key", "name", "status"],
@@ -10953,6 +10990,151 @@
             "required": ["environmentVersionId", "roleKeys", "browsers", "runtimeIds"],
             "additionalProperties": false
         },
+        "api_McpOperationDecision": {
+            "type": "object",
+            "properties": {
+                "decision": {
+                    "type": "string",
+                    "enum": ["APPROVE", "REJECT"]
+                },
+                "payloadHash": {
+                    "$ref": "#/$defs/api_Sha256"
+                }
+            },
+            "required": ["decision", "payloadHash"],
+            "additionalProperties": false
+        },
+        "api_McpOperationReviewDTO": {
+            "type": "object",
+            "properties": {
+                "operationId": {
+                    "$ref": "#/$defs/api_Id"
+                },
+                "action": {
+                    "type": "string",
+                    "maxLength": 128
+                },
+                "status": {
+                    "type": "string",
+                    "enum": ["PENDING_APPROVAL", "APPROVED", "APPLIED", "REJECTED", "EXPIRED", "STALE"]
+                },
+                "expiresAt": {
+                    "$ref": "#/$defs/api_Timestamp"
+                },
+                "summary": {
+                    "type": "string",
+                    "maxLength": 2000
+                },
+                "diff": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "path": {
+                                "type": "string",
+                                "maxLength": 500
+                            },
+                            "changeType": {
+                                "type": "string",
+                                "maxLength": 40
+                            },
+                            "before": {
+                                "$ref": "#/$defs/api_JsonValue"
+                            },
+                            "after": {
+                                "$ref": "#/$defs/api_JsonValue"
+                            },
+                            "redacted": {
+                                "type": "boolean"
+                            }
+                        },
+                        "required": ["path", "changeType"],
+                        "additionalProperties": false
+                    }
+                },
+                "referenceIds": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "items": {
+                        "$ref": "#/$defs/api_Id"
+                    }
+                },
+                "payloadHash": {
+                    "$ref": "#/$defs/api_Sha256"
+                },
+                "workspaceId": {
+                    "$ref": "#/$defs/api_Id"
+                },
+                "workspaceName": {
+                    "type": "string"
+                },
+                "workspaceKey": {
+                    "$ref": "#/$defs/api_Key"
+                }
+            },
+            "required": [
+                "operationId",
+                "action",
+                "status",
+                "expiresAt",
+                "summary",
+                "diff",
+                "referenceIds",
+                "payloadHash",
+                "workspaceId",
+                "workspaceName",
+                "workspaceKey"
+            ],
+            "additionalProperties": false
+        },
+        "api_McpOperationReviewEnvelope": {
+            "type": "object",
+            "properties": {
+                "requestId": {
+                    "type": "string"
+                },
+                "data": {
+                    "$ref": "#/$defs/api_McpOperationReviewDTO"
+                }
+            },
+            "required": ["requestId", "data"],
+            "additionalProperties": false
+        },
+        "api_McpOperationStateDTO": {
+            "type": "object",
+            "properties": {
+                "operationId": {
+                    "$ref": "#/$defs/api_Id"
+                },
+                "action": {
+                    "type": "string",
+                    "maxLength": 128
+                },
+                "status": {
+                    "type": "string",
+                    "enum": ["PENDING_APPROVAL", "APPROVED", "APPLIED", "REJECTED", "EXPIRED", "STALE"]
+                },
+                "expiresAt": {
+                    "$ref": "#/$defs/api_Timestamp"
+                }
+            },
+            "required": ["operationId", "action", "status", "expiresAt"],
+            "additionalProperties": false
+        },
+        "api_McpOperationStateEnvelope": {
+            "type": "object",
+            "properties": {
+                "requestId": {
+                    "type": "string"
+                },
+                "data": {
+                    "$ref": "#/$defs/api_McpOperationStateDTO"
+                }
+            },
+            "required": ["requestId", "data"],
+            "additionalProperties": false
+        },
         "api_RunDTO": {
             "type": "object",
             "properties": {
@@ -13297,6 +13479,18 @@
                     "enum": ["WINDOWS", "MACOS", "LINUX", "IOS", "ANDROID", "CHROMEOS", "OTHER"],
                     "description": "Operating system family inferred at sign-in. Omitted when unavailable."
                 },
+                "browserVersion": {
+                    "type": "string",
+                    "maxLength": 32,
+                    "pattern": "^[0-9]{1,5}(\\.[0-9]{1,5}){0,3}$",
+                    "description": "Reported browser version for session identification. Omitted when unavailable."
+                },
+                "operatingSystemVersion": {
+                    "type": "string",
+                    "maxLength": 32,
+                    "pattern": "^[0-9]{1,5}(\\.[0-9]{1,5}){0,3}$",
+                    "description": "Known reported OS version. Frozen or ambiguous UA values are omitted."
+                },
                 "lastActiveAt": {
                     "$ref": "#/$defs/api_Timestamp",
                     "description": "Last recorded sign-in or successful authenticated application activity."
@@ -15309,10 +15503,45 @@
                     },
                     "maxItems": 500000,
                     "description": "EDITOR_CHOICES uses one editor row with value {fields, variables, steps}; project raw declarations and steps on the trusted backend."
+                },
+                "draft": {
+                    "type": "object",
+                    "properties": {
+                        "resourceId": {
+                            "$ref": "#/$defs/api_Id"
+                        },
+                        "revision": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                        }
+                    },
+                    "required": ["resourceId", "revision"],
+                    "additionalProperties": false,
+                    "description": "DATASET_ROWS only: atomically copy rows from the authorized saved static dataset draft at this revision. Stable row IDs are zero-based source positions; later replacements use ordinary rows."
                 }
             },
-            "required": ["kind", "rows"],
-            "additionalProperties": false
+            "required": ["kind"],
+            "additionalProperties": false,
+            "oneOf": [
+                {
+                    "required": ["rows"],
+                    "properties": {
+                        "draft": false,
+                        "rows": {}
+                    }
+                },
+                {
+                    "required": ["draft"],
+                    "properties": {
+                        "rows": false,
+                        "draft": {},
+                        "kind": {
+                            "const": "DATASET_ROWS"
+                        }
+                    }
+                }
+            ]
         },
         "api_TableQueryReplace": {
             "type": "object",

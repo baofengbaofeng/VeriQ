@@ -231,6 +231,7 @@ class ResourceAPI(API):
                     filters,
                     dependent_of=resource_id if self.action == "dependents" else None,
                     dataset_summary=filters.kinds == ("DATASET",),
+                    catalog_summary=filters.kinds == ("ELEMENT_CATALOG",),
                 )
             )
 

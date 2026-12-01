@@ -116,6 +116,27 @@ async def test_workspace_isolation_roles_archival_and_owner(site):
     ).status_code == 409
 
 
+@pytest.mark.parametrize("role", ["OWNER", "ADMIN"])
+async def test_self_removal_is_rejected_even_with_another_owner(site, role):
+    """通过真实认证会话删除自身成员关系时必须拒绝，即使工作区仍有其他所有者也不能绕过当前身份保护。"""
+    c, db = site
+    await setup(c)
+    await login(c)
+    ws = await workspace(c)
+    uid = await new_member(c, ws, role="ADMIN")
+    route = f"/api/v1/workspaces/{ws}/members/{uid}"
+    if role == "OWNER":
+        assert (await c.put(route, json={"role": role, "status": "ACTIVE"})).status_code == 200
+    async with client(c, "member@example.com") as member:
+        response = await member.delete(route)
+        assert response.status_code == 409
+        assert response.json()["error"]["code"] == "SELF_REMOVAL_FORBIDDEN"
+    async with db.sessions() as session:
+        retained = await session.get(WorkspaceMember, (ws, uid))
+        assert retained is not None
+        assert (retained.role, retained.status) == (role, "ACTIVE")
+
+
 async def test_existing_account_invitation_never_resets_identity(site):
     """让邀请方和匿名客户端尝试替既有账号接受邀请，最终由目标账号本人接受并验证原凭据及平台权限。"""
     c, db = site

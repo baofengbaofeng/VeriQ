@@ -3,23 +3,15 @@
  * CASE/FLOW 委托 CaseEditor；断言模板等走专用字段，不在此执行编译。
  */
 
-import { ResourceSelectField, ResourceSelectItem, ResourceSelect } from "./ResourceSelect";
+import { ResourceSelectItem, ResourceSelect } from "./ResourceSelect";
 import { tx, useAppLocale } from "../../locale";
 import { useMemo, useState, type ReactNode } from "react";
 import { CollectionControls } from "../../collection-page";
-import { useTemporaryTable, TemporaryTableStatus } from "../../temporary-table";
-import { ariaRoles } from "@veriq/contracts";
-import { ariaRoleDescriptions } from "./aria-role-labels";
-import type {
-    ResourceDocumentV1,
-    ResourceKind,
-    CatalogElementV1,
-    JsonValue,
-    DatasetDocument,
-    DatasetV2,
-} from "@veriq/contracts";
+import { useTemporaryTable, TemporaryTableStatus, type DatasetDraftSource } from "../../temporary-table";
+import type { ResourceDocumentV1, ResourceKind, JsonValue, DatasetDocument, DatasetV2 } from "@veriq/contracts";
 import { HttpDatasetFields, newHttpDataset, type HttpPreview } from "./HttpDatasetFields";
 import { DatasetFields, newStaticDataset } from "./DatasetFields";
+import { CatalogElements } from "./CatalogElements";
 import { CaseEditor } from "../cases/CaseEditor";
 import { AssertionEditor, newAssertion } from "../assertions/AssertionEditor";
 import { EnvironmentFields } from "../environments/EnvironmentFields";
@@ -171,6 +163,10 @@ export function ResourceForms({
     preview,
     authenticationSettings,
     lockDatasetEdits = false,
+    lockCatalogEdits = false,
+    catalogActions,
+    datasetActions,
+    datasetDraftSource,
     allowDatasetExport = false,
     datasetImportGeneration,
 }: {
@@ -179,6 +175,10 @@ export function ResourceForms({
     preview?: HttpPreview;
     authenticationSettings?: ReactNode;
     lockDatasetEdits?: boolean;
+    lockCatalogEdits?: boolean;
+    catalogActions?: ReactNode;
+    datasetActions?: ReactNode;
+    datasetDraftSource?: DatasetDraftSource;
     allowDatasetExport?: boolean;
     datasetImportGeneration?: number;
 }) {
@@ -200,17 +200,11 @@ export function ResourceForms({
         );
     if (kind === "ELEMENT_CATALOG")
         return (
-            <List
-                name="content.document.elements"
-                ordered={false}
-                title={tx("页面元素 / Elements")}
-                initial={() => ({
-                    key: "element_" + crypto.randomUUID().slice(0, 8),
-                    locator: { by: "veriqId", value: "" },
-                })}
-            >
-                {(path) => <ElementFields path={path} />}
-            </List>
+            <CatalogElements
+                readOnly={lockCatalogEdits}
+                allowTableExport={allowDatasetExport}
+                actions={catalogActions}
+            />
         );
     if (kind === "DATASET")
         return (
@@ -219,6 +213,8 @@ export function ResourceForms({
                 readOnly={lockDatasetEdits}
                 allowTableExport={allowDatasetExport}
                 importGeneration={datasetImportGeneration}
+                actions={datasetActions}
+                draftSource={datasetDraftSource}
             />
         );
     if (kind === "SUITE")
@@ -274,22 +270,37 @@ function DatasetForm({
     readOnly,
     allowTableExport,
     importGeneration,
+    actions,
+    draftSource,
 }: {
     preview?: HttpPreview;
     readOnly: boolean;
     allowTableExport: boolean;
     importGeneration?: number;
+    actions?: ReactNode;
+    draftSource?: DatasetDraftSource;
 }) {
     const dataset = useValue<DatasetDocument>("content.document");
     if (dataset?.schemaVersion === "2.0") {
         if (dataset.source.kind === "HTTP")
-            return <HttpDatasetFields dataset={dataset} source={dataset.source} preview={preview} />;
+            return (
+                <HttpDatasetFields
+                    dataset={dataset}
+                    source={dataset.source}
+                    preview={preview}
+                    readOnly={readOnly}
+                    allowTableExport={allowTableExport}
+                    actions={actions}
+                />
+            );
         return (
             <DatasetFields
                 dataset={dataset as Extract<DatasetV2, { source: { kind: "STATIC" } }>}
                 readOnly={readOnly}
                 allowTableExport={allowTableExport}
                 externalImportGeneration={importGeneration}
+                actions={actions}
+                draftSource={draftSource}
             />
         );
     }
@@ -325,119 +336,6 @@ function LegacyDatasetRows() {
                 </List>
             )}
         </TypeMap>
-    );
-}
-function ElementFields({ path }: { path: string }) {
-    const { language } = useAppLocale();
-    const element = useValue<CatalogElementV1>(path),
-        set = useSet();
-    const locator = element?.locator;
-    const by = locator?.by ?? "veriqId";
-    const textLocator = by === "text" || by === "label" || by === "placeholder";
-    return (
-        <>
-            <Field name={`${path}.key`} label={tx("元素 key / Element key")} />
-            <Field
-                name={`${path}.scope`}
-                label={tx("父作用域 key / Parent scope")}
-                optional
-                hint={tx("Catalog scope hint")}
-            />
-            <Field
-                name={`${path}.recordKey`}
-                label={tx("记录 key / Record key")}
-                optional
-                hint={tx("Catalog record hint")}
-            />
-            <ResourceSelectField
-                label={tx("定位方式 / Locator")}
-                required
-                value={by}
-                onValueChange={(selection) =>
-                    set(
-                        `${path}.locator`,
-                        selection === "role"
-                            ? { by: "role", role: "button", exact: true }
-                            : {
-                                  by: selection,
-                                  value: "",
-                                  ...(["text", "label", "placeholder"].includes(selection) ? { exact: true } : {}),
-                              },
-                    )
-                }
-            >
-                {["veriqId", "role", "css", "text", "label", "placeholder", "xpath"].map((value) => (
-                    <ResourceSelectItem key={value} value={value}>
-                        {value === "role"
-                            ? tx("Locator role")
-                            : value === "text"
-                              ? tx("Locator text")
-                              : value === "label"
-                                ? tx("Locator label")
-                                : value === "placeholder"
-                                  ? tx("Locator placeholder")
-                                  : value === "css"
-                                    ? "CSS"
-                                    : value === "xpath"
-                                      ? "XPath"
-                                      : value}
-                    </ResourceSelectItem>
-                ))}
-            </ResourceSelectField>
-            {locator?.by === "role" ? (
-                <>
-                    <ResourceSelectField
-                        label="ARIA role"
-                        required
-                        value={locator.role}
-                        hint={!ariaRoles.includes(locator.role) ? tx("Unsupported ARIA role") : undefined}
-                        onValueChange={(role) => set(`${path}.locator.role`, role)}
-                    >
-                        {!ariaRoles.includes(locator.role) && (
-                            <ResourceSelectItem value={locator.role} disabled>
-                                {locator.role} — {tx("Unsupported ARIA role")}
-                            </ResourceSelectItem>
-                        )}
-                        {ariaRoles.map((role) => (
-                            <ResourceSelectItem key={role} value={role}>
-                                {role} — {ariaRoleDescriptions[role][language === "zh" ? 0 : 1]}
-                            </ResourceSelectItem>
-                        ))}
-                    </ResourceSelectField>
-                    <Field name={`${path}.locator.name`} label={tx("可访问名称 / Accessible name")} optional />
-                    <Field
-                        name={`${path}.locator.exact`}
-                        label={tx("精确匹配 / Exact")}
-                        check
-                        disabled={!locator.name}
-                        hint={tx("Catalog role exact hint")}
-                    />
-                </>
-            ) : (
-                <>
-                    <Field
-                        name={`${path}.locator.value`}
-                        label={
-                            by === "text"
-                                ? tx("Text")
-                                : by === "label"
-                                  ? tx("Label text")
-                                  : by === "placeholder"
-                                    ? tx("Placeholder text")
-                                    : by === "css"
-                                      ? "CSS"
-                                      : by === "xpath"
-                                        ? "XPath"
-                                        : "veriqId"
-                        }
-                        hint={by === "css" || by === "xpath" ? tx("Catalog selector hint") : undefined}
-                    />
-                    {textLocator && (
-                        <Field name={`${path}.locator.exact`} label={tx("精确匹配 / Exact")} check defaultChecked />
-                    )}
-                </>
-            )}
-        </>
     );
 }
 function DatasetValues({ path, fields }: { path: string; fields: readonly { id: string; type: string }[] }) {

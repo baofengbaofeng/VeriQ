@@ -38,6 +38,7 @@ import { canExportWorkspaceTable, DataTable, TablePagination, TableSearch } from
 import "../src/menu-focus";
 import "../src/features/agent/agent.css";
 import "../src/features/resources/resources.css";
+import "../src/features/resources/resource-console.css";
 import "../src/style.css";
 import "../src/admin.css";
 import "../src/web-theme.css";
@@ -194,18 +195,30 @@ function MemoTableFixture() {
 }
 
 function HttpFixture() {
-    const [dataset] = useState(() => newHttpDataset("TABLE"));
-    const form = useForm({ defaultValues: { content: { document: dataset } } });
+    const [initial] = useState(() => newHttpDataset(params.get("httpShape") === "TREE" ? "TREE" : "TABLE"));
+    const form = useForm({ defaultValues: { content: { document: initial } } });
+    const dataset = useWatch({ control: form.control, name: "content.document" });
     const [adapter] = useState(() => new CloudResourceAdapter("bindings"));
     if (dataset.source.kind !== "HTTP") throw Error("HTTP fixture source unavailable");
     return (
         <FormProvider {...form}>
             <TemporaryTableScope workspaceId="bindings">
-                <HttpDatasetFields
-                    dataset={dataset}
-                    source={dataset.source}
-                    preview={(body, signal) => adapter.httpPreview("dataset", body, signal)}
-                />
+                <fieldset className="vq-editor-fields">
+                    <HttpDatasetFields
+                        dataset={dataset}
+                        source={dataset.source}
+                        readOnly={params.has("readOnly")}
+                        actions={
+                            <>
+                                <button type="button">Save draft</button>
+                                <button type="button">Compile check</button>
+                                <button type="button">Publish version</button>
+                            </>
+                        }
+                        preview={(body, signal) => adapter.httpPreview("dataset", body, signal)}
+                    />
+                </fieldset>
+                <output aria-label="HTTP dataset document">{JSON.stringify(dataset)}</output>
             </TemporaryTableScope>
         </FormProvider>
     );
@@ -529,7 +542,18 @@ function DataTableFixture({ exportAllowed }: { exportAllowed: boolean }) {
  */
 function DatasetFixture({ shape = "TABLE" }: { shape?: "TABLE" | "TREE" }) {
     const [open, setOpen] = useState(false);
-    const form = useForm({ defaultValues: { content: { document: newStaticDataset(shape) } } });
+    const [initial] = useState(() => {
+        const document = newStaticDataset(shape);
+        if (shape === "TREE" && new URLSearchParams(location.search).get("datasetRows") === "105")
+            document.source.rows = Array.from({ length: 105 }, (_, index) => ({
+                key: `node_${String(index + 1).padStart(3, "0")}`,
+                parentKey: null,
+                order: index,
+                values: { name: `Node ${index + 1}` },
+            }));
+        return document;
+    });
+    const form = useForm({ defaultValues: { content: { document: initial } } });
     const dataset = useWatch({ control: form.control, name: "content.document" });
     const title = shape === "TREE" ? "Synthetic tree dataset" : "Synthetic dataset";
     const prefix = `synthetic-dataset-${shape}`;
@@ -643,11 +667,21 @@ function CatalogFormFixture() {
               },
           }
         : newDocument("ELEMENT_CATALOG", "catalog", "Catalog");
+    if (params.has("many-elements"))
+        content.document.elements = Array.from({ length: 27 }, (_, index) => ({
+            key: `element_${index + 1}`,
+            locator: { by: "css", value: `#element-${index + 1}` },
+        }));
     const form = useForm({ defaultValues: { content } });
     return (
         <FormProvider {...form}>
             <TemporaryTableScope workspaceId="bindings">
-                <ResourceForms kind="ELEMENT_CATALOG" versions={[]} />
+                <ResourceForms
+                    kind="ELEMENT_CATALOG"
+                    versions={[]}
+                    lockCatalogEdits={params.has("readonly")}
+                    allowDatasetExport
+                />
             </TemporaryTableScope>
             <output aria-label="Catalog JSON">{JSON.stringify(useWatch({ control: form.control }))}</output>
         </FormProvider>
@@ -699,7 +733,7 @@ if (params.has("review-versions"))
                         kind: "DATASET",
                         status: "PUBLISHED",
                         workspaceId: "bindings",
-                        latestVersionId: "v4",
+                        latestVersionId: "00000000-0000-4000-8000-000000000004",
                     }}
                     signal={new AbortController().signal}
                     content={{

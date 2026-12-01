@@ -16,12 +16,21 @@ test("account sessions expose safe summaries and revoke only the confirmed other
         createdAt: "2026-01-01T00:00:00Z",
     };
     const times = { createdAt: "2026-01-01T01:00:00Z", expiresAt: "2026-01-03T04:00:00Z" };
-    const current = { ...times, id: randomUUID(), current: true, browser: "CHROME", operatingSystem: "WINDOWS" };
+    const current = {
+        ...times,
+        id: randomUUID(),
+        current: true,
+        browser: "CHROME",
+        browserVersion: "142.0.7444.175",
+        operatingSystem: "WINDOWS",
+        operatingSystemVersion: "11",
+    };
     const other = {
         ...times,
         id: randomUUID(),
         current: false,
         browser: "FIREFOX",
+        browserVersion: "137.0.2",
         operatingSystem: "LINUX",
         lastActiveAt: "2026-01-01T09:10:00Z",
     };
@@ -91,7 +100,7 @@ test("account sessions expose safe summaries and revoke only the confirmed other
     await page.goto("/account");
     const table = page.getByRole("table", { name: "Active sessions", exact: true });
     const currentRow = table.getByRole("row").filter({ hasText: "This session" });
-    const otherRow = table.getByRole("row").filter({ hasText: "Firefox / Linux" });
+    const otherRow = table.getByRole("row").filter({ hasText: "Firefox 137.0.2 / Linux" });
     const revoke = otherRow.getByRole("button", { name: "Revoke session", exact: true });
     await expect(table.getByRole("columnheader")).toHaveText([
         "Session",
@@ -101,12 +110,15 @@ test("account sessions expose safe summaries and revoke only the confirmed other
         "Expires",
         "Actions",
     ]);
-    await expect(currentRow.getByText("Chrome / Windows", { exact: true })).toBeVisible();
+    await expect(currentRow.getByText("Chrome 142.0.7444.175 / Windows 11", { exact: true })).toBeVisible();
     await expect(currentRow.getByText("This session", { exact: true })).toHaveCSS(
         "background-color",
         "rgba(0, 0, 0, 0)",
     );
-    await expect(currentRow.getByRole("button")).toHaveCount(0);
+    await expect(currentRow.getByRole("button", { name: "This session", exact: true })).toBeDisabled();
+    await expect(currentRow.getByRole("button").locator("svg")).toHaveCount(1);
+    await expect(revoke.locator("svg")).toHaveCount(1);
+    await expect(revoke).toHaveText("");
     await expect(otherRow.locator(`time[datetime="${other.lastActiveAt}"]`)).toBeVisible();
     await expect(otherRow.locator(`time[datetime="${times.createdAt}"]`)).toBeVisible();
     await expect(otherRow.locator(`time[datetime="${times.expiresAt}"]`)).toBeVisible();
@@ -122,7 +134,7 @@ test("account sessions expose safe summaries and revoke only the confirmed other
     const download = await downloading;
     try {
         const csv = await readFile(await download.path(), "utf8");
-        expect(csv).toContain('"Other session","Firefox / Linux"');
+        expect(csv).toContain('"Other session","Firefox 137.0.2 / Linux"');
         expect(csv.includes(other.id) || csv.includes("Revoke session") || csv.includes("Chrome")).toBe(false);
     } finally {
         await download.delete();
@@ -130,7 +142,7 @@ test("account sessions expose safe summaries and revoke only the confirmed other
     const confirm = page.getByRole("dialog", { name: "Revoke session", exact: true });
     const confirmButton = confirm.getByRole("button", { name: "Revoke session", exact: true });
     await revoke.click();
-    await expect(confirm).toContainText("Firefox / Linux");
+    await expect(confirm).toContainText("Firefox 137.0.2 / Linux");
     expect(revoked).toEqual([]);
     await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(revoke).toBeFocused();

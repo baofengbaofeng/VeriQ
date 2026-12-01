@@ -8,11 +8,14 @@ from hashlib import sha256
 from typing import Any, Protocol, cast
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 from ..auth.authorization import WorkspaceScope
 from ..db import (
     database_time,
     Resource,
     ResourceDraft,
+    ResourceDependency,
+    User,
     ResourceVersion,
     Artifact,
     Job,
@@ -155,6 +158,76 @@ class ResourceRepository:
                 summary["entryCount"] = row.entry_count
             summaries[row.id] = summary
         return summaries
+
+    async def catalog_summaries(self, resource_ids: list[str]) -> dict[str, dict[str, Any]]:
+        """一次查询投影当前页已保存的元素数量、修改人和时间，并按已发布依赖资源去重计数。"""
+        if not resource_ids:
+            return {}
+        target = aliased(ResourceVersion, name="catalog_target_version")
+        source = aliased(ResourceVersion, name="catalog_dependent_version")
+        references = (
+            select(
+                target.resource_id.label("catalog_id"),
+                func.count(func.distinct(source.resource_id)).label("reference_count"),
+            )
+            .select_from(target)
+            .join(
+                ResourceDependency,
+                and_(
+                    ResourceDependency.workspace_id == target.workspace_id,
+                    ResourceDependency.dependency_version_id == target.id,
+                ),
+            )
+            .join(
+                source,
+                and_(
+                    source.workspace_id == ResourceDependency.workspace_id,
+                    source.id == ResourceDependency.version_id,
+                ),
+            )
+            .where(
+                target.workspace_id == self.scope.workspace_id,
+                source.workspace_id == self.scope.workspace_id,
+                target.resource_id.in_(resource_ids),
+            )
+            .group_by(target.resource_id)
+            .subquery()
+        )
+        query = (
+            select(
+                Resource.id.label("catalog_id"),
+                func.coalesce(
+                    func.json_length(ResourceDraft.document_json, "$.document.elements"), 0
+                ).label("element_count"),
+                func.coalesce(references.c.reference_count, 0).label("reference_count"),
+                ResourceDraft.updated_at,
+                User.id.label("updated_by_id"),
+                User.display_name.label("updated_by_name"),
+            )
+            .join(
+                ResourceDraft,
+                and_(
+                    ResourceDraft.workspace_id == Resource.workspace_id,
+                    ResourceDraft.resource_id == Resource.id,
+                ),
+            )
+            .join(User, User.id == ResourceDraft.updated_by)
+            .outerjoin(references, references.c.catalog_id == Resource.id)
+            .where(
+                Resource.workspace_id == self.scope.workspace_id,
+                Resource.kind == "ELEMENT_CATALOG",
+                Resource.id.in_(resource_ids),
+            )
+        )
+        return {
+            row.catalog_id: {
+                "elementCount": int(row.element_count),
+                "referenceCount": int(row.reference_count),
+                "lastSavedAt": stamp(row.updated_at),
+                "lastModifiedBy": {"id": row.updated_by_id, "displayName": row.updated_by_name},
+            }
+            for row in await self.session.execute(query)
+        }
 
     async def dataset_versions(self, page: Page) -> dict[str, Any]:
         """清单只投影来源空间内已发布数据集的身份与展示字段，翻页不读取或传送可能很大的版本正文。"""

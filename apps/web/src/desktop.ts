@@ -70,6 +70,7 @@ export type { ResourceVersionOption, ResourceVersionDetail } from "./features/re
 export { VersionSelectionScope, VersionSelection } from "./features/resources/version-selection";
 export { latestTask } from "./latest-task";
 export { Field as RecordingField, Select as RecordingSelect, SelectItem as RecordingSelectItem } from "./components";
+export { AriaRoleCombobox } from "./features/resources/AriaRoleCombobox";
 export { ariaRoleDescriptions } from "./features/resources/aria-role-labels";
 export { validateSchema as validateRecordingSchema } from "@veriq/contracts";
 export { ariaRoles, isStaticLocatorSelector } from "@veriq/contracts";

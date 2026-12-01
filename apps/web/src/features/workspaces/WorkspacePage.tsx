@@ -27,8 +27,8 @@ import { WorkspaceIdentityManager } from "../environments/IdentityManager";
 import { SettingsPanel, SettingsTabs, settingsTabs, type SettingsTab } from "./SettingsTabs";
 import { MemberActions, MemberRoster } from "./MemberActions";
 import { WorkspaceTableFilters } from "./WorkspaceTableFilters";
-import { SampleWorkspaceWizard } from "../examples/SampleWorkspaceWizard";
 import "./workspace-management.css";
+const invitationRevokeClass = "vq-icon-button vq-workspace-revoke-trigger";
 
 const workspaceFormTabs: Partial<Record<WorkspaceCapability, SettingsTab>> = {
     WORKSPACE_ARCHIVE: "basic",
@@ -78,23 +78,22 @@ function WorkspaceQueryFeedback({
                 </Button>
             </div>
         );
-    if (loading) return <p role="status">{tx(loadingLabel)}</p>;
+    if (loading)
+        return (
+            <p role="status" className="vq-table-loading">
+                {tx(loadingLabel)}
+            </p>
+        );
     return null;
 }
 
 /**
- * 管理顶栏选择的空间及其成员与邀请；样例向导创建空间后通知目录，保留分页操作和成员权限判断。
+ * 管理顶栏所选工作区的基本信息、成员与邀请，各设置页签沿用当前身份、空间授权和独立查询状态。
  */
 export function WorkspacePage({ capability }: { capability?: WorkspaceCapability } = {}) {
     useAppLocale();
     const { user } = useContext(Auth),
-        { workspace, choose } = useWorkspaceDirectory(),
-        client = useQueryClient();
-    const [sampleOpen, setSampleOpen] = useState(false);
-    const sampleTrigger = useRef<HTMLButtonElement>(null);
-    useEffect(() => {
-        if (sampleOpen) document.getElementById("sample-wizard-title")?.focus();
-    }, [sampleOpen]);
+        { workspace } = useWorkspaceDirectory();
     if (!user) return <Navigate to="/login" />;
     if (capability) {
         const tab = workspaceFormTabs[capability];
@@ -106,42 +105,9 @@ export function WorkspacePage({ capability }: { capability?: WorkspaceCapability
         );
     }
     return (
-        <Panel
-            title={workspace ? `${tx("Workspaces")}: ${workspace.name}` : tx("Workspaces")}
-            action={
-                <Button
-                    type="button"
-                    ref={sampleTrigger}
-                    size="regular"
-                    aria-expanded={sampleOpen}
-                    aria-controls={sampleOpen ? "sample-workspace-panel" : undefined}
-                    onClick={() => setSampleOpen(true)}
-                >
-                    {tx("Import sample workspace")}
-                </Button>
-            }
-        >
+        <Panel title={workspace ? `${tx("Workspaces")}: ${workspace.name}` : tx("Workspaces")}>
             <p>{tx("One project is one Workspace. Membership controls access to its resources.")}</p>
             <WorkspaceStatus />
-            {sampleOpen && (
-                <div id="sample-workspace-panel">
-                    <SampleWorkspaceWizard
-                        workspaceId={
-                            workspace && !workspace.archived && ["OWNER", "ADMIN"].includes(workspace.role)
-                                ? workspace.id
-                                : undefined
-                        }
-                        onWorkspaceCreated={(id) => {
-                            choose(id);
-                            void client.invalidateQueries({ queryKey: ["workspaces", user.id] });
-                        }}
-                        onClose={() => {
-                            setSampleOpen(false);
-                            sampleTrigger.current?.focus();
-                        }}
-                    />
-                </div>
-            )}
             {workspace && <WorkspaceDetail key={user.id + workspace.id} id={workspace.id} identity={user.id} />}
         </Panel>
     );
@@ -268,7 +234,7 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
     const canManage = ["OWNER", "ADMIN"].includes(ws.role) && !ws.archived;
     const canArchive = ws.role === "OWNER" && !ws.archived;
     const titleId = useId();
-    const archiveHintId = useId();
+    const renameTrigger = useRef<HTMLButtonElement>(null);
     const [renameOpen, setRenameOpen] = useState(false);
     const [archiveOpen, setArchiveOpen] = useState(false);
     const [copyState, setCopyState] = useState<"done" | "failed">();
@@ -306,35 +272,14 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
                                 {tx(ws.archived ? "Workspace state: archived" : "Workspace state: active")}
                             </span>
                         </div>
-                        {canManage && !archiveOnly && (
-                            <Dialog.Trigger asChild>
-                                <Button
-                                    size="regular"
-                                    tone="secondary"
-                                    className="vq-workspace-overview-action vq-workspace-overview-rename"
-                                >
-                                    {tx("Rename Workspace")}
-                                </Button>
-                            </Dialog.Trigger>
-                        )}
                     </header>
                     <dl className="vq-workspace-overview-details">
-                        <div>
-                            <dt>{tx("Key")}</dt>
-                            <dd>{ws.key}</dd>
-                        </div>
-                        <div>
-                            <dt>{tx("Created")}</dt>
-                            <dd>
-                                <time dateTime={ws.createdAt}>
-                                    {workspaceTimestamp(ws.createdAt, language === "zh" ? "zh-CN" : "en")}
-                                </time>
-                            </dd>
-                        </div>
                         <div className="vq-workspace-overview-identity">
                             <dt>{tx("Workspace ID")}</dt>
                             <dd>
-                                <span className="vq-workspace-overview-id">{id}</span>
+                                <span className="vq-workspace-overview-id" title={id}>
+                                    {id}
+                                </span>
                                 <button
                                     type="button"
                                     className="vq-icon-button"
@@ -363,11 +308,35 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
                                 </span>
                             </dd>
                         </div>
+                        <div>
+                            <dt>{tx("Key")}</dt>
+                            <dd title={ws.key}>{ws.key}</dd>
+                        </div>
+                        <div>
+                            <dt>{tx("My role")}</dt>
+                            <dd>{tx(ws.role)}</dd>
+                        </div>
+                        <div>
+                            <dt>{tx("Created")}</dt>
+                            <dd>
+                                <time dateTime={ws.createdAt}>
+                                    {workspaceTimestamp(ws.createdAt, language === "zh" ? "zh-CN" : "en")}
+                                </time>
+                            </dd>
+                        </div>
                     </dl>
                 </section>
                 <Dialog.Portal>
                     <Dialog.Overlay className="vq-overlay vq-workspace-overlay" />
-                    <Dialog.Content className="vq-dialog vq-workspace-dialog">
+                    <Dialog.Content
+                        className="vq-dialog vq-workspace-dialog"
+                        onCloseAutoFocus={(event) => {
+                            if (renameTrigger.current) {
+                                event.preventDefault();
+                                renameTrigger.current.focus({ preventScroll: true });
+                            }
+                        }}
+                    >
                         <div className="vq-card-heading">
                             <Dialog.Title>{tx("Rename Workspace")}</Dialog.Title>
                             <Dialog.Close className="vq-sheet-close" aria-label={tx("Close")}>
@@ -436,19 +405,27 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
                     if (!a.busy) setArchiveOpen(open);
                 }}
             >
-                {canArchive && (
-                    <div className="vq-workspace-overview-archive">
-                        <p id={archiveHintId}>{tx("Archive Workspace hint")}</p>
-                        <Dialog.Trigger asChild>
+                {((canManage && !archiveOnly) || canArchive) && (
+                    <div className="vq-workspace-overview-actions">
+                        {canManage && !archiveOnly && (
                             <Button
+                                ref={renameTrigger}
                                 size="regular"
-                                tone="danger"
-                                className="vq-workspace-overview-action"
-                                aria-describedby={archiveHintId}
+                                tone="secondary"
+                                className="vq-workspace-overview-action vq-workspace-overview-rename"
+                                aria-haspopup="dialog"
+                                onClick={() => setRenameOpen(true)}
                             >
-                                {tx("Archive Workspace")}
+                                {tx("Rename Workspace")}
                             </Button>
-                        </Dialog.Trigger>
+                        )}
+                        {canArchive && (
+                            <Dialog.Trigger asChild>
+                                <Button size="regular" tone="danger" className="vq-workspace-overview-action">
+                                    {tx("Archive Workspace")}
+                                </Button>
+                            </Dialog.Trigger>
+                        )}
                     </div>
                 )}
                 <Dialog.Portal>
@@ -732,7 +709,13 @@ function WorkspaceMembers({
                                         <th>{tx("System administrator")}</th>
                                         <th>{tx("Created")}</th>
                                         <th>{tx("Membership")}</th>
-                                        {canManage && <th>{tx("Actions")}</th>}
+                                        {canManage && (
+                                            <th className="vq-workspace-actions-column">
+                                                <span className="vq-workspace-member-actions-label">
+                                                    {tx("Actions")}
+                                                </span>
+                                            </th>
+                                        )}
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -763,7 +746,7 @@ function WorkspaceMembers({
                                                 {user.role && !user.isMember && <> · {tx("Disabled")}</>}
                                             </td>
                                             {canManage && (
-                                                <td>
+                                                <td className="vq-workspace-actions-column">
                                                     {user.role && (
                                                         <MemberActions
                                                             ws={ws}
@@ -883,7 +866,7 @@ function WorkspaceMembers({
                                     ))}
                                 </Select>
                             </FormField>
-                            <div className="vq-workspace-check">
+                            <div className="vq-workspace-invite-delivery">
                                 <label className="check">
                                     <input
                                         type="checkbox"
@@ -965,21 +948,23 @@ function WorkspaceMembers({
                         <h3>{tx("Invitations")}</h3>
                         <Button
                             ref={inviteTrigger}
-                            size="compact"
-                            className="vq-workspace-table-add"
+                            type="button"
+                            size="regular"
                             aria-label={tx("Invite a member")}
                             title={tx("Invite a member")}
+                            aria-haspopup="dialog"
                             disabled={invitationAccessDenied}
                             onClick={() => setInviteOpen(true)}
                         >
-                            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
+                            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none">
                                 <path
-                                    d="M8 3v10M3 8h10"
+                                    d="M10 4v12M4 10h12"
                                     stroke="currentColor"
                                     strokeWidth="1.5"
                                     strokeLinecap="round"
                                 />
                             </svg>
+                            {tx("Invite a member")}
                         </Button>
                     </header>
                     <DataTable
@@ -1052,7 +1037,11 @@ function WorkspaceMembers({
                                             <th>{tx("Status")}</th>
                                             <th>{tx("Created")}</th>
                                             <th>{tx("Expires")}</th>
-                                            <th>{tx("Actions")}</th>
+                                            <th className="vq-workspace-actions-column">
+                                                <span className="vq-workspace-invitation-actions-label">
+                                                    {tx("Actions")}
+                                                </span>
+                                            </th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -1082,13 +1071,36 @@ function WorkspaceMembers({
                                                 </td>
                                                 <td>{workspaceTimestamp(invite.createdAt)}</td>
                                                 <td>{workspaceTimestamp(invite.expiresAt)}</td>
-                                                <td>
+                                                <td className="vq-workspace-actions-column">
                                                     {invite.status === "PENDING" && (
                                                         <ConfirmDialog
                                                             title="Revoke invitation"
                                                             trigger="Revoke invitation"
                                                             confirmLabel={tx("Revoke invitation")}
-                                                            triggerClassName="vq-workspace-revoke-trigger"
+                                                            triggerClassName={invitationRevokeClass}
+                                                            triggerIcon={
+                                                                <svg
+                                                                    aria-hidden="true"
+                                                                    width="16"
+                                                                    height="16"
+                                                                    viewBox="0 0 24 24"
+                                                                    fill="none"
+                                                                >
+                                                                    <circle
+                                                                        cx="12"
+                                                                        cy="12"
+                                                                        r="9"
+                                                                        stroke="currentColor"
+                                                                        strokeWidth="1.6"
+                                                                    />
+                                                                    <path
+                                                                        d="m5.6 5.6 12.8 12.8"
+                                                                        stroke="currentColor"
+                                                                        strokeWidth="1.6"
+                                                                        strokeLinecap="round"
+                                                                    />
+                                                                </svg>
+                                                            }
                                                             confirmClassName="vq-workspace-revoke-confirm"
                                                             disabled={a.busy}
                                                             confirmAfterClose

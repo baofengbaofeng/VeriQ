@@ -2489,6 +2489,7 @@ export interface ContractDefinitions {
   CompilerDiagnosticV1?: CompilerDiagnosticV1;
   ReportDisplayV1?: ReportDisplayV1;
   DatasetSummary?: DatasetSummary;
+  ElementCatalogSummary?: ElementCatalogSummary;
   ResourceDTO?: ResourceDTO;
   ResourceVersionDTO?: ResourceVersionDTO;
   IssuerKeyV1?: IssuerKeyV1;
@@ -3903,6 +3904,22 @@ export interface DatasetSummary {
 }
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "ElementCatalogSummary".
+ */
+export interface ElementCatalogSummary {
+  elementCount: number;
+  /**
+   * Distinct dependent resources across all published versions in the same workspace, matching the dependents query.
+   */
+  referenceCount: number;
+  lastSavedAt: Timestamp;
+  lastModifiedBy: {
+    id: Id;
+    displayName: string;
+  };
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
  * via the `definition` "ResourceDTO".
  */
 export interface ResourceDTO {
@@ -3914,6 +3931,7 @@ export interface ResourceDTO {
   status: "DRAFT" | "PUBLISHED" | "ARCHIVED";
   latestVersionId?: Id;
   datasetSummary?: DatasetSummary;
+  catalogSummary?: ElementCatalogSummary;
 }
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema

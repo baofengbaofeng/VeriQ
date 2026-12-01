@@ -2,7 +2,7 @@
  * HTTP 数据集编辑器只处理声明、凭证引用和脱敏的预览结果；浏览器不参与出站签名、目标解析或原始响应读取。
  */
 import { ResourceSelectField, ResourceSelectItem } from "./ResourceSelect";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CollectionControls, useCollectionPage } from "../../collection-page";
 import { EditorChoices } from "./editor-choices";
 import {
@@ -12,11 +12,15 @@ import {
     type TemporaryContext,
 } from "../../temporary-table";
 import type { DatasetHttpSource, DatasetV2, PlatformComponents, JsonValue } from "@veriq/contracts";
-import { Button, Section } from "@veriq/ui";
+import { Section } from "@veriq/ui";
+import { Button as ActionButton } from "../../components/Button";
+import { DataTable } from "../../table-view";
+import { DatasetFields } from "./DatasetFields";
+import { HttpRequestEntries } from "./HttpRequestEntries";
 import { ApiError } from "../../api";
 import { tx } from "../../locale";
 import { useOperationFeedback, type PendingOperation } from "../../operation-feedback";
-import { Field, JsonField, JsonValueControl, List, TypeMap, useSet } from "./fields";
+import { Field, JsonField, JsonValueControl, useSet } from "./fields";
 
 type Api = PlatformComponents["schemas"];
 const defaults: Record<string, JsonValue> = {
@@ -73,10 +77,16 @@ export function HttpDatasetFields({
     dataset,
     source,
     preview,
+    readOnly = false,
+    allowTableExport = true,
+    actions,
 }: {
     dataset: DatasetV2;
     source: DatasetHttpSource;
     preview?: HttpPreview;
+    readOnly?: boolean;
+    allowTableExport?: boolean;
+    actions?: ReactNode;
 }) {
     const set = useSet();
     const base = "content.document.source";
@@ -104,7 +114,7 @@ export function HttpDatasetFields({
     const parameterPage = useTemporaryTable(parameterRows, {
         kind: "FORM_ROWS",
         rowId: parameterId,
-        enabled: !!preview,
+        enabled: !!preview && parameterRows.length > 0,
     });
     const transport = useTemporaryTableTransport();
     const [receipt, setReceipt] = useState<{ context: TemporaryContext; rowCount: number; baseline: string }>();
@@ -155,7 +165,7 @@ export function HttpDatasetFields({
               ? "JSON_PARAMETER"
               : "JSON";
     async function run(verify: boolean, trigger: HTMLButtonElement) {
-        if (!preview || active.current) return;
+        if (!preview || readOnly || active.current) return;
         if (!verify) setInvalidSample(undefined);
         let dismissed = false;
         const pending = showPending(tx(verify ? "Verify signature" : "Preview mapped rows"), {
@@ -199,223 +209,222 @@ export function HttpDatasetFields({
     }
     return (
         <EditorChoices source={declarations}>
-            <Section title={tx("HTTP request")}>
-                {nullableRef(".connectionRef", "Connection version", source.connectionRef)}
-                {nullableRef(".environmentVersionId", "Environment version", source.environmentVersionId)}
-                <ResourceSelectField
-                    label={tx("HTTP method")}
-                    required
-                    value={source.method}
-                    onValueChange={(selection) => {
-                        set(base, {
-                            ...source,
-                            method: selection,
-                            ...(selection === "GET" ? { body: null } : {}),
-                        });
-                    }}
-                >
-                    <ResourceSelectItem value="GET">GET</ResourceSelectItem>
-                    <ResourceSelectItem value="POST">POST</ResourceSelectItem>
-                </ResourceSelectField>
-                <Field name={base + ".path"} label={tx("HTTP path")} />
-                <TypeMap name={base + ".parameters"} label={tx("Declared parameters")} />
-                <OrderedEntries name={base + ".query"} pairs={source.query} form={false} />
-                <JsonField name={base + ".headers"} label={tx("Request headers")} />
-                {source.method === "POST" && (
-                    <>
+            <DatasetFields dataset={dataset} readOnly={readOnly} allowTableExport={allowTableExport} />
+            <fieldset className="vq-http-dataset-configuration" disabled={readOnly}>
+                <Section title={tx("HTTP request")}>
+                    <div className="vq-http-dataset-grid">
+                        {nullableRef(".connectionRef", "Connection version", source.connectionRef)}
+                        {nullableRef(".environmentVersionId", "Environment version", source.environmentVersionId)}
                         <ResourceSelectField
-                            label={tx("Body format")}
-                            value={bodyKind}
+                            label={tx("HTTP method")}
+                            required
+                            value={source.method}
                             onValueChange={(selection) => {
-                                const kind = selection;
-                                set(
-                                    base + ".body",
-                                    kind === "FORM"
-                                        ? { form: [] }
-                                        : kind === "RAW"
-                                          ? { raw: "" }
-                                          : kind === "JSON_PARAMETER"
-                                            ? { parameter: "" }
-                                            : kind === "JSON"
-                                              ? { json: {} }
-                                              : null,
-                                );
+                                set(base, {
+                                    ...source,
+                                    method: selection,
+                                    ...(selection === "GET" ? { body: null } : {}),
+                                });
                             }}
                         >
-                            {["NONE", "JSON", "JSON_PARAMETER", "FORM", "RAW"].map((k) => (
-                                <ResourceSelectItem value={k} key={k}>
-                                    {k}
-                                </ResourceSelectItem>
-                            ))}
+                            <ResourceSelectItem value="GET">GET</ResourceSelectItem>
+                            <ResourceSelectItem value="POST">POST</ResourceSelectItem>
                         </ResourceSelectField>
-                        {body && "json" in body && <JsonField name={base + ".body.json"} label={tx("JSON body")} />}
-                        {body && "parameter" in body && (
-                            <Field name={base + ".body.parameter"} label={tx("Body parameter")} choice="parameters" />
-                        )}
-                        {body && "form" in body && <OrderedEntries name={base + ".body.form"} pairs={body.form} form />}
-                        {body && "raw" in body && (
+                        <Field name={base + ".path"} label={tx("HTTP path")} />
+                        <HttpRequestEntries name={base + ".parameters"} mode="parameters" readOnly={readOnly} />
+                        <HttpRequestEntries name={base + ".query"} mode="query" readOnly={readOnly} />
+                        <HttpRequestEntries name={base + ".headers"} mode="headers" readOnly={readOnly} />
+                        {source.method === "POST" && (
                             <>
                                 <ResourceSelectField
-                                    label={tx("Raw input")}
-                                    value={typeof body.raw === "string" ? "literal" : "parameter"}
-                                    onValueChange={(selection) =>
-                                        set(base + ".body.raw", selection === "literal" ? "" : { parameter: "" })
-                                    }
+                                    label={tx("Body format")}
+                                    value={bodyKind}
+                                    onValueChange={(selection) => {
+                                        const kind = selection;
+                                        set(
+                                            base + ".body",
+                                            kind === "FORM"
+                                                ? { form: [] }
+                                                : kind === "RAW"
+                                                  ? { raw: "" }
+                                                  : kind === "JSON_PARAMETER"
+                                                    ? { parameter: "" }
+                                                    : kind === "JSON"
+                                                      ? { json: {} }
+                                                      : null,
+                                        );
+                                    }}
                                 >
-                                    <ResourceSelectItem value="literal">{tx("Literal")}</ResourceSelectItem>
-                                    <ResourceSelectItem value="parameter">{tx("Parameter")}</ResourceSelectItem>
+                                    {["NONE", "JSON", "JSON_PARAMETER", "FORM", "RAW"].map((k) => (
+                                        <ResourceSelectItem value={k} key={k}>
+                                            {k}
+                                        </ResourceSelectItem>
+                                    ))}
                                 </ResourceSelectField>
-                                {typeof body.raw === "string" ? (
-                                    <label>
-                                        {tx("Raw UTF-8 body")}
-                                        <textarea
-                                            value={body.raw}
-                                            onChange={(e) => set(base + ".body.raw", e.target.value)}
-                                        />
-                                    </label>
-                                ) : (
+                                {body && "json" in body && (
+                                    <JsonField name={base + ".body.json"} label={tx("JSON body")} />
+                                )}
+                                {body && "parameter" in body && (
                                     <Field
-                                        name={base + ".body.raw.parameter"}
+                                        name={base + ".body.parameter"}
                                         label={tx("Body parameter")}
                                         choice="parameters"
                                     />
                                 )}
+                                {body && "form" in body && (
+                                    <HttpRequestEntries name={base + ".body.form"} mode="form" readOnly={readOnly} />
+                                )}
+                                {body && "raw" in body && (
+                                    <>
+                                        <ResourceSelectField
+                                            label={tx("Raw input")}
+                                            value={typeof body.raw === "string" ? "literal" : "parameter"}
+                                            onValueChange={(selection) =>
+                                                set(
+                                                    base + ".body.raw",
+                                                    selection === "literal" ? "" : { parameter: "" },
+                                                )
+                                            }
+                                        >
+                                            <ResourceSelectItem value="literal">{tx("Literal")}</ResourceSelectItem>
+                                            <ResourceSelectItem value="parameter">{tx("Parameter")}</ResourceSelectItem>
+                                        </ResourceSelectField>
+                                        {typeof body.raw === "string" ? (
+                                            <label>
+                                                {tx("Raw UTF-8 body")}
+                                                <textarea
+                                                    value={body.raw}
+                                                    onChange={(e) => set(base + ".body.raw", e.target.value)}
+                                                />
+                                            </label>
+                                        ) : (
+                                            <Field
+                                                name={base + ".body.raw.parameter"}
+                                                label={tx("Body parameter")}
+                                                choice="parameters"
+                                            />
+                                        )}
+                                    </>
+                                )}
                             </>
                         )}
-                    </>
-                )}
-            </Section>
-            <Section title={tx("Authentication")}>
-                <ResourceSelectField
-                    label={tx("Authentication mode")}
-                    required
-                    value={auth.kind}
-                    onValueChange={(selection) => {
-                        const kind = selection;
-                        set(
-                            base + ".auth",
-                            kind === "NONE"
-                                ? { kind }
-                                : {
-                                      kind,
-                                      secretRef: null,
-                                      secretVersionId: null,
-                                      ...(kind === "API_KEY" ? { header: "X-Api-Key" } : {}),
-                                      ...(kind === "SIGNED"
-                                          ? {
-                                                algorithm: "HMAC_SHA256",
-                                                header: "X-Signature",
-                                                input: { op: "QUERY" },
-                                            }
-                                          : {}),
-                                  },
-                        );
-                    }}
-                >
-                    {["NONE", "BASIC", "BEARER", "API_KEY", "SIGNED"].map((kind) => (
-                        <ResourceSelectItem value={kind} key={kind}>
-                            {kind}
-                        </ResourceSelectItem>
-                    ))}
-                </ResourceSelectField>
-                {auth.kind !== "NONE" && (
-                    <>
-                        {nullableRef(".auth.secretRef", "Credential reference", auth.secretRef)}
-                        {nullableRef(".auth.secretVersionId", "Credential version", auth.secretVersionId)}
-                    </>
-                )}
-                {auth.kind === "API_KEY" && <Field name={base + ".auth.header"} label={tx("API key header")} />}
-                {auth.kind === "SIGNED" && (
-                    <>
-                        <Field
-                            name={base + ".auth.algorithm"}
-                            label={tx("Algorithm")}
-                            options={["HMAC_SHA256", "AES256_GCM"]}
-                        />
-                        <Field name={base + ".auth.header"} label={tx("Signature header")} />
-                        <JsonField name={base + ".auth.input"} label={tx("Signature input expression")} />
-                    </>
-                )}
-            </Section>
-            <Section title={tx("Response mapping")}>
-                <JsonField name="content.document.fields" label={tx("Field declarations")} />
-                <Field name={base + ".mapping.rows"} label={tx("Rows pointer")} />
-                <Field name={base + ".mapping.key"} label={tx("Row key pointer")} />
-                <JsonField name={base + ".mapping.values"} label={tx("Field pointers")} />
-                {dataset.shape === "TREE" && (
-                    <>
-                        <Field name={base + ".mapping.parentKey"} label={tx("Parent key pointer")} />
-                        <Field name={base + ".mapping.order"} label={tx("Sibling order pointer")} />
-                    </>
-                )}
-                <ResourceSelectField
-                    label={tx("Pagination")}
-                    value={source.pagination?.kind ?? "NONE"}
-                    onValueChange={(selection) =>
-                        set(
-                            base + ".pagination",
-                            selection === "NONE"
-                                ? undefined
-                                : {
-                                      kind: selection,
-                                      parameter: selection === "PAGE" ? "page" : "cursor",
-                                      next: "/next",
-                                      maxPages: 8,
-                                  },
-                        )
-                    }
-                >
-                    {["NONE", "PAGE", "CURSOR"].map((v) => (
-                        <ResourceSelectItem value={v} key={v}>
-                            {v}
-                        </ResourceSelectItem>
-                    ))}
-                </ResourceSelectField>
-                {source.pagination && (
-                    <>
-                        <Field name={base + ".pagination.parameter"} label={tx("Pagination query parameter")} />
-                        <Field name={base + ".pagination.next"} label={tx("Continuation pointer")} />
-                        <Field name={base + ".pagination.maxPages"} label={tx("Maximum pages")} number />
-                    </>
-                )}
-            </Section>
-            {preview && (
-                <Section title={tx("Masked preview")}>
-                    <CollectionControls
-                        label={tx("Declared parameters")}
-                        view={parameterPage.view}
-                        busy={parameterPage.busy}
-                    />
-                    <TemporaryTableStatus state={parameterPage} />
-                    {parameterPage.view.rows.map(({ id: name }) => (
-                        <JsonValueControl
-                            key={name}
-                            label={name}
-                            value={arguments_[name]!}
-                            onChange={(value) => setArgs({ ...args, [name]: value })}
-                        />
-                    ))}
-                    {invalidSample?.baseline === owner.baseline && <p role="alert">{invalidSample.message}</p>}
-                    {receipt?.baseline === owner.baseline && receipt.context === owner.context && (
-                        <>
-                            <MaskedSample
-                                key={receipt.context.id}
-                                context={receipt.context}
-                                rowCount={receipt.rowCount}
-                                invalidate={(error) => {
-                                    if (!owner.active || owner.context !== receipt.context) return;
-                                    owner.context = undefined;
-                                    owner.feedback?.withdraw();
-                                    owner.feedback = undefined;
-                                    setReceipt(undefined);
-                                    setInvalidSample({ baseline: owner.baseline, message: error.message });
-                                    void transport?.close(receipt.context.id).catch(() => {});
-                                }}
-                                read={(samplePage, signal) =>
-                                    preview({ document: dataset, arguments: arguments_, samplePage }, signal)
-                                }
-                            />
-                            <Button
+                    </div>
+                </Section>
+                <Section title={tx("Authentication")}>
+                    <div className="vq-http-dataset-grid">
+                        <ResourceSelectField
+                            label={tx("Authentication mode")}
+                            required
+                            value={auth.kind}
+                            onValueChange={(selection) => {
+                                const kind = selection;
+                                set(
+                                    base + ".auth",
+                                    kind === "NONE"
+                                        ? { kind }
+                                        : {
+                                              kind,
+                                              secretRef: null,
+                                              secretVersionId: null,
+                                              ...(kind === "API_KEY" ? { header: "X-Api-Key" } : {}),
+                                              ...(kind === "SIGNED"
+                                                  ? {
+                                                        algorithm: "HMAC_SHA256",
+                                                        header: "X-Signature",
+                                                        input: { op: "QUERY" },
+                                                    }
+                                                  : {}),
+                                          },
+                                );
+                            }}
+                        >
+                            {["NONE", "BASIC", "BEARER", "API_KEY", "SIGNED"].map((kind) => (
+                                <ResourceSelectItem value={kind} key={kind}>
+                                    {kind}
+                                </ResourceSelectItem>
+                            ))}
+                        </ResourceSelectField>
+                        {auth.kind !== "NONE" && (
+                            <>
+                                {nullableRef(".auth.secretRef", "Credential reference", auth.secretRef)}
+                                {nullableRef(".auth.secretVersionId", "Credential version", auth.secretVersionId)}
+                            </>
+                        )}
+                        {auth.kind === "API_KEY" && <Field name={base + ".auth.header"} label={tx("API key header")} />}
+                        {auth.kind === "SIGNED" && (
+                            <>
+                                <Field
+                                    name={base + ".auth.algorithm"}
+                                    label={tx("Algorithm")}
+                                    options={["HMAC_SHA256", "AES256_GCM"]}
+                                />
+                                <Field name={base + ".auth.header"} label={tx("Signature header")} />
+                                <JsonField name={base + ".auth.input"} label={tx("Signature input expression")} />
+                            </>
+                        )}
+                    </div>
+                </Section>
+                <Section title={tx("Response mapping")}>
+                    <div className="vq-http-dataset-grid">
+                        <Field name={base + ".mapping.rows"} label={tx("Rows pointer")} />
+                        <Field name={base + ".mapping.key"} label={tx("Row key pointer")} />
+                        {dataset.shape === "TREE" && (
+                            <>
+                                <Field name={base + ".mapping.parentKey"} label={tx("Parent key pointer")} />
+                                <Field name={base + ".mapping.order"} label={tx("Sibling order pointer")} />
+                            </>
+                        )}
+                        <ResourceSelectField
+                            label={tx("Pagination")}
+                            value={source.pagination?.kind ?? "NONE"}
+                            onValueChange={(selection) =>
+                                set(
+                                    base + ".pagination",
+                                    selection === "NONE"
+                                        ? undefined
+                                        : {
+                                              kind: selection,
+                                              parameter: selection === "PAGE" ? "page" : "cursor",
+                                              next: "/next",
+                                              maxPages: 8,
+                                          },
+                                )
+                            }
+                        >
+                            {["NONE", "PAGE", "CURSOR"].map((v) => (
+                                <ResourceSelectItem value={v} key={v}>
+                                    {v}
+                                </ResourceSelectItem>
+                            ))}
+                        </ResourceSelectField>
+                        {source.pagination && (
+                            <>
+                                <Field name={base + ".pagination.parameter"} label={tx("Pagination query parameter")} />
+                                <Field name={base + ".pagination.next"} label={tx("Continuation pointer")} />
+                                <Field name={base + ".pagination.maxPages"} label={tx("Maximum pages")} number />
+                            </>
+                        )}
+                    </div>
+                </Section>
+            </fieldset>
+            <section className="vq-section vq-dataset-row-section vq-http-dataset-preview">
+                <div className="vq-dataset-row-header">
+                    <h3>{tx("数据行 / Dataset rows")}</h3>
+                    <div className="vq-dataset-row-actions">
+                        {preview && (
+                            <ActionButton
+                                size="compact"
+                                disabled={busy || readOnly}
+                                onClick={(event) => void run(false, event.currentTarget)}
+                            >
+                                {tx("Preview mapped rows")}
+                            </ActionButton>
+                        )}
+                        {actions}
+                        {receipt?.baseline === owner.baseline && receipt.context === owner.context && (
+                            <ActionButton
+                                tone="secondary"
+                                size="compact"
                                 onClick={() => {
                                     const context = owner.context;
                                     owner.context = undefined;
@@ -425,33 +434,81 @@ export function HttpDatasetFields({
                                     if (context) void transport?.close(context.id).catch(() => {});
                                 }}
                             >
-                                {tx("Close")}
-                            </Button>
-                        </>
-                    )}
-                    <Button disabled={busy} onClick={(event) => void run(false, event.currentTarget)}>
-                        {tx("Preview mapped rows")}
-                    </Button>
-                    {auth.kind === "SIGNED" && auth.algorithm === "HMAC_SHA256" && (
-                        <>
-                            <label>
-                                {tx("Fixed request time")}
-                                <input value={at} onChange={(e) => setAt(e.target.value)} />
-                            </label>
-                            <label>
-                                {tx("Expected HMAC (hex)")}
-                                <input value={expected} onChange={(e) => setExpected(e.target.value)} />
-                            </label>
-                            <Button
-                                disabled={busy || !/^[a-f0-9]{64}$/.test(expected)}
-                                onClick={(event) => void run(true, event.currentTarget)}
-                            >
-                                {tx("Verify signature")}
-                            </Button>
-                        </>
-                    )}
-                </Section>
-            )}
+                                {tx("Close preview")}
+                            </ActionButton>
+                        )}
+                    </div>
+                </div>
+                <p className="vq-http-dataset-preview-hint">{tx("HTTP dataset preview privacy hint")}</p>
+                {preview && (
+                    <>
+                        {parameterRows.length > 0 && (
+                            <fieldset className="vq-http-preview-parameters" disabled={readOnly}>
+                                <legend>{tx("Declared parameters")}</legend>
+                                <CollectionControls
+                                    label={tx("Declared parameters")}
+                                    view={parameterPage.view}
+                                    busy={parameterPage.busy}
+                                />
+                                <TemporaryTableStatus state={parameterPage} />
+                                {parameterPage.view.rows.map(({ id: name }) => (
+                                    <JsonValueControl
+                                        key={name}
+                                        label={name}
+                                        value={arguments_[name]!}
+                                        onChange={(value) => setArgs({ ...args, [name]: value })}
+                                    />
+                                ))}
+                            </fieldset>
+                        )}
+                        {invalidSample?.baseline === owner.baseline && <p role="alert">{invalidSample.message}</p>}
+                        {receipt?.baseline === owner.baseline && receipt.context === owner.context && (
+                            <>
+                                <MaskedSample
+                                    key={receipt.context.id}
+                                    context={receipt.context}
+                                    rowCount={receipt.rowCount}
+                                    allowTableExport={allowTableExport}
+                                    invalidate={(error) => {
+                                        if (!owner.active || owner.context !== receipt.context) return;
+                                        owner.context = undefined;
+                                        owner.feedback?.withdraw();
+                                        owner.feedback = undefined;
+                                        setReceipt(undefined);
+                                        setInvalidSample({ baseline: owner.baseline, message: error.message });
+                                        void transport?.close(receipt.context.id).catch(() => {});
+                                    }}
+                                    read={(samplePage, signal) =>
+                                        preview({ document: dataset, arguments: arguments_, samplePage }, signal)
+                                    }
+                                />
+                            </>
+                        )}
+                        {(!receipt || receipt.baseline !== owner.baseline || receipt.context !== owner.context) && (
+                            <p className="vq-table-empty vq-http-preview-empty">{tx("HTTP dataset preview empty")}</p>
+                        )}
+                        {auth.kind === "SIGNED" && auth.algorithm === "HMAC_SHA256" && (
+                            <fieldset className="vq-http-dataset-signature vq-http-dataset-grid" disabled={readOnly}>
+                                <label>
+                                    {tx("Fixed request time")}
+                                    <input value={at} onChange={(e) => setAt(e.target.value)} />
+                                </label>
+                                <label>
+                                    {tx("Expected HMAC (hex)")}
+                                    <input value={expected} onChange={(e) => setExpected(e.target.value)} />
+                                </label>
+                                <ActionButton
+                                    size="compact"
+                                    disabled={busy || readOnly || !/^[a-f0-9]{64}$/.test(expected)}
+                                    onClick={(event) => void run(true, event.currentTarget)}
+                                >
+                                    {tx("Verify signature")}
+                                </ActionButton>
+                            </fieldset>
+                        )}
+                    </>
+                )}
+            </section>
         </EditorChoices>
     );
 }
@@ -461,11 +518,13 @@ const parameterId = (row: { id: string }) => row.id;
 function MaskedSample({
     context,
     rowCount,
+    allowTableExport,
     invalidate,
     read,
 }: {
     context: TemporaryContext;
     rowCount: number;
+    allowTableExport: boolean;
     invalidate: (error: Error) => void;
     read: (
         query: NonNullable<Api["HttpDatasetPreviewRequest"]["samplePage"]>,
@@ -498,55 +557,64 @@ function MaskedSample({
         },
         gcTime: 0,
     });
-    if (results.error) return <p role="alert">{results.error.message}</p>;
+    const view = { ...results.view, rows: results.data?.items ?? [] };
     return (
-        <section>
+        <>
             <p>
                 {tx("Mapped rows")} · {rowCount}
             </p>
-            <CollectionControls label={tx("Masked preview")} view={results.view} busy={results.isFetching} />
-            <ul>
-                {results.data?.items.map((row) => (
-                    <li key={row.id}>{row.value.fields.join(", ")}</li>
-                ))}
-            </ul>
-        </section>
-    );
-}
-
-function OrderedEntries({ name, pairs, form }: { name: string; pairs: DatasetHttpSource["query"]; form: boolean }) {
-    const set = useSet();
-    return (
-        <List
-            name={name}
-            title={tx(form ? "Form parameters" : "Query parameters")}
-            addLabel={tx(form ? "Add form parameter" : "Add query parameter")}
-            initial={() => ({ name: "", value: "" })}
-        >
-            {(path, index) => {
-                const pair = pairs[index];
-                if (!pair) return null;
-                return (
-                    <fieldset>
-                        <Field name={path + ".name"} label={tx(form ? "Form name" : "Query name")} />
-                        <ResourceSelectField
-                            label={tx("Query input")}
-                            value={typeof pair.value === "string" ? "literal" : "parameter"}
-                            onValueChange={(selection) =>
-                                set(path + ".value", selection === "literal" ? "" : { parameter: "" })
-                            }
-                        >
-                            <ResourceSelectItem value="literal">{tx("Literal")}</ResourceSelectItem>
-                            <ResourceSelectItem value="parameter">{tx("Parameter")}</ResourceSelectItem>
-                        </ResourceSelectField>
-                        {typeof pair.value === "string" ? (
-                            <Field name={path + ".value"} label={tx(form ? "Form value" : "Query value")} />
-                        ) : (
-                            <Field name={path + ".value.parameter"} label={tx("Parameter name")} choice="parameters" />
-                        )}
-                    </fieldset>
-                );
-            }}
-        </List>
+            {results.error && <p role="alert">{results.error.message}</p>}
+            <DataTable<(typeof view.rows)[number]>
+                label={tx("Masked preview")}
+                view={view}
+                busy={results.isFetching}
+                searchLabel={tx("Masked preview")}
+                pageSizeLabel={tx("Dataset rows per page")}
+                paginationLabel={tx("Dataset row pagination")}
+                allowPageJump={false}
+                exportAllowed={allowTableExport}
+                exportColumns={[{ label: tx("Mapped fields"), value: (row) => row.value.fields.join(", ") }]}
+            >
+                <div className="table-scroll vq-dataset-table-scroll">
+                    <table
+                        className="vq-dataset-table vq-dataset-record-table"
+                        aria-label={tx("Masked preview")}
+                        aria-busy={results.isFetching}
+                    >
+                        <colgroup>
+                            <col className="vq-dataset-key-column" />
+                            <col className="vq-dataset-field-column" />
+                        </colgroup>
+                        <thead>
+                            <tr>
+                                <th scope="col">{tx("Sample row")}</th>
+                                <th scope="col">{tx("Mapped fields")}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {view.rows.length === 0 && (
+                                <tr>
+                                    <td colSpan={2} className="vq-table-empty">
+                                        {tx(
+                                            results.isFetching
+                                                ? "正在加载 / Loading…"
+                                                : results.error
+                                                  ? "Preview unavailable"
+                                                  : "No matching rows.",
+                                        )}
+                                    </td>
+                                </tr>
+                            )}
+                            {view.rows.map((row, index) => (
+                                <tr key={row.id}>
+                                    <td>{(view.page - 1) * view.pageSize + index + 1}</td>
+                                    <td title={row.value.fields.join(", ")}>{row.value.fields.join(", ")}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            </DataTable>
+        </>
     );
 }

@@ -113,11 +113,10 @@ test("Workspace overview shows metadata, copy feedback and acknowledged changes"
     const creation = overview.locator("time");
     await expect(creation).toHaveAttribute("datetime", createdAt);
     await expect(creation).toHaveText(new Date(createdAt).toLocaleString("en", { timeZone: "Asia/Shanghai" }));
-    const renameButton = overview.getByRole("button", { name: "Rename Workspace", exact: true });
+    const renameButton = basics.getByRole("button", { name: "Rename Workspace", exact: true });
     const archiveButton = basics.getByRole("button", { name: "Archive Workspace", exact: true });
-    const archiveHint = basics.getByText("Archiving makes this workspace read-only.", { exact: true });
-    await expect(archiveButton).toHaveAccessibleDescription("Archiving makes this workspace read-only.");
-    const [titleBox, renameBox, keyBox, createdBox, identityBox, archiveBox, overviewBox, hintBox] = await Promise.all([
+    await expect(basics.getByText("Archiving makes this workspace read-only.", { exact: true })).toHaveCount(0);
+    const [titleBox, renameBox, keyBox, createdBox, identityBox, archiveBox, overviewBox] = await Promise.all([
         overview.getByRole("heading", { name: key, exact: true }).boundingBox(),
         renameButton.boundingBox(),
         overview.getByText("Key", { exact: true }).locator("..").boundingBox(),
@@ -125,24 +124,36 @@ test("Workspace overview shows metadata, copy feedback and acknowledged changes"
         overview.getByText("Workspace ID", { exact: true }).locator("..").boundingBox(),
         archiveButton.boundingBox(),
         overview.boundingBox(),
-        archiveHint.boundingBox(),
     ]);
-    if (!titleBox || !renameBox || !keyBox || !createdBox || !identityBox || !archiveBox || !overviewBox || !hintBox) {
+    if (!titleBox || !renameBox || !keyBox || !createdBox || !identityBox || !archiveBox || !overviewBox) {
         throw new Error("Workspace overview controls and details must be visible");
     }
-    expect(renameBox.x).toBeGreaterThanOrEqual(titleBox.x + titleBox.width);
+    expect(renameBox.y).toBeGreaterThan(titleBox.y + titleBox.height);
+    expect(Math.abs(identityBox.y - keyBox.y)).toBeLessThanOrEqual(1);
     expect(Math.abs(keyBox.y - createdBox.y)).toBeLessThanOrEqual(1);
-    expect(createdBox.x).toBeGreaterThanOrEqual(keyBox.x + keyBox.width);
-    expect(identityBox.width).toBeGreaterThan(keyBox.width + createdBox.width);
-    expect(identityBox.y).toBeGreaterThan(keyBox.y + keyBox.height);
+    expect(Math.abs(identityBox.width - keyBox.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(keyBox.width - createdBox.width)).toBeLessThanOrEqual(1);
+    expect(keyBox.x).toBeGreaterThanOrEqual(identityBox.x + identityBox.width);
+    const role = overview.getByText("My role", { exact: true }).locator("..");
+    await expect(role.locator("dd")).toHaveText("Owner");
+    const roleBox = await role.boundingBox();
+    if (!roleBox) throw new Error("Current workspace role must be visible");
+    expect(Math.abs(roleBox.y - createdBox.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(roleBox.width - createdBox.width)).toBeLessThanOrEqual(1);
+    expect(roleBox.x).toBeGreaterThanOrEqual(keyBox.x + keyBox.width);
+    expect(createdBox.x).toBeGreaterThanOrEqual(roleBox.x + roleBox.width);
+    await expect(overview.getByText("Key", { exact: true }).locator("..")).toHaveCSS("text-align", "center");
+    await expect(role).toHaveCSS("text-align", "center");
+    const createdLabel = overview.getByText("Created", { exact: true });
+    await expect(createdLabel.locator("..")).toHaveCSS("text-align", "start");
+    const [createdLabelBox, createdValueBox] = await Promise.all([createdLabel.boundingBox(), creation.boundingBox()]);
+    if (!createdLabelBox || !createdValueBox) throw new Error("Workspace creation label and value must be visible");
+    expect(Math.abs(createdLabelBox.x - createdValueBox.x)).toBeLessThanOrEqual(1);
     expect(archiveBox.y).toBeGreaterThan(overviewBox.y + overviewBox.height);
-    expect(archiveBox.width).toBe(renameBox.width);
-    expect(Math.abs(archiveBox.x + archiveBox.width - renameBox.x - renameBox.width)).toBeLessThanOrEqual(1);
-    expect(Math.abs(hintBox.y + hintBox.height / 2 - archiveBox.y - archiveBox.height / 2)).toBeLessThanOrEqual(1);
-    const archiveGap = archiveBox.x - (hintBox.x + hintBox.width);
-    expect(archiveGap).toBeGreaterThan(0);
-    expect(archiveGap).toBeLessThanOrEqual(16);
-    await expect(archiveHint.locator("..")).toHaveCSS("border-top-width", "0px");
+    expect(renameBox.y).toBeGreaterThan(overviewBox.y + overviewBox.height);
+    expect(Math.abs(archiveBox.y - renameBox.y)).toBeLessThanOrEqual(1);
+    expect(archiveBox.x).toBeGreaterThan(renameBox.x + renameBox.width);
+    expect(renameBox.width).toBeGreaterThan(archiveBox.width);
     await expect(renameButton).toHaveCSS("background-color", "rgb(253, 242, 217)");
     await expect(renameButton).toHaveCSS("color", "rgb(121, 82, 14)");
     await renameButton.hover();
@@ -154,7 +165,7 @@ test("Workspace overview shows metadata, copy feedback and acknowledged changes"
     const copy = overview.getByRole("button", { name: "Copy Workspace ID", exact: true });
     const copyBox = await copy.boundingBox();
     const copyStatus = overview.getByRole("status");
-    await copy.press("Shift+Tab");
+    await copy.press("Tab");
     await expect(renameButton).toBeFocused();
     await expect(renameButton).toHaveCSS("background-color", "rgb(247, 216, 136)");
     await copy.press("Enter");
@@ -182,13 +193,14 @@ test("Workspace overview shows metadata, copy feedback and acknowledged changes"
     const zhArchive = localized.getByRole("button", { name: "归档工作区", exact: true });
     const [zhRenameBox, zhArchiveBox] = await Promise.all([zhRename.boundingBox(), zhArchive.boundingBox()]);
     if (!zhRenameBox || !zhArchiveBox) throw new Error("Localized Workspace actions must be visible");
-    expect(zhRenameBox.width).toBe(zhArchiveBox.width);
-    expect(Math.abs(zhArchiveBox.x + zhArchiveBox.width - zhRenameBox.x - zhRenameBox.width)).toBeLessThanOrEqual(1);
+    expect(zhRenameBox.width).toBeGreaterThan(zhArchiveBox.width);
+    expect(Math.abs(zhArchiveBox.y - zhRenameBox.y)).toBeLessThanOrEqual(1);
+    expect(zhArchiveBox.x).toBeGreaterThan(zhRenameBox.x + zhRenameBox.width);
     await expect(zhRename).toHaveCSS("background-color", "rgb(66, 51, 25)");
     await expect(zhRename).toHaveCSS("color", "rgb(254, 223, 137)");
     await zhRename.hover();
     await expect(zhRename).toHaveCSS("background-color", "rgb(85, 67, 29)");
-    await zhCopy.press("Shift+Tab");
+    await zhCopy.press("Tab");
     await expect(zhRename).toBeFocused();
     await expect(zhRename).toHaveCSS("background-color", "rgb(103, 79, 31)");
     await expect(localized.locator("time")).toHaveText(

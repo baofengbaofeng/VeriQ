@@ -1,5 +1,5 @@
-import { useCallback, useId, useMemo, useState, type ReactNode } from "react";
-import { Button, Section } from "@veriq/ui";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Button } from "@veriq/ui";
 import {
     accepts,
     validateSchema,
@@ -10,16 +10,20 @@ import {
     type JsonValue,
 } from "@veriq/contracts";
 import { Select, SelectItem } from "../../components/Select";
+import { Button as ActionButton } from "../../components/Button";
+import { Field } from "../../components/Field";
+import { FormDialog } from "../../components/FormDialog";
+import icons from "../../admin-icons.svg?no-inline";
 import { tx, useAppLocale } from "../../locale";
-import { CollectionControls } from "../../collection-page";
 import { DataTable, type TableExportColumn } from "../../table-view";
-import { useTemporaryTable, TemporaryTableStatus } from "../../temporary-table";
+import { useTemporaryTable, TemporaryTableStatus, type DatasetDraftSource } from "../../temporary-table";
 import { JsonValueControl, useSet } from "./fields";
 import { usePrimitiveRows } from "./row-identity";
 import { formJson } from "./dataset-import";
 import { ImportRows } from "./DatasetImportRows";
+import { ParentNodeCombobox } from "./ParentNodeCombobox";
+import { DatasetRowDrawer } from "./DatasetRowDrawer";
 
-const fieldKey = ([key]: [string, DataFieldV2]) => key;
 const initialValues: Record<DataFieldV2["type"], JsonValue> = {
     string: "",
     number: 0,
@@ -29,8 +33,123 @@ const initialValues: Record<DataFieldV2["type"], JsonValue> = {
     array: [],
 };
 const defaultField: DataFieldV2 = { type: "string", required: true, nullable: false };
+type FieldEdit = { original?: string; key: string; field: DataFieldV2; pointer?: string };
 const without = <T,>(record: Record<string, T>, key: string) =>
     Object.fromEntries(Object.entries(record).filter(([k]) => k !== key));
+
+function DatasetFieldDialog({
+    editing,
+    close,
+    afterClose,
+    duplicate,
+    apply,
+}: {
+    editing: FieldEdit;
+    close: () => void;
+    afterClose: () => void;
+    duplicate: (key: string) => boolean;
+    apply: (key: string, field: DataFieldV2, pointer?: string) => boolean;
+}) {
+    const id = useId();
+    const [key, setKey] = useState(editing.key);
+    const [field, setField] = useState({ ...editing.field });
+    const [pointer, setPointer] = useState(editing.pointer);
+    const [unavailable, setUnavailable] = useState(false);
+    const issue = validateSchema("Key", key).length
+        ? tx("Invalid dataset field name")
+        : duplicate(key)
+          ? tx("Duplicate dataset field name")
+          : unavailable
+            ? tx("Dataset field unavailable")
+            : undefined;
+    return (
+        <FormDialog
+            open
+            onOpenChange={(open) => {
+                if (!open) close();
+            }}
+            title={tx(editing.original ? "Edit field" : "Add field")}
+            onAfterClose={afterClose}
+        >
+            <form
+                className="vq-workspace-form"
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (!issue && !apply(key, field, pointer)) setUnavailable(true);
+                }}
+            >
+                <Field label={tx("Field name")} required htmlFor={`${id}-name`} hint={tx("Dataset field name format")}>
+                    <input
+                        id={`${id}-name`}
+                        value={key}
+                        maxLength={160}
+                        required
+                        aria-invalid={!!issue}
+                        aria-describedby={issue ? `${id}-error` : undefined}
+                        onChange={(event) => {
+                            setKey(event.target.value);
+                            setUnavailable(false);
+                        }}
+                    />
+                </Field>
+                <Field label={tx("Field type")} required htmlFor={`${id}-type`}>
+                    <Select
+                        id={`${id}-type`}
+                        value={field.type}
+                        appearance="default-dropdown"
+                        escapeClosesSelectOnly
+                        onValueChange={(type) =>
+                            setField((previous) => ({ ...previous, type: type as DataFieldV2["type"] }))
+                        }
+                    >
+                        {Object.keys(initialValues).map((type) => (
+                            <SelectItem key={type} value={type}>
+                                {type}
+                            </SelectItem>
+                        ))}
+                    </Select>
+                </Field>
+                {pointer !== undefined && (
+                    <Field label={tx("Field pointer")} htmlFor={`${id}-pointer`}>
+                        <input
+                            id={`${id}-pointer`}
+                            value={pointer}
+                            onChange={(event) => setPointer(event.target.value)}
+                        />
+                    </Field>
+                )}
+                <div className="vq-dataset-field-options">
+                    {(["required", "nullable"] as const).map((flag) => (
+                        <label key={flag} className="vq-check">
+                            <input
+                                type="checkbox"
+                                checked={field[flag]}
+                                onChange={(event) =>
+                                    setField((previous) => ({ ...previous, [flag]: event.target.checked }))
+                                }
+                            />
+                            {tx(flag === "required" ? "Required" : "Nullable")}
+                        </label>
+                    ))}
+                </div>
+                {issue && (
+                    <p id={`${id}-error`} role="alert">
+                        {issue}
+                    </p>
+                )}
+                <div className="vq-workspace-form-actions">
+                    <ActionButton tone="secondary" onClick={close}>
+                        {tx("Cancel")}
+                    </ActionButton>
+                    <ActionButton type="submit" disabled={!!issue}>
+                        {tx("Apply")}
+                    </ActionButton>
+                </div>
+            </form>
+        </FormDialog>
+    );
+}
 
 const displayString = (raw: string) => raw.replace(/\r\n?/gu, "\n");
 
@@ -98,190 +217,254 @@ export function newStaticDataset(shape: DatasetV2["shape"]): Extract<DatasetV2, 
  * 数据集仅通过固定文档路径写入表单；业务字段键可以含点或与原型键相同，不能拼作表单路径。
  * 成功导入一次写入预检字段和数据行，并重建局部行身份，避免上一份草稿的 JSON 输入状态遗留在新数组中。
  * 独立导入页签传入自己的应用计数，图形表单只重建数据行；嵌入式表单在本地完成同一操作。
- * 字段类型菜单将选项弹层移出可横向滚动的字段表，打开时不会被表格裁剪。
+ * 字段卡片完整展示当前草稿定义；静态来源同步行值，HTTP 来源同步字段指针，并始终保留原连接与请求配置。
  */
 export function DatasetFields({
     dataset,
     readOnly = false,
     allowTableExport = true,
     externalImportGeneration,
+    actions,
+    draftSource,
 }: {
-    dataset: Extract<DatasetV2, { source: { kind: "STATIC" } }>;
+    dataset: DatasetV2;
     readOnly?: boolean;
     allowTableExport?: boolean;
     externalImportGeneration?: number;
+    actions?: ReactNode;
+    draftSource?: DatasetDraftSource;
 }) {
     useAppLocale();
     const set = useSet();
     const [generation, setGeneration] = useState(0);
+    const [editing, setEditing] = useState<FieldEdit>();
+    const [removal, setRemoval] = useState<string>();
+    const addFieldButton = useRef<HTMLButtonElement>(null);
+    useEffect(() => {
+        if (readOnly) {
+            setEditing(undefined);
+            setRemoval(undefined);
+        }
+    }, [readOnly]);
     // 只读状态允许浏览表格，所有图形字段写入仍通过同一个守卫校验，页码和搜索变化不会修改草稿。
-    const update = (fields: DatasetV2["fields"], rows: DataRowV2[]) => {
-        if (!readOnly) set("content.document", formJson({ ...dataset, fields, source: { kind: "STATIC", rows } }));
+    const http = dataset.source.kind === "HTTP" ? dataset.source : undefined;
+    const update = (fields: DatasetV2["fields"], rows: DataRowV2[], change?: { key: string; pointer?: string }) => {
+        if (readOnly) return;
+        const source = http
+            ? {
+                  ...http,
+                  mapping: {
+                      ...http.mapping,
+                      values: Object.fromEntries(
+                          Object.keys(fields).map((key) => [
+                              key,
+                              change?.key === key ? (change.pointer ?? "") : (http.mapping.values[key] ?? ""),
+                          ]),
+                      ),
+                  },
+              }
+            : { kind: "STATIC" as const, rows };
+        set("content.document", formJson({ ...dataset, fields, source }));
     };
-    const rows = dataset.source.rows;
+    const rows = dataset.source.kind === "STATIC" ? dataset.source.rows : [];
     const entries = useMemo(() => Object.entries(dataset.fields), [dataset.fields]);
-    const fieldState = useTemporaryTable(entries, { kind: "DATASET_FIELDS", rowId: fieldKey });
-    const fieldView = fieldState.view;
-    const visibleFields = fieldView.rows;
-    function rename(old: string, next: string) {
-        if (old === next || validateSchema("Key", next).length || Object.hasOwn(dataset.fields, next)) return false;
-        const replace = <T,>(record: Record<string, T>) =>
-            Object.fromEntries(Object.entries(record).map(([k, v]) => [k === old ? next : k, v]));
-        update(
-            replace(dataset.fields),
-            rows.map((row) => ({ ...row, values: replace(row.values) })),
-        );
-        return true;
-    }
     return (
         <>
             <section className="vq-section vq-dataset-field-section">
-                <h3>{tx("Dataset fields")}</h3>
-                <DataTable
-                    label={tx("Dataset fields")}
-                    view={fieldView}
-                    busy={fieldState.busy}
-                    searchLabel={tx("Search dataset fields")}
-                    pageSizeLabel={tx("Dataset fields per page")}
-                    paginationLabel={tx("Dataset field pagination")}
-                    exportAllowed={allowTableExport}
-                    exportColumns={[
-                        { label: tx("Field name"), value: ([key]) => key },
-                        { label: tx("Field type"), value: ([, field]) => field.type },
-                        { label: tx("Required"), value: ([, field]) => field.required },
-                        { label: tx("Nullable"), value: ([, field]) => field.nullable },
-                    ]}
-                >
-                    <TemporaryTableStatus state={fieldState} />
-                    <div className="table-scroll vq-dataset-table-scroll">
-                        <table
-                            className="vq-dataset-table vq-dataset-definition-table"
-                            aria-label={tx("Dataset fields")}
-                        >
-                            <thead>
-                                <tr>
-                                    <th scope="col" className="vq-dataset-name-column">
-                                        {tx("Field name")}
-                                    </th>
-                                    <th scope="col" className="vq-dataset-type-column">
-                                        {tx("Field type")}
-                                    </th>
-                                    <th scope="col" className="vq-dataset-flag-column">
-                                        {tx("Required")}
-                                    </th>
-                                    <th scope="col" className="vq-dataset-flag-column">
-                                        {tx("Nullable")}
-                                    </th>
-                                    <th scope="col">{tx("Actions")}</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {visibleFields.length === 0 && (
-                                    <tr>
-                                        <td className="vq-table-empty" colSpan={5}>
-                                            {tx(entries.length ? "No matching dataset fields." : "No dataset fields.")}
-                                        </td>
-                                    </tr>
-                                )}
-                                {visibleFields.map(([key, field]) => {
-                                    const change = (patch: Partial<DataFieldV2>) =>
-                                        update({ ...dataset.fields, [key]: { ...field, ...patch } }, rows);
-                                    return (
-                                        <tr key={key}>
-                                            <td>
-                                                <input
-                                                    aria-label={tx("Field name")}
-                                                    disabled={readOnly}
-                                                    defaultValue={key}
-                                                    onBlur={(e) => {
-                                                        if (!rename(key, e.target.value)) e.target.value = key;
-                                                    }}
-                                                />
-                                            </td>
-                                            <td>
-                                                <Select
-                                                    aria-label={tx("Field type")}
-                                                    disabled={readOnly}
-                                                    value={field.type}
-                                                    appearance="default-dropdown"
-                                                    escapeClosesSelectOnly
-                                                    onValueChange={(type) =>
-                                                        change({ type: type as DataFieldV2["type"] })
-                                                    }
-                                                >
-                                                    {Object.keys(initialValues).map((type) => (
-                                                        <SelectItem key={type} value={type}>
-                                                            {type}
-                                                        </SelectItem>
-                                                    ))}
-                                                </Select>
-                                            </td>
-                                            {(["required", "nullable"] as const).map((flag) => (
-                                                <td key={flag}>
-                                                    <input
-                                                        aria-label={tx(flag === "required" ? "Required" : "Nullable")}
-                                                        disabled={readOnly}
-                                                        type="checkbox"
-                                                        checked={field[flag]}
-                                                        onChange={(e) => change({ [flag]: e.target.checked })}
-                                                    />
-                                                </td>
-                                            ))}
-                                            <td>
-                                                <Button
-                                                    tone="danger"
-                                                    disabled={readOnly || fieldState.busy}
-                                                    onClick={() =>
-                                                        update(
-                                                            without(dataset.fields, key),
-                                                            rows.map((row) => ({
-                                                                ...row,
-                                                                values: without(row.values, key),
-                                                            })),
-                                                        )
-                                                    }
-                                                >
-                                                    {tx("Remove field")}
-                                                </Button>
-                                            </td>
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
-                    </div>
-                </DataTable>
-                <Button
-                    className="vq-dataset-add-action"
-                    disabled={readOnly}
-                    onClick={() => {
-                        let i = 1;
-                        while (Object.hasOwn(dataset.fields, "field_" + i)) i++;
-                        const key = "field_" + i;
-                        fieldView.revealLastPage();
-                        update(
-                            { ...dataset.fields, [key]: defaultField },
-                            rows.map((row) => ({ ...row, values: { ...row.values, [key]: "" } })),
-                        );
-                    }}
-                >
-                    <span className="vq-dataset-add-icon" aria-hidden="true">
-                        +
-                    </span>
-                    {tx("Add field")}
-                </Button>
+                <div className="vq-dataset-field-header">
+                    <h3>{tx("Dataset fields")}</h3>
+                    <Button
+                        ref={addFieldButton}
+                        className="vq-dataset-add-action"
+                        disabled={readOnly}
+                        onClick={() => {
+                            let i = 1;
+                            while (Object.hasOwn(dataset.fields, "field_" + i)) i++;
+                            const key = "field_" + i;
+                            setEditing({ key, field: { ...defaultField }, ...(http ? { pointer: `/${key}` } : {}) });
+                        }}
+                    >
+                        <span className="vq-dataset-add-icon" aria-hidden="true">
+                            +
+                        </span>
+                        {tx("Add field")}
+                    </Button>
+                </div>
+                <fieldset className="vq-dataset-field-grid" aria-label={tx("Dataset fields")}>
+                    {entries.length === 0 && (
+                        <div className="vq-table-empty vq-dataset-field-empty">{tx("No dataset fields.")}</div>
+                    )}
+                    {entries.map(([key, field]) => (
+                        <div key={key} className="vq-dataset-field-card">
+                            <div className="vq-dataset-field-heading">
+                                <code className="vq-dataset-field-name" title={key}>
+                                    {key}
+                                </code>
+                                <div className="vq-dataset-field-actions">
+                                    <ActionButton
+                                        tone="secondary"
+                                        size="compact"
+                                        className="vq-icon-button"
+                                        aria-label={tx("Edit field")}
+                                        title={tx("Edit field")}
+                                        disabled={readOnly}
+                                        onClick={() =>
+                                            setEditing({
+                                                original: key,
+                                                key,
+                                                field: { ...field },
+                                                ...(http ? { pointer: http.mapping.values[key] ?? "" } : {}),
+                                            })
+                                        }
+                                    >
+                                        <svg aria-hidden="true" width="16" height="16">
+                                            <use href={`${icons}#edit`} />
+                                        </svg>
+                                    </ActionButton>
+                                    <ActionButton
+                                        tone="danger"
+                                        size="compact"
+                                        className="vq-icon-button"
+                                        aria-label={tx("Remove field")}
+                                        title={tx("Remove field")}
+                                        disabled={readOnly}
+                                        onClick={() => setRemoval(key)}
+                                    >
+                                        <svg
+                                            aria-hidden="true"
+                                            width="16"
+                                            height="16"
+                                            viewBox="0 0 16 16"
+                                            fill="none"
+                                            stroke="currentColor"
+                                            strokeWidth="1.5"
+                                        >
+                                            <path d="M3 4h10M6 4V2h4v2M4 4l1 10h6l1-10M7 7v4M9 7v4" />
+                                        </svg>
+                                    </ActionButton>
+                                </div>
+                            </div>
+                            <div className="vq-dataset-field-metadata">
+                                <code>{field.type}</code>
+                                <div className="vq-dataset-field-constraints">
+                                    <span>{tx(field.required ? "Required" : "Optional field")}</span>
+                                    <span>{tx(field.nullable ? "Nullable" : "Not nullable")}</span>
+                                </div>
+                            </div>
+                            {http && (
+                                <code className="vq-dataset-field-pointer" title={http.mapping.values[key]}>
+                                    {http.mapping.values[key] || tx("Root pointer")}
+                                </code>
+                            )}
+                        </div>
+                    ))}
+                </fieldset>
             </section>
-            <DatasetRows
-                key={externalImportGeneration ?? generation}
-                dataset={dataset}
-                visibleFields={visibleFields}
-                readOnly={readOnly}
-                allowTableExport={allowTableExport}
-                update={(next) => update(dataset.fields, next)}
-            />
-            {externalImportGeneration === undefined && (
+            <FormDialog
+                open={!!removal && !readOnly}
+                onOpenChange={(open) => {
+                    if (!open) setRemoval(undefined);
+                }}
+                title={tx("Remove field")}
+                description={tx(http ? "Remove HTTP dataset field prompt" : "Remove dataset field prompt")}
+                onAfterClose={() => {
+                    if (document.activeElement === document.body)
+                        addFieldButton.current?.focus({ preventScroll: true });
+                }}
+            >
+                <p className="vq-catalog-removal-key">
+                    <code>{removal}</code>
+                </p>
+                <div className="vq-workspace-form-actions">
+                    <ActionButton tone="secondary" size="regular" onClick={() => setRemoval(undefined)}>
+                        {tx("Cancel")}
+                    </ActionButton>
+                    <ActionButton
+                        tone="danger"
+                        size="regular"
+                        disabled={readOnly || !removal}
+                        onClick={() => {
+                            if (readOnly || !removal) return;
+                            if (Object.hasOwn(dataset.fields, removal)) {
+                                update(
+                                    without(dataset.fields, removal),
+                                    rows.map((row) => ({ ...row, values: without(row.values, removal) })),
+                                );
+                            }
+                            setRemoval(undefined);
+                        }}
+                    >
+                        {tx("Remove field")}
+                    </ActionButton>
+                </div>
+            </FormDialog>
+            {editing && !readOnly && (
+                <DatasetFieldDialog
+                    editing={editing}
+                    close={() => setEditing(undefined)}
+                    afterClose={() => {
+                        if (document.activeElement === document.body)
+                            addFieldButton.current?.focus({ preventScroll: true });
+                    }}
+                    duplicate={(key) => key !== editing.original && Object.hasOwn(dataset.fields, key)}
+                    apply={(key, field, pointer) => {
+                        if (
+                            readOnly ||
+                            validateSchema("Key", key).length ||
+                            (key !== editing.original && Object.hasOwn(dataset.fields, key))
+                        )
+                            return false;
+                        if (editing.original) {
+                            const previous = editing.original;
+                            if (!Object.hasOwn(dataset.fields, previous)) return false;
+                            const fields = Object.fromEntries(
+                                Object.entries(dataset.fields).map(([name, value]) =>
+                                    name === previous ? [key, field] : [name, value],
+                                ),
+                            );
+                            const nextRows =
+                                key === previous
+                                    ? rows
+                                    : rows.map((row) => ({
+                                          ...row,
+                                          values: Object.fromEntries(
+                                              Object.entries(row.values).map(([name, value]) => [
+                                                  name === previous ? key : name,
+                                                  value,
+                                              ]),
+                                          ),
+                                      }));
+                            update(fields, nextRows, { key, pointer });
+                        } else {
+                            update(
+                                { ...dataset.fields, [key]: field },
+                                rows.map((row) => ({
+                                    ...row,
+                                    values: { ...row.values, [key]: initialValues[field.type] },
+                                })),
+                                { key, pointer },
+                            );
+                        }
+                        setEditing(undefined);
+                        return true;
+                    }}
+                />
+            )}
+            {dataset.source.kind === "STATIC" && (
+                <DatasetRows
+                    key={externalImportGeneration ?? generation}
+                    dataset={dataset as Extract<DatasetV2, { source: { kind: "STATIC" } }>}
+                    visibleFields={entries}
+                    readOnly={readOnly}
+                    allowTableExport={allowTableExport}
+                    actions={actions}
+                    draftSource={draftSource}
+                    update={(next) => update(dataset.fields, next)}
+                />
+            )}
+            {dataset.source.kind === "STATIC" && externalImportGeneration === undefined && (
                 <ImportRows
-                    dataset={dataset}
+                    dataset={dataset as Extract<DatasetV2, { source: { kind: "STATIC" } }>}
                     readOnly={readOnly}
                     allowTableExport={allowTableExport}
                     apply={(nextRows, nextFields) => {
@@ -305,30 +488,48 @@ function DatasetRows({
     visibleFields,
     readOnly,
     allowTableExport,
+    actions,
+    draftSource,
 }: {
     dataset: Extract<DatasetV2, { source: { kind: "STATIC" } }>;
     update: (rows: DataRowV2[]) => void;
     visibleFields: readonly [string, DataFieldV2][];
     readOnly: boolean;
     allowTableExport: boolean;
+    actions?: ReactNode;
+    draftSource?: DatasetDraftSource;
 }) {
+    const [adding, setAdding] = useState<"open" | "closing">();
+    const [removal, setRemoval] = useState<{ id: string; key: string }>();
+    const addButton = useRef<HTMLButtonElement>(null);
+    const viewport = useRef<HTMLDivElement>(null);
+    const [viewportWidth, setViewportWidth] = useState(0);
+    useEffect(() => {
+        if (readOnly) {
+            setAdding(undefined);
+            setRemoval(undefined);
+        }
+    }, [readOnly]);
+    useEffect(() => {
+        const node = viewport.current;
+        if (!node) return;
+        const observer = new ResizeObserver(([entry]) => setViewportWidth(entry?.contentRect.width ?? 0));
+        observer.observe(node);
+        return () => observer.disconnect();
+    }, []);
     const rows = dataset.source.rows,
         ids = usePrimitiveRows(rows.length);
-    const parents = useId();
+    const removalIndex = removal ? ids.keys.indexOf(removal.id) : -1;
     // 翻页和筛选只改变可见位置，编辑、删除和树节点重命名仍须使用原始数组索引及持久的组件身份。
     const indexedRows = useMemo(() => rows.map((row, index) => ({ row, index })), [rows]);
     const rowId = useCallback(({ index }: { index: number }) => ids.keys[index] ?? String(index), [ids.keys]);
     const state = useTemporaryTable(indexedRows, {
         kind: "DATASET_ROWS",
         rowId,
+        draftSource,
     });
     const view = state.view;
     const tree = dataset.shape === "TREE";
-    const parentState = useTemporaryTable(indexedRows, {
-        kind: "DATASET_ROWS",
-        enabled: tree,
-        rowId,
-    });
     const title = tx("数据行 / Dataset rows");
     const exportColumns: TableExportColumn<(typeof indexedRows)[number]>[] = [
         { label: tx("数据行 key / Row key"), value: ({ row }) => row.key },
@@ -348,20 +549,30 @@ function DatasetRows({
             },
         })),
     );
+    const addRow = (
+        <ActionButton
+            size="compact"
+            className="vq-dataset-add-action"
+            ref={addButton}
+            disabled={readOnly || state.busy}
+            onClick={() => setAdding("open")}
+        >
+            <span className="vq-dataset-add-icon" aria-hidden="true">
+                +
+            </span>
+            {tx("Add row")}
+        </ActionButton>
+    );
     return (
-        <Section title={title}>
-            {tree && (
-                <>
-                    <datalist id={parents}>
-                        {parentState.view.rows.map(({ row }) => (
-                            <option key={row.key} value={row.key} />
-                        ))}
-                    </datalist>
-                    <CollectionControls view={parentState.view} label={tx("Parent node")} busy={parentState.busy} />
-                    <TemporaryTableStatus state={parentState} />
-                </>
-            )}
-            <TemporaryTableStatus state={state} />
+        <section className="vq-section vq-dataset-row-section">
+            <div className="vq-dataset-row-header">
+                <h3>{title}</h3>
+                <div className="vq-dataset-row-actions">
+                    {addRow}
+                    {actions}
+                </div>
+            </div>
+            {(state.error || (state.busy && view.rows.length > 0)) && <TemporaryTableStatus state={state} />}
             <DataTable
                 label={title}
                 view={view}
@@ -369,11 +580,16 @@ function DatasetRows({
                 searchLabel={tx("Search row keys")}
                 pageSizeLabel={tx("Dataset rows per page")}
                 paginationLabel={tx("Dataset row pagination")}
+                allowPageJump={false}
                 exportAllowed={allowTableExport}
                 exportColumns={exportColumns}
             >
-                <div className="table-scroll vq-dataset-table-scroll">
-                    <table className="vq-dataset-table vq-dataset-record-table" aria-label={title}>
+                <div ref={viewport} className="table-scroll vq-dataset-table-scroll">
+                    <table
+                        className="vq-dataset-table vq-dataset-record-table"
+                        aria-label={title}
+                        aria-busy={state.busy}
+                    >
                         <colgroup>
                             <col className="vq-dataset-key-column" />
                             {tree && (
@@ -401,14 +617,40 @@ function DatasetRows({
                                         {key}
                                     </th>
                                 ))}
-                                <th scope="col">{tx("Actions")}</th>
+                                <th scope="col" className="vq-dataset-actions-column">
+                                    <span className="vq-dataset-actions-label">{tx("Actions")}</span>
+                                </th>
                             </tr>
                         </thead>
                         <tbody>
-                            {view.filteredCount === 0 && (
+                            {state.busy && view.rows.length === 0 && (
                                 <tr>
-                                    <td className="vq-table-empty" colSpan={visibleFields.length + (tree ? 4 : 2)}>
-                                        {tx(rows.length ? "No matching rows." : "No dataset rows.")}
+                                    <td
+                                        className="vq-table-empty vq-dataset-placeholder-cell"
+                                        colSpan={visibleFields.length + (tree ? 4 : 2)}
+                                    >
+                                        <span
+                                            className="vq-dataset-table-placeholder"
+                                            style={{ width: viewportWidth || undefined }}
+                                            role="status"
+                                        >
+                                            {tx("正在加载 / Loading…")}
+                                        </span>
+                                    </td>
+                                </tr>
+                            )}
+                            {!state.busy && !state.error && view.filteredCount === 0 && (
+                                <tr>
+                                    <td
+                                        className="vq-table-empty vq-dataset-placeholder-cell"
+                                        colSpan={visibleFields.length + (tree ? 4 : 2)}
+                                    >
+                                        <span
+                                            className="vq-dataset-table-placeholder"
+                                            style={{ width: viewportWidth || undefined }}
+                                        >
+                                            {tx(rows.length ? "No matching rows." : "No dataset rows.")}
+                                        </span>
                                     </td>
                                 </tr>
                             )}
@@ -449,17 +691,11 @@ function DatasetRows({
                                         {tree && "parentKey" in row && (
                                             <>
                                                 <td>
-                                                    <input
-                                                        aria-label={tx("Parent node")}
+                                                    <ParentNodeCombobox
+                                                        value={row.parentKey}
+                                                        shared={state.shared}
                                                         disabled={readOnly}
-                                                        list={parents}
-                                                        value={row.parentKey ?? ""}
-                                                        placeholder={tx("Root node")}
-                                                        onFocus={() => parentState.view.setSearch(row.parentKey ?? "")}
-                                                        onChange={(e) => {
-                                                            parentState.view.setSearch(e.target.value);
-                                                            patch({ parentKey: e.target.value || null });
-                                                        }}
+                                                        onChange={(parentKey) => patch({ parentKey })}
                                                     />
                                                 </td>
                                                 <td>
@@ -499,17 +735,28 @@ function DatasetRows({
                                                 )}
                                             </td>
                                         ))}
-                                        <td>
-                                            <Button
+                                        <td className="vq-dataset-actions-column">
+                                            <ActionButton
                                                 tone="danger"
+                                                size="compact"
+                                                className="vq-icon-button"
+                                                aria-label={tx("Remove row")}
+                                                title={tx("Remove row")}
                                                 disabled={readOnly || state.busy}
-                                                onClick={() => {
-                                                    ids.remove(index);
-                                                    update(rows.filter((_, i) => i !== index));
-                                                }}
+                                                onClick={() => setRemoval({ id: ids.keys[index]!, key: row.key })}
                                             >
-                                                {tx("Remove row")}
-                                            </Button>
+                                                <svg
+                                                    aria-hidden="true"
+                                                    width="16"
+                                                    height="16"
+                                                    viewBox="0 0 16 16"
+                                                    fill="none"
+                                                    stroke="currentColor"
+                                                    strokeWidth="1.5"
+                                                >
+                                                    <path d="M3 4h10M6 4V2h4v2M4 4l1 10h6l1-10M7 7v4M9 7v4" />
+                                                </svg>
+                                            </ActionButton>
                                         </td>
                                     </tr>
                                 );
@@ -518,29 +765,62 @@ function DatasetRows({
                     </table>
                 </div>
             </DataTable>
-            <Button
-                className="vq-dataset-add-action"
-                disabled={readOnly}
-                onClick={() => {
-                    const row = {
-                        key: "row_" + crypto.randomUUID(),
-                        values: Object.fromEntries(
-                            Object.entries(dataset.fields)
-                                .filter(([, f]) => f.required)
-                                .map(([key, f]) => [key, initialValues[f.type]]),
-                        ),
-                    };
-                    view.revealLastPage();
-                    ids.append();
-                    update([...rows, dataset.shape === "TREE" ? { ...row, parentKey: null, order: rows.length } : row]);
+            <FormDialog
+                open={!!removal && !readOnly}
+                onOpenChange={(open) => {
+                    if (!open) setRemoval(undefined);
+                }}
+                title={tx("Remove row")}
+                description={tx("Remove dataset row prompt")}
+                onAfterClose={() => {
+                    if (document.activeElement === document.body) addButton.current?.focus({ preventScroll: true });
                 }}
             >
-                <span className="vq-dataset-add-icon" aria-hidden="true">
-                    +
-                </span>
-                {tx("Add row")}
-            </Button>
-        </Section>
+                <p className="vq-catalog-removal-key">
+                    <code>{removal?.key}</code>
+                </p>
+                <div className="vq-workspace-form-actions">
+                    <ActionButton tone="secondary" size="regular" onClick={() => setRemoval(undefined)}>
+                        {tx("Cancel")}
+                    </ActionButton>
+                    <ActionButton
+                        tone="danger"
+                        size="regular"
+                        disabled={readOnly || state.busy || removalIndex < 0}
+                        onClick={() => {
+                            if (readOnly || state.busy || removalIndex < 0) return;
+                            ids.remove(removalIndex);
+                            update(rows.filter((_, index) => index !== removalIndex));
+                            setRemoval(undefined);
+                        }}
+                    >
+                        {tx("Remove row")}
+                    </ActionButton>
+                </div>
+            </FormDialog>
+            {adding && !readOnly && (
+                <DatasetRowDrawer
+                    open={adding === "open"}
+                    fields={visibleFields}
+                    tree={tree}
+                    order={rows.length}
+                    shared={state.shared}
+                    duplicate={(key) => rows.some((row) => row.key === key)}
+                    close={() => setAdding("closing")}
+                    afterClose={() => {
+                        setAdding(undefined);
+                        addButton.current?.focus({ preventScroll: true });
+                    }}
+                    confirm={(row) => {
+                        if (readOnly || rows.some((item) => item.key === row.key)) return false;
+                        ids.append();
+                        update([...rows, row]);
+                        setAdding("closing");
+                        return true;
+                    }}
+                />
+            )}
+        </section>
     );
 }
 
@@ -564,15 +844,30 @@ function DatasetValueCell({
     onClear: () => void;
 }) {
     const actual = valueType(value);
+    const cellRef = useRef<HTMLDivElement>(null);
+    const editingNull = useRef(false);
+    useLayoutEffect(() => {
+        if (!editingNull.current || actual === "null") return;
+        editingNull.current = false;
+        // 替换已聚焦的按钮时，先把焦点交给新控件，避免弹窗焦点圈定回退并滚动到其它位置。
+        cellRef.current?.querySelector<HTMLElement>("input, textarea, summary")?.focus({ preventScroll: true });
+    }, [actual]);
     const assignDefault = () => onChange(initialValues[field.type]);
     let editor: ReactNode;
     if (actual === "null" && field.nullable) {
         editor = (
-            <div className="vq-dataset-cell-state">
+            <div className="vq-dataset-cell-state vq-dataset-cell-null">
                 <code>null</code>
-                <Button tone="secondary" onClick={assignDefault}>
+                <ActionButton
+                    tone="ghost"
+                    className="vq-dataset-edit-null"
+                    onClick={() => {
+                        editingNull.current = true;
+                        assignDefault();
+                    }}
+                >
                     {tx("Edit value")}
-                </Button>
+                </ActionButton>
             </div>
         );
     } else if (!accepts(field.type, actual)) {
@@ -608,7 +903,7 @@ function DatasetValueCell({
     const missing = tx("设为缺失 / Mark missing");
     const setNull = tx("Set to null");
     const cell = (
-        <div className="vq-dataset-cell">
+        <div ref={cellRef} className="vq-dataset-cell">
             {editor}
             {field.nullable && actual !== "null" && (
                 <Button tone="secondary" onClick={() => onChange(null)} aria-label={setNull} title={setNull}>

@@ -251,7 +251,11 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
             <p>{t("estimate")}</p>
             {!manage && <p>{tx("Provider configuration is read-only.")}</p>}
             {(error || providers.error) && <p role="alert">{error || providers.error?.message}</p>}
-            {providers.isPending && <p role="status">{t("loading")}</p>}
+            {providers.isPending && (
+                <p role="status" className="vq-table-loading">
+                    {t("loading")}
+                </p>
+            )}
             {providers.error && (
                 <button type="button" onClick={() => void refreshProviders()}>
                     {tx("Retry")}
@@ -515,23 +519,25 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                     <h3>{t("providers")}</h3>
                     {manage && (
                         <Button
-                            size="compact"
-                            className="vq-workspace-table-add"
+                            type="button"
+                            size="regular"
                             aria-label={t("newProvider")}
                             title={t("newProvider")}
+                            aria-haspopup="dialog"
                             onClick={() => {
                                 resetForm();
                                 setFormOpen(true);
                             }}
                         >
-                            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
+                            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none">
                                 <path
-                                    d="M8 3v10M3 8h10"
+                                    d="M10 4v12M4 10h12"
                                     stroke="currentColor"
                                     strokeWidth="1.5"
                                     strokeLinecap="round"
                                 />
                             </svg>
+                            {t("newProvider")}
                         </Button>
                     )}
                 </header>
@@ -590,7 +596,7 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                 >
                     {!providers.isError && (
                         <div className="table-scroll">
-                            <table className="vq-user-table" aria-label={t("provider")}>
+                            <table className="vq-user-table vq-ai-provider-table" aria-label={t("provider")}>
                                 <thead>
                                     <tr>
                                         <th>{t("name")}</th>
@@ -599,7 +605,11 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                                         <th>{t("endpoint")}</th>
                                         <th>{t("status")}</th>
                                         <th>{t("budget")}</th>
-                                        {manage && <th>{t("editProvider")}</th>}
+                                        {manage && (
+                                            <th className="vq-ai-provider-edit-column">
+                                                <span className="vq-ai-provider-edit-label">{t("editProvider")}</span>
+                                            </th>
+                                        )}
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -630,7 +640,7 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                                             </td>
                                             <td>{providerBudget(provider)}</td>
                                             {manage && (
-                                                <td>
+                                                <td className="vq-ai-provider-edit-column">
                                                     <button
                                                         type="button"
                                                         className="vq-icon-button"

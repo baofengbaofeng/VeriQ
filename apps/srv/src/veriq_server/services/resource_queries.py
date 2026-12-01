@@ -34,6 +34,7 @@ async def list_resources(
     *,
     dependent_of: str | None = None,
     dataset_summary: bool = False,
+    catalog_summary: bool = False,
 ) -> dict[str, Any]:
     """先按工作区限定资产及已发布依赖边，再查询匹配总数和稳定排序的一页，使二者使用同一过滤集合。"""
     query = select(Resource).where(Resource.workspace_id == workspace_id)
@@ -87,6 +88,11 @@ async def list_resources(
         for item in items:
             if item["id"] in summaries:
                 item["datasetSummary"] = summaries[item["id"]]
+    if catalog_summary:
+        summaries = await repo.catalog_summaries([item["id"] for item in items])
+        for item in items:
+            if item["id"] in summaries:
+                item["catalogSummary"] = summaries[item["id"]]
     return page.result(items, total)
 
 

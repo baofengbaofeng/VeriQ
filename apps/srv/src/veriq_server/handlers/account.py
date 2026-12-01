@@ -6,6 +6,7 @@ from sqlalchemy import and_, case, func
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy import delete, select
 from ..db import UserSession, UserToken
+from ..auth.session_client import session_client_metadata
 from ..service import (
     Problem,
     admin_dto,
@@ -52,6 +53,20 @@ def _session_device_label(other_browser: str, other_system: str) -> ColumnElemen
         value=UserSession.operating_system,
         else_="—",
     )
+    browser = case(
+        (
+            UserSession.browser_version.is_not(None),
+            func.concat(browser, " ", UserSession.browser_version),
+        ),
+        else_=browser,
+    )
+    system = case(
+        (
+            UserSession.operating_system_version.is_not(None),
+            func.concat(system, " ", UserSession.operating_system_version),
+        ),
+        else_=system,
+    )
     return case(
         (and_(UserSession.browser.is_(None), UserSession.operating_system.is_(None)), "—"),
         else_=func.concat(browser, " / ", system),
@@ -70,6 +85,10 @@ def _session_summary(session: UserSession, current_id: str) -> dict[str, Any]:
         summary["browser"] = session.browser
     if session.operating_system is not None:
         summary["operatingSystem"] = session.operating_system
+    if session.browser_version is not None:
+        summary["browserVersion"] = session.browser_version
+    if session.operating_system_version is not None:
+        summary["operatingSystemVersion"] = session.operating_system_version
     if session.last_active_at is not None:
         summary["lastActiveAt"] = stamp(session.last_active_at)
     return summary
@@ -87,6 +106,23 @@ class AccountAPI(API):
         get 实现于 apps/srv/src/veriq_server/handlers/account.py：请按该符号的输入校验、错误码与调用方契约阅读，
         勿假设通用成功默认值。
         """
+        # 独立写事务仅补充当前已授权会话缺失的展示版本，不改变分页快照、活动时间或已有登录分类。
+        if self.action == "sessions":
+            async with self.db.sessions.begin() as metadata_session:
+                _, current = await self.identity(metadata_session)
+                metadata = session_client_metadata(self.request.headers)
+                for family, version in (
+                    ("browser", "browser_version"),
+                    ("operating_system", "operating_system_version"),
+                ):
+                    saved = getattr(current, version)
+                    reported = metadata.get(version)
+                    if (
+                        getattr(current, family) == metadata.get(family)
+                        and reported
+                        and (saved is None or reported.startswith(saved + "."))
+                    ):
+                        setattr(current, version, reported)
         async with self.db.page_sessions() as s:
             if self.action == "account":
                 user, _ = await self.identity(s)

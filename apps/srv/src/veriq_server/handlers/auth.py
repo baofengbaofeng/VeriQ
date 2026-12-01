@@ -4,7 +4,7 @@ import secrets
 from datetime import datetime, timedelta
 from uuid import uuid4
 from sqlalchemy import delete, func, select
-from ..auth.session_client import classify_session_client
+from ..auth.session_client import session_client_metadata
 from ..db import Installation, User, UserSession, UserToken
 from ..service import (
     Problem,
@@ -90,9 +90,7 @@ class AuthAPI(API):
                 token = secrets.token_urlsafe(32)
                 created = now()
                 expiry = created + timedelta(hours=self.config.session_hours)
-                browser, system = classify_session_client(
-                    self.request.headers.get("User-Agent", "")
-                )
+                client_metadata = session_client_metadata(self.request.headers)
                 old = self.get_cookie("veriq_session")
                 if old:
                     await s.execute(
@@ -105,8 +103,7 @@ class AuthAPI(API):
                         token_hash=digest(token),
                         created_at=created,
                         expires_at=expiry,
-                        browser=browser,
-                        operating_system=system,
+                        **client_metadata,
                         last_active_at=created,
                     )
                 )

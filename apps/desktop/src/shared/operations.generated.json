@@ -823,6 +823,14 @@
             "q": {
                 "type": "string",
                 "maxLength": 254
+            },
+            "order": {
+                "type": "string",
+                "enum": ["ID_ASC", "CREATED_DESC"],
+                "default": "ID_ASC"
+            },
+            "outcome": {
+                "$ref": "#/components/schemas/Outcome"
             }
         },
         "request": null,
@@ -1721,6 +1729,11 @@
                 "minimum": 1,
                 "maximum": 9007199254740991
             },
+            "rowType": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+            },
             "choiceField": {
                 "type": "string",
                 "enum": [
@@ -1850,6 +1863,9 @@
             "q": {
                 "type": "string",
                 "maxLength": 254
+            },
+            "outcome": {
+                "$ref": "#/components/schemas/Outcome"
             }
         },
         "request": null,

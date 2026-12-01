@@ -109,6 +109,8 @@ Excel 导入使用 `read-excel-file` 9.3.20、`fflate` 0.8.3 及解析出的 `sa
 
 网页界面框架、导航图标、资源卡片、表单和表格布局改编自 TailAdmin React Free 的提交 `9aaac11e9e6fa87d0afe0e976b5ac291e29eeeb9`。响应式页眉、工作区及用户菜单、图标和工作区表单对话框也参考并改编自 v2.5.1 的源码。[TailAdmin React Free](https://github.com/TailAdmin/free-react-tailwind-admin-dashboard) · [v2.5.1 源码](https://github.com/TailAdmin/free-react-tailwind-admin-dashboard/tree/486ed748b21e032a4432effeca4ef3684fa223d3)
 
+顶部工作区可搜索选择器参考同一 v2.5.1 提交中的 `src/components/ui/combobox.tsx` 与 `src/pages/main/forms/form-elements/select-inputs/combobox-select-input.tsx`，按现有 React 18、后端搜索与分批加载接口适配，未引入其 Base UI 依赖。
+
 ### 上游许可证原文
 
 MIT License

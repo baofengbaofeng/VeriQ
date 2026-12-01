@@ -1,8 +1,7 @@
 import type { LocatorV1 } from "@veriq/contracts";
 import {
-    ariaRoles,
     isStaticLocatorSelector,
-    ariaRoleDescriptions,
+    AriaRoleCombobox,
     validateRecordingSchema,
     RecordingField as Field,
     RecordingSelect as Select,
@@ -13,13 +12,13 @@ import { useId } from "react";
 
 const types: readonly LocatorV1["by"][] = ["veriqId", "role", "css", "xpath", "text", "label", "placeholder"];
 const labels: Record<LocatorV1["by"], readonly [string, string]> = {
-    veriqId: ["veriqId", "veriqId"],
-    role: ["角色（role）", "Role"],
+    veriqId: ["VeriQ-ID", "VeriQ-ID"],
+    role: ["角色（ROLE）", "Role"],
     css: ["CSS", "CSS"],
     xpath: ["XPath", "XPath"],
-    text: ["文本（text）", "Text"],
-    label: ["标签（label）", "Label"],
-    placeholder: ["占位文本（placeholder）", "Placeholder"],
+    text: ["文本（TEXT）", "Text"],
+    label: ["标签（LABEL）", "Label"],
+    placeholder: ["占位文本（PLACEHOLDER）", "Placeholder"],
 };
 
 /**
@@ -69,27 +68,11 @@ export function LocatorEditor({ locator, change }: { locator: LocatorV1; change(
             </Field>
             {locator.by === "role" ? (
                 <>
-                    <Field label={language === "zh" ? "角色" : "Role"} htmlFor={`${id}-role`} required>
-                        <Select
-                            id={`${id}-role`}
-                            contentClassName="recording-locator-menu"
-                            appearance="default-dropdown"
-                            value={locator.role}
-                            onValueChange={(role) => change({ ...locator, role: role as typeof locator.role })}
-                            required
-                        >
-                            {!ariaRoles.includes(locator.role) && (
-                                <SelectItem value={locator.role} disabled>
-                                    {locator.role} — {language === "zh" ? "不支持的角色" : "Unsupported role"}
-                                </SelectItem>
-                            )}
-                            {ariaRoles.map((role) => (
-                                <SelectItem key={role} value={role}>
-                                    {role} — {ariaRoleDescriptions[role][index]}
-                                </SelectItem>
-                            ))}
-                        </Select>
-                    </Field>
+                    <AriaRoleCombobox
+                        label={language === "zh" ? "角色" : "Role"}
+                        value={locator.role}
+                        onValueChange={(role) => change({ ...locator, role })}
+                    />
                     <Field label={language === "zh" ? "可访问名称" : "Accessible name"} htmlFor={`${id}-name`}>
                         <input
                             id={`${id}-name`}

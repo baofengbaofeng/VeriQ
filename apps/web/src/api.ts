@@ -21,7 +21,7 @@ export type User = Schemas["AdminUserDTO"];
  */
 export type Session = Schemas["SessionDTO"];
 /**
- * 当前账户活跃会话分页信封，包含可用的设备摘要与活动时间，不暴露 Cookie 或会话凭证。
+ * * 当前账户活跃会话分页信封，包含可用的设备摘要与活动时间，不暴露 Cookie 或会话凭证。
  */
 export type AccountSessions = Schemas["AccountSessionsDTO"];
 /**
@@ -36,7 +36,7 @@ export type ResetLink = Schemas["ResetLinkDTO"];
  */
 export type UserListQuery = NonNullable<PlatformPaths["/api/v1/admin/users"]["get"]["parameters"]["query"]>;
 /**
- * 账户会话列表查询形状，绑定 GET /account/sessions，支持 page、size 和搜索。
+ * * 账户会话列表查询形状，绑定 GET /account/sessions，支持 page、size 和搜索。
  */
 export type SessionListQuery = NonNullable<PlatformPaths["/api/v1/account/sessions"]["get"]["parameters"]["query"]>;
 import { pageQueryString, type CollectionQuery, type PageQuery } from "./page-query";
@@ -131,6 +131,15 @@ export class ApiError extends Error {
     }
 }
 /**
+ * 已由 JSON 序列化器生成的正文可直接发送，宿主 IPC 仍接收普通 JSON 对象。
+ */
+class SerializedJsonBody {
+    constructor(readonly text: string) {}
+}
+export function requestSerialized<T>(path: string, method: string, text: string, signal?: AbortSignal): Promise<T> {
+    return request<T>(path, method, new SerializedJsonBody(text), signal);
+}
+/**
  * 通用 JSON 请求：same-origin Cookie、可选 AbortSignal，成功时刷新内存中的 csrfToken。路径相对 /api/v1；业务适配器应传
  * 入已含 workspaceId 的路径，勿在此层拼接作用域。
  */
@@ -142,7 +151,14 @@ export async function request<T>(
     headers?: Record<string, string>,
 ): Promise<T> {
     const requestHeaders = { ...headers, ...agentFormRequestHeader(path, method, signal) };
-    if (hostTransport) return (await hostTransport.json(path, method, data, signal, requestHeaders)) as T;
+    if (hostTransport)
+        return (await hostTransport.json(
+            path,
+            method,
+            data instanceof SerializedJsonBody ? JSON.parse(data.text) : data,
+            signal,
+            requestHeaders,
+        )) as T;
     const changesCookie = method === "POST" && ["/auth/login", "/auth/logout"].includes(path);
     let authentication: AbortController | undefined;
     if (changesCookie) {
@@ -176,7 +192,9 @@ export async function request<T>(
                 "Content-Type": "application/json",
                 ...(method !== "GET" ? { "X-CSRF-Token": csrfToken } : {}),
             },
-            ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+            ...(data === undefined
+                ? {}
+                : { body: data instanceof SerializedJsonBody ? data.text : JSON.stringify(data) }),
         });
         const empty =
             response.status === 204 && method === "DELETE" && /^\/workspaces\/[^/]+\/table-queries\/[^/]+$/.test(path);

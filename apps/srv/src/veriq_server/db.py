@@ -96,7 +96,7 @@ class User(Base):
 
 
 class UserSession(Base):
-    """会话保存认证摘要、固定到期时间和可空展示元数据，浏览器与系统只保存低粒度分类，活动时间不参与授权。
+    """会话保存认证摘要、固定到期时间和可空展示元数据，浏览器与系统只保存有限分类及可选数字版本，活动时间不参与授权。
     密码变更或撤销继续通过删除会话行使 Cookie 失效；原始验证令牌、请求地址及客户端标识不进入此表。
     """
 
@@ -108,6 +108,8 @@ class UserSession(Base):
     created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
     browser: Mapped[str | None] = mapped_column(String(16, collation="ascii_bin"))
     operating_system: Mapped[str | None] = mapped_column(String(16, collation="ascii_bin"))
+    browser_version: Mapped[str | None] = mapped_column(String(32, collation="ascii_bin"))
+    operating_system_version: Mapped[str | None] = mapped_column(String(32, collation="ascii_bin"))
     last_active_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
 
 

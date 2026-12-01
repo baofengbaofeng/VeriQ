@@ -260,16 +260,18 @@ test("keeps dataset import controls aligned and accepts file drops", async ({ pa
     const heading = editor.getByRole("heading", { name: "Dataset fields" });
     const headingFontSize = await heading.evaluate((node) => getComputedStyle(node).fontSize);
     const headingX = (await heading.boundingBox())?.x;
-    for (const [table, button] of [
-        ["Dataset fields", "Add field"],
-        ["Dataset rows", "Add row"],
-    ]) {
-        const wrapper = editor.getByRole("table", { name: table, exact: true }).locator("../..");
-        const tableBox = await wrapper.boundingBox();
-        const actionBox = await editor.getByRole("button", { name: button, exact: true }).boundingBox();
-        if (!tableBox || !actionBox) throw new Error("Expected a visible table and action");
-        expect(actionBox.y - (tableBox.y + tableBox.height)).toBeGreaterThanOrEqual(8);
-    }
+    const fieldHeadingBox = await heading.boundingBox();
+    const fieldActionBox = await editor.getByRole("button", { name: "Add field", exact: true }).boundingBox();
+    if (!fieldHeadingBox || !fieldActionBox) throw new Error("Expected a field heading and action");
+    expect(fieldActionBox.x).toBeGreaterThan(fieldHeadingBox.x + fieldHeadingBox.width);
+    expect(
+        Math.abs(fieldActionBox.y + fieldActionBox.height / 2 - fieldHeadingBox.y - fieldHeadingBox.height / 2),
+    ).toBeLessThan(2);
+    const wrapper = editor.getByRole("table", { name: "Dataset rows", exact: true }).locator("../..");
+    const tableBox = await wrapper.boundingBox();
+    const actionBox = await editor.getByRole("button", { name: "Add row", exact: true }).boundingBox();
+    if (!tableBox || !actionBox) throw new Error("Expected a visible table and action");
+    expect(actionBox.y - (tableBox.y + tableBox.height)).toBeGreaterThanOrEqual(8);
 
     const rowButton = editor.getByRole("button", { name: "Add row", exact: true });
     const rowBox = await rowButton.boundingBox();

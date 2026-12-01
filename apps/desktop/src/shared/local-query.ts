@@ -8,7 +8,8 @@ export type PageQuery = { page?: number; size?: number; q?: string };
 type TableQueryParameters = NonNullable<
     PlatformPaths["/api/v1/workspaces/{workspaceId}/table-queries/{queryId}"]["get"]["parameters"]["query"]
 >;
-export type TablePageQuery = PageQuery & Pick<TableQueryParameters, "choiceField" | "stepIndex" | "exactChoice">;
+export type TablePageQuery = PageQuery &
+    Pick<TableQueryParameters, "choiceField" | "stepIndex" | "exactChoice" | "rowType">;
 export type ResourceQuery = PageQuery & {
     kind?: ResourceKind;
     status?: S["ResourceDTO"]["status"];

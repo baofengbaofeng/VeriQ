@@ -19,6 +19,8 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 import pytest
 
+from database_safety import assert_isolated_database
+
 from veriq_server import __version__
 
 
@@ -27,6 +29,8 @@ def site_environment(tmp_path, monkeypatch):
     """为站点和独立 Worker 提供同一份用例私有配置，避免测试变更批准库存时影响其他用例或共享引擎发行。"""
     source = Path(os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json"))
     env = json.loads(source.read_text(encoding="utf-8"))
+    if dsn := env.get("mysql_dsn"):
+        assert_isolated_database(dsn)
     with (
         TemporaryDirectory(prefix="veriq-site-", dir=tmp_path) as directory,
         monkeypatch.context() as patch,

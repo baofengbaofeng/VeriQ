@@ -4835,6 +4835,7 @@ export interface components {
             status: "DRAFT" | "PUBLISHED" | "ARCHIVED";
             latestVersionId?: components["schemas"]["Id"];
             datasetSummary?: components["schemas"]["DatasetSummary"];
+            catalogSummary?: components["schemas"]["ElementCatalogSummary"];
         };
         HttpDatasetPreviewRequest: {
             document: components["schemas"]["DatasetV2"];
@@ -6281,6 +6282,14 @@ export interface components {
              */
             operatingSystem?: "WINDOWS" | "MACOS" | "LINUX" | "IOS" | "ANDROID" | "CHROMEOS" | "OTHER";
             /**
+             * @description Reported browser version for session identification. Omitted when unavailable.
+             */
+            browserVersion?: string;
+            /**
+             * @description Known reported OS version. Frozen or ambiguous UA values are omitted.
+             */
+            operatingSystemVersion?: string;
+            /**
              * @description Last recorded sign-in or successful authenticated application activity.
              */
             lastActiveAt?: components["schemas"]["Timestamp"];
@@ -6908,8 +6917,26 @@ export interface components {
              * @description EDITOR_CHOICES uses one editor row with value {fields, variables, steps}; project raw
              * declarations and steps on the trusted backend.
              */
-            rows: components["schemas"]["TableQueryRow"][];
-        };
+            rows?: components["schemas"]["TableQueryRow"][];
+            /**
+             * @description DATASET_ROWS only: atomically copy rows from the authorized saved static dataset draft at
+             * this revision. Stable row IDs are zero-based source positions; later replacements use ordinary rows.
+             */
+            draft?: {
+                resourceId: components["schemas"]["Id"];
+                revision: number;
+            };
+        } & ({
+            draft?: never;
+            rows: unknown;
+        } | {
+            rows?: never;
+            draft: unknown;
+            /**
+             * @constant
+             */
+            kind?: "DATASET_ROWS";
+        });
         TableQueryReplace: {
             revision: number;
             rows: components["schemas"]["TableQueryRow"][];
@@ -7043,6 +7070,19 @@ export interface components {
             entryCount?: number;
             lastSavedAt: components["schemas"]["Timestamp"];
             hasUnpublishedChanges: boolean;
+        };
+        ElementCatalogSummary: {
+            elementCount: number;
+            /**
+             * @description Distinct dependent resources across all published versions in the same workspace, matching
+             * the dependents query.
+             */
+            referenceCount: number;
+            lastSavedAt: components["schemas"]["Timestamp"];
+            lastModifiedBy: {
+                id: components["schemas"]["Id"];
+                displayName: string;
+            };
         };
         /**
          * @description JSON used only in interpolated DSL fields, recursively restricted to SafeString bindings.
@@ -23900,6 +23940,11 @@ export interface operations {
                 size?: number;
                 q?: string;
                 revision: number;
+                /**
+                 * @description Exact type filter for FORM_ROWS contexts; combined with q before stable paging. Other
+                 * context kinds reject this filter.
+                 */
+                rowType?: string;
                 choiceField?: "bindings" | "checkpoints" | "pages" | "afterPages" | "network" | "requests"
                     | "responses" | "sources" | "parameters";
                 stepIndex?: number;

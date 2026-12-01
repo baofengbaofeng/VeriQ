@@ -120,3 +120,41 @@ test("forty canceled revisions release their waiters before four unrelated slow 
     assert.equal(stats.creates, 12);
     for (const item of [...residents, slow]) await actor.close(item.id);
 });
+
+test("an immediately canceled mount never sends a physical creation", async () => {
+    const { host, tables, stats } = physicalHost();
+    const actor = boundedTables(host);
+    const caller = new AbortController();
+    const pending = actor.create("FORM_ROWS", [], caller.signal);
+    caller.abort();
+    await assert.rejects(pending, { name: "AbortError" });
+    assert.equal(stats.creates, 0);
+    assert.equal(tables.size, 0);
+});
+
+test("canceling an in-flight creation still receives and releases its owned receipt", async () => {
+    const { host, tables } = physicalHost();
+    const registered = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    const original = host.create;
+    host.create = async (kind, rows, signal) => {
+        const context = await original(kind, rows, signal);
+        registered.resolve();
+        await Promise.race([
+            finish.promise,
+            new Promise<never>((_resolve, reject) =>
+                signal.addEventListener("abort", () => reject(signal.reason), { once: true }),
+            ),
+        ]);
+        return context;
+    };
+    const actor = boundedTables(host);
+    const caller = new AbortController();
+    const pending = actor.create("FORM_ROWS", [], caller.signal);
+    const rejected = assert.rejects(pending, { name: "AbortError" });
+    await registered.promise;
+    caller.abort();
+    finish.resolve();
+    await rejected;
+    assert.equal(tables.size, 0);
+});

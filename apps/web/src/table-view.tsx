@@ -85,6 +85,7 @@ export function DataTable<Row>({
     pageSizes = standardPageSizes,
     pageSizeLabel,
     paginationLabel,
+    allowPageJump = true,
     actions,
     filters,
     beforeDownload,
@@ -100,6 +101,7 @@ export function DataTable<Row>({
     pageSizes?: readonly number[];
     pageSizeLabel?: string;
     paginationLabel?: string;
+    allowPageJump?: boolean;
     actions?: ReactNode;
     filters?: ReactNode;
     beforeDownload?: ReactNode;
@@ -181,7 +183,12 @@ export function DataTable<Row>({
                         summary,
                     )}
                 </span>
-                <TablePagination view={view} label={paginationLabel ?? label} busy={busy} />
+                <TablePagination
+                    view={view}
+                    label={paginationLabel ?? label}
+                    busy={busy}
+                    allowPageJump={allowPageJump}
+                />
             </div>
         </div>
     );
@@ -220,16 +227,18 @@ export function TableSearch({
 }
 
 /**
- * 分页按钮依据后端返回的真实总页数生成，远处页码可以直接输入并请求，控件不要求先遍历或缓存此前所有页面。
+ * 分页按钮依据后端返回的真实总页数生成，按需显示指定页码输入，不要求先遍历或缓存此前所有页面。
  */
 export function TablePagination({
     view: { page, pageCount, setPage },
     label,
     busy = false,
+    allowPageJump = true,
 }: {
     view: PaginationView;
     label: string;
     busy?: boolean;
+    allowPageJump?: boolean;
 }) {
     useAppLocale();
     const [jump, setJump] = useState("");
@@ -255,7 +264,7 @@ export function TablePagination({
             <button type="button" disabled={busy || page >= pageCount} onClick={() => setPage(page + 1)}>
                 {tx("Next")}
             </button>
-            {pageCount > 5 && (
+            {allowPageJump && pageCount > 5 && (
                 <input
                     type="number"
                     min={1}

@@ -20,6 +20,7 @@ import "./account-management.css";
 type AccountSession = AccountSessions["items"][number];
 const noSessions: AccountSessions["items"] = [];
 const unknownSessionValue = "—";
+const sessionRevokeClass = "vq-icon-button vq-danger vq-account-session-revoke";
 const browserNames: Record<NonNullable<AccountSession["browser"]>, string> = {
     CHROME: "Chrome",
     CHROMIUM: "Chromium",
@@ -41,11 +42,16 @@ const systemNames: Record<NonNullable<AccountSession["operatingSystem"]>, string
 };
 
 /**
- * 设备名称仅来自服务端的粗粒度枚举，旧会话未记录的部分显示短横线，搜索和下载共用该展示值。
+ * 设备名称和可选数字版本来自服务端，旧会话缺失的部分保持占位，搜索和下载共用展示值。
  */
 function sessionDevice(session: AccountSession) {
-    const browser = session.browser && tx(browserNames[session.browser]);
-    const system = session.operatingSystem && tx(systemNames[session.operatingSystem]);
+    const browser =
+        session.browser &&
+        `${tx(browserNames[session.browser])}${session.browserVersion ? ` ${session.browserVersion}` : ""}`;
+    const system =
+        session.operatingSystem &&
+        tx(systemNames[session.operatingSystem]) +
+            (session.operatingSystemVersion ? ` ${session.operatingSystemVersion}` : "");
     return browser || system
         ? `${browser || unknownSessionValue} / ${system || unknownSessionValue}`
         : unknownSessionValue;
@@ -266,7 +272,9 @@ export function Account() {
                                             <th scope="col">{tx("Recent activity")}</th>
                                             <th scope="col">{tx("Signed in")}</th>
                                             <th scope="col">{tx("Expires")}</th>
-                                            <th scope="col">{tx("Actions")}</th>
+                                            <th scope="col" className="vq-account-session-action">
+                                                <span className="vq-account-session-action-label">{tx("Actions")}</span>
+                                            </th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -289,11 +297,52 @@ export function Account() {
                                                 <td>{sessionTime(session.createdAt)}</td>
                                                 <td>{sessionTime(session.expiresAt)}</td>
                                                 <td className="vq-account-session-action">
-                                                    {!session.current && (
+                                                    {session.current ? (
+                                                        <button
+                                                            type="button"
+                                                            className="vq-icon-button vq-account-session-current"
+                                                            disabled
+                                                            aria-label={tx("This session")}
+                                                            title={tx("This session")}
+                                                        >
+                                                            <svg
+                                                                aria-hidden="true"
+                                                                width="16"
+                                                                height="16"
+                                                                viewBox="0 0 24 24"
+                                                                fill="none"
+                                                            >
+                                                                <path
+                                                                    d="M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4M12 15v2"
+                                                                    stroke="currentColor"
+                                                                    strokeWidth="1.5"
+                                                                    strokeLinecap="round"
+                                                                    strokeLinejoin="round"
+                                                                />
+                                                            </svg>
+                                                        </button>
+                                                    ) : (
                                                         <ConfirmDialog
                                                             title="Revoke session"
                                                             trigger="Revoke session"
-                                                            triggerClassName="vq-danger vq-account-session-revoke"
+                                                            triggerClassName={sessionRevokeClass}
+                                                            triggerIcon={
+                                                                <svg
+                                                                    aria-hidden="true"
+                                                                    width="16"
+                                                                    height="16"
+                                                                    viewBox="0 0 24 24"
+                                                                    fill="none"
+                                                                >
+                                                                    <path
+                                                                        d="M9 21H5V3h4M9 12h12M17 8l4 4-4 4"
+                                                                        stroke="currentColor"
+                                                                        strokeWidth="1.5"
+                                                                        strokeLinecap="round"
+                                                                        strokeLinejoin="round"
+                                                                    />
+                                                                </svg>
+                                                            }
                                                             confirmClassName="vq-danger"
                                                             confirmLabel={tx("Revoke session")}
                                                             disabled={a.busy || sessionReadFailed}

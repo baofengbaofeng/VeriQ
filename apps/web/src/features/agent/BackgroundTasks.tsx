@@ -1,10 +1,11 @@
-import { useCollectionPage, CollectionControls } from "../../collection-page";
 /**
  * 后台任务按员工、工作区和会话独立读取，用户切换会话会取消轮询和写入回执，停止跟进只影响对应任务。
  */
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import "../workspaces/workspace-combobox.css";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { tx } from "../../locale";
+import icons from "../../admin-icons.svg?no-inline";
 import { useOperationFeedback } from "../../operation-feedback";
 import { agentErrorCode, observeAgentRead, type AgentSchemas, type CloudAgentAdapter } from "./adapters";
 import { AgentError, agentOperationError, agentProblem } from "./feedback";
@@ -22,6 +23,7 @@ type TaskScope = {
 };
 
 const active = (task: Task) => task.state === "QUEUED" || task.state === "FOLLOWING" || task.state === "ANALYZING";
+const emptyTaskClass = "vq-workspace-combobox-status vq-agent-centered";
 const states = {
     QUEUED: "Queued for follow-up",
     FOLLOWING: "Following run",
@@ -52,17 +54,49 @@ export function useAgentTasks({
     const requests = useRef(
         new Map<string, { requestId: string; previousTaskId: string | undefined; analyze: boolean }>(),
     );
-    const query = useCollectionPage({
-        queryKey: key,
-        enabled,
-        queryFn: ({ pageParam, signal: request }) => {
-            const scope = AbortSignal.any([signal, request]);
-            return observeAgentRead(adapter.tasks(sessionId, pageParam, scope), scope, onReadDenied);
-        },
-        refetchOnMount: "always",
-        refetchInterval: (query) => (query.state.data?.items.some(active) ? 2_000 : 8_000),
+    const [open, setOpen] = useState(false);
+    const [search, setSearch] = useState("");
+    const [query, setQuery] = useState({ search: "", pages: 1 });
+    const searching = search.trim() !== query.search;
+    useEffect(() => {
+        if (!searching) return;
+        const timer = setTimeout(() => setQuery({ search: search.trim(), pages: 1 }), 250);
+        return () => clearTimeout(timer);
+    }, [search, searching]);
+    const batches = useQueries({
+        queries: Array.from({ length: query.pages }, (_, index) => {
+            const params = { page: index + 1, size: 100, q: query.search || undefined };
+            return {
+                queryKey: [...key, params],
+                enabled: enabled && open,
+                queryFn: ({ signal: request }: { signal: AbortSignal }) => {
+                    const scope = AbortSignal.any([signal, request]);
+                    return observeAgentRead(adapter.tasks(sessionId, params, scope), scope, onReadDenied);
+                },
+                refetchOnMount: "always" as const,
+                refetchInterval: (query: { state: { data?: { items: Task[] } } }) =>
+                    query.state.data?.items.some(active) ? 2_000 : 8_000,
+            };
+        }),
     });
-    const items = enabled && query.isSuccess && query.isFetchedAfterMount ? query.data.items : undefined;
+    const items =
+        enabled && open && !searching
+            ? [
+                  ...new Map(
+                      batches
+                          .flatMap((batch) => (batch.isSuccess && batch.isFetchedAfterMount ? batch.data.items : []))
+                          .map((item) => [item.id, item]),
+                  ).values(),
+              ]
+            : undefined;
+    const retry = () => {
+        for (const batch of batches) void batch.refetch();
+    };
+    const close = useCallback(() => {
+        setOpen(false);
+        setSearch("");
+        setQuery({ search: "", pages: 1 });
+    }, []);
 
     // 每张运行卡独立读取同一会话和确切运行的任务，服务端优先返回活动项，列表筛选不会改变跟进资格。
     const latest = useQueries({
@@ -105,7 +139,7 @@ export function useAgentTasks({
             mutation.current = false;
             if (!signal.aborted) {
                 setBusy(false);
-                void query.refetch();
+                if (open) retry();
             }
         }
     }
@@ -128,9 +162,18 @@ export function useAgentTasks({
     return {
         items,
         enabled,
-        view: query.view,
-        error: query.error,
-        retry: () => void query.refetch(),
+        open,
+        search,
+        setSearch,
+        setOpen,
+        close,
+        more: query.pages < (batches[0]?.data?.totalPages ?? 0),
+        less: query.pages > 1,
+        loadMore: () => setQuery((value) => ({ ...value, pages: value.pages + 1 })),
+        loadLess: () => setQuery((value) => ({ ...value, pages: Math.max(1, value.pages - 1) })),
+        loading: searching || batches.some((batch) => batch.isFetching),
+        error: batches.find((batch) => batch.error)?.error,
+        retry,
         busy,
         follow,
         canFollow,
@@ -150,41 +193,173 @@ export function BackgroundTasks({
     editable: boolean;
     canReadAnalysis: boolean;
 }) {
-    if (tasks.error) return <AgentError error={tasks.error} retry={tasks.retry} />;
+    const host = useRef<HTMLDivElement>(null);
+    const trigger = useRef<HTMLButtonElement>(null);
+    const input = useRef<HTMLInputElement>(null);
+    const listId = useId();
+    const [bounds, setBounds] = useState({ top: false, height: 360 });
+    useLayoutEffect(() => {
+        if (!tasks.open || !host.current) return;
+        const rect = host.current.getBoundingClientRect();
+        const dialog = host.current.closest('[role="dialog"]')?.getBoundingClientRect();
+        const above = rect.top - (dialog?.top ?? 0) - 12;
+        const below = (dialog?.bottom ?? window.innerHeight) - rect.bottom - 12;
+        const top = above > below && below < 200;
+        setBounds({ top, height: Math.max(100, Math.min(420, top ? above : below)) });
+        input.current?.focus({ preventScroll: true });
+        function outside(event: Event) {
+            if (event.target instanceof Node && !host.current?.contains(event.target)) tasks.close();
+        }
+        function closeOnEscape(event: KeyboardEvent) {
+            if (event.key !== "Escape" || !(event.target instanceof Node) || !host.current?.contains(event.target))
+                return;
+            event.preventDefault();
+            event.stopPropagation();
+            tasks.close();
+            trigger.current?.focus();
+        }
+        document.addEventListener("pointerdown", outside, true);
+        document.addEventListener("focusin", outside);
+        window.addEventListener("keydown", closeOnEscape, true);
+        return () => {
+            document.removeEventListener("pointerdown", outside, true);
+            document.removeEventListener("focusin", outside);
+            window.removeEventListener("keydown", closeOnEscape, true);
+        };
+    }, [tasks.open, tasks.close]);
     if (!tasks.enabled) return null;
     return (
-        <section className="vq-agent-card" aria-label={tx("Background tasks")}>
-            <h4>{tx("Background tasks")}</h4>
-            <CollectionControls label={tx("Background tasks")} view={tasks.view} />
-            <ul>
-                {tasks.items?.map((task) => (
-                    <li key={task.id}>
-                        <code>{task.runId}</code>
-                        <p>
-                            {tx(states[task.state])} ·{" "}
-                            {tx(task.mode === "AUTO" ? "Automatic delegation" : "Manual delegation")}
-                        </p>
-                        {task.outcome && <p>{task.outcome}</p>}
-                        {canReadAnalysis && task.analysis && (
-                            <>
-                                <h5>{tx("Run analysis")}</h5>
-                                <p>{task.analysis.basis}</p>
-                                <ul>
-                                    {[...new Set(task.analysis.suggestions)].map((suggestion) => (
-                                        <li key={suggestion}>{suggestion}</li>
-                                    ))}
-                                </ul>
-                            </>
+        <div
+            ref={host}
+            className="vq-workspace-combobox vq-agent-task-picker"
+            data-vq-combobox-open={tasks.open || undefined}
+        >
+            <button
+                ref={trigger}
+                type="button"
+                className="vq-workspace-icon"
+                title={tx("Background tasks")}
+                aria-label={tx("Background tasks")}
+                aria-haspopup="dialog"
+                aria-expanded={tasks.open}
+                aria-controls={tasks.open ? listId : undefined}
+                onClick={() => (tasks.open ? tasks.close() : tasks.setOpen(true))}
+            >
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
+                    <path
+                        d="m3 6 1.5 1.5L7 5M10 6h11M3 12l1.5 1.5L7 11M10 12h11M3 18l1.5 1.5L7 17M10 18h11"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                    />
+                </svg>
+            </button>
+            {tasks.open && (
+                <section
+                    id={listId}
+                    aria-label={tx("Background tasks")}
+                    className="vq-workspace-menu vq-workspace-combobox-popup"
+                    data-side={bounds.top ? "top" : "bottom"}
+                    style={{ maxHeight: bounds.height }}
+                >
+                    <div className="vq-workspace-picker vq-agent-task-search">
+                        <input
+                            ref={input}
+                            role="combobox"
+                            aria-autocomplete="list"
+                            aria-expanded="true"
+                            aria-haspopup="dialog"
+                            aria-controls={`${listId}-results`}
+                            autoComplete="off"
+                            value={tasks.search}
+                            maxLength={254}
+                            placeholder={tx("Search background tasks")}
+                            aria-label={tx("Search background tasks")}
+                            onChange={(event) => tasks.setSearch(event.target.value)}
+                        />
+                        <button
+                            type="button"
+                            aria-label={tx("Close background tasks")}
+                            onClick={() => {
+                                tasks.close();
+                                trigger.current?.focus();
+                            }}
+                        >
+                            <svg aria-hidden="true" width="16" height="16">
+                                <use href={`${icons}#account-chevron`} />
+                            </svg>
+                        </button>
+                    </div>
+                    <div
+                        id={`${listId}-results`}
+                        role="dialog"
+                        aria-label={tx("Background task results")}
+                        className="vq-agent-task-results"
+                    >
+                        <ul className="vq-agent-task-list">
+                            {tasks.items?.map((task) => (
+                                <li className="vq-agent-task-row" key={task.id}>
+                                    <code>{task.runId}</code>
+                                    <p>
+                                        {tx(states[task.state])} ·{" "}
+                                        {tx(task.mode === "AUTO" ? "Automatic delegation" : "Manual delegation")}
+                                    </p>
+                                    {task.outcome && <p>{task.outcome}</p>}
+                                    {canReadAnalysis && task.analysis && (
+                                        <>
+                                            <h5>{tx("Run analysis")}</h5>
+                                            <p>{task.analysis.basis}</p>
+                                            <ul>
+                                                {[...new Set(task.analysis.suggestions)].map((suggestion) => (
+                                                    <li key={suggestion}>{suggestion}</li>
+                                                ))}
+                                            </ul>
+                                        </>
+                                    )}
+                                    {task.errorCode && <p>{agentProblem(task.errorCode)}</p>}
+                                    {editable && active(task) && (
+                                        <button type="button" disabled={tasks.busy} onClick={() => tasks.stop(task.id)}>
+                                            {tx("Stop following")}
+                                        </button>
+                                    )}
+                                </li>
+                            ))}
+                        </ul>
+                        {tasks.loading && (
+                            <p role="status" className="vq-workspace-combobox-status">
+                                {tx("Loading VeriQ…")}
+                            </p>
                         )}
-                        {task.errorCode && <p>{agentProblem(task.errorCode)}</p>}
-                        {editable && active(task) && (
-                            <button type="button" disabled={tasks.busy} onClick={() => tasks.stop(task.id)}>
-                                {tx("Stop following")}
-                            </button>
+                        {!tasks.loading && !tasks.error && !tasks.items?.length && (
+                            <p className={emptyTaskClass}>{tx("No background tasks.")}</p>
                         )}
-                    </li>
-                ))}
-            </ul>
-        </section>
+                        <AgentError error={tasks.error} retry={tasks.retry} />
+                        {(tasks.more || tasks.less) && (
+                            <div className="vq-workspace-combobox-actions">
+                                {tasks.less && (
+                                    <button
+                                        type="button"
+                                        disabled={tasks.loading || tasks.busy}
+                                        onClick={tasks.loadLess}
+                                    >
+                                        {tx("Load less")}
+                                    </button>
+                                )}
+                                {tasks.more && (
+                                    <button
+                                        type="button"
+                                        disabled={tasks.loading || tasks.busy || !!tasks.error}
+                                        onClick={tasks.loadMore}
+                                    >
+                                        {tx("Load more")}
+                                    </button>
+                                )}
+                            </div>
+                        )}
+                    </div>
+                </section>
+            )}
+        </div>
     );
 }

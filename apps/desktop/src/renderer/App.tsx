@@ -855,7 +855,9 @@ export function App() {
                                                     ))}
                                                     {historyPage.data && !historyPage.data.items.length && (
                                                         <tr>
-                                                            <td colSpan={4}>{t.empty}</td>
+                                                            <td className="vq-table-empty" colSpan={4}>
+                                                                {t.empty}
+                                                            </td>
                                                         </tr>
                                                     )}
                                                 </tbody>

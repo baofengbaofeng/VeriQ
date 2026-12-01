@@ -2,10 +2,12 @@ import { useCollectionPage } from "../../collection-page";
 /**
  * 工作区成员管理使用已授权的成员记录，用户选择的角色与成员状态同时提交，涉及所有者的变更由服务器再次核验。
  */
-import { useId, useState } from "react";
+import { useContext, useId, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import type { PlatformComponents } from "@veriq/contracts";
 import { api, type Workspace } from "../../api";
+import { Auth } from "../../auth-context";
+import icons from "../../admin-icons.svg?no-inline";
 import { Button, Select, SelectItem } from "../../components";
 import { tx } from "../../locale";
 import { ConfirmDialog } from "../../locale-ui";
@@ -20,6 +22,8 @@ const roles = ["OWNER", "ADMIN", "EDITOR", "EXECUTOR", "VIEWER"] as const;
 
 export function MemberActions({ ws, member, refresh }: Management & { member: ActionMember }) {
     const { signal } = useWorkspace();
+    const { user } = useContext(Auth);
+    const self = !user || user.id === member.userId;
     const [open, setOpen] = useState(false);
     const [role, setRole] = useState(member.role);
     const [status, setStatus] = useState(member.status);
@@ -28,7 +32,7 @@ export function MemberActions({ ws, member, refresh }: Management & { member: Ac
     const statusId = useId();
     if (ws.archived || (ws.role !== "OWNER" && (ws.role !== "ADMIN" || member.role === "OWNER"))) return null;
     return (
-        <div className="vq-workspace-form-actions">
+        <div className="vq-workspace-member-actions">
             <Dialog.Root
                 open={open}
                 onOpenChange={(next) => {
@@ -40,8 +44,16 @@ export function MemberActions({ ws, member, refresh }: Management & { member: Ac
                 }}
             >
                 <Dialog.Trigger asChild>
-                    <Button size="compact" tone="secondary">
-                        {tx("Edit membership")}
+                    <Button
+                        size="compact"
+                        tone="secondary"
+                        className="vq-icon-button"
+                        aria-label={tx("Edit membership")}
+                        title={tx("Edit membership")}
+                    >
+                        <svg aria-hidden="true" width="16" height="16">
+                            <use href={`${icons}#edit`} />
+                        </svg>
                     </Button>
                 </Dialog.Trigger>
                 <Dialog.Portal>
@@ -126,11 +138,25 @@ export function MemberActions({ ws, member, refresh }: Management & { member: Ac
             <ConfirmDialog
                 title="Remove member"
                 trigger="Remove member"
+                triggerClassName="vq-icon-button vq-workspace-member-remove"
+                triggerIcon={
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
+                        <circle cx="9" cy="7" r="3" stroke="currentColor" strokeWidth="1.6" />
+                        <path
+                            d="M3 21v-2a6 6 0 0 1 12 0v2m2-9h6"
+                            stroke="currentColor"
+                            strokeWidth="1.6"
+                            strokeLinecap="round"
+                        />
+                    </svg>
+                }
+                triggerTitle={tx(self ? "You cannot remove yourself from this Workspace." : "Remove member")}
                 confirmLabel={tx("Remove member")}
-                disabled={action.busy}
+                confirmClassName="vq-danger"
+                disabled={action.busy || self}
                 confirmAfterClose
                 onConfirm={(trigger) => {
-                    if (!trigger || signal?.aborted) return;
+                    if (!trigger || self || signal?.aborted) return;
                     void action.submit(
                         async (complete) => {
                             await api.removeMember(ws.id, member.userId, signal);
@@ -187,7 +213,11 @@ export function MemberRoster({ ws, refresh }: Management) {
                                 <th>{tx("Display name")}</th>
                                 <th>{tx("Role")}</th>
                                 <th>{tx("Membership status")}</th>
-                                {manage && <th>{tx("Actions")}</th>}
+                                {manage && (
+                                    <th className="vq-workspace-actions-column">
+                                        <span className="vq-workspace-member-actions-label">{tx("Actions")}</span>
+                                    </th>
+                                )}
                             </tr>
                         </thead>
                         <tbody>
@@ -198,7 +228,7 @@ export function MemberRoster({ ws, refresh }: Management) {
                                     <td>{tx(row.role)}</td>
                                     <td>{tx(row.status === "ACTIVE" ? "Active" : "Disabled")}</td>
                                     {manage && (
-                                        <td>
+                                        <td className="vq-workspace-actions-column">
                                             <MemberActions ws={ws} member={row} refresh={refresh} />
                                         </td>
                                     )}
@@ -206,7 +236,7 @@ export function MemberRoster({ ws, refresh }: Management) {
                             ))}
                             {!view.rows.length && (
                                 <tr>
-                                    <td colSpan={manage ? 5 : 4}>
+                                    <td className="vq-table-empty" colSpan={manage ? 5 : 4}>
                                         {tx(members.isPending ? "Loading users…" : "No matching users.")}
                                     </td>
                                 </tr>

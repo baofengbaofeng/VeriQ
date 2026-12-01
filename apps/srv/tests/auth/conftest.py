@@ -5,6 +5,8 @@ import re
 from collections.abc import Awaitable, Callable
 from urllib.parse import urlsplit
 
+from database_safety import assert_isolated_database
+
 import boto3
 import httpx
 import pytest
@@ -25,7 +27,7 @@ from veriq_server.validation import api_document, validate_api
 
 async def _clear_test_tables(db: Database) -> None:
     """在删除第一张表之前先比对实际表名和许可名单，遇到未知表时使整个清理流程直接失败。"""
-    assert db.engine.url.database == "veriq_test"
+    assert_isolated_database(db.engine.url)
     async with db.engine.begin() as conn:
         tables = (await conn.execute(text("SHOW TABLES"))).scalars().all()
         owned = {

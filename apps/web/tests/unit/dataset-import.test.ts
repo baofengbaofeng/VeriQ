@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { canonicalBytes, type DatasetV2 } from "@veriq/contracts";
-import { parseDatasetImport, parseDatasetSpreadsheet } from "../../src/features/resources/dataset-import";
+import { formJson, parseDatasetImport, parseDatasetSpreadsheet } from "../../src/features/resources/dataset-import";
 
 const dataset: DatasetV2 = {
     schemaVersion: "2.0",
@@ -14,7 +14,7 @@ const dataset: DatasetV2 = {
 };
 
 /**
- * 同一列所有非空单元格共同决定类型，遇到混合值保留原始字面文本，标识列既保留业务值也产生符合契约的行键。
+ * * 同一列所有非空单元格共同决定类型，遇到混合值保留原始字面文本，标识列既保留业务值也产生符合契约的行键。
  */
 test("CSV infers fields from full columns and keeps identifier lexemes as business data", () => {
     const starter: DatasetV2 = {
@@ -72,7 +72,7 @@ test("CSV infers fields from full columns and keeps identifier lexemes as busine
 });
 
 /**
- * 工作簿显式文本与实际数值使用不同的推断证据，日期保留标准文本且缺少单元格时不把它补成数字零。
+ * * 工作簿显式文本与实际数值使用不同的推断证据，日期保留标准文本且缺少单元格时不把它补成数字零。
  */
 test("Excel infers typed cells without recasting worksheet text and dates", () => {
     const empty = { ...dataset, fields: {} };
@@ -105,7 +105,7 @@ test("Excel infers typed cells without recasting worksheet text and dates", () =
 });
 
 /**
- * 显式元数据优先于推断，候选列有歧义时生成稳定键，选定后的重复、空白和非法键必须阻止应用。
+ * * 显式元数据优先于推断，候选列有歧义时生成稳定键，选定后的重复、空白和非法键必须阻止应用。
  */
 test("tabular imports prefer explicit keys and reject unusable inferred keys", () => {
     const empty = { ...dataset, fields: {} };
@@ -127,7 +127,7 @@ test("tabular imports prefer explicit keys and reject unusable inferred keys", (
 });
 
 /**
- * 结构化值经过保真回写才推断为对象或数组，重复属性、过长整数和小数舍入会退回文字并保留原始拼写。
+ * * 结构化值经过保真回写才推断为对象或数组，重复属性、过长整数和小数舍入会退回文字并保留原始拼写。
  */
 test("CSV inference preserves ambiguous numbers and JSON as strings", () => {
     const quote = (value: string) => `"${value.replaceAll('"', '""')}"`;
@@ -161,7 +161,7 @@ test("CSV inference preserves ambiguous numbers and JSON as strings", () => {
 });
 
 /**
- * 推断只补齐新字段，不以文件内容改写已有类型或忽略必填字段，并对规范化后会冲突的列关闭整个导入。
+ * * 推断只补齐新字段，不以文件内容改写已有类型或忽略必填字段，并对规范化后会冲突的列关闭整个导入。
  */
 test("CSV inference preserves declared fields and rejects normalized header collisions", () => {
     const declared = {
@@ -179,7 +179,7 @@ test("CSV inference preserves declared fields and rejects normalized header coll
 });
 
 /**
- * 导出的文件可能在表头前后包含独立空行，记录应使用第一条实际表头，并保留带引号的空字符串及原始诊断行号。
+ * * 导出的文件可能在表头前后包含独立空行，记录应使用第一条实际表头，并保留带引号的空字符串及原始诊断行号。
  */
 test("CSV finds headers after blank lines without discarding quoted empty values", () => {
     const empty = { ...dataset, fields: {} };
@@ -195,7 +195,7 @@ test("CSV finds headers after blank lines without discarding quoted empty values
 });
 
 /**
- * 树导入仍要求明确指定父节点与顺序，若标识列用作行键，父引用使用同一映射以保留原始树结构。
+ * * 树导入仍要求明确指定父节点与顺序，若标识列用作行键，父引用使用同一映射以保留原始树结构。
  */
 test("tree inference maps identifier-derived keys and parent references consistently", () => {
     const tree: DatasetV2 = { ...dataset, shape: "TREE", fields: {}, source: { kind: "STATIC", rows: [] } };
@@ -211,7 +211,7 @@ test("tree inference maps identifier-derived keys and parent references consiste
 });
 
 /**
- * 部门表有两列父标识时只把明确的 parent 用于树结构，同级排序按对应父组独立计算且保留原业务列。
+ * * 部门表有两列父标识时只把明确的 parent 用于树结构，同级排序按对应父组独立计算且保留原业务列。
  */
 test("department Excel uses parent and generates separate sibling orders in file order", () => {
     const tree: DatasetV2 = { ...dataset, shape: "TREE", fields: {}, source: { kind: "STATIC", rows: [] } };
@@ -263,7 +263,7 @@ test("department Excel uses parent and generates separate sibling orders in file
 });
 
 /**
- * 显式行键、父节点和顺序优先于推断，未被用作树结构的 parent 仍按普通字段导入而不影响关系。
+ * * 显式行键、父节点和顺序优先于推断，未被用作树结构的 parent 仍按普通字段导入而不影响关系。
  */
 test("tree CSV prefers explicit key, parentKey and order over competing aliases", () => {
     const tree: DatasetV2 = { ...dataset, shape: "TREE", fields: {}, source: { kind: "STATIC", rows: [] } };
@@ -279,7 +279,7 @@ test("tree CSV prefers explicit key, parentKey and order over competing aliases"
 });
 
 /**
- * 裸 parent 列映射后的树仍检查孤儿和循环，显式限定的业务列以及仅相似的列名不会被猜作父引用。
+ * * 裸 parent 列映射后的树仍检查孤儿和循环，显式限定的业务列以及仅相似的列名不会被猜作父引用。
  */
 test("tree alias import rejects invalid hierarchy and ambiguous parent sources", () => {
     const tree: DatasetV2 = { ...dataset, shape: "TREE", fields: {}, source: { kind: "STATIC", rows: [] } };
@@ -297,7 +297,7 @@ test("tree alias import rejects invalid hierarchy and ambiguous parent sources",
 });
 
 /**
- * 数字单元格的原始文本使超出安全整数范围的标识不会先被浮点舍入，两条真实标识因此可以生成不同的行键。
+ * * 数字单元格的原始文本使超出安全整数范围的标识不会先被浮点舍入，两条真实标识因此可以生成不同的行键。
  */
 test("Excel preserves unrounded identifier lexemes from raw numeric cells", () => {
     const identifiers = ["9007199254740992", "9007199254740993"];
@@ -316,7 +316,7 @@ test("Excel preserves unrounded identifier lexemes from raw numeric cells", () =
 });
 
 /**
- * 数值型单元格保留工作簿自己的十进制拼写，不用 CSV 的 JSON 数字词法拒绝正号、前置小数点或树节点顺序。
+ * * 数值型单元格保留工作簿自己的十进制拼写，不用 CSV 的 JSON 数字词法拒绝正号、前置小数点或树节点顺序。
  */
 test("Excel accepts native decimal spelling for declared numbers and tree order", () => {
     const tree: DatasetV2 = {
@@ -339,7 +339,7 @@ test("Excel accepts native decimal spelling for declared numbers and tree order"
 });
 
 /**
- * 数字已经声明时也要核对输入与回写是否等值，防止同一文件重导入后把不可精确表示的列值静默舍入。
+ * * 数字已经声明时也要核对输入与回写是否等值，防止同一文件重导入后把不可精确表示的列值静默舍入。
  */
 test("declared CSV and Excel numbers reject decimal rounding but preserve exact spellings", () => {
     const declared = {
@@ -377,7 +377,7 @@ test("declared CSV and Excel numbers reject decimal rounding but preserve exact 
 });
 
 /**
- * 顺序是直接用于树结构的数字元数据，转换规则必须与已声明字段一致，并指向出现精度问题的原始行和列。
+ * * 顺序是直接用于树结构的数字元数据，转换规则必须与已声明字段一致，并指向出现精度问题的原始行和列。
  */
 test("tree order rejects lossy numeric spellings in CSV and Excel", () => {
     const tree: DatasetV2 = { ...dataset, shape: "TREE", fields: {}, source: { kind: "STATIC", rows: [] } };
@@ -397,7 +397,7 @@ test("tree order rejects lossy numeric spellings in CSV and Excel", () => {
 });
 
 /**
- * 空工作表不能应用为清空操作，声称为数字的损坏单元格也不能在推断阶段静默转成正常的文本字段。
+ * * 空工作表不能应用为清空操作，声称为数字的损坏单元格也不能在推断阶段静默转成正常的文本字段。
  */
 test("Excel rejects absent headers and malformed numeric cell contents", () => {
     for (const sheet of [[], [[]], [["score"], [{ numberText: "invalid" }]]]) {
@@ -409,7 +409,7 @@ test("Excel rejects absent headers and malformed numeric cell contents", () => {
 });
 
 /**
- * 工作簿的数字和布尔单元格按字段类型读取，字面文本和子父标识保持完整，中间空白行不改变实际报错位置。
+ * * 工作簿的数字和布尔单元格按字段类型读取，字面文本和子父标识保持完整，中间空白行不改变实际报错位置。
  */
 test("Excel maps typed tree rows, literal texts and original worksheet row numbers", () => {
     const tree: DatasetV2 = {
@@ -447,7 +447,7 @@ test("Excel maps typed tree rows, literal texts and original worksheet row numbe
 });
 
 /**
- * 校验可与原型属性重名的字段以及含点的字段，空串必须保留而可选数字留空应产生真正缺失的属性。
+ * * 校验可与原型属性重名的字段以及含点的字段，空串必须保留而可选数字留空应产生真正缺失的属性。
  */
 test("CSV preserves quoted strings, empty strings, absent integers and literal field names", () => {
     const result = parseDatasetImport("CSV", 'key,__proto__,a.b\r\na,"comma, ""x""\r\ny",0\r\nb,,  \r\n', dataset);
@@ -459,7 +459,7 @@ test("CSV preserves quoted strings, empty strings, absent integers and literal f
 });
 
 /**
- * 从结构化行数组导入显式空值并拒绝类型错配；失败的候选行整体不可用，调用方始终能继续读取原始数据。
+ * * 从结构化行数组导入显式空值并拒绝类型错配；失败的候选行整体不可用，调用方始终能继续读取原始数据。
  */
 test("JSON keeps explicit null and rejects bad types", () => {
     const row = { key: "a", values: { ["__proto__"]: "", "a.b": null } };
@@ -474,7 +474,7 @@ test("JSON keeps explicit null and rejects bad types", () => {
 });
 
 /**
- * 来自普通业务数组的字段名遵循与表格相同的映射规则，原生类型、空值和缺失值共同决定新字段的声明。
+ * * 来自普通业务数组的字段名遵循与表格相同的映射规则，原生类型、空值和缺失值共同决定新字段的声明。
  */
 test("JSON infers types and row keys from plain objects", () => {
     const empty = { ...dataset, fields: {} };
@@ -508,7 +508,7 @@ test("JSON infers types and row keys from plain objects", () => {
 });
 
 /**
- * 原有结构化行仍按显式键入库，推断只为未知值补充声明，表单初建的占位数据不会要求用户先手动删除。
+ * * 原有结构化行仍按显式键入库，推断只为未知值补充声明，表单初建的占位数据不会要求用户先手动删除。
  */
 test("JSON infers additional fields in structured rows and removes a blank starter", () => {
     const starter: DatasetV2 = {
@@ -530,7 +530,7 @@ test("JSON infers additional fields in structured rows and removes a blank start
 });
 
 /**
- * 树形对象使用同一个标识映射生成行键和父引用，排序缺省时也要复用已有树约束并验证父节点真实存在。
+ * * 树形对象使用同一个标识映射生成行键和父引用，排序缺省时也要复用已有树约束并验证父节点真实存在。
  */
 test("plain JSON tree rows infer parent links and preserve invalid-parent diagnostics", () => {
     const tree: DatasetV2 = { ...dataset, shape: "TREE", fields: {}, source: { kind: "STATIC", rows: [] } };
@@ -559,7 +559,7 @@ test("plain JSON tree rows infer parent links and preserve invalid-parent diagno
 });
 
 /**
- * 扁平导入仍按已存在的字段声明拒绝错配和缺失，混合新字段也不能用字符串回退吞掉不可保存的原生值。
+ * * 扁平导入仍按已存在的字段声明拒绝错配和缺失，混合新字段也不能用字符串回退吞掉不可保存的原生值。
  */
 test("JSON inference never recasts declared fields or hides unportable mixed values", () => {
     const declared = {
@@ -579,7 +579,7 @@ test("JSON inference never recasts declared fields or hides unportable mixed val
 });
 
 /**
- * 原始文本保留多字节字符和格式空白的真实长度，恰好达到上限的粘贴数据仍能正常解析为可应用的记录。
+ * * 原始文本保留多字节字符和格式空白的真实长度，恰好达到上限的粘贴数据仍能正常解析为可应用的记录。
  */
 test("accepts 10 MiB of UTF-8 paste and rejects one excess byte", () => {
     const row = { key: "a", values: { ["__proto__"]: "文", "a.b": null } };
@@ -594,7 +594,7 @@ test("accepts 10 MiB of UTF-8 paste and rejects one excess byte", () => {
 });
 
 /**
- * 候选文档包含字段声明和完整资源封装，验证实际可保存的规范字节边界，避免只按原始行数组的大小放行。
+ * * 候选文档包含字段声明和完整资源封装，验证实际可保存的规范字节边界，避免只按原始行数组的大小放行。
  */
 test("accepts a 10 MiB canonical draft and rejects a smaller input that expands past that limit", () => {
     const limit = 10 * 1024 * 1024;
@@ -625,7 +625,7 @@ test("accepts a 10 MiB canonical draft and rejects a smaller input that expands 
 });
 
 /**
- * 逐项覆盖文本转换不能容忍的歧义，尤其是必填数字的空格不能通过数字构造函数误转换为合法的零。
+ * * 逐项覆盖文本转换不能容忍的歧义，尤其是必填数字的空格不能通过数字构造函数误转换为合法的零。
  */
 test("CSV fails closed on invalid quoting, record width, numbers and blank required numbers", () => {
     const numeric = { ...dataset, fields: { n: { type: "number" as const, required: true, nullable: false } } };
@@ -637,7 +637,7 @@ test("CSV fails closed on invalid quoting, record width, numbers and blank requi
 });
 
 /**
- * 合理大小的文本在展开行对象后可能超过资源预算。按候选文档的实际编码字节计算，避免预检通过后才发现无法应用。
+ * * 合理大小的文本在展开行对象后可能超过资源预算。按候选文档的实际编码字节计算，避免预检通过后才发现无法应用。
  */
 test("enforces candidate budget even for compact CSV", () => {
     const escaped = "\t".repeat(5 * 1024 * 1024);
@@ -647,7 +647,7 @@ test("enforces candidate budget even for compact CSV", () => {
 });
 
 /**
- * 引用后面的父节点可以成功，环和过深的树则必须复用编译器的稳定诊断；字段错误也须定位到对应的行。
+ * * 引用后面的父节点可以成功，环和过深的树则必须复用编译器的稳定诊断；字段错误也须定位到对应的行。
  */
 test("tree checks preserve forward references, detect cycles and enforce depth", () => {
     const tree: DatasetV2 = { schemaVersion: "2.0", shape: "TREE", fields: {}, source: { kind: "STATIC", rows: [] } };
@@ -667,7 +667,7 @@ test("tree checks preserve forward references, detect cycles and enforce depth",
 });
 
 /**
- * 行结构缺失属性与额外属性均应显示原始键，含斜线和波浪号的未声明值不向用户展示指针转义文本。
+ * * 行结构缺失属性与额外属性均应显示原始键，含斜线和波浪号的未声明值不向用户展示指针转义文本。
  */
 test("JSON issues identify missing and extra keys and decode pointer tokens", () => {
     const parse = (row: unknown) => parseDatasetImport("JSON", JSON.stringify([row]), dataset).issues;
@@ -677,7 +677,7 @@ test("JSON issues identify missing and extra keys and decode pointer tokens", ()
 });
 
 /**
- * 跨行文本上的闭引号错误、未闭引号都指向物理起始行及当前字段，不能误报引号所在的下一物理行。
+ * * 跨行文本上的闭引号错误、未闭引号都指向物理起始行及当前字段，不能误报引号所在的下一物理行。
  */
 test("malformed CSV quotes identify record start and offending column", () => {
     for (const ending of ['a,"one\ntwo"oops,1', 'a,"one\ntwo']) {
@@ -688,7 +688,7 @@ test("malformed CSV quotes identify record start and offending column", () => {
 });
 
 /**
- * 显式限定字段列以区分行元数据，重复检查使用解析后的业务键，因此两种等价拼写不能覆盖彼此。
+ * * 显式限定字段列以区分行元数据，重复检查使用解析后的业务键，因此两种等价拼写不能覆盖彼此。
  */
 test("qualified CSV headers distinguish row metadata and literal dotted field names", () => {
     const fields = Object.fromEntries(
@@ -730,7 +730,7 @@ test("qualified CSV headers distinguish row metadata and literal dotted field na
 });
 
 /**
- * 输入包含转义的孤立代理项时，原始文本仍可由 JSON 解析，预检必须与服务端规范化字节约束保持一致。
+ * * 输入包含转义的孤立代理项时，原始文本仍可由 JSON 解析，预检必须与服务端规范化字节约束保持一致。
  */
 test("JSON rejects unpaired UTF-16 instead of accepting a draft the server cannot save", () => {
     const text = JSON.stringify([{ key: "a", values: { ["__proto__"]: "\ud800" } }]);
@@ -740,7 +740,7 @@ test("JSON rejects unpaired UTF-16 instead of accepting a draft the server canno
 });
 
 /**
- * 结构错误、字段语义错误及宽表头都只保留界面能够显示的问题，任意未展示错误都不能使导入结果含有可应用的行。
+ * * 结构错误、字段语义错误及宽表头都只保留界面能够显示的问题，任意未展示错误都不能使导入结果含有可应用的行。
  */
 test("crowded imports keep the first hundred diagnostics and reject all rows", () => {
     const semantic = Array.from({ length: 2400 }, (_, i) => ({ key: "r" + i, values: { "a.b": "invalid" } }));
@@ -758,4 +758,21 @@ test("crowded imports keep the first hundred diagnostics and reject all rows", (
         assert.equal(result.issues.at(-1)?.row, lastRow);
         assert.equal(result.issues.at(-1)?.field, lastField);
     }
+});
+
+/**
+ * 普通快照保留 JSON 复制语义，保留键仍转为安全表单对象，不改变原输入。
+ */
+test("form snapshots copy ordinary values and retain safe reserved-key fields", () => {
+    const ordinary = { values: [null, true, 1.5, "中国"], literal: '\"__proto__\": literal' };
+    const copied = formJson(ordinary);
+    assert.deepEqual(copied, ordinary);
+    assert.notEqual(copied, ordinary);
+    assert.notEqual(copied.values, ordinary.values);
+    const source = JSON.parse('{"nested":{"__proto__":{"label":"kept"},"name":"value"}}');
+    const safe = formJson(source);
+    assert.equal(Object.getPrototypeOf(safe.nested), null);
+    assert.equal(Object.hasOwn(safe.nested, "__proto__"), true);
+    assert.equal(safe.nested.__proto__.label, "kept");
+    assert.equal(Object.getPrototypeOf(source.nested), Object.prototype);
 });

@@ -56,7 +56,7 @@
     gap: 16px;
 }
 /*
- * 一级页签下的面板保留内层表格滚动，搜索框随抽屉收窄，表单与编辑器本身从内容区左侧起始位置对齐。
+ * * 一级页签下的面板保留内层表格滚动，搜索框随抽屉收窄，表单与编辑器本身从内容区左侧起始位置对齐。
  */
 .vq-dataset-panels .vq-user-search {
     max-width: 100%;
@@ -97,7 +97,7 @@ fieldset.vq-dataset-control-lock {
     white-space: nowrap;
 }
 /*
- * 字段定义和数据记录分别使用原生表格，列宽由表头与列定义统一约束，超宽内容仅在所在表格内横向滚动。
+ * * 数据记录使用原生表格，列宽由表头与列定义统一约束，超宽内容仅在所在表格内横向滚动。
  */
 .vq-dataset-table-scroll {
     min-width: 0;
@@ -108,29 +108,200 @@ fieldset.vq-dataset-control-lock {
 .vq-dataset-table {
     table-layout: fixed;
 }
-.vq-dataset-definition-table {
-    min-width: 38rem;
-}
 /*
- * 字段名称获得额外编辑空间，开关列只为表头和复选框保留足够宽度，类型列仍需要容纳最长选项和箭头。
+ * 字段定义直接展示为卡片，标题与新增入口同排，数据行保留独立的表格查询。
  */
-.vq-dataset-name-column {
-    width: 34%;
+.vq-dataset-field-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-block-end: 12px;
 }
-.vq-dataset-type-column {
-    width: 21%;
+.vq-dataset-field-section > .vq-dataset-field-header h3 {
+    margin: 0;
 }
-.vq-dataset-flag-column {
-    width: 13%;
+.vq-dataset-field-header > .vq-dataset-add-action {
+    flex: none;
+}
+.vq-dataset-field-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, max(256px, calc((100% - 24px) / 4))), 1fr));
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    min-inline-size: 0;
+    border: 0;
+    font-size: var(--vq-console-text-size, 12px);
+}
+.vq-dataset-field-card {
+    min-width: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--vq-border);
+    border-radius: 8px;
+}
+.vq-dataset-field-pointer {
+    display: block;
+    margin-block-start: 6px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--vq-muted);
+}
+.vq-http-dataset-configuration,
+.vq-http-preview-parameters,
+.vq-http-dataset-signature {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+.vq-http-dataset-configuration {
+    display: grid;
+    gap: 16px;
+}
+.vq-http-dataset-configuration > .vq-section {
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+.vq-http-dataset-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    align-items: start;
+    gap: 12px;
+}
+.vq-http-dataset-grid > :is(.vq-section, .vq-value) {
+    grid-column: 1 / -1;
+    margin: 0;
+}
+.vq-http-dataset-grid > label {
+    min-width: 0;
+    margin: 0;
+}
+.vq-http-dataset-grid > label > :is(input, textarea) {
+    width: 100%;
+    min-width: 0;
+}
+.vq-http-dataset-preview-hint {
+    margin: 0 0 12px;
+    color: var(--vq-muted);
+    font-size: 10px;
+}
+.vq-http-preview-parameters,
+.vq-http-dataset-signature {
+    margin-block: 12px;
+}
+.vq-http-preview-empty {
+    display: grid;
+    place-items: center;
+    min-height: 80px;
+    margin: 0;
+    text-align: center;
+}
+.vq-http-request-entries .vq-dataset-field-header h3 {
+    margin: 0;
+}
+.vq-http-entries-empty {
+    display: grid;
+    place-items: center;
+    min-height: 48px;
+    margin: 0;
+    color: var(--vq-muted);
+    text-align: center;
+}
+.vq-http-entries-table {
+    min-width: 480px;
+}
+.vq-http-entries-table td {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.vq-http-ordered-actions {
+    width: 160px;
+}
+.vq-http-entry-actions {
+    width: 88px;
+}
+.vq-http-entries-table .vq-http-entry-action-cell {
+    text-align: end;
+}
+.vq-http-entry-actions-label,
+.vq-http-ordered-actions-label {
+    display: inline-block;
+    width: 68px;
+    text-align: start;
+}
+.vq-http-ordered-actions-label {
+    width: 140px;
+}
+.vq-http-entry-action-cell > .vq-http-entry-actions {
+    display: inline-flex;
+    width: auto;
+    gap: 4px;
+}
+.vq-http-entry-actions .vq-icon-button {
+    margin: 0;
+}
+.vq-dataset-field-heading,
+.vq-dataset-field-metadata {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    gap: 8px;
+}
+.vq-dataset-field-metadata {
+    margin-block-start: 6px;
+    flex-wrap: wrap;
+    color: var(--vq-muted);
+}
+.vq-dataset-field-name {
+    display: block;
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.vq-dataset-field-constraints,
+.vq-dataset-field-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+}
+.vq-dataset-field-constraints > span {
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--vq-hover);
+    color: var(--vq-brand-text);
+}
+.vq-dataset-field-actions {
+    flex: none;
+}
+.vq-dataset-field-options {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+.vq-dataset-field-actions .vq-icon-button {
+    width: 28px;
+    height: 28px;
+    min-height: 28px;
+    padding: 0;
+}
+.vq-dataset-field-empty {
+    grid-column: 1 / -1;
+    display: grid;
+    min-height: var(--vq-table-empty-height, 160px);
+    place-items: center;
 }
 .vq-dataset-add-icon {
     margin-inline-end: 6px;
 }
-.vq-section > .vq-dataset-add-action {
-    margin-block-start: 12px;
-}
 /*
- * 导入表单复用上方表格的面板层次和边距，格式与上传同排，窄工作区通过比例列宽保留文件拖放目标空间。
+ * * 导入表单复用上方表格的面板层次和边距，格式与上传同排，窄工作区通过比例列宽保留文件拖放目标空间。
  */
 .vq-dataset-import-body {
     min-inline-size: 0;
@@ -138,6 +309,12 @@ fieldset.vq-dataset-control-lock {
     border: 1px solid var(--vq-border);
     border-radius: 10px;
     background: var(--vq-surface, var(--vq-text-input-background));
+}
+.vq-dataset-import-fields .vq-dataset-import-body {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
 }
 .vq-dataset-import-guidance {
     margin: 0 0 12px;
@@ -167,7 +344,7 @@ fieldset.vq-dataset-control-lock {
     white-space: nowrap;
 }
 /*
- * 导入页签的原生单选保留同组方向键导航，圆形选中标记在两种主题下保持清晰，较窄时整组选项自然折行。
+ * * 导入页签的原生单选保留同组方向键导航，圆形选中标记在两种主题下保持清晰，较窄时整组选项自然折行。
  */
 .vq-dataset-import-formats {
     margin-block-end: 12px;
@@ -234,7 +411,7 @@ fieldset.vq-dataset-control-lock {
     }
 }
 /*
- * 按 TailAdmin 的文件拖放样式安排虚线边框和居中操作，原生按钮负责键盘选文件，拖入反馈沿用当前主题变量。
+ * * 按 TailAdmin 的文件拖放样式安排虚线边框和居中操作，原生按钮负责键盘选文件，拖入反馈沿用当前主题变量。
  */
 .vq-dataset-import-file .vq-dataset-dropzone {
     inline-size: 100%;
@@ -275,7 +452,7 @@ fieldset.vq-dataset-control-lock {
     margin-block-start: 12px;
 }
 /*
- * 独立导入的两种输入按边框盒共用默认高度，长文件名仍可折行以免遮挡下方的文件类型及容量提示。
+ * * 独立导入的两种输入按边框盒共用默认高度，长文件名仍可折行以免遮挡下方的文件类型及容量提示。
  */
 .vq-dataset-import-fields .vq-dataset-import-text > textarea,
 .vq-dataset-import-fields .vq-dataset-dropzone {
@@ -295,7 +472,7 @@ fieldset.vq-dataset-control-lock {
     margin-inline-start: 8px;
 }
 /*
- * 预检列名与样例值来自文件，换行和内部滚动可保留原文，同时避免推窗被超长内容撑开或遮挡应用操作。
+ * * 预检列名与样例值来自文件，换行和内部滚动可保留原文，同时避免推窗被超长内容撑开或遮挡应用操作。
  */
 .vq-dataset-import-columns {
     table-layout: fixed;
@@ -322,7 +499,20 @@ fieldset.vq-dataset-control-lock {
     width: 16rem;
 }
 .vq-dataset-action-column {
-    width: 8rem;
+    width: 4rem;
+}
+.vq-dataset-table :is(th, td).vq-dataset-actions-column {
+    text-align: end;
+}
+.vq-dataset-actions-label {
+    display: inline-block;
+    width: 32px;
+    text-align: start;
+}
+.vq-dataset-actions-column .vq-icon-button {
+    width: 32px;
+    height: 32px;
+    margin: 0;
 }
 .vq-dataset-table :is(th, td) {
     padding: 4px 8px;
@@ -338,10 +528,6 @@ fieldset.vq-dataset-control-lock {
 }
 .vq-dataset-table td > :is(input, select) {
     width: 100%;
-}
-.vq-dataset-definition-table td > .vq-select-trigger {
-    width: 100%;
-    margin: 0;
 }
 .vq-dataset-table td > input[type="checkbox"] {
     width: 16px;
@@ -371,6 +557,20 @@ fieldset.vq-dataset-control-lock {
     gap: 4px;
     overflow-wrap: anywhere;
 }
+.vq-dataset-cell-null {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 34px;
+}
+.vq-dataset-cell-null > .vq-dataset-edit-null {
+    min-height: 34px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    white-space: nowrap;
+}
 .vq-dataset-cell > .vq-value > label {
     gap: 0;
     font-size: 0;
@@ -393,7 +593,7 @@ fieldset.vq-dataset-control-lock {
     resize: vertical;
 }
 /*
- * 独立详情继续允许手动调整多行单元格高度，焦点离开时保持行高，避免下方保存按钮在一次鼠标点击过程中移位。
+ * * 独立详情继续允许手动调整多行单元格高度，焦点离开时保持行高，避免下方保存按钮在一次鼠标点击过程中移位。
  */
 .vq-dataset-cell > .vq-value > label > textarea:focus:where(:not(.vq-resource-editor[data-standalone] *)) {
     height: 6rem;
@@ -514,4 +714,56 @@ fieldset.vq-dataset-control-lock {
     .vq-fields {
         grid-template-columns: 1fr;
     }
+}
+
+/*
+ * 宽表格的提示按可视滚动区域居中，紧凑占位不影响正常数据行的高度。
+ */
+.vq-data-table .vq-dataset-record-table td.vq-dataset-placeholder-cell {
+    height: 80px;
+    padding: 0;
+}
+.vq-dataset-table-placeholder {
+    position: sticky;
+    left: 0;
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    min-height: 80px;
+    padding: 12px;
+    text-align: center;
+}
+.vq-dataset-row-flags {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-block-start: 6px;
+}
+
+.vq-workspace-form input.vq-dataset-row-boolean {
+    width: 16px;
+    height: 16px;
+    min-height: 0;
+    padding: 0;
+}
+
+.vq-dataset-row-header,
+.vq-dataset-row-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.vq-dataset-row-header {
+    justify-content: space-between;
+    margin-block-end: 12px;
+}
+.vq-section .vq-dataset-row-header h3 {
+    flex: none;
+    margin: 0;
+}
+.vq-dataset-row-actions {
+    justify-content: flex-end;
+    margin-inline-start: auto;
 }

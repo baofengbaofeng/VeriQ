@@ -64,7 +64,14 @@ test("password editing stays inside a centered modal on both viewport sizes", as
     for (const theme of ["light", "dark"] as const) {
         await page.evaluate((value) => (document.documentElement.dataset.theme = value), theme);
         const { currentBox, nextBox, submitBox } = await positions();
-        expect(currentBox.width).toBe(320);
+        const dialogBounds = await page.getByRole("dialog", { name: "Change password", exact: true }).boundingBox();
+        if (!dialogBounds) throw new Error("Expected password dialog bounds");
+        for (const box of [currentBox, nextBox]) {
+            const left = box.x - dialogBounds.x;
+            const right = dialogBounds.x + dialogBounds.width - box.x - box.width;
+            expect(left).toBeGreaterThan(0);
+            expect(left).toBeCloseTo(right, 1);
+        }
         expect(nextBox.width).toBe(currentBox.width);
         expect(nextBox.y).toBeGreaterThan(currentBox.y + currentBox.height);
         expect(submitBox.y).toBeGreaterThan(nextBox.y + nextBox.height);
@@ -77,6 +84,11 @@ test("password editing stays inside a centered modal on both viewport sizes", as
     }
     await page.setViewportSize({ width: 640, height: 800 });
     const { currentBox, nextBox, submitBox } = await positions();
+    const narrowDialog = await page.getByRole("dialog", { name: "Change password", exact: true }).boundingBox();
+    if (!narrowDialog) throw new Error("Expected narrow password dialog bounds");
+    for (const box of [currentBox, nextBox]) {
+        expect(box.x - narrowDialog.x).toBeCloseTo(narrowDialog.x + narrowDialog.width - box.x - box.width, 1);
+    }
     expect(nextBox.y).toBeGreaterThan(currentBox.y + currentBox.height);
     expect(submitBox.y).toBeGreaterThan(nextBox.y + nextBox.height);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(640);

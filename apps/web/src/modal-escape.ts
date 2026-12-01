@@ -22,7 +22,11 @@ export function useModalEscape(content: RefObject<HTMLElement>, dismiss: (() => 
 
             const document = dialog.ownerDocument;
             if (target !== document.body && !dialog.contains(target)) return;
-            if (target instanceof Element && target.closest('[aria-haspopup][aria-expanded="true"]')) return;
+            if (
+                target instanceof Element &&
+                target.closest('[aria-haspopup][aria-expanded="true"], [data-vq-combobox-open]')
+            )
+                return;
             const dialogs = document.querySelectorAll(':is([role="dialog"], [role="alertdialog"])[data-state="open"]');
             const top = Array.from(dialogs)
                 .reverse()

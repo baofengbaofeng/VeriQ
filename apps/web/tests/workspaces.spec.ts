@@ -189,6 +189,14 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     await expect(viewer.getByRole("button", { name: "Save provider" })).toHaveCount(0);
     await viewer.getByRole("tab", { name: "Basic information" }).click();
     await expect(viewer.getByRole("button", { name: "Rename Workspace" })).toHaveCount(0);
+    await page.getByRole("searchbox", { name: "Search users", exact: true }).fill("workspace-operator@example.com");
+    const currentMember = page
+        .getByRole("table", { name: "Members", exact: true })
+        .getByRole("row")
+        .filter({ hasText: "workspace-operator@example.com" });
+    const selfRemove = currentMember.getByRole("button", { name: "Remove member", exact: true });
+    await expect(selfRemove).toBeDisabled();
+    await expect(selfRemove).toHaveAttribute("title", "You cannot remove yourself from this Workspace.");
     await page.getByRole("searchbox", { name: "Search users", exact: true }).fill("workspace-viewer@example.com");
     const member = page
         .getByRole("table", { name: "Members", exact: true })
@@ -197,6 +205,19 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     await expect(member).toHaveCount(1);
     await expect(member).toContainText("Workspace Viewer");
     await expect(member).toContainText("Viewer");
+    const editMember = member.getByRole("button", { name: "Edit membership", exact: true });
+    const removeMember = member.getByRole("button", { name: "Remove member", exact: true });
+    await expect(editMember).toHaveText("");
+    await expect(removeMember).toHaveText("");
+    await expect(editMember.locator("svg")).toBeVisible();
+    await expect(removeMember.locator("svg")).toBeVisible();
+    await expect(member.locator("td").last()).toHaveCSS("text-align", "end");
+    const actionsLabel = page
+        .getByRole("table", { name: "Members", exact: true })
+        .locator(".vq-workspace-member-actions-label");
+    const [actionsLabelBox, editMemberBox] = await Promise.all([actionsLabel.boundingBox(), editMember.boundingBox()]);
+    if (!actionsLabelBox || !editMemberBox) throw new Error("Member action heading and buttons must be visible");
+    expect(Math.abs(actionsLabelBox.x - editMemberBox.x)).toBeLessThanOrEqual(1);
     await member.getByRole("button", { name: "Edit membership", exact: true }).click();
     const membership = page.getByRole("dialog", { name: "Edit membership", exact: true });
     await membership.getByRole("combobox", { name: "Role", exact: true }).click();

@@ -264,17 +264,22 @@ export class LocalTables {
         const entry = this.get(owner, id, revision);
         const { page, size, q } = localPageQuery(
             query,
-            entry.editor ? ["choiceField", "stepIndex", "exactChoice"] : [],
+            entry.editor ? ["choiceField", "stepIndex", "exactChoice"] : entry.kind === "FORM_ROWS" ? ["rowType"] : [],
         );
         if (entry.editor) return { revision, ...pageEditorChoices(entry.editor, query, page, size, q) };
+        const rowType = query.rowType;
+        if (rowType !== undefined && (typeof rowType !== "string" || !rowType || rowType.length > 64))
+            throw Error("INVALID_FILTER");
         const start = (page - 1) * size;
         const end = start + size;
-        const items = q ? [] : entry.rows.slice(start, end);
-        let total = q ? 0 : entry.rows.length;
+        const filtered = Boolean(q) || rowType !== undefined;
+        const items = filtered ? [] : entry.rows.slice(start, end);
+        let total = filtered ? 0 : entry.rows.length;
         // 搜索只保留请求页的匹配项并累计同一份结果总数，超出最后一页时仍返回已计算的真实总数。
-        if (q)
+        if (filtered)
             for (const [index, row] of entry.rows.entries()) {
-                if (!entry.terms[index]?.includes(q)) continue;
+                if (rowType !== undefined && object(row.value).type !== rowType) continue;
+                if (q && !entry.terms[index]?.includes(q)) continue;
                 if (total >= start && total < end) items.push(row);
                 total++;
             }

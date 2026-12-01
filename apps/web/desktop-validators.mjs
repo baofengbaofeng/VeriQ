@@ -35,8 +35,30 @@ export function desktopValidators() {
                 /require\("([^" ]+)"\)/g,
                 (_match, id) => `require(${JSON.stringify(require.resolve(id))})`,
             );
+            const quick = new Ajv2020({
+                allErrors: false,
+                strict: true,
+                validateFormats: true,
+                code: { source: true },
+            });
+            formats(quick);
+            quick.addSchema(schema);
+            const quickSource = standalone(
+                quick,
+                Object.fromEntries(
+                    ["DatasetDocument", "ResourceDocumentV1"].map((name) => [name, `${schema.$id}#/$defs/${name}`]),
+                ),
+            ).replace(/require\("([^" ]+)"\)/g, (_match, id) => `require(${JSON.stringify(require.resolve(id))})`);
             await mkdir(resolve("dist-desktop"), { recursive: true });
-            await writeFile(output, generated + "\nexports.schemaValidator = name => exports[name];\n");
+            await writeFile(
+                output,
+                generated +
+                    "\nconst quickValidators = (() => { const exports = {};\n" +
+                    quickSource +
+                    "\nreturn exports; })();\n" +
+                    "exports.schemaValidator = (name, quick = false) => " +
+                    "(quick && quickValidators[name]) || exports[name];\n",
+            );
         },
         resolveId(source, importer) {
             if (source === "./validators.js" && importer === resolve(contracts, "src/index.ts")) return output;

@@ -62,7 +62,7 @@ function Tree() {
   const tree={...dataset,shape:"TREE",source:{kind:"STATIC",rows:Array.from({length:61},(_,i)=>({
     key:"parent_"+i,parentKey:null,order:i,values:{text:"parent "+i}}))}};
   const form=useForm({defaultValues:{content:{kind:"DATASET",document:tree}}});
-  return <FormProvider {...form}><DatasetFields dataset={tree} readOnly={true}/></FormProvider>;
+  return <FormProvider {...form}><DatasetFields dataset={tree} readOnly={false}/></FormProvider>;
 }
 window.showTree=()=>root.render(scope(<Tree/>));
 const client=new QueryClient(); window.versionQueries=[];
@@ -165,11 +165,12 @@ void appI18n.changeLanguage("en").then(()=>root.render(scope(<Editing/>)));
         assert.ok(queries.some((q) => q.page === 3 && q.size === 25));
         assert.ok(queries.some((q) => q.page === 1 && q.q === "row_60"));
         await page.evaluate(() => (window as unknown as { showTree(): void }).showTree());
-        const choices = page.locator("datalist option");
-        await choices.first().waitFor({ state: "attached" });
-        assert.equal(await choices.count(), 25);
-        await page.getByRole("searchbox", { name: "Parent node", exact: true }).fill("parent_60");
-        await page.locator('datalist option[value="parent_60"]').waitFor({ state: "attached" });
+        await page.getByRole("combobox", { name: "Parent node", exact: true }).first().click();
+        const choices = page.getByRole("listbox").getByRole("option");
+        await page.getByRole("option", { name: "parent_60", exact: true }).waitFor();
+        assert.equal(await choices.count(), 62);
+        await page.getByRole("combobox", { name: "Parent node", exact: true }).first().fill("parent_60");
+        await page.waitForFunction(() => document.querySelectorAll('[role="option"]').length === 1);
         assert.equal(await choices.count(), 1);
         await page.evaluate(() => (window as unknown as { showVersions(): void }).showVersions());
         await page.waitForFunction(

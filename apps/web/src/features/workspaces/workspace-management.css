@@ -13,23 +13,19 @@
 }
 
 /*
- * 设置页区块标题共用紧邻标题的新增按钮。图标居中不依赖文本行高，按钮与列表工具栏分别布局。
+ * 设置页区块标题在左、新增按钮在右，按钮与列表工具栏分别布局。
  */
 .vq-workspace-table-heading {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: 8px;
     margin-block: 12px;
 }
 
-.vq-workspace-table-heading .vq-workspace-table-add {
-    display: inline-grid;
-    place-items: center;
+.vq-workspace-table-heading > .vq-btn {
     flex: none;
-    inline-size: 34px;
-    block-size: 34px;
     margin: 0;
-    padding: 0;
 }
 
 .vq-workspace-settings .vq-workspace-table-heading h3 {
@@ -89,12 +85,67 @@
     margin-bottom: 12px;
 }
 
+.vq-workspace-table {
+    --vq-member-action-size: 28px;
+    --vq-member-action-gap: 6px;
+}
+
+.vq-workspace-table :is(th, td).vq-workspace-actions-column {
+    text-align: end;
+}
+
+.vq-workspace-member-actions-label,
+.vq-workspace-invitation-actions-label {
+    display: inline-block;
+    text-align: start;
+}
+
+.vq-workspace-member-actions-label {
+    inline-size: calc(2 * var(--vq-member-action-size) + var(--vq-member-action-gap));
+}
+
+.vq-workspace-invitation-actions-label {
+    inline-size: var(--vq-member-action-size);
+}
+
+.vq-workspace-member-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--vq-member-action-gap);
+}
+
+.vq-workspace-member-actions .vq-icon-button {
+    width: var(--vq-member-action-size);
+    height: var(--vq-member-action-size);
+    min-height: var(--vq-member-action-size);
+    margin: 0;
+    padding: 0;
+}
+
+.vq-workspace-member-actions .vq-workspace-member-remove {
+    color: #b42318;
+    border-color: #fecdca;
+    background: #fff3f0;
+}
+
+.vq-workspace-member-actions .vq-icon-button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+[data-theme="dark"] .vq-workspace-member-actions .vq-workspace-member-remove {
+    color: #fda29b;
+    border-color: #7a271a;
+    background: #382427;
+}
+
 .vq-workspace-settings .vq-workspace-meta :is(dt, dd) {
     font-size: calc(12px - var(--vq-font-reduction, 0px));
 }
 
 /*
- * 概览卡片将普通资料与续页操作分开；标识与时间同排，独立展示完整 UUID，标题和长值在窄容器内换行。
+ * 概览卡片将四项基本资料等宽排在同一行，复制入口保留在标识之后，管理操作集中在卡片下方排列。
  */
 .vq-workspace-overview {
     display: grid;
@@ -107,7 +158,7 @@
 }
 
 .vq-workspace-overview-head,
-.vq-workspace-overview-archive {
+.vq-workspace-overview-actions {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -119,13 +170,14 @@
 }
 
 /*
- * 概览与归档操作采用同一宽度，翻译和按钮文字长度不会改变列宽；窄容器仍可换行显示完整标签。
+ * 下方操作按钮按当前语言的文字和内边距自然确定宽度，保持同一行展示，不为改名和归档强设等宽。
  */
 .vq-workspace-settings .vq-workspace-overview-action {
     flex: none;
-    inline-size: min(9rem, 100%);
+    inline-size: auto;
+    max-inline-size: 100%;
     margin: 0;
-    white-space: normal;
+    white-space: nowrap;
 }
 
 /*
@@ -169,9 +221,11 @@
 }
 
 .vq-workspace-table .vq-workspace-revoke-trigger {
-    min-block-size: 28px;
+    inline-size: var(--vq-member-action-size);
+    block-size: var(--vq-member-action-size);
+    min-block-size: var(--vq-member-action-size);
     margin: 0;
-    padding: 2px 8px;
+    padding: 0;
     font-size: inherit;
     white-space: nowrap;
 }
@@ -203,9 +257,26 @@
 
 .vq-workspace-overview-details {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px 16px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
     margin: 0;
+    overflow-x: auto;
+}
+
+.vq-workspace-overview-details > div {
+    min-width: 0;
+}
+
+.vq-workspace-overview-details > div:nth-child(2),
+.vq-workspace-overview-details > div:nth-child(3) {
+    text-align: center;
+}
+
+.vq-workspace-overview-details > div:last-child {
+    display: grid;
+    grid-template-columns: minmax(0, max-content);
+    justify-content: end;
+    text-align: start;
 }
 
 .vq-workspace-overview-details dt {
@@ -214,48 +285,44 @@
 }
 
 .vq-workspace-overview-details dd {
+    min-height: 26px;
     margin: 0;
     font-weight: 500;
-    overflow-wrap: anywhere;
-}
-
-.vq-workspace-overview-identity {
-    grid-column: 1 / -1;
-    border-block-start: 1px solid var(--vq-border);
-    padding-block-start: 12px;
+    line-height: 26px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .vq-workspace-overview-identity dd {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 4px 8px;
+    gap: 8px;
 }
 
 .vq-workspace-overview-id {
     min-width: 0;
     font-family: ui-monospace, monospace;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .vq-workspace-overview-identity .vq-icon-button {
+    flex: none;
     width: 26px;
     height: 26px;
     margin: 0;
 }
 
-.vq-workspace-overview-archive {
+.vq-workspace-overview-actions {
     justify-content: flex-end;
+    flex-wrap: nowrap;
     margin-block-start: 12px;
     padding-inline-end: calc(var(--vq-workspace-overview-padding) + var(--vq-workspace-overview-border));
 }
 
-.vq-workspace-overview-archive p,
 .vq-workspace-overview-readonly {
     color: var(--vq-muted);
-}
-
-.vq-workspace-overview-archive p {
-    margin: 0;
 }
 
 /*
@@ -282,8 +349,15 @@
     padding-top: 4px;
 }
 
-.vq-workspace-compact-form .vq-workspace-check p {
-    margin: 4px 0 0;
+.vq-workspace-invite-delivery {
+    display: grid;
+    grid-column: 1 / -1;
+    gap: 4px;
+    min-width: 0;
+}
+
+.vq-workspace-invite-delivery p {
+    margin: 0;
 }
 
 .vq-workspace-compact-form :is(.vq-input, .vq-select-trigger) {
