@@ -102,7 +102,7 @@ class MaintenanceService:
                 (
                     await self.session.execute(
                         select(Job)
-                        .join(Run, Run.id == Job.run_id)
+                        .join(Run, (Job.has_run_id.is_(True) & (Run.id == Job.run_id_value)))
                         .where(
                             Job.workspace_id == workspace_id,
                             Job.state != "FINISHED",
@@ -174,7 +174,7 @@ class MaintenanceService:
                         select(ClaimReceipt)
                         .where(
                             ClaimReceipt.workspace_id == workspace_id,
-                            ClaimReceipt.attempt_id.is_(None),
+                            ClaimReceipt.has_attempt_id.is_not(True),
                             ClaimReceipt.created_at < current - timedelta(hours=24),
                         )
                         .order_by(ClaimReceipt.created_at)

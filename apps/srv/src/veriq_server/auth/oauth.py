@@ -16,6 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .oauth_settings import EmployeeOAuthSettings
+from ..audit_context import audit_request, bind_authenticated_actor
 from ..service import Problem, digest, lock_installation, now
 from ..settings import Settings
 
@@ -178,6 +179,12 @@ class OAuthVerifier:
 
 async def establish_employee(db: Database, settings: Settings, identity: OAuthIdentity) -> str:
     """首次授权与撤销在相同安装锁内串行，未登记旧授权也必须通过账号撤销界限，墓碑永不隐式复活。"""
+    with audit_request():
+        return await _establish_employee(db, settings, identity)
+
+
+async def _establish_employee(db: Database, settings: Settings, identity: OAuthIdentity) -> str:
+    """维护共享会话，并在退出审计作用域前提交首次登记。"""
     from ..db import OAuthGrant, User, UserSession
 
     async with db.sessions.begin() as session:
@@ -218,6 +225,7 @@ async def establish_employee(db: Database, settings: Settings, identity: OAuthId
             raise Problem(
                 401, "OAUTH_REAUTHENTICATION_REQUIRED", "New employee authorization required"
             )
+        bind_authenticated_actor("USER", user.id)
         session.add(
             UserSession(
                 id=session_id,

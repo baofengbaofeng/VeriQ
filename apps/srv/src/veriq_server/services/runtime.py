@@ -14,6 +14,7 @@ from uuid import uuid4
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from ..audit_context import bind_authenticated_actor
 
 from ..auth.authorization import Permission, WorkspaceScope
 from ..db import (
@@ -194,6 +195,7 @@ class RuntimeService:
         ).scalar_one()
         assert runtime
         await self.require_owner_current(runtime, binding)
+        bind_authenticated_actor("RUNTIME", runtime.id)
         row.consumed = True
         return self.issue_token(runtime, binding)
 
@@ -431,6 +433,7 @@ class RuntimeService:
             raise Problem(401, "DEVICE_UNAUTHORIZED", "Device credential is expired or revoked")
         runtime, binding = await self.bound(token.workspace_id, token.runtime_id)
         await self.require_owner_current(runtime, binding)
+        bind_authenticated_actor("RUNTIME", runtime.id)
         return runtime, binding, token
 
     async def can_view(self, actor: User, runtime: Runtime, binding: RuntimeBinding) -> bool:

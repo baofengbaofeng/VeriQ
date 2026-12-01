@@ -2,16 +2,13 @@
 
 from asyncio import gather
 from datetime import timedelta
-from pathlib import Path
 from uuid import uuid4
 
 import httpx
 import pytest
-from alembic import command
-from alembic.config import Config
 from sqlalchemy import select, update
 
-from veriq_server import migrate
+from migration_history import change_revision, seed_legacy_admin, seed_legacy_session
 from veriq_server.auth.session_client import classify_session_client
 from veriq_server.db import AuditLog, User, UserSession
 from veriq_server.service import digest, now, stamp
@@ -89,35 +86,40 @@ async def test_session_summary_and_activity_follow_authenticated_use(site):
     assert (await c.get(SESSIONS)).json()["data"]["items"] == [listing]
 
 
-async def test_migrated_legacy_session_remains_authenticated(site):
-    """回退到旧结构再升级，老会话保留固定到期和认证能力；第一次合格请求才开始填充活动时间。"""
-    c, db = site
-    assert (await setup(c)).status_code == 201
-    assert (await login(c)).status_code == 200
-    original = (await c.get(SESSIONS)).json()["data"]["items"][0]
-    config = Config()
-    config.set_main_option("script_location", str(Path(migrate.__file__).parent / "migrations"))
-    async with db.engine.connect() as connection:
-        # 只在本用例的专用数据库里执行降级，用重新添加的可空列模拟升级前已经签发的旧会话。
-        def round_trip(sync):
-            config.attributes["connection"] = sync
-            command.downgrade(config, "0022_agent_attachments")
-            command.upgrade(config, "head")
+async def test_migrated_legacy_session_remains_authenticated(historical_site):
+    """在旧结构签发会话，迁移后保留到期时间和认证能力，首次合格请求填充活动时间。"""
+    created_at = now() - timedelta(minutes=1)
+    saved = None
 
-        await connection.run_sync(round_trip)
-        await connection.commit()
-    assert (await c.get("/api/v1/auth/session")).status_code == 200
-    legacy = (await c.get(SESSIONS)).json()["data"]["items"][0]
-    assert legacy == {key: original[key] for key in ("id", "current", "createdAt", "expiresAt")}
+    async def prepare(db):
+        nonlocal saved
+        async with db.engine.connect() as connection:
+            await change_revision(connection, "0022_agent_attachments")
+            user_id = await seed_legacy_admin(connection)
+            saved = await seed_legacy_session(connection, user_id, created_at=created_at)
+            await connection.commit()
 
-    started = now()
-    assert (await c.get("/api/v1/account")).status_code == 200
-    for _ in range(30):
-        listing = (await c.get(SESSIONS)).json()["data"]["items"][0]
-        if "lastActiveAt" in listing:
-            break
-    assert stamp(started) <= listing.pop("lastActiveAt") <= stamp(now())
-    assert listing == legacy
+    async with historical_site(prepare) as (c, _):
+        assert saved is not None
+        session_id, token, expires_at = saved
+        c.cookies.set("veriq_session", token, domain="127.0.0.1", path="/")
+        assert (await c.get("/api/v1/auth/session")).status_code == 200
+        legacy = (await c.get(SESSIONS)).json()["data"]["items"][0]
+        assert legacy == {
+            "id": session_id,
+            "current": True,
+            "createdAt": stamp(created_at),
+            "expiresAt": stamp(expires_at),
+        }
+
+        started = now()
+        assert (await c.get("/api/v1/account")).status_code == 200
+        for _ in range(30):
+            listing = (await c.get(SESSIONS)).json()["data"]["items"][0]
+            if "lastActiveAt" in listing:
+                break
+        assert stamp(started) <= listing.pop("lastActiveAt") <= stamp(now())
+        assert listing == legacy
 
 
 async def test_revoke_only_unexpired_other_sessions_owned_by_caller(site):

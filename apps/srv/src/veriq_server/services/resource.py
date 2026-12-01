@@ -730,7 +730,11 @@ class ResourceService:
         )
         existing = (
             await self.session.execute(
-                select(Job).where(Job.workspace_id == scope.workspace_id, Job.validation_key == key)
+                select(Job).where(
+                    Job.workspace_id == scope.workspace_id,
+                    Job.has_validation_key.is_(True),
+                    Job.validation_key_value == key,
+                )
             )
         ).scalar_one_or_none()
         if existing:

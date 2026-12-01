@@ -350,7 +350,7 @@ async def bind_volume(
                 Artifact.sha256,
                 Artifact.size_bytes,
                 Artifact.storage_incarnation,
-            ).where(Artifact.storage_backend == "FILE", Artifact.expired_at.is_(None))
+            ).where(Artifact.storage_backend == "FILE", Artifact.has_expired_at.is_not(True))
         )
         async for workspace, digest, size, incarnation in rows:
             await store.read(workspace, digest, size, incarnation)

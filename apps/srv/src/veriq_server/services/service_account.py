@@ -10,6 +10,7 @@ from typing import Any
 from uuid import uuid4
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from ..audit_context import bind_authenticated_actor
 from ..auth.authorization import Permission, WorkspaceScope
 from ..db import ServiceAccount, ServiceToken, User, Workspace, ExecutionPlan
 from ..service import Problem, audit, digest, now, stamp
@@ -155,7 +156,7 @@ class ServiceAccountService:
                 .where(
                     ServiceToken.token_hash == digest(authorization[7:]),
                     ServiceToken.purpose == "MAINTENANCE",
-                    ServiceToken.revoked_at.is_(None),
+                    ServiceToken.has_revoked_at.is_not(True),
                     ServiceToken.expires_at > now(),
                 )
                 .with_for_update()
@@ -177,6 +178,7 @@ class ServiceAccountService:
             raise Problem(
                 403, "MAINTENANCE_FORBIDDEN", "Current Workspace maintenance scope required"
             )
+        bind_authenticated_actor("SERVICE", account.id)
         return account
 
     async def consume(self, authorization: str) -> ServiceAccount:
@@ -193,8 +195,8 @@ class ServiceAccountService:
                 .where(
                     ServiceToken.token_hash == digest(authorization[7:]),
                     ServiceToken.purpose == "RUNTIME_ENROLLMENT",
-                    ServiceToken.consumed_at.is_(None),
-                    ServiceToken.revoked_at.is_(None),
+                    ServiceToken.has_consumed_at.is_not(True),
+                    ServiceToken.has_revoked_at.is_not(True),
                     ServiceToken.expires_at > now(),
                 )
                 .with_for_update()
@@ -207,6 +209,7 @@ class ServiceAccountService:
             raise Problem(
                 401, "SERVICE_TOKEN_INVALID", "Service enrollment token is expired or revoked"
             )
+        bind_authenticated_actor("SERVICE", account.id)
         token.consumed_at = now()
         return account
 

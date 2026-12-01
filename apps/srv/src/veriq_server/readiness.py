@@ -18,12 +18,13 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from .logging_context import new_trace, use_trace
-from .db import Database, Installation
+from .db import Base, Database, Installation
 from .file_volume import check_volume
 from .outbound import s3_operation
 from .service import Problem
 from .handlers.static import PublishedSite, load_published_site
 from .settings import Settings
+from .schema_inspection import inspect_mysql_schema
 from .services.local_compiler import compiler_checks
 
 
@@ -137,10 +138,17 @@ class ReadinessMonitor:
                         )
                     ).first()
                     self._file_volume_id = installed[0] if installed else None
-                    result["schema"] = (
+                    schema_candidate = (
                         len(heads) == 1 and set(heads) == set(current) and installed is not None
                     )
-        except (SQLAlchemyError, TimeoutError):
+                    if schema_candidate:
+                        violations = await connection.run_sync(
+                            lambda sync: inspect_mysql_schema(
+                                sync, set(Base.metadata.tables) | {"veriq_alembic_version"}
+                            )
+                        )
+                        result["schema"] = not violations
+        except (SQLAlchemyError, TimeoutError, OSError, ValueError):
             pass
         return result
 

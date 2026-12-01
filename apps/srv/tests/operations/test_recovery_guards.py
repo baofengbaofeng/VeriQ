@@ -37,6 +37,7 @@ _DIFFERENT = "47" * 32
 _ARTIFACT = "file-artifacts/example/payload.bin"
 _ARTIFACT_BYTES = b"synthetic FILE payload\x00"
 _HEAD_FILE = "tables/veriq_alembic_version.jsonl"
+_HEAD_COLUMNS = ["id", "version_num", "created_at", "created_by", "updated_at", "updated_by"]
 _MATERIAL_BYTES = b"synthetic issuer material\n"
 
 
@@ -115,7 +116,15 @@ def _head_bytes(head: str) -> bytes:
     """
     用一个独立指定的带标签列值构造迁移表的单行载荷，归档头变体可以在重新确认完整性后单独验证列值。
     """
-    return (json.dumps({"version_num": {"kind": "json", "value": head}}) + "\n").encode()
+    row = {
+        "id": {"kind": "json", "value": 71},
+        "version_num": {"kind": "json", "value": head},
+        "created_at": {"kind": "datetime", "value": "2025-08-06T12:34:56.123456"},
+        "created_by": {"kind": "json", "value": "SYSTEM:UNKNOWN_LEGACY"},
+        "updated_at": {"kind": "datetime", "value": "2026-11-07T13:35:57.234567"},
+        "updated_by": {"kind": "json", "value": "SYSTEM:ALEMBIC"},
+    }
+    return (json.dumps(row) + "\n").encode()
 
 
 def _identity(raw: bytes) -> dict[str, str | int]:
@@ -206,7 +215,7 @@ def _recovery_case(
         "schemaHeads": list(heads),
         "buildInfo": published.build_info,
         "tables": {
-            "veriq_alembic_version": {"file": _HEAD_FILE, "rows": 1, "columns": ["version_num"]}
+            "veriq_alembic_version": {"file": _HEAD_FILE, "rows": 1, "columns": _HEAD_COLUMNS}
         },
         "materials": {"issuer": "issuer.json"},
         "keyFingerprints": {

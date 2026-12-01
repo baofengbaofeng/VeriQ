@@ -876,3 +876,60 @@ async def test_readiness_database_query_deadline(
     response = await readiness_site["client"].get("/health/ready")
     readiness_support.assert_public_response(response, readiness_site["config"])
     assert pool.checkedout() == 0 and not any(readiness_site["artifacts"].iterdir())
+
+
+@pytest.mark.parametrize(
+    "ddl",
+    (
+        "ALTER TABLE veriq_users ALTER COLUMN created_at DROP DEFAULT",
+        "ALTER TABLE veriq_workspaces RENAME INDEX unq_workspaces_key TO uq_drift",
+        "ALTER TABLE veriq_users MODIFY updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)",
+        "DROP TRIGGER trg_jobs_relations_ai",
+        "ALTER TABLE veriq_workspaces DROP INDEX unq_workspaces_key",
+        "ALTER TABLE veriq_runtimes DROP CHECK ck_runtime_one_owner, "
+        "ADD CONSTRAINT ck_runtime_one_owner CHECK (has_owner_user_id IN (0, 1))",
+        "ALTER TABLE veriq_users DROP COLUMN display_name",
+        (
+            "ALTER TABLE veriq_runtime_bindings DROP FOREIGN KEY veriq_runtime_bindings_ibfk_1",
+            "ALTER TABLE veriq_runtime_bindings ADD CONSTRAINT veriq_runtime_bindings_ibfk_1 "
+            "FOREIGN KEY (runtime_id) REFERENCES veriq_runtimes(business_id) ON UPDATE CASCADE",
+        ),
+    ),
+    ids=(
+        "missing-database-default",
+        "nonstandard-index",
+        "missing-on-update",
+        "missing-witness-trigger",
+        "missing-business-unique",
+        "same-name-weaker-check",
+        "missing-business-column",
+        "changed-foreign-update-rule",
+    ),
+)
+async def test_current_revision_with_structural_drift_is_not_ready(readiness_site, ddl):
+    """即使版本号正确，实际默认值、索引及数据库更新时间漂移也必须阻断复流。"""
+    context = readiness_site
+    async with context["database"].engine.begin() as connection:
+        for statement in (ddl,) if isinstance(ddl, str) else ddl:
+            await connection.execute(sqlalchemy.text(statement))
+    response = await context["client"].get("/health/ready")
+    assert response.status_code == 503
+    checks = response.json()["data"]["checks"]
+    assert checks["database"] is True
+    assert checks["mysqlVersion"] is True
+    assert checks["schema"] is False
+
+
+async def test_schema_inspection_failure_never_reports_unverified_ready(
+    readiness_site, monkeypatch
+):
+    """版本头和连接正常时，新增结构检查自身失败仍须关闭就绪，不能沿用先前的 True。"""
+
+    def unavailable(connection, expected_tables):
+        raise sqlalchemy.exc.SQLAlchemyError("injected schema inspection failure")
+
+    monkeypatch.setattr(readiness, "inspect_mysql_schema", unavailable)
+    response = await readiness_site["client"].get("/health/ready")
+    assert response.status_code == 503
+    assert response.json()["data"]["checks"]["schema"] is False
+    assert (await readiness_site["client"].get("/health/live")).status_code == 200

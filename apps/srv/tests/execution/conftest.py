@@ -7,8 +7,18 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parents[1] / "auth"))
 import runpy
 
-site = runpy.run_path(str(Path(__file__).parents[1] / "auth" / "conftest.py"))["site"]
+_auth_fixtures = runpy.run_path(str(Path(__file__).parents[1] / "auth" / "conftest.py"))
+site = _auth_fixtures["site"]
+historical_site = _auth_fixtures["historical_site"]
+legacy_database = _auth_fixtures["legacy_database"]
 sys.path.insert(0, str(Path(__file__).parents[1] / "resources"))
+
+
+@pytest.fixture
+async def migration_database(legacy_database):
+    """在受同一数据库安全检查保护的空库中独立执行历史迁移。"""
+    async with legacy_database.engine.connect() as connection:
+        yield connection
 
 
 @pytest.fixture(autouse=True)

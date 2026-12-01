@@ -398,8 +398,8 @@ test("pruning one workspace preserves another eligible uploaded run", async (t) 
         }));
         const query =
             "SELECT l.*,r.state,r.upload_state,s.receipt FROM veriq_local_lifecycle l " +
-            "JOIN veriq_local_runs r ON r.id=l.run_id JOIN veriq_local_stops s ON s.run_id=r.id " +
-            "WHERE r.workspace_id=? AND r.id=?";
+            "JOIN veriq_local_runs r ON r.run_id=l.run_id JOIN veriq_local_stops s ON s.run_id=r.run_id " +
+            "WHERE r.workspace_id=? AND r.run_id=?";
         const before = persisted(root, query, otherWorkspace, other.localRunId);
         assert.ok(before);
         t.mock.timers.tick(4 * DAY);

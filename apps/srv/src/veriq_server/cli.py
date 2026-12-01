@@ -17,6 +17,7 @@ import sys
 import tempfile
 
 from pydantic import ValidationError
+from .audit_context import use_audit_actor
 from .db import Database
 from .log import configure_logging, log
 from .logging_context import new_trace, use_trace
@@ -53,6 +54,12 @@ def secure_write(path: Path, content: str, *, replace: bool = False) -> None:
 
 
 async def run(args: argparse.Namespace) -> None:
+    """在独立操作员作用域运行命令，避免后台维护被归因为此前请求的员工。"""
+    with use_audit_actor("SYSTEM:CLI_" + args.command.upper().replace("-", "_")):
+        await _run(args)
+
+
+async def _run(args: argparse.Namespace) -> None:
     """按子命令执行 issuer、init、migrate、doctor、create-admin 或 serve，并统一管理数据库生命周期。run 实现于
 
     apps/srv/src/veriq_server/cli.py：请按该符号的输入校验、错误码与调用方契约阅读，勿假设通用成功默认值。

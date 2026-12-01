@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
 from tornado.web import HTTPError, OutputTransform, RequestHandler
 from tornado.http1connection import HTTP1Connection
+from ..audit_context import audit_request, bind_authenticated_actor
 from ..db import SESSION_ACTIVITY_INTERVAL, Database, User, UserSession
 from ..log import log
 from ..logging_context import TraceContext, inbound_trace, trace_headers, use_trace
@@ -111,7 +112,7 @@ class API(RequestHandler):
         self, transforms: list[OutputTransform], *args: bytes, **kwargs: bytes
     ) -> None:
         # 在 Tornado 的方法、正文和 CSRF 检查之前绑定上下文，失败路径沿用同一份标识。
-        with use_trace(self.trace):
+        with use_trace(self.trace), audit_request():
             self._set_correlation_headers()
             method = self.request.method
             log(
@@ -279,6 +280,7 @@ class API(RequestHandler):
         # 系统管理入口在会话有效后再次核对 system_admin，避免仅靠路由层门禁。
         if admin and (not user.system_admin):
             raise Problem(403, "ADMIN_REQUIRED", "System administrator permission required")
+        bind_authenticated_actor("USER", user.id)
         # 列表与认证探测不刷新活动；已知当前时间尚未达到登记间隔时，跳过队列以避免重复申请数据库连接。
         if self.action not in {"session", "sessions"} and (
             session.last_active_at is None

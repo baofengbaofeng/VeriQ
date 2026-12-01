@@ -63,7 +63,7 @@ export async function seedHistoricalReports(profile: string, workspaceId: string
     const database = new DatabaseSync(join(root, "veriq.sqlite"));
     try {
         const insert = database.prepare(
-            "INSERT INTO veriq_local_runs(id,workspace_id,created_at,state,result) VALUES(?,?,?,'FINISHED',?)",
+            "INSERT INTO veriq_local_runs(run_id,workspace_id,run_created_at,state,result) VALUES(?,?,?,'FINISHED',?)",
         );
         insert.run(runId, workspaceId, result.startedAt, JSON.stringify(result));
         insert.run(

@@ -15,6 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 from tornado.web import create_signed_value, decode_signed_value
 
+from ..audit_context import audit_actor
+from ..audit_writes import audited_insert_rows
 from ..auth.authorization import Authorization, Permission, WorkspaceScope
 from ..db import (
     AgentSession,
@@ -108,7 +110,7 @@ def _visible(user: User) -> ColumnElement[bool]:
 
 def _pending() -> ColumnElement[bool]:
     """待投递索引只匹配尚未分配序号且未被 Agent 展示确认抑制的记录，正好对应两个合法终态之前的唯一状态。"""
-    return and_(Notification.sequence.is_(None), Notification.suppressed_at.is_(None))
+    return and_(Notification.has_sequence.is_not(True), Notification.has_suppressed_at.is_not(True))
 
 
 def _dto(row: InboxRow, current: datetime) -> dict[str, Any]:
@@ -167,7 +169,7 @@ class NotificationInbox:
         """只选择已投递到当前用户且仍可访问的记录，未到期 Agent 事件不会出现在列表、计数或单条读取接口。"""
         return and_(
             Notification.user_id == self.user.id,
-            Notification.sequence.is_not(None),
+            Notification.has_sequence.is_(True),
             _visible(self.user),
         )
 
@@ -257,12 +259,12 @@ class NotificationInbox:
             )
             or 0
         )
-        query = self._rows().where(Notification.sequence <= watermark)
+        query = self._rows().where(Notification.sequence_value <= watermark)
         if unread:
-            query = query.where(Notification.read_at.is_(None))
+            query = query.where(Notification.has_read_at.is_not(True))
         rows, total = await page.rows(
             self.session,
-            query.order_by(Notification.sequence.desc()),
+            query.order_by(Notification.sequence_value.desc()),
             Workspace.name,
             NotificationEvent.kind,
             AgentSession.title,
@@ -272,7 +274,9 @@ class NotificationInbox:
             .select_from(Notification)
             .join(NotificationEvent)
             .where(
-                self._scope(), Notification.read_at.is_(None), Notification.sequence <= watermark
+                self._scope(),
+                Notification.has_read_at.is_not(True),
+                Notification.sequence_value <= watermark,
             )
         )
         return {
@@ -335,8 +339,9 @@ class NotificationInbox:
                 update(Notification)
                 .where(
                     Notification.user_id == self.user.id,
-                    Notification.sequence <= position,
-                    Notification.read_at.is_(None),
+                    Notification.has_sequence.is_(True),
+                    Notification.sequence_value <= position,
+                    Notification.has_read_at.is_not(True),
                     Notification.event_id.in_(event_scope),
                 )
                 .values(read_at=await notification_time(self.session))
@@ -448,11 +453,13 @@ async def deliver_due_notifications(session: AsyncSession, limit: int = 100) -> 
     if allowed:
         # 同一账号可能有多个待投递事件，只批量初始化和读取一次，缩短与运行及权限写入共享的安装锁持有时间。
         user_ids = sorted({notice.user_id for notice in pending if notice.id in allowed})
-        insert_state = mysql_insert(NotificationInboxState).values(
-            [{"user_id": user_id} for user_id in user_ids]
+        insert_state = audited_insert_rows(
+            mysql_insert(NotificationInboxState), [{"user_id": user_id} for user_id in user_ids]
         )
         await session.execute(
-            insert_state.on_duplicate_key_update(user_id=NotificationInboxState.user_id)
+            insert_state.on_duplicate_key_update(
+                user_id=NotificationInboxState.user_id, updated_by=audit_actor()
+            )
         )
         states = {
             state.user_id: state

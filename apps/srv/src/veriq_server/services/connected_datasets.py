@@ -395,7 +395,7 @@ async def revalidate_bundle(
                 Job.workspace_id == repo.scope.workspace_id,
                 Job.subject_id == validation.subject_id,
                 or_(
-                    Job.validation_key == group,
+                    (Job.has_validation_key.is_(True) & (Job.validation_key_value == group)),
                     Job.required_capabilities["revalidationGroup"].as_string() == group,
                 ),
             )

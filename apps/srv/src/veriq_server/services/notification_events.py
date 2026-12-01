@@ -11,6 +11,8 @@ from sqlalchemy import Select, func, insert, literal, select, update
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..audit_context import audit_actor
+from ..audit_writes import audited_insert_select
 from ..auth.authorization import Authorization, Permission
 from ..db import (
     AgentSession,
@@ -65,16 +67,24 @@ async def _deliver_immediately(
 ) -> None:
     """即时事件从同一事务中的接收范围批量分配收件箱位置，新增状态行、接收记录和可观察修订都不逐成员查询。"""
     people = audience.subquery()
-    states = mysql_insert(NotificationInboxState).from_select(["user_id"], select(people.c.user_id))
-    await session.execute(states.on_duplicate_key_update(user_id=NotificationInboxState.user_id))
+    states = audited_insert_select(
+        mysql_insert(NotificationInboxState), ["user_id"], select(people.c.user_id)
+    )
     await session.execute(
-        insert(Notification).from_select(
-            ["id", "event_id", "user_id", "sequence", "deliver_at"],
+        states.on_duplicate_key_update(
+            user_id=NotificationInboxState.user_id, updated_by=audit_actor()
+        )
+    )
+    await session.execute(
+        audited_insert_select(
+            insert(Notification),
+            ["business_id", "event_id", "user_id", "sequence", "has_sequence", "deliver_at"],
             select(
                 func.uuid(),
                 literal(event.id),
                 NotificationInboxState.user_id,
                 NotificationInboxState.sequence + 1,
+                literal(True),
                 literal(event.occurred_at),
             ).join(people, people.c.user_id == NotificationInboxState.user_id),
         )

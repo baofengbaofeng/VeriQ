@@ -132,8 +132,9 @@ async def test_admin_reset_disable_and_last_admin(site):
     assert (await c.post("/api/v1/auth/password-reset", json={"email": "user@example.com"})).json()[
         "data"
     ] == {}
-    await login(c)
-    await c.patch(f"/api/v1/admin/users/{uid}", json={"disabled": True})
+    assert (await login(c)).status_code == 200
+    disabled = await c.patch(f"/api/v1/admin/users/{uid}", json={"disabled": True})
+    assert disabled.status_code == 200, disabled.text
     assert (await login(c, "user@example.com", "Changed password 123!")).status_code == 401
     assert (await c.get("/api/v1/unknown")).status_code == 404
     malformed = await c.post(

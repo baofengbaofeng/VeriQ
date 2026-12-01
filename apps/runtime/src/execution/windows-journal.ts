@@ -12,6 +12,7 @@ import type { Claim } from "../agent/transport.ts";
 import type { StopReceipt } from "./processes.ts";
 import { windowsNative } from "../native/windows.ts";
 import { ProcessRecords, sameSettledAttempt } from "./records.ts";
+import { requireJournalSchema, upgradeJournal, windowsJournalVersion } from "./windows-journal-schema.ts";
 
 /**
  * 日志记录保存服务端原始 Claim 而不重建租约或增加有效期，work 只接受当前 Agent 根下同一 Attempt 的固定路径；
@@ -29,6 +30,9 @@ export interface WindowsAttemptRecord {
 }
 const states = ["ALLOCATED", "ACTIVATING", "ACTIVATED", "SPAWNING", "RUNNING", "STOPPED"];
 const LIMIT = 4096;
+const journalActor = "SYSTEM:RUNTIME_WINDOWS_JOURNAL";
+const insertAttempt =
+    "INSERT INTO veriq_online_attempts(attempt_id,claim,document,state,created_by,updated_by) VALUES(?,?,?,?,?,?)";
 
 /**
  * 这项有限能力只锁住 SQLite 所在真实祖先目录并核验四个固定数据库成员，不提供任意 NT 操作或伪造目录刷新；SQLite
@@ -80,43 +84,6 @@ function checked(root: string, value: unknown): WindowsAttemptRecord {
     return record;
 }
 
-/**
- * v1 仅含 Attempt 表，v2 增加待定认领。迁移前核对已有列类型和主键，并拒绝未知表、视图或触发器。
- */
-function requireSchema(db: DatabaseSync, version: number): void {
-    const initializing = version === 0;
-    const entries = db.prepare("SELECT name,type FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' LIMIT 3").all();
-    if (initializing && entries.length === 0) return;
-    const tables = version === 2 ? ["veriq_online_attempts", "veriq_claim_requests"] : ["veriq_online_attempts"];
-    if (
-        entries.length !== tables.length ||
-        entries.some((entry) => entry.type !== "table" || !tables.includes(String(entry.name)))
-    )
-        throw new Error("WINDOWS_JOURNAL_SCHEMA_UNSUPPORTED");
-    if (version === 2) {
-        const columns = db.prepare("PRAGMA table_info(veriq_claim_requests)").all();
-        if (
-            columns.length !== 2 ||
-            columns[0]?.name !== "key" ||
-            columns[1]?.name !== "document" ||
-            columns.some((column, i) => column.type !== "TEXT" || Number(column.pk) !== (i === 0 ? 1 : 0))
-        )
-            throw new Error("WINDOWS_JOURNAL_SCHEMA_UNSUPPORTED");
-    }
-    const columns = db.prepare("PRAGMA table_info(veriq_online_attempts)").all();
-    const names = ["attempt_id", "claim", "document", "state", "updated_at"];
-    if (
-        columns.length !== names.length ||
-        columns.some(
-            (column, index) =>
-                column.name !== names[index] || column.type !== "TEXT" || Number(column.pk) !== (index === 0 ? 1 : 0),
-        )
-    )
-        throw new Error("WINDOWS_JOURNAL_SCHEMA_UNSUPPORTED");
-    if (initializing && Number(db.prepare("SELECT count(*) AS count FROM veriq_online_attempts").get()!.count) !== 0)
-        throw new Error("WINDOWS_JOURNAL_SCHEMA_UNSUPPORTED");
-}
-
 function archiveKey(record: WindowsAttemptRecord): string {
     return record.claim.attemptId.replaceAll("-", "").toLowerCase();
 }
@@ -165,19 +132,7 @@ export class WindowsAttemptJournal {
                 Number(db.prepare("PRAGMA synchronous").get()!.synchronous) !== 2
             )
                 throw new Error("WINDOWS_JOURNAL_DURABILITY_UNAVAILABLE");
-            const version = Number(db.prepare("PRAGMA user_version").get()!.user_version);
-            if (version !== 0 && version !== 1 && version !== 2) throw new Error("WINDOWS_JOURNAL_VERSION_UNSUPPORTED");
-            requireSchema(db, version);
-            db.exec(`BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS veriq_online_attempts (
-                attempt_id TEXT PRIMARY KEY, claim TEXT NOT NULL CHECK(length(claim)<=65536),
-                document TEXT NOT NULL CHECK(length(document)<=65536), state TEXT NOT NULL,
-                updated_at TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS veriq_claim_requests (
-                    key TEXT PRIMARY KEY, document TEXT NOT NULL CHECK(length(document)<=65536));
-                PRAGMA user_version=2; COMMIT;`);
-            requireSchema(db, 2);
-            if (db.prepare("PRAGMA quick_check(1)").get()!.quick_check !== "ok")
-                throw new Error("WINDOWS_JOURNAL_CORRUPT");
+            upgradeJournal(db, directory);
             directory.validate();
             return new WindowsAttemptJournal(root, db, directory);
         } catch (error) {
@@ -205,27 +160,34 @@ export class WindowsAttemptJournal {
             if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
             throw error;
         }
+        return WindowsAttemptJournal.connectExisting(root, path, directory, archivePrefix !== undefined);
+    }
+
+    private static connectExisting(
+        root: string,
+        path: string,
+        directory: SqliteDirectory,
+        allowEmptyArchive: boolean,
+    ): WindowsAttemptJournal | undefined {
         let db: DatabaseSync | undefined;
         try {
+            directory.validate();
             db = new DatabaseSync(join(path, "veriq-online.sqlite"), {
                 timeout: 3000,
                 readOnly: true,
             });
-            const version = Number(db.prepare("PRAGMA user_version").get()!.user_version);
-            if (archivePrefix && version === 0 && !db.prepare("SELECT 1 FROM sqlite_schema LIMIT 1").get()) {
-                db.close();
-                directory.close();
-                return;
+            const version = Number(db.prepare("PRAGMA user_version").get()?.user_version);
+            if (!(allowEmptyArchive && version === 0 && !db.prepare("SELECT 1 FROM sqlite_schema LIMIT 1").get())) {
+                if (
+                    (version !== 1 && version !== 2 && version !== windowsJournalVersion) ||
+                    String(db.prepare("PRAGMA journal_mode").get()?.journal_mode).toLowerCase() !== "wal" ||
+                    db.prepare("PRAGMA quick_check(1)").get()?.quick_check !== "ok"
+                )
+                    throw new Error("WINDOWS_JOURNAL_CORRUPT");
+                requireJournalSchema(db, version);
+                directory.validate();
+                return new WindowsAttemptJournal(root, db, directory);
             }
-            if (
-                (version !== 1 && version !== 2) ||
-                String(db.prepare("PRAGMA journal_mode").get()!.journal_mode).toLowerCase() !== "wal" ||
-                db.prepare("PRAGMA quick_check(1)").get()!.quick_check !== "ok"
-            )
-                throw new Error("WINDOWS_JOURNAL_CORRUPT");
-            requireSchema(db, version);
-            directory.validate();
-            return new WindowsAttemptJournal(root, db, directory);
         } catch (error) {
             try {
                 db?.close();
@@ -234,9 +196,14 @@ export class WindowsAttemptJournal {
             }
             throw error;
         }
+        try {
+            db.close();
+        } finally {
+            directory.close();
+        }
     }
     /**
-     * 恢复按主键分页读取，允许每页读完后归档，不因删除前一页成员而跳过剩余记录；SQL 中重复保存的 Claim
+     * 恢复按 Attempt 标识分页读取，允许每页读完后归档，不因删除前一页成员而跳过剩余记录；SQL 中重复保存的 Claim
      * 与状态必须匹配完整文档，防止局部损坏被解析成可释放容量的前置状态。
      */
     *records(): Generator<WindowsAttemptRecord> {
@@ -295,6 +262,15 @@ export class WindowsAttemptJournal {
         if (!record.stop?.processStopped) throw new Error("WINDOWS_JOURNAL_CONFLICT");
         const key = archiveKey(record);
         const claim = Buffer.from(canonicalBytes(record.claim)).toString("utf8");
+        const document = JSON.stringify(record);
+        this.directory.validate();
+        const original = this.db
+            .prepare(
+                "SELECT created_at,created_by FROM veriq_online_attempts " +
+                    "WHERE attempt_id=? AND claim=? AND document=?",
+            )
+            .get(record.claim.attemptId, claim, document);
+        if (!original) throw new Error("WINDOWS_JOURNAL_CONFLICT");
         for (let length = 2; length <= key.length; length++) {
             const bucket = await WindowsAttemptJournal.open(this.root, key.slice(0, length));
             let copied = false;
@@ -311,13 +287,18 @@ export class WindowsAttemptJournal {
                     Number(bucket.db.prepare("SELECT count(*) AS n FROM veriq_online_attempts").get()!.n) < 256
                 ) {
                     bucket.db
-                        .prepare("INSERT INTO veriq_online_attempts VALUES(?,?,?,?,?)")
+                        .prepare(
+                            `INSERT INTO veriq_online_attempts
+                            (attempt_id,claim,document,state,created_at,created_by,updated_by) VALUES(?,?,?,?,?,?,?)`,
+                        )
                         .run(
                             record.claim.attemptId,
                             claim,
-                            JSON.stringify(record),
+                            document,
                             record.state,
-                            new Date().toISOString(),
+                            String(original.created_at),
+                            String(original.created_by),
+                            journalActor,
                         );
                     copied = true;
                 }
@@ -329,7 +310,7 @@ export class WindowsAttemptJournal {
             // 归档库完整提交并关闭之后才删除活动行，因此中断后两份记录可能并存，恢复将重新核对并完成退休。
             const result = this.db
                 .prepare("DELETE FROM veriq_online_attempts WHERE attempt_id=? AND claim=? AND document=?")
-                .run(record.claim.attemptId, claim, JSON.stringify(record));
+                .run(record.claim.attemptId, claim, document);
             if (result.changes !== 1) throw new Error("WINDOWS_JOURNAL_CONFLICT");
             this.directory.validate();
             return;
@@ -367,11 +348,11 @@ export class WindowsAttemptJournal {
             } else if (record.state !== "ALLOCATED") throw new Error("WINDOWS_JOURNAL_CONFLICT");
             this.db
                 .prepare(
-                    `INSERT INTO veriq_online_attempts VALUES(?,?,?,?,?)
-                ON CONFLICT(attempt_id) DO UPDATE SET document=excluded.document,state=excluded.state,updated_at=exc` +
-                        `luded.updated_at`,
+                    insertAttempt +
+                        " ON CONFLICT(attempt_id) DO UPDATE SET " +
+                        "document=excluded.document,state=excluded.state,updated_by=excluded.updated_by",
                 )
-                .run(record.claim.attemptId, claim, document, record.state, new Date().toISOString());
+                .run(record.claim.attemptId, claim, document, record.state, journalActor, journalActor);
             this.directory.validate();
             this.db.exec("COMMIT");
             this.directory.validate();
@@ -400,9 +381,15 @@ export class WindowsAttemptJournal {
                     this.db.exec("COMMIT");
                     return;
                 }
-                this.db.prepare("INSERT INTO veriq_claim_requests VALUES('legacy',?)").run(document);
+                this.db
+                    .prepare(
+                        "INSERT INTO veriq_claim_requests(key,document,created_by,updated_by) VALUES('legacy',?,?,?)",
+                    )
+                    .run(document, journalActor, journalActor);
             }
-            this.db.prepare("INSERT INTO veriq_claim_requests VALUES('active',?)").run(document);
+            this.db
+                .prepare("INSERT INTO veriq_claim_requests(key,document,created_by,updated_by) VALUES('active',?,?,?)")
+                .run(document, journalActor, journalActor);
             this.db.exec("COMMIT");
         } catch (error) {
             if (this.db.isTransaction) this.db.exec("ROLLBACK");
@@ -416,10 +403,11 @@ export class WindowsAttemptJournal {
             if (foreign) {
                 const saved = this.db
                     .prepare(
-                        "INSERT INTO veriq_claim_requests SELECT ?, document FROM veriq_claim_requests " +
-                            "WHERE key='active' AND document=?",
+                        `INSERT INTO veriq_claim_requests(key,document,created_at,created_by,updated_by)
+                        SELECT ?,document,created_at,created_by,? FROM veriq_claim_requests
+                        WHERE key='active' AND document=?`,
                     )
-                    .run(foreign.clientRequestId, JSON.stringify(foreign));
+                    .run(foreign.clientRequestId, journalActor, JSON.stringify(foreign));
                 if (saved.changes !== 1) throw new Error("CLAIM_REQUEST_ARCHIVE_CONFLICT");
             }
             const removed = this.db.prepare("DELETE FROM veriq_claim_requests WHERE key='active'").run();

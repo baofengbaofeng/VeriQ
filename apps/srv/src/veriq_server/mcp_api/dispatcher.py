@@ -10,6 +10,7 @@ from jsonschema import Draft202012Validator
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..audit_context import audit_request, bind_authenticated_actor
 from ..auth.oauth import OAuthIdentity, resolve_employee
 from ..db import Database
 from ..log import log
@@ -67,6 +68,7 @@ async def dispatch_tool(
             user, employee_session = await resolve_employee(
                 session, caller.identity, caller.session_id
             )
+            bind_authenticated_actor("USER", user.id)
             call = EmployeeCall(user, request_id, caller.identity)
             result = _project_response(
                 tool,
@@ -95,12 +97,13 @@ async def dispatch_tool(
 
 @asynccontextmanager
 async def _tool_transaction(db: Database, tool: Tool) -> AsyncIterator[AsyncSession]:
-    """普通读取只打开查询会话，可能改写审批状态的查询与写操作先取得安装锁，再进入员工和工作区的业务授权。"""
+    """建立独立审计作用域，可能写入的工具先取得安装锁，已复核的员工身份一直保留到提交。"""
     write = tool.operation.effect != "query" or tool.operation.operation_id == GET_MCP_OPERATION
-    async with db.sessions.begin() if write else db.page_sessions() as session:
-        if write:
-            await lock_installation(session)
-        yield session
+    with audit_request():
+        async with db.sessions.begin() if write else db.page_sessions() as session:
+            if write:
+                await lock_installation(session)
+            yield session
 
 
 def _project_response(tool: Tool, request_id: str, response: JsonObject) -> JsonObject:

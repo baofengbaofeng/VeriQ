@@ -4,12 +4,16 @@ from alembic import context
 from alembic.runtime.migration import RevisionStep
 from sqlalchemy.engine import Connection
 from veriq_server.db import Base
+from veriq_server.migrations.version_table import VERSION_TABLE, version_audit_callback
 
 
 def run_migrations(connection: Connection) -> None:
     """升级和降级都按当前数据库版本规划，只有实际跨过的降级修订才需要在任何隐式提交之前检验历史数据。"""
     context.configure(
-        connection=connection, target_metadata=Base.metadata, version_table="veriq_alembic_version"
+        connection=connection,
+        target_metadata=Base.metadata,
+        version_table=VERSION_TABLE,
+        on_version_apply=version_audit_callback(connection),
     )
     with context.begin_transaction():
         migration = context.get_context()

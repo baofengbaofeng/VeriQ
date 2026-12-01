@@ -91,7 +91,7 @@ async def recover(session: AsyncSession, workspace: str, limit: int) -> None:
                     select(OfflineImportUpload).where(
                         OfflineImportUpload.workspace_id == workspace,
                         OfflineImportUpload.sha256 == publication.sha256,
-                        OfflineImportUpload.expired_at.is_(None),
+                        OfflineImportUpload.has_expired_at.is_not(True),
                     )
                 )
             ).scalars()
@@ -104,7 +104,7 @@ async def recover(session: AsyncSession, workspace: str, limit: int) -> None:
         references = select(AttemptUpload.id).where(
             AttemptUpload.workspace_id == workspace,
             AttemptUpload.sha256 == publication.sha256,
-            AttemptUpload.expired_at.is_(None),
+            AttemptUpload.has_expired_at.is_not(True),
         )
         if (
             same
@@ -120,7 +120,8 @@ async def recover(session: AsyncSession, workspace: str, limit: int) -> None:
             .where(
                 Attempt.phase != "FINISHED",
                 Attempt.lease_expires_at > current,
-                Job.active_attempt_id == Attempt.id,
+                Job.has_active_attempt_id.is_(True),
+                Job.active_attempt_id_value == Attempt.id,
                 Job.fence == Attempt.fencing_token,
             )
             .limit(1)
@@ -147,7 +148,7 @@ async def offline_pins(session: AsyncSession, workspace: str, digest: str) -> bo
             select(OfflineImportUpload).where(
                 OfflineImportUpload.workspace_id == workspace,
                 OfflineImportUpload.sha256 == digest,
-                OfflineImportUpload.expired_at.is_(None),
+                OfflineImportUpload.has_expired_at.is_not(True),
             )
         )
     ).scalars()
@@ -170,7 +171,7 @@ async def expire_offline(
                 .where(
                     OfflineImportUpload.workspace_id == workspace,
                     OfflineImportUpload.id > after,
-                    OfflineImportUpload.expired_at.is_(None),
+                    OfflineImportUpload.has_expired_at.is_not(True),
                     OfflineImportUpload.expires_at <= current,
                 )
                 .order_by(OfflineImportUpload.id)
@@ -192,7 +193,7 @@ async def expire_offline(
                 .where(
                     AttemptUpload.workspace_id == workspace,
                     AttemptUpload.sha256 == upload.sha256,
-                    AttemptUpload.expired_at.is_(None),
+                    AttemptUpload.has_expired_at.is_not(True),
                 )
                 .limit(1)
             )

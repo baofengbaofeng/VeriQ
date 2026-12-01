@@ -5,20 +5,17 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from email import policy
 from email.parser import BytesParser
-from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import httpx
 import pytest
-from alembic import command as migration_command
-from alembic.config import Config
 from sqlalchemy import select, text
 from test_auth import login, setup
 from tornado.httpserver import HTTPServer
 from tornado.netutil import bind_sockets
 
-from veriq_server import migrate
+from migration_history import change_revision
 from veriq_server.app import make_app
 from veriq_server.auth.authorization import Actor, Authorization, Permission, WorkspaceScope
 from veriq_server.db import AuditLog, User, WorkspaceInvite, WorkspaceMember
@@ -593,60 +590,59 @@ async def test_globally_disabled_owner_does_not_count_as_successor(site):
     assert r.status_code == 409 and r.json()["code"] == "LAST_OWNER"
 
 
-async def test_workspace_migration_upgrades_existing_account_data(site):
+async def test_workspace_migration_upgrades_existing_account_data(historical_site):
     """在旧账号表中建立用户和有效会话，升级后核对历史字段、认证能力及新增创建时间的回填范围。"""
-    client_http, db = site
     user_id, session_token = str(uuid4()), str(uuid4())
     password = "Legacy password 123!"
-    config = Config()
-    config.set_main_option("script_location", str(Path(migrate.__file__).parent / "migrations"))
+    clock = text("SELECT UTC_TIMESTAMP(6)")
+    upgrade_window = []
 
-    def run_migration(sync, operation, revision):
-        config.attributes["connection"] = sync
-        operation(config, revision)
+    async def prepare(db):
+        async with db.engine.connect() as connection:
+            await change_revision(connection, "0001_accounts")
+            await connection.execute(
+                text(
+                    "UPDATE veriq_installation SET initialized=1, setup_secret_hash=NULL WHERE id=1"
+                )
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO veriq_users (id, email, display_name, password_hash, disabled, system_admin) "
+                    "VALUES (:id, 'legacy@example.com', 'Legacy Admin', :password_hash, 0, 1)"
+                ),
+                {"id": user_id, "password_hash": await hash_password(password)},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO veriq_user_sessions (id, user_id, token_hash, expires_at, created_at) "
+                    "VALUES (:id, :user_id, :token_hash, UTC_TIMESTAMP(6) + INTERVAL 1 HOUR, UTC_TIMESTAMP(6))"
+                ),
+                {"id": str(uuid4()), "user_id": user_id, "token_hash": digest(session_token)},
+            )
+            await connection.commit()
+            upgrade_window.append(await connection.scalar(clock))
+            await change_revision(connection, "head")
+            upgrade_window.append(await connection.scalar(clock))
 
-    async with db.engine.connect() as connection:
-        await connection.run_sync(run_migration, migration_command.downgrade, "0001_accounts")
-        await connection.execute(
-            text("UPDATE veriq_installation SET initialized=1, setup_secret_hash=NULL WHERE id=1")
-        )
-        await connection.execute(
-            text(
-                "INSERT INTO veriq_users (id, email, display_name, password_hash, disabled, system_admin) "
-                "VALUES (:id, 'legacy@example.com', 'Legacy Admin', :password_hash, 0, 1)"
-            ),
-            {"id": user_id, "password_hash": await hash_password(password)},
-        )
-        await connection.execute(
-            text(
-                "INSERT INTO veriq_user_sessions (id, user_id, token_hash, expires_at, created_at) "
-                "VALUES (:id, :user_id, :token_hash, UTC_TIMESTAMP(6) + INTERVAL 1 HOUR, UTC_TIMESTAMP(6))"
-            ),
-            {"id": str(uuid4()), "user_id": user_id, "token_hash": digest(session_token)},
-        )
-        await connection.commit()
-        before_upgrade = await connection.scalar(text("SELECT UTC_TIMESTAMP(6)"))
-        await connection.run_sync(run_migration, migration_command.upgrade, "head")
-        await connection.commit()
-        after_upgrade = await connection.scalar(text("SELECT UTC_TIMESTAMP(6)"))
-
-    client_http.cookies.set("veriq_session", session_token, domain="127.0.0.1", path="/")
-    account = await client_http.get("/api/v1/account")
-    assert account.status_code == 200, account.text
-    data = account.json()["data"]
-    created = datetime.fromisoformat(data.pop("createdAt"))
-    assert before_upgrade.replace(tzinfo=UTC) <= created <= after_upgrade.replace(tzinfo=UTC)
-    assert data == {
-        "id": user_id,
-        "email": "legacy@example.com",
-        "displayName": "Legacy Admin",
-        "disabled": False,
-        "systemAdmin": True,
-    }
-    assert (
-        await login(client_http, email="legacy@example.com", password=password)
-    ).status_code == 200
-    await workspace(client_http)
+    async with historical_site(prepare) as (client_http, _):
+        client_http.cookies.set("veriq_session", session_token, domain="127.0.0.1", path="/")
+        account = await client_http.get("/api/v1/account")
+        assert account.status_code == 200, account.text
+        data = account.json()["data"]
+        created = datetime.fromisoformat(data.pop("createdAt"))
+        before_upgrade, after_upgrade = upgrade_window
+        assert before_upgrade.replace(tzinfo=UTC) <= created <= after_upgrade.replace(tzinfo=UTC)
+        assert data == {
+            "id": user_id,
+            "email": "legacy@example.com",
+            "displayName": "Legacy Admin",
+            "disabled": False,
+            "systemAdmin": True,
+        }
+        assert (
+            await login(client_http, email="legacy@example.com", password=password)
+        ).status_code == 200
+        await workspace(client_http)
 
 
 async def test_workspace_audit_preserves_scope_without_invitation_secrets(site):

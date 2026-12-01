@@ -81,7 +81,7 @@ async def workspace_metrics(session: AsyncSession, workspace_id: str) -> dict[st
             select(
                 func.count(),
                 func.sum(
-                    (Runtime.last_seen_at.is_(None))
+                    (Runtime.has_last_seen_at.is_not(True))
                     | (Runtime.last_seen_at < current - timedelta(seconds=30))
                 ),
             ).where(Runtime.id.in_(runtimes))
@@ -92,7 +92,7 @@ async def workspace_metrics(session: AsyncSession, workspace_id: str) -> dict[st
             select(
                 func.count(),
                 func.coalesce(func.sum(Artifact.size_bytes), 0),
-            ).where(Artifact.workspace_id == workspace_id, Artifact.expired_at.is_(None))
+            ).where(Artifact.workspace_id == workspace_id, Artifact.has_expired_at.is_not(True))
         )
     ).one()
     costs = (
@@ -134,18 +134,20 @@ async def workspace_metrics(session: AsyncSession, workspace_id: str) -> dict[st
             "objects": int(storage[0]),
             "bytes": int(storage[1]),
             "pendingDeletions": await count(
-                ArtifactDeletion, ArtifactDeletion.deleted_at.is_(None)
+                ArtifactDeletion, ArtifactDeletion.has_deleted_at.is_not(True)
             ),
             "pendingPublications": await count(
                 ArtifactPublication, ArtifactPublication.state == "PENDING"
             ),
             "incompleteUploads": await count(
-                AttemptUpload, AttemptUpload.complete.is_(False), AttemptUpload.expired_at.is_(None)
+                AttemptUpload,
+                AttemptUpload.complete.is_(False),
+                AttemptUpload.has_expired_at.is_not(True),
             ),
         },
         "modelCost": {
             "recordedMicros": int(costs[0]),
             "reservedMicros": int(costs[1]),
-            "unknown": await count(AiGeneration, AiGeneration.cost_micros.is_(None)),
+            "unknown": await count(AiGeneration, AiGeneration.has_cost_micros.is_not(True)),
         },
     }

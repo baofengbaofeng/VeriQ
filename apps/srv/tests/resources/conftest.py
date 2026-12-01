@@ -5,4 +5,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parents[1] / "auth"))
 import runpy
 
-site = runpy.run_path(str(Path(__file__).parents[1] / "auth" / "conftest.py"))["site"]
+_auth_fixtures = runpy.run_path(str(Path(__file__).parents[1] / "auth" / "conftest.py"))
+site = _auth_fixtures["site"]
+historical_site = _auth_fixtures["historical_site"]
