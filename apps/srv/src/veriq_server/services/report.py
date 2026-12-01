@@ -179,7 +179,8 @@ class ReportService:
                     .join(Job, Job.id == Attempt.job_id)
                     .where(
                         Job.workspace_id == run.workspace_id,
-                        Job.run_id == run.id,
+                        Job.has_run_id.is_(True),
+                        Job.run_id_value == run.id,
                         Job.kind == "TEST",
                         *([Job.case_execution_id.in_(case_ids)] if case_ids is not None else []),
                     )
@@ -213,7 +214,10 @@ class ReportService:
                 select(Attempt)
                 .join(Job, Job.id == Attempt.job_id)
                 .where(
-                    Job.workspace_id == scope.workspace_id, Job.run_id == run_id, Job.kind == "TEST"
+                    Job.workspace_id == scope.workspace_id,
+                    Job.has_run_id.is_(True),
+                    Job.run_id_value == run_id,
+                    Job.kind == "TEST",
                 )
             )
             facts = Attempt.facts
@@ -285,7 +289,8 @@ class ReportService:
                         load_only(
                             Attempt.job_id,
                             Attempt.runtime_id,
-                            Attempt.outcome,
+                            Attempt.has_outcome,
+                            Attempt.outcome_value,
                             Attempt.execution_provenance,
                         )
                     )
@@ -373,7 +378,8 @@ class ReportService:
                 await self.session.execute(
                     select(Job).where(
                         Job.workspace_id == scope.workspace_id,
-                        Job.run_id == run_id,
+                        Job.has_run_id.is_(True),
+                        Job.run_id_value == run_id,
                         *([Job.case_execution_id.in_(case_ids)] if case_ids is not None else []),
                     )
                 )
@@ -785,7 +791,10 @@ class ReportService:
         await WorkspaceRepository(self.session, scope).authorize(self.employee())
         query = (
             select(AuditLog)
-            .where(AuditLog.workspace_id == scope.workspace_id)
+            .where(
+                AuditLog.has_workspace_id.is_(True),
+                AuditLog.workspace_id_value == scope.workspace_id,
+            )
             .order_by(AuditLog.id)
         )
         rows, total = await page.rows(

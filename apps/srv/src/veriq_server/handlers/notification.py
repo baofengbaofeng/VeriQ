@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from tornado.iostream import StreamClosedError
 
+from ..audit_context import use_audit_actor
 from ..log import log
 from ..logging_context import new_trace, use_trace
 from ..db import Database, User, UserSession
@@ -71,7 +72,7 @@ class NotificationWatcher:
         self._subscribers.add(subscriber)
         self._wake.set()
         if self._task is None:
-            with use_trace(new_trace()):
+            with use_trace(new_trace()), use_audit_actor("SYSTEM:NOTIFICATION_WATCHER"):
                 self._task = asyncio.create_task(self._read())
         return subscriber
 
@@ -113,8 +114,9 @@ class NotificationWatcher:
     async def _deliver(self) -> None:
         """到期投递可能排队获取写锁，使用单独的事务与任务，避免延误所有连接的会话撤销和收件箱版本读取。"""
         try:
-            async with self.db.sessions.begin() as session:
-                await deliver_due_notifications(session, limit=_BATCH_SIZE)
+            with use_audit_actor("SYSTEM:NOTIFICATION_DELIVERY"):
+                async with self.db.sessions.begin() as session:
+                    await deliver_due_notifications(session, limit=_BATCH_SIZE)
         except SQLAlchemyError:
             log("_undef", "notification.delivery_scan_failed", level=WARNING)
         finally:

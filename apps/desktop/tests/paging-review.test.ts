@@ -247,7 +247,7 @@ test("recording persistence rejects damaged drafts and keeps valid edits accessi
             assert.throws(() => catalog.dispatch("user", { action, draft: invalid }), /INVALID_RECORDING_DRAFT/);
     }
     const store = new DatabaseSync(path);
-    const insert = store.prepare("INSERT INTO recording_drafts VALUES(?,?,?,?)");
+    const insert = store.prepare("INSERT INTO recording_drafts(owner_key,business_id,title,body) VALUES(?,?,?,?)");
     const brokenJson = crypto.randomUUID(),
         wrongId = crypto.randomUUID();
     insert.run("user", corrupted.id, "old malformed", JSON.stringify(corrupted));

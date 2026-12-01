@@ -409,7 +409,11 @@ Runtime 执行引擎 → 被测系统及其 fixture 服务
 ### 13.1 命名与存储约定
 
 - 全部平台物理表以 `veriq_` 开头；Alembic `version_table = "veriq_alembic_version"`。
-- 平台实体 ID 使用 UUID 字符串。物理主键按已批准的领域键设计，关联表可用组合键，内容寻址可使用 Workspace 与摘要的组合键，安装单例可使用固定内部键。时间戳存 UTC（`DATETIME(6)` 量级按规格），显示默认 Asia/Shanghai。
+- 平台对外业务 ID 继续使用稳定 UUID。全部 MySQL 物理表及 Alembic 版本表以 `id BIGINT NOT NULL AUTO_INCREMENT` 为唯一主键；原 UUID、组合领域键、Workspace 与摘要以及安装单例键保持值，并用 `unq_` 唯一索引保证业务唯一性。普通索引一律 `idx_`，包含外键所需的支持索引。
+- SQLite 的等价主键为 `id INTEGER PRIMARY KEY AUTOINCREMENT`，业务唯一键必须有显式 `unq_` 索引。内部行号不替换 HTTP、IPC 或资源引用中的业务标识。
+- 每张关系表包含非空的 `created_at`、`created_by`、`updated_at`、`updated_by`。MySQL 时间默认 `CURRENT_TIMESTAMP(6)`，更新列另有 `ON UPDATE CURRENT_TIMESTAMP(6)`；SQLite 使用数据库 CURRENT_TIMESTAMP 的 UTC 表达式和更新触发器。时间戳存 UTC，显示默认 Asia/Shanghai。
+- 审计主体从已认证员工、服务账户、Runtime 或明确后台操作取得，不接受请求字段指定；来源未知的历史值明确标记，不能用所有者或令牌创建者冒充操作人。已有权限和展示用用户外键另存为领域字段。创建审计不由后续业务更新覆盖。
+- 除 TEXT 家族和 JSON 外，普通字段均 `NOT NULL` 且有非 NULL 数据库默认值；自增列因 MySQL 语法限制不声明显式 DEFAULT。默认值必须失败关闭，不得隐式授权、产生有效租约或扩大容量。可选值用独立存在标记或受约束关系表达，区分缺失与合法零/空值，不能伪造父记录、移除外键/唯一约束或转为 TEXT/JSON 规避规范。
 - InnoDB + utf8mb4；连接 `time_zone='+00:00'`。
 - UUID 与机器 key 使用区分大小写的排序策略；普通文本使用已声明的 Unicode 排序。
 - 业务状态、租约等用独立列，DSL、快照和差异用 JSON。禁止把关键检索条件只塞进无法索引的大 JSON，规格另有明确规定时除外。联网执行的本机持久数据边界见[Fixture 与数据](#105-fixture-与数据)。

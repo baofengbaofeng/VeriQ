@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from migration_history import change_revision, seed_legacy_admin, seed_legacy_workspace
 from sqlalchemy import select
 from test_auth import setup, login
 from test_workspace import workspace, new_member, client
@@ -723,40 +724,27 @@ async def test_version_pages_receipt_polling_and_current_membership(site):
             assert (await viewer.get(route)).status_code == 403
 
 
-async def test_resource_migration_preserves_workspace_and_members(site):
-    from alembic import command
-    from alembic.config import Config
-    from veriq_server import migrate
-    from veriq_server.db import Workspace, WorkspaceMember
+async def test_resource_migration_preserves_workspace_and_members(historical_site):
+    ws = None
 
-    c, db = site
-    await setup(c)
-    await login(c)
-    ws = await workspace(c)
-    config = Config()
-    config.set_main_option("script_location", str(Path(migrate.__file__).parent / "migrations"))
-    async with db.engine.connect() as connection:
+    async def prepare(db):
+        nonlocal ws
+        async with db.engine.connect() as connection:
+            await change_revision(connection, "0002_workspaces")
+            user = await seed_legacy_admin(connection)
+            ws = await seed_legacy_workspace(connection, user)
+            await connection.commit()
 
-        def downgrade(sync):
-            config.attributes["connection"] = sync
-            command.downgrade(config, "0002_workspaces")
-
-        await connection.run_sync(downgrade)
-        await connection.commit()
-
-        def upgrade(sync):
-            config.attributes["connection"] = sync
-            command.upgrade(config, "head")
-
-        await connection.run_sync(upgrade)
-        await connection.commit()
-    async with db.sessions() as s:
-        assert (await s.get(Workspace, ws)).key == "alpha"
-        assert (
-            await s.execute(select(WorkspaceMember).where(WorkspaceMember.workspace_id == ws))
-        ).scalar_one().role == "OWNER"
-    assert (await c.get(f"/api/v1/workspaces/{ws}")).status_code == 200
-    await create(c, ws)
+    async with historical_site(prepare) as (c, db):
+        assert ws is not None
+        assert (await login(c)).status_code == 200
+        async with db.sessions() as s:
+            assert (await s.get(Workspace, ws)).key == "alpha"
+            assert (
+                await s.execute(select(WorkspaceMember).where(WorkspaceMember.workspace_id == ws))
+            ).scalar_one().role == "OWNER"
+        assert (await c.get(f"/api/v1/workspaces/{ws}")).status_code == 200
+        await create(c, ws)
 
 
 async def test_dependency_limit_counts_root_and_pending_ancestors(site, monkeypatch):

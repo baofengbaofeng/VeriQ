@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..audit_context import use_audit_actor
 from ..auth.authorization import Permission, WorkspaceScope
 from ..db import (
     database_time,
@@ -207,8 +208,8 @@ async def _take_due(db: Database, analysis_slots: int) -> tuple[int, list[tuple[
         observed = await database_time(s)
         query = (
             select(AgentTask)
-            .where(AgentTask.next_check_at <= observed)
-            .order_by(AgentTask.next_check_at, AgentTask.id)
+            .where(AgentTask.has_next_check_at.is_(True), AgentTask.next_check_at_value <= observed)
+            .order_by(AgentTask.next_check_at_value, AgentTask.id)
             .limit(16)
             .with_for_update(skip_locked=True)
         )
@@ -268,12 +269,15 @@ async def _seal_usage(s: AsyncSession, task: AgentTask) -> None:
 
 async def advance_tasks(db: Database, settings: Settings | None = None) -> int:
     """进行一批可重放的事实读取。付费分析需要部署配置，只在持久化领取提交后调用模型网关。"""
-    count, claimed = await _take_due(db, _ANALYSIS_SLOTS if settings is not None else 0)
-    if claimed and settings is not None:
-        async with asyncio.TaskGroup() as group:
-            for task_id, deadline in claimed:
-                group.create_task(analyze_task(db, settings, task_id, expected_deadline=deadline))
-    return count
+    with use_audit_actor("SYSTEM:AGENT_TASK_WORKER"):
+        count, claimed = await _take_due(db, _ANALYSIS_SLOTS if settings is not None else 0)
+        if claimed and settings is not None:
+            async with asyncio.TaskGroup() as group:
+                for task_id, deadline in claimed:
+                    group.create_task(
+                        analyze_task(db, settings, task_id, expected_deadline=deadline)
+                    )
+        return count
 
 
 async def serve_agent_tasks(db: Database, settings: Settings) -> None:
@@ -287,16 +291,17 @@ async def serve_agent_tasks(db: Database, settings: Settings) -> None:
             _log.warning("Test Agent background analysis failed (%s)", type(error).__name__)
 
     pending: set[asyncio.Task[None]] = set()
-    async with asyncio.TaskGroup() as group:
-        while True:
-            try:
-                count, claimed = await _take_due(db, _ANALYSIS_SLOTS - len(pending))
-            except SQLAlchemyError:
-                _log.warning("Test Agent background task refresh failed")
-                count, claimed = 0, []
-            for task_id, deadline in claimed:
-                running = group.create_task(analyze_one(task_id, deadline))
-                pending.add(running)
-                running.add_done_callback(pending.discard)
-            if count < 16:
-                await asyncio.sleep(1)
+    with use_audit_actor("SYSTEM:AGENT_TASK_WORKER"):
+        async with asyncio.TaskGroup() as group:
+            while True:
+                try:
+                    count, claimed = await _take_due(db, _ANALYSIS_SLOTS - len(pending))
+                except SQLAlchemyError:
+                    _log.warning("Test Agent background task refresh failed")
+                    count, claimed = 0, []
+                for task_id, deadline in claimed:
+                    running = group.create_task(analyze_one(task_id, deadline))
+                    pending.add(running)
+                    running.add_done_callback(pending.discard)
+                if count < 16:
+                    await asyncio.sleep(1)

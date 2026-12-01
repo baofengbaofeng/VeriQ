@@ -66,7 +66,7 @@ async def list_runtimes(
         RuntimeGrant.workspace_id == workspace_id, RuntimeGrant.user_id == user.id
     )
     service_owned = (
-        Runtime.owner_service_account_id.is_not(None)
+        Runtime.has_owner_service_account_id.is_(True)
         if member.role in {"OWNER", "ADMIN"}
         else false()
     )
@@ -77,7 +77,7 @@ async def list_runtimes(
             RuntimeBinding.workspace_id == workspace_id,
             or_(
                 service_owned,
-                Runtime.owner_user_id == user.id,
+                (Runtime.has_owner_user_id.is_(True) & (Runtime.owner_user_id_value == user.id)),
                 RuntimeBinding.shared_with_workspace.is_(True),
                 Runtime.id.in_(grants),
             ),

@@ -24,17 +24,17 @@ test("SQLite history counts and selects the requested filtered page beyond the o
     const store = await LocalStore.open(root);
     t.after(() => store.close());
     const db = new DatabaseSync(join(root, "veriq.sqlite"));
-    const insert = db.prepare("INSERT INTO veriq_local_runs(id,workspace_id,created_at,state) VALUES(?,?,?,?)");
+    const insert = db.prepare("INSERT INTO veriq_local_runs(run_id,workspace_id,run_created_at,state) VALUES(?,?,?,?)");
     db.exec("BEGIN");
     for (let i = 0; i < 1030; i++) insert.run("record_" + String(i).padStart(4, "0"), workspace, "2026", "FINISHED");
     insert.run("record_foreign", "other", "2026", "FINISHED");
     insert.run("record_retired", workspace, "2026", "RETIRED");
     insert.run("old_run", workspace, "2020", "QUARANTINED");
-    db.prepare("UPDATE veriq_local_runs SET result=? WHERE id=?").run(
+    db.prepare("UPDATE veriq_local_runs SET result=? WHERE run_id=?").run(
         JSON.stringify({ outcome: "FAILED", startedAt: "2020", manifestSha256: "abc" }),
         "old_run",
     );
-    db.prepare("UPDATE veriq_local_runs SET result=? WHERE id>=? AND id<=?").run(
+    db.prepare("UPDATE veriq_local_runs SET result=? WHERE run_id>=? AND run_id<=?").run(
         JSON.stringify({ outcome: "PASSED", startedAt: "2026", manifestSha256: "def" }),
         "record_0000",
         "record_0029",

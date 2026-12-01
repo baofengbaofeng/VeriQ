@@ -25,6 +25,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..log import NOTICE, log
+from ..audit_context import use_audit_actor
 from ..logging_context import new_trace, use_trace
 from ..auth.authorization import Permission, WorkspaceScope
 from ..contracts import asset_source_hash, canonical_bytes, validate_schema
@@ -286,14 +287,18 @@ async def _claim(db: Database, settings: Settings, *, node_id: str | None = None
         occupied_workspaces = (
             await session.scalars(
                 select(Job.workspace_id)
-                .where(Job.state == "RUNNING", Job.server_compile_expires_at > clock)
+                .where(
+                    Job.state == "RUNNING",
+                    Job.has_server_compile_expires_at.is_(True),
+                    Job.server_compile_expires_at_value > clock,
+                )
                 .limit(settings.compile_slots)
             )
         ).all()
         if len(occupied_workspaces) >= settings.compile_slots:
             return None
         available = or_(
-            Job.server_compile_preferred_until.is_(None),
+            Job.has_server_compile_preferred_until.is_not(True),
             Job.server_compile_preferred_until <= clock,
         )
         priority: tuple[ColumnElement[int], ...] = ()
@@ -311,7 +316,7 @@ async def _claim(db: Database, settings: Settings, *, node_id: str | None = None
                     available,
                     Job.workspace_id.not_in(occupied_workspaces),
                     or_(*(_eligible(engine) for engine in engines.values())),
-                    Job.active_attempt_id.is_(None),
+                    Job.has_active_attempt_id.is_not(True),
                     ~select(Attempt.id)
                     .where(
                         Attempt.workspace_id == Job.workspace_id,
@@ -323,8 +328,9 @@ async def _claim(db: Database, settings: Settings, *, node_id: str | None = None
                         Job.state == "QUEUED",
                         and_(
                             Job.state == "RUNNING",
-                            Job.server_compilation_id.is_not(None),
-                            Job.server_compile_expires_at <= clock,
+                            Job.has_server_compilation_id.is_(True),
+                            Job.has_server_compile_expires_at.is_(True),
+                            Job.server_compile_expires_at_value <= clock,
                         ),
                     ),
                 )
@@ -465,7 +471,8 @@ async def _return_claim(db: Database, claim: _Claim) -> None:
                 Job.id == claim.job_id,
                 Job.state == "RUNNING",
                 Job.server_compilation_id == claim.compilation_id,
-                Job.server_compile_expires_at > await database_time(session),
+                Job.has_server_compile_expires_at.is_(True),
+                Job.server_compile_expires_at_value > await database_time(session),
             )
             .values(state="QUEUED", server_compile_expires_at=None, server_compilation_id=None)
         )
@@ -473,18 +480,19 @@ async def _return_claim(db: Database, claim: _Claim) -> None:
 
 async def compile_next(db: Database, settings: Settings, *, node_id: str | None = None) -> bool:
     """领取并编译一个待校验资源，失败写结构化作业终态，等待超时或产物核验失败从不生成可信回执。"""
-    claim = await _claim(db, settings, node_id=node_id)
-    if claim is None:
-        return False
-    try:
-        return await _compile_claim(db, settings, claim)
-    except asyncio.CancelledError:
-        # 正常关闭先回收编译子进程再按当前围栏归还领取，数据库不可达时由持久围栏到期后恢复。
+    with use_audit_actor("SYSTEM:SERVER_COMPILER"):
+        claim = await _claim(db, settings, node_id=node_id)
+        if claim is None:
+            return False
         try:
-            await _return_claim(db, claim)
-        except DBAPIError:
-            log("_undef", "compiler.shutdown_claim_pending", level=WARNING)
-        raise
+            return await _compile_claim(db, settings, claim)
+        except asyncio.CancelledError:
+            # 正常关闭先回收编译子进程再按当前围栏归还领取，数据库不可达时由持久围栏到期后恢复。
+            try:
+                await _return_claim(db, claim)
+            except DBAPIError:
+                log("_undef", "compiler.shutdown_claim_pending", level=WARNING)
+            raise
 
 
 async def _compile_claim(db: Database, settings: Settings, claim: _Claim) -> bool:
@@ -549,10 +557,18 @@ async def _queue_observation(db: Database) -> dict[str, int]:
     """以数据库时钟区分有效围栏和待接管作业，先按空间汇总再合成全局数字，仅扫描活动校验队列。"""
     async with db.sessions() as session:
         clock = await database_time(session)
-        active = and_(Job.state == "RUNNING", Job.server_compile_expires_at > clock)
+        active = and_(
+            Job.state == "RUNNING",
+            Job.has_server_compile_expires_at.is_(True),
+            Job.server_compile_expires_at_value > clock,
+        )
         waiting = or_(
             Job.state == "QUEUED",
-            and_(Job.state == "RUNNING", Job.server_compile_expires_at <= clock),
+            and_(
+                Job.state == "RUNNING",
+                Job.has_server_compile_expires_at.is_(True),
+                Job.server_compile_expires_at_value <= clock,
+            ),
         )
         spaces = (
             select(
@@ -560,7 +576,9 @@ async def _queue_observation(db: Database) -> dict[str, int]:
                 func.count(case((waiting, 1))).label("backlog"),
                 func.min(case((waiting, Job.created_at))).label("oldest"),
             )
-            .where(Job.kind == "VALIDATE", Job.active_attempt_id.is_(None), or_(active, waiting))
+            .where(
+                Job.kind == "VALIDATE", Job.has_active_attempt_id.is_not(True), or_(active, waiting)
+            )
             .group_by(Job.workspace_id)
             .subquery()
         )

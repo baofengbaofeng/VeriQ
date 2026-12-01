@@ -125,7 +125,7 @@ test("startup cancellation targets its operation and waits for release", async (
         store.reserve(uuid, current, "33333333-3333-4333-8333-333333333333");
         store.close();
         const db = new DatabaseSync(fixture.root + "/offline/veriq.sqlite");
-        db.prepare("INSERT INTO veriq_local_runs(id,workspace_id,created_at,state) VALUES(?,?,?,?)").run(
+        db.prepare("INSERT INTO veriq_local_runs(run_id,workspace_id,run_created_at,state) VALUES(?,?,?,?)").run(
             uuid,
             uuid,
             new Date().toISOString(),

@@ -4,6 +4,7 @@ import secrets
 from datetime import datetime, timedelta
 from uuid import uuid4
 from sqlalchemy import delete, func, select
+from ..audit_context import bind_authenticated_actor, use_audit_actor
 from ..auth.session_client import session_client_metadata
 from ..db import Installation, User, UserSession, UserToken
 from ..service import (
@@ -74,7 +75,8 @@ class AuthAPI(API):
         勿假设通用成功默认值。
         """
         if self.action == "setup":
-            self.respond(user_dto(await initialize(self.db, self.body("SetupRequest"))), 201)
+            with use_audit_actor("SYSTEM:INSTALLATION_SETUP"):
+                self.respond(user_dto(await initialize(self.db, self.body("SetupRequest"))), 201)
             return
         async with self.db.sessions.begin() as s:
             if self.action == "login":
@@ -87,6 +89,7 @@ class AuthAPI(API):
                 valid = await verify(user.password_hash if user else dummy_hash, data["password"])
                 if not valid or not user or user.disabled:
                     raise Problem(401, "INVALID_CREDENTIALS", "Email or password is incorrect")
+                bind_authenticated_actor("USER", user.id)
                 token = secrets.token_urlsafe(32)
                 created = now()
                 expiry = created + timedelta(hours=self.config.session_hours)
@@ -151,6 +154,7 @@ class AuthAPI(API):
                 user = await s.get(User, reset_token.user_id)
                 if not user or user.disabled:
                     raise Problem(400, "INVALID_RESET_TOKEN", "Reset link is invalid or expired")
+                bind_authenticated_actor("USER", user.id)
                 user.password_hash = await hash_password(data["newPassword"])
                 reset_token.consumed = True
                 await invalidate(s, user.id)

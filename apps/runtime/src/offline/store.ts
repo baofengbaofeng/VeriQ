@@ -13,6 +13,11 @@ import { validateSchema, type ExecutionEventV1, type OfflineResultV1 } from "@ve
 import { isPreSpawnState } from "../execution/pre-spawn.ts";
 import type { StopReceipt } from "../execution/processes.ts";
 import { privateDirectory } from "./config.ts";
+import { localPageQuery, type LocalPageQuery } from "./page-query.ts";
+import { upgradeLocalStore } from "./store-schema.ts";
+
+const storeActor = "SYSTEM:RUNTIME_LOCAL_STORE";
+
 /**
  * 公开类型 Ownership 表示一次离线占用的代际令牌：含工作区、Run/Attempt 与世代：
  * 防止陈旧恢复抢占（Ownership/UNSAFE_LOCAL_STORE）。
@@ -24,8 +29,6 @@ export type Ownership = {
     state: string;
     generation: number;
 };
-import { localPageQuery, type LocalPageQuery } from "./page-query.ts";
-
 /**
  * 公开类 LocalStore 管理本机 Run/事件/上传状态：所有写路径都校验 Ownership 代际：关闭后释放数据库锁。
  */
@@ -66,49 +69,7 @@ export class LocalStore {
         }
         try {
             if (process.platform !== "win32") await chmod(path, 0o600);
-            const version = Number(db.prepare("PRAGMA user_version").get()!.user_version);
-            if (version > 2) {
-                throw new Error("LOCAL_STORE_VERSION_UNSUPPORTED");
-            }
-            db.exec(
-                `PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;
-                CREATE TABLE IF NOT EXISTS veriq_local_runs (
-                    id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, created_at TEXT NOT NULL,
-                    state TEXT NOT NULL, result TEXT, upload_state TEXT NOT NULL DEFAULT 'PENDING',
-                    upload_receipt TEXT, upload_error TEXT, cancel_requested INTEGER NOT NULL DEFAULT 0);
-                CREATE TABLE IF NOT EXISTS veriq_local_owner (
-                    singleton INTEGER PRIMARY KEY CHECK(singleton=1), run_id TEXT NOT NULL REFERENCES veriq_local_ru` +
-                    `ns(id),
-                    workspace_id TEXT NOT NULL, attempt_id TEXT NOT NULL, state TEXT NOT NULL, generation INTEGER NO` +
-                    `T NULL DEFAULT 1);
-                CREATE TABLE IF NOT EXISTS veriq_local_events (
-                    run_id TEXT NOT NULL REFERENCES veriq_local_runs(id), attempt_id TEXT NOT NULL,
-                    sequence INTEGER NOT NULL, document TEXT NOT NULL, PRIMARY KEY(attempt_id, sequence));
-                CREATE TABLE IF NOT EXISTS veriq_local_stops (
-                    attempt_id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES veriq_local_runs(id), receipt TEXT ` +
-                    `NOT NULL);
-                CREATE TABLE IF NOT EXISTS veriq_local_lifecycle (
-                    run_id TEXT PRIMARY KEY REFERENCES veriq_local_runs(id), first_observed INTEGER NOT NULL,
-                    last_access INTEGER NOT NULL, raw_retired INTEGER NOT NULL DEFAULT 0, metadata_retired INTEGER N` +
-                    `OT NULL DEFAULT 0, last_checked INTEGER NOT NULL DEFAULT 0);
-                CREATE TABLE IF NOT EXISTS veriq_local_artifact_retirements (
-                    run_id TEXT NOT NULL REFERENCES veriq_local_runs(id),attempt_id TEXT NOT NULL,path TEXT NOT NULL,
-                    sha256 TEXT NOT NULL,size_bytes INTEGER NOT NULL,PRIMARY KEY(run_id,attempt_id,path));
-                CREATE TABLE IF NOT EXISTS veriq_local_cache_lifecycle (
-                    bundle_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, first_observed INTEGER NOT NULL,
-                    last_access INTEGER NOT NULL, retirement TEXT, retired_at INTEGER);
-                CREATE TABLE IF NOT EXISTS veriq_local_retention_clock (
-                    singleton INTEGER PRIMARY KEY CHECK(singleton=1), high_water INTEGER NOT NULL);
-                `,
-            );
-            if (
-                !db
-                    .prepare("PRAGMA table_info(veriq_local_owner)")
-                    .all()
-                    .some((column) => column.name === "generation")
-            )
-                db.exec("ALTER TABLE veriq_local_owner ADD COLUMN generation INTEGER NOT NULL DEFAULT 1");
-            db.exec("PRAGMA user_version=2");
+            upgradeLocalStore(db, nativeDirectory);
             nativeDirectory?.validate();
             return new LocalStore(directory, db, nativeDirectory);
         } catch (error) {
@@ -201,16 +162,26 @@ export class LocalStore {
         return this.transaction(() => {
             if (this.active()) throw new Error("LOCAL_CAPACITY_HELD");
             this.db
-                .prepare("INSERT INTO veriq_local_runs(id,workspace_id,created_at,state) VALUES(?,?,?,?)")
-                .run(runId, workspaceId, new Date().toISOString(), "RUNNING");
+                .prepare(
+                    "INSERT INTO veriq_local_runs(run_id,workspace_id,run_created_at,state,created_by,updated_by) " +
+                        "VALUES(?,?,?,'RUNNING',?,?)",
+                )
+                .run(runId, workspaceId, new Date().toISOString(), storeActor, storeActor);
             this.db
-                .prepare("INSERT INTO veriq_local_owner VALUES(1,?,?,?,?,1)")
-                .run(runId, workspaceId, attemptId, "ALLOCATED");
+                .prepare(
+                    `INSERT INTO veriq_local_owner
+                        (singleton,run_id,workspace_id,attempt_id,state,generation,created_by,updated_by)
+                    VALUES(1,?,?,?,'ALLOCATED',1,?,?)`,
+                )
+                .run(runId, workspaceId, attemptId, storeActor, storeActor);
             const owner = this.active()!;
             const observed = Date.now();
             this.db
-                .prepare("INSERT INTO veriq_local_lifecycle(run_id,first_observed,last_access) VALUES(?,?,?)")
-                .run(runId, observed, observed);
+                .prepare(
+                    "INSERT INTO veriq_local_lifecycle(run_id,first_observed,last_access,created_by,updated_by) " +
+                        "VALUES(?,?,?,?,?)",
+                )
+                .run(runId, observed, observed, storeActor, storeActor);
             if (initial) this.checkpoint(initial, owner);
             return owner;
         });
@@ -224,7 +195,9 @@ export class LocalStore {
             this.requireOwner(owner);
             if (owner.runId !== runId || owner.attemptId !== attemptId || owner.state !== "ALLOCATED")
                 throw new Error("LOCAL_OWNERSHIP_LOST");
-            this.db.prepare("UPDATE veriq_local_owner SET state='SPAWNING' WHERE singleton=1").run();
+            this.db
+                .prepare("UPDATE veriq_local_owner SET state='SPAWNING',updated_by=? WHERE singleton=1")
+                .run(storeActor);
             return { ...owner, state: "SPAWNING" };
         });
     }
@@ -240,10 +213,10 @@ export class LocalStore {
                 throw new Error("LOCAL_OWNERSHIP_LOST");
             const changed = this.db
                 .prepare(
-                    "UPDATE veriq_local_owner SET state='RUNNING' WHERE run_id=? AND attempt_id=? AND generation=? A" +
-                        "ND state='SPAWNING'",
+                    "UPDATE veriq_local_owner SET state='RUNNING',updated_by=? " +
+                        "WHERE run_id=? AND attempt_id=? AND generation=? AND state='SPAWNING'",
                 )
-                .run(runId, attemptId, owner.generation);
+                .run(storeActor, runId, attemptId, owner.generation);
             if (changed.changes !== 1) throw new Error("LOCAL_OWNERSHIP_LOST");
             return { ...owner, state: "RUNNING" };
         });
@@ -257,10 +230,10 @@ export class LocalStore {
             const state = isPreSpawnState(observed.state, "OFFLINE") ? "RECOVERING_UNSPAWNED" : "RECOVERING";
             const changed = this.db
                 .prepare(
-                    "UPDATE veriq_local_owner SET state=?,generation=generation+1 WHERE run_id=? AND attempt_id=? AN" +
-                        "D generation=? AND state=?",
+                    "UPDATE veriq_local_owner SET state=?,generation=generation+1,updated_by=? " +
+                        "WHERE run_id=? AND attempt_id=? AND generation=? AND state=?",
                 )
-                .run(state, observed.runId, observed.attemptId, observed.generation, observed.state);
+                .run(state, storeActor, observed.runId, observed.attemptId, observed.generation, observed.state);
             return changed.changes ? { ...observed, state, generation: observed.generation + 1 } : undefined;
         });
     }
@@ -279,8 +252,11 @@ export class LocalStore {
                 generation: owner.generation + 1,
             };
             this.db
-                .prepare("UPDATE veriq_local_owner SET state='ALLOCATED',attempt_id=?,generation=? WHERE singleton=1")
-                .run(attemptId, next.generation);
+                .prepare(
+                    "UPDATE veriq_local_owner SET state='ALLOCATED',attempt_id=?,generation=?,updated_by=? " +
+                        "WHERE singleton=1",
+                )
+                .run(attemptId, next.generation, storeActor);
             this.checkpoint(initial, next);
             return next;
         });
@@ -318,10 +294,11 @@ export class LocalStore {
                 throw new Error("LOCAL_OWNERSHIP_LOST");
             this.db
                 .prepare(
-                    "INSERT INTO veriq_local_stops VALUES(?,?,?) ON CONFLICT(attempt_id) DO UPDATE SET receipt=exclu" +
-                        "ded.receipt",
+                    `INSERT INTO veriq_local_stops(attempt_id,run_id,receipt,created_by,updated_by)
+                    VALUES(?,?,?,?,?) ON CONFLICT(attempt_id) DO UPDATE SET
+                        receipt=excluded.receipt,updated_by=excluded.updated_by`,
                 )
-                .run(receipt.attemptId, runId, JSON.stringify(receipt));
+                .run(receipt.attemptId, runId, JSON.stringify(receipt), storeActor, storeActor);
             /**
              * 停止回执和报告检查点同事务提交，避免宿主恰在停机后崩溃时只保存释放状态却丢失范围；
              * 旧记录没有声明时不补值，本次失败回执也不沿用先前结果中的成功范围。
@@ -337,7 +314,9 @@ export class LocalStore {
                 this.checkpoint(result, current);
             }
             const next = { ...current, state: receipt.processStopped ? "STOPPED" : "QUARANTINED" };
-            this.db.prepare("UPDATE veriq_local_owner SET state=? WHERE singleton=1").run(next.state);
+            this.db
+                .prepare("UPDATE veriq_local_owner SET state=?,updated_by=? WHERE singleton=1")
+                .run(next.state, storeActor);
             return next;
         });
     }
@@ -358,8 +337,11 @@ export class LocalStore {
                 throw new Error("INVALID_LOCAL_EVENT_SEQUENCE");
             if (Buffer.byteLength(JSON.stringify(event)) > 65536) throw new Error("LOCAL_EVENT_LIMIT");
             this.db
-                .prepare("INSERT INTO veriq_local_events VALUES(?,?,?,?)")
-                .run(runId, event.attemptId, event.sequence, JSON.stringify(event));
+                .prepare(
+                    "INSERT INTO veriq_local_events(run_id,attempt_id,sequence,document,created_by,updated_by) " +
+                        "VALUES(?,?,?,?,?,?)",
+                )
+                .run(runId, event.attemptId, event.sequence, JSON.stringify(event), storeActor, storeActor);
             if (event.type === "ARTIFACT_CREATED") {
                 const descriptor = {
                     ...event.payload.file,
@@ -409,8 +391,8 @@ export class LocalStore {
         if (owner.runId !== result.localRunId || !result.attempts.some((a) => a.attemptId === owner.attemptId))
             throw new Error("LOCAL_OWNERSHIP_LOST");
         this.db
-            .prepare("UPDATE veriq_local_runs SET result=? WHERE id=?")
-            .run(JSON.stringify(result), result.localRunId);
+            .prepare("UPDATE veriq_local_runs SET result=?,updated_by=? WHERE run_id=?")
+            .run(JSON.stringify(result), storeActor, result.localRunId);
     }
     /**
      * 公开方法 finish 写入终态离线结果并结束占用：之后仅允许上传与只读投影（finish/LOCAL_OWNERSHIP_LOST）。
@@ -424,15 +406,15 @@ export class LocalStore {
             const state = owner.state === "STOPPED" ? "FINISHED" : "QUARANTINED";
             this.touch(result.localRunId);
             this.db
-                .prepare("UPDATE veriq_local_runs SET result=?,state=? WHERE id=?")
-                .run(JSON.stringify(result), state, result.localRunId);
+                .prepare("UPDATE veriq_local_runs SET result=?,state=?,updated_by=? WHERE run_id=?")
+                .run(JSON.stringify(result), state, storeActor, result.localRunId);
             if (state === "FINISHED")
                 this.db.prepare("DELETE FROM veriq_local_owner WHERE run_id=?").run(result.localRunId);
         });
     }
     private authorize(workspaceId: string, runId: string) {
         const row = this.db
-            .prepare("SELECT * FROM veriq_local_runs WHERE id=? AND workspace_id=?")
+            .prepare("SELECT state,result,upload_state FROM veriq_local_runs WHERE run_id=? AND workspace_id=?")
             .get(runId, workspaceId);
         if (!row) throw new Error("LOCAL_RUN_NOT_FOUND");
         return row;
@@ -454,9 +436,10 @@ export class LocalStore {
         if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000) throw new Error("INVALID_HISTORY_PAGE");
         return this.db
             .prepare(
-                "SELECT id, created_at AS createdAt, state, upload_state AS uploadState, upload_error AS uploadError" +
-                    " FROM veriq_local_runs WHERE workspace_id=? AND state<>'RETIRED' ORDER BY created_at DESC,id DE" +
-                    "SC LIMIT ?",
+                `SELECT run_id AS id,run_created_at AS createdAt,state,
+                    upload_state AS uploadState,upload_error AS uploadError
+                FROM veriq_local_runs WHERE workspace_id=? AND state<>'RETIRED'
+                ORDER BY run_created_at DESC,run_id DESC LIMIT ?`,
             )
             .all(workspaceId, limit);
     }
@@ -468,7 +451,8 @@ export class LocalStore {
             this.db
                 .prepare(
                     "SELECT max(e.sequence) AS n FROM veriq_local_events e " +
-                        "JOIN veriq_local_runs r ON r.id=e.run_id WHERE r.workspace_id=? AND r.id=? AND e.attempt_id=?",
+                        "JOIN veriq_local_runs r ON r.run_id=e.run_id " +
+                        "WHERE r.workspace_id=? AND r.run_id=? AND e.attempt_id=?",
                 )
                 .get(workspaceId, runId, attemptId)?.n ?? 0,
         );
@@ -511,31 +495,31 @@ export class LocalStore {
                 " WHEN 'SKIPPED' THEN '已跳过' ELSE '待定 Pending' END";
             const fields = reports
                 ? [
-                      "id",
+                      "run_id",
                       reportState,
                       outcome,
                       outcomeLabel,
                       "'OFFLINE_IMPORT 离线导入 Offline import'",
                       "CASE state WHEN 'RUNNING' THEN '运行中' ELSE '已结束' END",
                   ]
-                : ["id", "created_at", "state", "upload_state", "upload_error"];
+                : ["run_id", "run_created_at", "state", "upload_state", "upload_error"];
             where.push("(" + fields.map((field) => "instr(lower(" + field + "),?)>0").join(" OR ") + ")");
             params.push(...fields.map(() => q));
         }
         const from = " FROM veriq_local_runs WHERE " + where.join(" AND ");
         const columns = reports
-            ? "id, workspace_id AS workspaceId, " +
+            ? "run_id AS id, workspace_id AS workspaceId, " +
               reportState +
               " AS state," +
               "json_extract(result,'$.startedAt') AS createdAt," +
               "json_extract(result,'$.outcome') AS outcome,json_extract(result,'$.manifestSha256') AS snapshotHash"
-            : "id, created_at AS createdAt, state, upload_state AS uploadState, upload_error AS uploadError";
+            : "run_id AS id,run_created_at AS createdAt,state,upload_state AS uploadState,upload_error AS uploadError";
         this.db.exec("BEGIN");
         try {
             const total = Number(this.db.prepare("SELECT count(*) AS n" + from).get(...params)?.n);
             const totalPages = Math.ceil(total / size);
             const select = this.db.prepare(
-                "SELECT " + columns + from + " ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?",
+                "SELECT " + columns + from + " ORDER BY run_created_at DESC,run_id DESC LIMIT ? OFFSET ?",
             );
             const items = page > totalPages ? [] : select.all(...params, size, (page - 1) * size);
             this.db.exec("COMMIT");
@@ -551,15 +535,17 @@ export class LocalStore {
      */
     cancel(workspaceId: string, runId: string) {
         this.authorize(workspaceId, runId);
-        this.db.prepare("UPDATE veriq_local_runs SET cancel_requested=1 WHERE id=?").run(runId);
+        this.db
+            .prepare("UPDATE veriq_local_runs SET cancel_requested=1,updated_by=? WHERE run_id=?")
+            .run(storeActor, runId);
     }
     /**
      * 公开方法 cancelled 查询 Run 是否已被标记取消：供执行循环在动作间隙轮询，标注导出符号 cancelled。
      */
     cancelled(runId: string) {
         return (
-            this.db.prepare("SELECT cancel_requested FROM veriq_local_runs WHERE id=?").get(runId)?.cancel_requested ===
-            1
+            this.db.prepare("SELECT cancel_requested FROM veriq_local_runs WHERE run_id=?").get(runId)
+                ?.cancel_requested === 1
         );
     }
     /**
@@ -570,10 +556,11 @@ export class LocalStore {
         const now = Date.now();
         this.db
             .prepare(
-                `INSERT INTO veriq_local_lifecycle(run_id,first_observed,last_access) VALUES(?,?,?)
-            ON CONFLICT(run_id) DO UPDATE SET last_access=MAX(last_access,excluded.last_access)`,
+                `INSERT INTO veriq_local_lifecycle(run_id,first_observed,last_access,created_by,updated_by)
+                VALUES(?,?,?,?,?) ON CONFLICT(run_id) DO UPDATE SET
+                    last_access=MAX(last_access,excluded.last_access),updated_by=excluded.updated_by`,
             )
-            .run(runId, now, now);
+            .run(runId, now, now, storeActor, storeActor);
     }
     /**
      * 原始证据退休事实按 Run 保存于同一 SQLite 中，报告与读取都查询这个有界布尔投影；未知旧记录继续认为尚未退休，
@@ -633,28 +620,31 @@ export class LocalStore {
         if (now < previous) throw new Error("LOCAL_RETENTION_CLOCK_ROLLBACK");
         this.db
             .prepare(
-                "INSERT INTO veriq_local_retention_clock VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET high_water" +
-                    "=excluded.high_water",
+                `INSERT INTO veriq_local_retention_clock(singleton,high_water,created_by,updated_by)
+                VALUES(1,?,?,?) ON CONFLICT(singleton) DO UPDATE SET
+                    high_water=excluded.high_water,updated_by=excluded.updated_by`,
             )
-            .run(now);
+            .run(now, storeActor, storeActor);
         this.db
             .prepare(
-                `INSERT OR IGNORE INTO veriq_local_lifecycle(run_id,first_observed,last_access)
-            SELECT id,?,? FROM veriq_local_runs WHERE workspace_id=? AND id NOT IN (SELECT run_id FROM veriq_local_l` +
-                    `ifecycle) ORDER BY id LIMIT ?`,
+                `INSERT OR IGNORE INTO veriq_local_lifecycle(run_id,first_observed,last_access,created_by,updated_by)
+            SELECT run_id,?,?,?,? FROM veriq_local_runs WHERE workspace_id=?
+            AND run_id NOT IN (SELECT run_id FROM veriq_local_lifecycle) ORDER BY run_id LIMIT ?`,
             )
-            .run(now, now, workspaceId, batch);
+            .run(now, now, storeActor, storeActor, workspaceId, batch);
         const rows = this.db
             .prepare(
-                `SELECT r.id,r.result,l.first_observed AS firstObserved,l.last_access AS lastAccess,
+                `SELECT r.run_id AS id,r.result,l.first_observed AS firstObserved,l.last_access AS lastAccess,
             l.raw_retired AS rawRetired,l.metadata_retired AS metadataRetired FROM veriq_local_runs r
-            JOIN veriq_local_lifecycle l ON l.run_id=r.id WHERE r.workspace_id=? AND r.state='FINISHED'
+            JOIN veriq_local_lifecycle l ON l.run_id=r.run_id WHERE r.workspace_id=? AND r.state='FINISHED'
             AND r.upload_state='COMPLETE' AND r.result IS NOT NULL AND length(r.result)<=8388608
-            ORDER BY l.last_checked,r.id LIMIT ?`,
+            ORDER BY l.last_checked,r.run_id LIMIT ?`,
             )
             .all(workspaceId, batch);
         for (const row of rows)
-            this.db.prepare("UPDATE veriq_local_lifecycle SET last_checked=? WHERE run_id=?").run(now, row.id!);
+            this.db
+                .prepare("UPDATE veriq_local_lifecycle SET last_checked=?,updated_by=? WHERE run_id=?")
+                .run(now, storeActor, row.id!);
         return rows;
     }
     /**
@@ -664,8 +654,8 @@ export class LocalStore {
     knownStoppedAttempt(attemptId: string): boolean {
         const row = this.db
             .prepare(
-                "SELECT s.receipt FROM veriq_local_stops s JOIN veriq_local_runs r ON r.id=s.run_id WHERE s.attempt_" +
-                    "id=? AND r.state IN ('FINISHED','RETIRED')",
+                "SELECT s.receipt FROM veriq_local_stops s JOIN veriq_local_runs r ON r.run_id=s.run_id " +
+                    "WHERE s.attempt_id=? AND r.state IN ('FINISHED','RETIRED')",
             )
             .get(attemptId);
         try {
@@ -756,8 +746,11 @@ export class LocalStore {
         if (previous && (previous.sha256 !== file.sha256 || previous.size_bytes !== file.sizeBytes))
             throw new Error("LOCAL_RETENTION_ARTIFACT_CONFLICT");
         this.db
-            .prepare("INSERT OR IGNORE INTO veriq_local_artifact_retirements VALUES(?,?,?,?,?)")
-            .run(runId, attemptId, file.path, file.sha256, file.sizeBytes);
+            .prepare(
+                "INSERT OR IGNORE INTO veriq_local_artifact_retirements " +
+                    "(run_id,attempt_id,path,sha256,size_bytes,created_by,updated_by) VALUES(?,?,?,?,?,?,?)",
+            )
+            .run(runId, attemptId, file.path, file.sha256, file.sizeBytes, storeActor, storeActor);
     }
     /**
      * 只有同一维护事务里已经通过停止、上传及年龄核验的结果能够进入退休，事件正文与完整结果在元数据期限后移除；Run
@@ -770,14 +763,17 @@ export class LocalStore {
         if (row.state !== "FINISHED" || row.upload_state !== "COMPLETE" || this.active())
             throw new Error("LOCAL_RETENTION_ACTIVE");
         this.db
-            .prepare("UPDATE veriq_local_lifecycle SET raw_retired=1,metadata_retired=? WHERE run_id=?")
-            .run(metadata ? 1 : 0, runId);
+            .prepare("UPDATE veriq_local_lifecycle SET raw_retired=1,metadata_retired=?,updated_by=? WHERE run_id=?")
+            .run(metadata ? 1 : 0, storeActor, runId);
         this.db.prepare("DELETE FROM veriq_local_artifact_retirements WHERE run_id=?").run(runId);
         if (metadata) {
             this.db.prepare("DELETE FROM veriq_local_events WHERE run_id=?").run(runId);
             this.db
-                .prepare("UPDATE veriq_local_runs SET state='RETIRED',result=NULL,upload_error=NULL WHERE id=?")
-                .run(runId);
+                .prepare(
+                    "UPDATE veriq_local_runs SET state='RETIRED',result=NULL,upload_error=NULL,updated_by=? " +
+                        "WHERE run_id=?",
+                )
+                .run(storeActor, runId);
         }
     }
     /**
@@ -787,18 +783,18 @@ export class LocalStore {
     observeCache(workspaceId: string, bundleId: string, now: number, access = false) {
         this.db
             .prepare(
-                `INSERT INTO veriq_local_cache_lifecycle(bundle_id,workspace_id,first_observed,last_access) VALUES(?,` +
-                    `?,?,?)
-            ON CONFLICT(bundle_id) DO NOTHING`,
+                `INSERT INTO veriq_local_cache_lifecycle
+                    (bundle_id,workspace_id,first_observed,last_access,created_by,updated_by)
+                VALUES(?,?,?,?,?,?) ON CONFLICT(bundle_id) DO NOTHING`,
             )
-            .run(bundleId, workspaceId, now, now);
+            .run(bundleId, workspaceId, now, now, storeActor, storeActor);
         if (access)
             this.db
                 .prepare(
-                    "UPDATE veriq_local_cache_lifecycle SET last_access=MAX(last_access,?) WHERE bundle_id=? AND wor" +
-                        "kspace_id=?",
+                    "UPDATE veriq_local_cache_lifecycle SET last_access=MAX(last_access,?),updated_by=? " +
+                        "WHERE bundle_id=? AND workspace_id=?",
                 )
-                .run(now, bundleId, workspaceId);
+                .run(now, storeActor, bundleId, workspaceId);
         return this.db
             .prepare(
                 "SELECT first_observed AS firstObserved,last_access AS lastAccess,retirement FROM veriq_local_cache_" +
@@ -839,10 +835,11 @@ export class LocalStore {
         if (observed?.retirement === "COMPLETE")
             this.db
                 .prepare(
-                    "UPDATE veriq_local_cache_lifecycle SET first_observed=?,last_access=?,retirement=NULL WHERE bun" +
-                        "dle_id=? AND workspace_id=?",
+                    `UPDATE veriq_local_cache_lifecycle
+                    SET first_observed=?,last_access=?,retirement=NULL,updated_by=?
+                    WHERE bundle_id=? AND workspace_id=?`,
                 )
-                .run(now, now, bundleId, workspaceId);
+                .run(now, now, storeActor, bundleId, workspaceId);
         else this.observeCache(workspaceId, bundleId, now, true);
     }
     /**
@@ -853,8 +850,10 @@ export class LocalStore {
         if (!this.db.isTransaction || Buffer.byteLength(inventory) > 2 * 1024 * 1024)
             throw new Error("LOCAL_RETENTION_GUARD_REQUIRED");
         this.db
-            .prepare("UPDATE veriq_local_cache_lifecycle SET retirement=? WHERE bundle_id=? AND workspace_id=?")
-            .run(inventory, bundleId, workspaceId);
+            .prepare(
+                "UPDATE veriq_local_cache_lifecycle SET retirement=?,updated_by=? WHERE bundle_id=? AND workspace_id=?",
+            )
+            .run(inventory, storeActor, bundleId, workspaceId);
     }
     /**
      * 未完成的缓存退休意图即使目录已经隔离或界面索引已更新也继续可列举，下一次只重做原清单而不重新选择任意目录；
@@ -876,10 +875,11 @@ export class LocalStore {
         if (!this.db.isTransaction) throw new Error("LOCAL_RETENTION_GUARD_REQUIRED");
         this.db
             .prepare(
-                "UPDATE veriq_local_cache_lifecycle SET retirement='COMPLETE',retired_at=? WHERE bundle_id=? AND wor" +
-                    "kspace_id=? AND retirement IS NOT NULL",
+                `UPDATE veriq_local_cache_lifecycle
+                SET retirement='COMPLETE',retired_at=?,has_retired_at=1,updated_by=?
+                WHERE bundle_id=? AND workspace_id=? AND retirement IS NOT NULL`,
             )
-            .run(Date.now(), bundleId, workspaceId);
+            .run(Date.now(), storeActor, bundleId, workspaceId);
     }
     /**
      * 公开方法 uploaded 记录上传成功回执并把 upload_state 标为 COMPLETE（uploaded）。
@@ -888,9 +888,10 @@ export class LocalStore {
         this.authorize(workspaceId, runId);
         this.db
             .prepare(
-                "UPDATE veriq_local_runs SET upload_state='COMPLETE',upload_receipt=?,upload_error=NULL WHERE id=?",
+                "UPDATE veriq_local_runs SET upload_state='COMPLETE',upload_receipt=?,upload_error=NULL,updated_by=? " +
+                    "WHERE run_id=?",
             )
-            .run(JSON.stringify(receipt), runId);
+            .run(JSON.stringify(receipt), storeActor, runId);
     }
     /**
      * 公开方法 uploadFailed 记录上传错误码并保持 PENDING：便于显式重试上传（uploadFailed）。
@@ -898,7 +899,7 @@ export class LocalStore {
     uploadFailed(workspaceId: string, runId: string, code: string) {
         this.authorize(workspaceId, runId);
         this.db
-            .prepare("UPDATE veriq_local_runs SET upload_state='PENDING',upload_error=? WHERE id=?")
-            .run(/^[A-Z_]{1,80}$/.test(code) ? code : "UPLOAD_FAILED", runId);
+            .prepare("UPDATE veriq_local_runs SET upload_state='PENDING',upload_error=?,updated_by=? WHERE run_id=?")
+            .run(/^[A-Z_]{1,80}$/.test(code) ? code : "UPLOAD_FAILED", storeActor, runId);
     }
 }

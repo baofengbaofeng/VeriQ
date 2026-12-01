@@ -25,7 +25,9 @@ from sqlalchemy import (
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.engine import CursorResult
+from sqlalchemy.sql.elements import ColumnElement
 
+from ..audit_writes import audited_insert_select
 from ..auth.authorization import WorkspaceScope
 from ..contracts import canonical_bytes
 from ..db import Database, Resource, ResourceDraft, User
@@ -312,7 +314,8 @@ class TableQueryService:
         self.session.add(context)
         await self.session.flush()
         await self.session.execute(
-            insert(TableQueryRow).from_select(
+            audited_insert_select(
+                insert(TableQueryRow),
                 ["query_id", "row_id", "position", "value", "search_text"],
                 select(
                     literal(context.id), literal("rows"), literal(0), payload, literal("")
@@ -393,7 +396,7 @@ class TableQueryService:
                 )
             source = TableQueryRow.__table__.alias("snapshot")
             bounds = (source.c.query_id == context.id, source.c.row_id == "rows")
-            payload = source.c.value
+            payload: ColumnElement[Any] = source.c.value
             total = None
             offset = 0
             if not page.q:
@@ -422,7 +425,7 @@ class TableQueryService:
             )
             position = packed.c.position + offset - 1
             identifier_column = sql_cast(position, String(160)) if saved_rows else packed.c.row_id
-            value_column = (
+            value_column: ColumnElement[Any] = (
                 func.json_object("row", packed.c.value, "index", position)
                 if saved_rows
                 else packed.c.value

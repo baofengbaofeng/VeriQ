@@ -24,6 +24,9 @@ from .migrate import _migration_lock_name
 from .outbound import s3_operation
 from .readiness import packaged_heads
 from .settings import Settings, operator_config_values
+from .witness_restore import restore_witness_rows
+from .snapshot_queries import live_s3_artifacts, optional_snapshot_value
+from .snapshot_versions import decode_version_rows, restore_version_rows
 from .snapshot_io import (
     encode_value,
     decode_value,
@@ -106,7 +109,10 @@ async def require_quiescent(connection: AsyncConnection, metadata: MetaData) -> 
         "veriq_attempts": lambda t: (t.c.phase != "FINISHED") | (t.c.capacity_state != "RELEASED"),
         "veriq_resource_leases": lambda t: t.c.state != "RELEASED",
         # 活动编译围栏授权独立进程回写，只有已过期的领取可以随备份保留并在恢复后由新围栏重建。
-        "veriq_jobs": lambda t: t.c.server_compile_expires_at > func.utc_timestamp(6),
+        "veriq_jobs": lambda t: and_(
+            t.c.has_server_compile_expires_at == 1,
+            t.c.server_compile_expires_at > func.utc_timestamp(6),
+        ),
         "veriq_artifact_publications": lambda t: t.c.state == "PENDING",
         "veriq_bundle_exports": lambda t: t.c.state == "IN_PROGRESS",
         "veriq_ai_generations": lambda t: t.c.status.in_(["RUNNING", "IN_PROGRESS", "PENDING"]),
@@ -183,7 +189,11 @@ async def backup(
             with os.fdopen(
                 os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8"
             ) as stream:
-                result = await connection.stream(select(table))
+                statement = select(table)
+                declared = Base.metadata.tables.get(name)
+                if declared is not None and declared.info.get("witness_source"):
+                    statement = statement.order_by(table.c.source_row_id)
+                result = await connection.stream(statement)
                 async for row in result.mappings():
                     stream.write(
                         json.dumps(
@@ -240,13 +250,7 @@ async def backup(
             raise ValueError("ARTIFACT_ROOT_MISSING")
         s3_objects = []
         artifacts = metadata.tables["veriq_artifacts"]
-        rows = (
-            await connection.execute(
-                select(artifacts).where(
-                    artifacts.c.storage_backend == "S3", artifacts.c.expired_at.is_(None)
-                )
-            )
-        ).mappings()
+        rows = (await connection.execute(live_s3_artifacts(artifacts))).mappings()
         from .services.artifact import key, verify, MAX_FILE
 
         client: mypy_boto3_s3.client.S3Client | None = None
@@ -254,7 +258,11 @@ async def backup(
             for row in rows:
                 if client is None:
                     client = await asyncio.to_thread(s3_client, settings)
-                object_key = key(row["workspace_id"], row["sha256"], row["storage_incarnation"])
+                object_key = key(
+                    row["workspace_id"],
+                    row["sha256"],
+                    optional_snapshot_value(row, "storage_incarnation"),
+                )
                 with s3_operation("storage.get"):
                     response = await asyncio.to_thread(
                         client.get_object,
@@ -288,7 +296,13 @@ async def backup(
         for row in (
             await connection.execute(select(deletions).where(deletions.c.storage_backend == "S3"))
         ).mappings():
-            tombstones.append(key(row["workspace_id"], row["sha256"], row["storage_incarnation"]))
+            tombstones.append(
+                key(
+                    row["workspace_id"],
+                    row["sha256"],
+                    optional_snapshot_value(row, "storage_incarnation"),
+                )
+            )
         site = load_published_site(settings)
         manifest = {
             "format": "veriq-backup-1",
@@ -382,12 +396,9 @@ async def restore(
     ):
         raise ValueError("BACKUP_KEY_MATERIAL_MISMATCH")
     version_entry = manifest["tables"]["veriq_alembic_version"]
-    with safe_snapshot_file(source, version_entry["file"]).open(encoding="utf-8") as version_stream:
-        archived_heads = [decode_value(json.loads(line)["version_num"]) for line in version_stream]
-    if len(archived_heads) != version_entry["rows"] or set(archived_heads) != set(
-        manifest["schemaHeads"]
-    ):
-        raise ValueError("BACKUP_SCHEMA_PAYLOAD_MISMATCH")
+    version_rows = await asyncio.to_thread(
+        decode_version_rows, source, version_entry, manifest["schemaHeads"]
+    )
     target = Path(settings.artifact_directory).absolute()
     if (
         target == source
@@ -441,7 +452,7 @@ async def restore(
                     rows = (await connection.execute(select(table))).mappings().all()
                     if rows and (
                         len(rows) != 1
-                        or rows[0]["id"] != 1
+                        or rows[0]["singleton_key"] != 1
                         or rows[0]["initialized"]
                         or rows[0]["setup_secret_hash"]
                     ):
@@ -450,6 +461,9 @@ async def restore(
                     await connection.execute(select(func.count()).select_from(table))
                 ).scalar_one():
                     raise ValueError("RESTORE_DATABASE_NOT_EMPTY")
+            await connection.run_sync(
+                restore_version_rows, metadata.tables["veriq_alembic_version"], version_rows
+            )
             target.mkdir(mode=0o700, parents=True, exist_ok=True)
             marker = target / ".veriq-restore-incomplete"
             private_file(marker, b"VeriQ restore is incomplete\n")
@@ -483,6 +497,9 @@ async def restore(
                 for name, table in metadata.tables.items():
                     if name == "veriq_alembic_version":
                         continue
+                    declared = Base.metadata.tables.get(name)
+                    if declared is not None and declared.info.get("witness_source"):
+                        continue
                     entry = manifest["tables"][name]
                     if set(entry["columns"]) != set(table.c.keys()):
                         raise ValueError("BACKUP_COLUMNS_INCOMPATIBLE")
@@ -500,6 +517,34 @@ async def restore(
                             count += 1
                     if count != entry["rows"]:
                         raise ValueError("BACKUP_ROW_COUNT_MISMATCH")
+                # 源 INSERT 已在同一事务生成权威关系；不能再插入备份关系而触发重复业务键。
+                witnesses = {
+                    name
+                    for name, declared in Base.metadata.tables.items()
+                    if declared.info.get("witness_source")
+                }
+                for table in metadata.tables.values():
+                    for foreign in table.foreign_key_constraints:
+                        if any(
+                            element.column.table.name in witnesses and element.column.name == "id"
+                            for element in foreign.elements
+                        ):
+                            raise ValueError("BACKUP_WITNESS_ID_REFERENCE_UNSUPPORTED")
+                for name in sorted(witnesses):
+                    table = metadata.tables[name]
+                    entry = manifest["tables"][name]
+                    if set(entry["columns"]) != set(table.c.keys()):
+                        raise ValueError("BACKUP_COLUMNS_INCOMPATIBLE")
+                    with safe_snapshot_file(source, entry["file"]).open(encoding="utf-8") as stream:
+                        witness_rows = (
+                            {key: decode_value(value) for key, value in json.loads(line).items()}
+                            for line in stream
+                        )
+                        await connection.run_sync(
+                            lambda sync: restore_witness_rows(
+                                sync, table, witness_rows, expected_rows=entry["rows"]
+                            )
+                        )
                 for table in metadata.tables.values():
                     for constraint in table.foreign_key_constraints:
                         referenced = constraint.referred_table.alias()

@@ -779,7 +779,11 @@ class RunService:
         jobs = (
             (
                 await self.session.execute(
-                    select(Job).where(Job.run_id == run.id, Job.state != "FINISHED")
+                    select(Job).where(
+                        Job.has_run_id.is_(True),
+                        Job.run_id_value == run.id,
+                        Job.state != "FINISHED",
+                    )
                 )
             )
             .scalars()

@@ -13,6 +13,7 @@ from time import monotonic
 
 from sqlalchemy import delete, func, select
 
+from .audit_context import use_audit_actor
 from .db import Database, User, UserToken
 from .log import log
 from .outbound import outbound
@@ -129,7 +130,8 @@ class ResetDispatcher:
         if len(self.pending) >= MAX_PENDING_RESETS or email_key in self._emails:
             return
         self._emails.add(email_key)
-        task = asyncio.create_task(self._run(email))
+        with use_audit_actor("SYSTEM:PASSWORD_RESET_DELIVERY"):
+            task = asyncio.create_task(self._run(email))
         self.pending.add(task)
 
         def completed(done: asyncio.Task[None]) -> None:

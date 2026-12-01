@@ -12,15 +12,16 @@ async def earlier_plan_work(
     """后续运行既等待前驱逻辑终态，也等待其真实进程占用已释放；序号由安装锁串行分配而不依赖同一微秒时间排序，
     未知物理进程即使已标记失败也继续阻止重叠运行领取。
     """
-    query = select(Run.id).where(Run.plan_id == plan_id)
+    query = select(Run.id).where(Run.has_plan_id.is_(True), Run.plan_id_value == plan_id)
     if sequence is not None:
-        query = query.where(Run.plan_sequence < sequence)
+        query = query.where(Run.has_plan_sequence.is_(True), Run.plan_sequence_value < sequence)
     pending = await session.scalar(query.where(Run.state != "FINISHED").limit(1))
     held = await session.scalar(
         select(Attempt.id)
         .join(Job, Attempt.job_id == Job.id)
         .where(
-            Job.run_id.in_(query),
+            Job.has_run_id.is_(True),
+            Job.run_id_value.in_(query),
             Attempt.capacity_state != "RELEASED",
         )
         .limit(1)

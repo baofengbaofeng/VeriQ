@@ -220,7 +220,10 @@ class AiService:
                     func.coalesce(
                         func.sum(
                             case(
-                                (AiGeneration.cost_micros.is_(None), AiGeneration.reserved_micros),
+                                (
+                                    AiGeneration.has_cost_micros.is_not(True),
+                                    AiGeneration.reserved_micros,
+                                ),
                                 else_=0,
                             )
                         ),

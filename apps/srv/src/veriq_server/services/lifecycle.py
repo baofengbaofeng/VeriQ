@@ -77,7 +77,7 @@ async def archive_pinned(session: AsyncSession, workspace: str, bundle: Bundle) 
         if table.name == "veriq_bundles":
             query = query.where(
                 or_(
-                    table.c.id != bundle.id,
+                    table.c.business_id != bundle.id,
                     table.c.manifest_hash == bundle.archive_hash,
                     table.c.snapshot_hash == bundle.archive_hash,
                 )
@@ -210,7 +210,9 @@ async def expire_lifecycle(
                         Job.workspace_id == workspace,
                         Job.origin_attempt_id == row.id,
                         or_(
-                            Job.state != "FINISHED", Job.outcome != "PASSED", Job.outcome.is_(None)
+                            Job.state != "FINISHED",
+                            Job.outcome != "PASSED",
+                            Job.has_outcome.is_not(True),
                         ),
                     )
                     .limit(1)
@@ -290,7 +292,7 @@ async def expire_lifecycle(
                             AttemptUpload.workspace_id == workspace,
                             AttemptUpload.attempt_id == row.id,
                             AttemptUpload.complete.is_(False),
-                            AttemptUpload.expired_at.is_(None),
+                            AttemptUpload.has_expired_at.is_not(True),
                         )
                         .limit(payload_budget + 1)
                     )
@@ -335,7 +337,7 @@ async def expire_lifecycle(
                     .where(
                         OfflineImportUpload.workspace_id == workspace,
                         OfflineImportUpload.bundle_id == row.id,
-                        OfflineImportUpload.expired_at.is_(None),
+                        OfflineImportUpload.has_expired_at.is_not(True),
                         OfflineImportUpload.expires_at > current,
                     )
                     .limit(1)
@@ -394,7 +396,11 @@ async def expire_lifecycle(
                 (
                     await session.execute(
                         select(Job)
-                        .where(Job.workspace_id == workspace, Job.case_execution_id == row.id)
+                        .where(
+                            Job.workspace_id == workspace,
+                            Job.has_case_execution_id.is_(True),
+                            Job.case_execution_id_value == row.id,
+                        )
                         .limit(33)
                     )
                 ).scalars()
@@ -404,7 +410,11 @@ async def expire_lifecycle(
                     await session.execute(
                         select(Attempt)
                         .join(Job, Job.id == Attempt.job_id)
-                        .where(Attempt.workspace_id == workspace, Job.case_execution_id == row.id)
+                        .where(
+                            Attempt.workspace_id == workspace,
+                            Job.has_case_execution_id.is_(True),
+                            Job.case_execution_id_value == row.id,
+                        )
                         .limit(33)
                     )
                 ).scalars()

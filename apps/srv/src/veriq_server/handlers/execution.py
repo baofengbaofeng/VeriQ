@@ -249,7 +249,7 @@ class ExecutionAPI(DeviceAPI):
                                 select(ArtifactDeletion)
                                 .where(
                                     ArtifactDeletion.workspace_id == data["workspaceId"],
-                                    ArtifactDeletion.deleted_at.is_(None),
+                                    ArtifactDeletion.has_deleted_at.is_not(True),
                                 )
                                 .limit(data["limit"])
                             )

@@ -3,6 +3,7 @@
 import os
 import re
 from collections.abc import Awaitable, Callable
+from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 
 from database_safety import assert_isolated_database
@@ -17,9 +18,10 @@ from tornado.httpserver import HTTPServer
 from tornado.netutil import bind_sockets
 
 from veriq_server.app import make_app
-from veriq_server.db import Database
+from veriq_server.db import Database, Installation
 from veriq_server.handlers.base import MAX_HTTP_BODY_BYTES
 from veriq_server.migrate import migrate
+from veriq_server.optional_relations import RELATIONS
 from veriq_server.service import provision_setup_secret
 from veriq_server.settings import Settings
 from veriq_server.validation import api_document, validate_api
@@ -90,6 +92,7 @@ async def _clear_test_tables(db: Database) -> None:
             "veriq_auth_adapter_versions",
             "veriq_secret_versions",
         }
+        owned.update(relation.name for relation in RELATIONS)
         assert set(tables) <= owned
         await conn.execute(text("SET FOREIGN_KEY_CHECKS=0"))
         for table in tables:
@@ -153,8 +156,8 @@ def _start_storage(request, monkeypatch):
     }
 
 
-@pytest.fixture
-async def site(request, monkeypatch, site_environment):
+@asynccontextmanager
+async def _site(request, monkeypatch, site_environment, *, prepare=None):
     """重建表前核对测试数据库名称及现有表名单，再运行真实迁移并启动带契约校验的回环站点供当前用例独占。"""
     env = site_environment
     model_port = int(os.environ.get("VERIQ_TEST_MODEL_PORT", "18890"))
@@ -183,26 +186,73 @@ async def site(request, monkeypatch, site_environment):
     if "oauth_deployment" in request.fixturenames:
         settings.employee_oauth = request.getfixturevalue("oauth_deployment").configuration
     db = Database(settings)
-    await _clear_test_tables(db)
-    await migrate(settings)
-    await provision_setup_secret(db, "operator-secret")
-    sockets = bind_sockets(urlsplit(settings.public_url).port, "127.0.0.1")
-    application = make_app(settings, db)
-    server = HTTPServer(application, max_body_size=MAX_HTTP_BODY_BYTES)
-    server.add_sockets(sockets)
+    try:
+        await _clear_test_tables(db)
+        if prepare is not None:
+            await prepare(db)
+        await migrate(settings)
+        initialized = False
+        if prepare is not None:
+            async with db.sessions() as session:
+                initialized = (await session.get(Installation, 1)).initialized
+        if not initialized:
+            await provision_setup_secret(db, "operator-secret")
+        sockets = bind_sockets(urlsplit(settings.public_url).port, "127.0.0.1")
+        application = make_app(settings, db)
+        server = HTTPServer(application, max_body_size=MAX_HTTP_BODY_BYTES)
+        server.add_sockets(sockets)
 
-    async with httpx.AsyncClient(
-        base_url=settings.public_url,
-        headers={"Origin": settings.public_url},
-        event_hooks={"response": _response_hooks(request, _validate_response)},
-    ) as c:
-        state = await c.get("/api/v1/setup")
-        c.headers["X-CSRF-Token"] = state.json()["data"]["csrfToken"]
-        yield c, db
-    server.stop()
-    await server.close_all_connections()
-    await application.settings["notification_watcher"].close()
-    await application.settings["table_query_sweeper"].close()
-    await db.close()
-    if moto:
-        moto.stop()
+        try:
+            async with httpx.AsyncClient(
+                base_url=settings.public_url,
+                headers={"Origin": settings.public_url},
+                event_hooks={"response": _response_hooks(request, _validate_response)},
+            ) as c:
+                state = await c.get("/api/v1/setup")
+                c.headers["X-CSRF-Token"] = state.json()["data"]["csrfToken"]
+                yield c, db
+        finally:
+            server.stop()
+            await server.close_all_connections()
+            await application.settings["notification_watcher"].close()
+            await application.settings["table_query_sweeper"].close()
+    finally:
+        await db.close()
+        if moto:
+            moto.stop()
+
+
+@pytest.fixture
+async def site(request, monkeypatch, site_environment):
+    """清库、迁到当前版本并启动标准测试站点。"""
+    async with _site(request, monkeypatch, site_environment) as running:
+        yield running
+
+
+@pytest.fixture
+def historical_site(request, monkeypatch, site_environment):
+    """在启动当前应用前，从清库状态运行指定的历史迁移和数据设置。"""
+
+    def start(prepare):
+        return _site(request, monkeypatch, site_environment, prepare=prepare)
+
+    return start
+
+
+@pytest.fixture
+async def legacy_database(site_environment):
+    """提供空的隔离库，由测试选择实际旧版修订进行验证。"""
+    database = Database(
+        Settings(
+            database_url=site_environment["mysql_dsn"],
+            public_url="http://127.0.0.1:18889",
+            master_key="a" * 64,
+            signing_key="b" * 64,
+            environment="development",
+        )
+    )
+    try:
+        await _clear_test_tables(database)
+        yield database
+    finally:
+        await database.close()

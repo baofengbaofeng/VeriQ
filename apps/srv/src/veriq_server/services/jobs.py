@@ -115,8 +115,8 @@ class JobService:
             Job.state == "QUEUED",
             Job.kind != "VALIDATE",
             Job.created_at <= current,
-            or_(Job.requested_runtime_id.is_(None), Job.requested_runtime_id == runtime_id),
-            or_(Job.requested_location.is_(None), Job.requested_location == location),
+            or_(Job.has_requested_runtime_id.is_not(True), Job.requested_runtime_id == runtime_id),
+            or_(Job.has_requested_location.is_not(True), Job.requested_location == location),
             Job.kind.in_(capabilities.get("jobKinds", ["TEST", "CLEANUP"])),
             Job.required_capabilities["engineVersion"].as_string() == capabilities["engineVersion"],
         )
@@ -354,7 +354,9 @@ class JobService:
             await self.session.execute(
                 select(func.count())
                 .select_from(ClaimReceipt)
-                .where(ClaimReceipt.runtime_id == runtime.id, ClaimReceipt.attempt_id.is_(None))
+                .where(
+                    ClaimReceipt.runtime_id == runtime.id, ClaimReceipt.has_attempt_id.is_not(True)
+                )
             )
         ).scalar_one()
         if count >= 10000:

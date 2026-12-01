@@ -358,10 +358,10 @@ test("DesktopAgent keeps credential failures visible without exposing secrets or
         } finally {
             database.close();
         }
-        await assert.rejects(agent.dispatch({ operation: "status" }), /no such column/);
+        await assert.rejects(agent.dispatch({ operation: "status" }), /LOCAL_STORE_SCHEMA_UNSUPPORTED/);
         const unsupported = new DatabaseSync(join(directory, "offline/veriq.sqlite"));
         try {
-            unsupported.exec("PRAGMA user_version=3");
+            unsupported.exec("PRAGMA user_version=4");
         } finally {
             unsupported.close();
         }

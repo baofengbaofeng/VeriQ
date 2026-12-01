@@ -10,7 +10,7 @@ import re
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import JSON, select, update, func
+from sqlalchemy import JSON, case, select, update, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..db import database_time, Artifact, Base, AuditLog
 from ..settings import Settings
@@ -86,7 +86,14 @@ async def protected_closure(session: AsyncSession, workspace: str, settings: Set
             hash_columns.append(table.c.sha256)
         if not hash_columns and not json_columns:
             continue
-        columns = [*hash_columns, *json_columns]
+        columns = [
+            (
+                case((table.c["has_" + column.name], column)).label(column.name)
+                if "absent_value" in column.info
+                else column
+            )
+            for column in hash_columns
+        ] + list(json_columns)
         lengths = [
             func.octet_length(column).label("veriq_bytes_" + str(index))
             for index, column in enumerate(json_columns)
@@ -243,7 +250,7 @@ async def expire_cache(
                     Artifact.workspace_id == workspace,
                     Artifact.sha256 > cursor,
                     Artifact.storage_backend == "INLINE",
-                    Artifact.expired_at.is_(None),
+                    Artifact.has_expired_at.is_not(True),
                     Artifact.created_at
                     < current - timedelta(days=settings.metadata_retention_days),
                 )

@@ -14,10 +14,12 @@ class TableQuery(Base):
     """上下文绑定员工和工作区，只保存未提交的查询工作副本，独立修订号不改变资源草稿或发布状态。"""
 
     __tablename__ = "veriq_table_queries"
-    __table_args__ = (Index("ix_table_query_expiry", "expires_at", "id"),)
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
-    user_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.id"), index=True)
-    workspace_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_workspaces.id"))
+    __table_args__ = (Index("ix_table_query_expiry", "expires_at", "business_id"),)
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        uuid_type, ForeignKey("veriq_users.business_id"), index=True
+    )
+    workspace_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_workspaces.business_id"))
     kind: Mapped[str] = mapped_column(String(24, collation="ascii_bin"))
     revision: Mapped[int] = mapped_column(BigInteger)
     byte_count: Mapped[int] = mapped_column(BigInteger)
@@ -30,7 +32,9 @@ class TableQueryRow(Base):
     __tablename__ = "veriq_table_query_rows"
     __table_args__ = (UniqueConstraint("query_id", "position"),)
     query_id: Mapped[str] = mapped_column(
-        uuid_type, ForeignKey("veriq_table_queries.id", ondelete="CASCADE"), primary_key=True
+        uuid_type,
+        ForeignKey("veriq_table_queries.business_id", ondelete="CASCADE"),
+        primary_key=True,
     )
     row_id: Mapped[str] = mapped_column(String(160, collation="utf8mb4_bin"), primary_key=True)
     position: Mapped[int] = mapped_column(Integer)

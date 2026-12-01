@@ -126,7 +126,12 @@ async def observe_report(session: AsyncSession, run: Run) -> ReportStreamState:
                 Job.requester_service_token_id,
             )
             .join(Job, Attempt.job_id == Job.id)
-            .where(Job.workspace_id == run.workspace_id, Job.run_id == run.id, Job.kind == "TEST")
+            .where(
+                Job.workspace_id == run.workspace_id,
+                Job.has_run_id.is_(True),
+                Job.run_id_value == run.id,
+                Job.kind == "TEST",
+            )
             .order_by(Attempt.id)
             .limit(2001)
         )

@@ -20,6 +20,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    Table,
     UniqueConstraint,
     ForeignKeyConstraint,
     BigInteger,
@@ -33,7 +34,7 @@ from sqlalchemy.dialects.mysql import DATETIME, LONGBLOB
 from sqlalchemy.engine import Dialect, Engine, ExecutionContext
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, validates
+from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column, validates
 from sqlalchemy.pool import ConnectionPoolEntry
 
 from .log import log
@@ -41,6 +42,17 @@ from .logging_context import new_trace, use_trace
 from .outbound import outbound
 from .provider_url import public_provider_config
 from .settings import Settings
+from .audit_context import use_audit_actor
+from . import audit_writes as _audit_writes  # noqa: F401
+from .optional_relations import register_optional_indexes, register_relations
+from .optional_values import (
+    ABSENT_TIME,
+    add_presence_checks,
+    optional_value,
+    presence_flag,
+    stored_value,
+)
+from .schema_standard import standard_table
 
 
 async def database_time(session: AsyncSession) -> datetime:
@@ -55,7 +67,16 @@ class Base(DeclarativeBase):
     apps/srv/src/veriq_server/db.py：请按该符号的输入校验、错误码与调用方契约阅读，勿假设通用成功默认值。
     """
 
-    pass
+    @classmethod
+    def __table_cls__(cls, *args: Any, **kwargs: Any) -> Any:
+        """构造规范的物理表；原有业务唯一键继续作为 ORM identity，而非数据库主键。"""
+        return add_presence_checks(standard_table(*args, **kwargs))
+
+    @declared_attr.directive
+    def __mapper_args__(cls) -> dict[str, Any]:
+        """保持 Session.get 的业务身份，数据库行号只用于物理存储。"""
+        table = cast(Table, cls.__table__)
+        return {"primary_key": [table.c[key] for key in table.info["business_identity"]]}
 
 
 uuid_type = String(36, collation="ascii_bin")
@@ -71,10 +92,14 @@ class Installation(Base):
     """
 
     __tablename__ = "veriq_installation"
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id: Mapped[int] = mapped_column("singleton_key", Integer, primary_key=True)
     initialized: Mapped[bool] = mapped_column(Boolean, default=False)
-    setup_secret_hash: Mapped[str | None] = mapped_column(hash_type)
-    file_volume_id: Mapped[str | None] = mapped_column(String(36))
+    setup_secret_hash_value: Mapped[str] = stored_value("setup_secret_hash", hash_type, "")
+    has_setup_secret_hash: Mapped[bool] = presence_flag()
+    setup_secret_hash = optional_value("setup_secret_hash", "")
+    file_volume_id_value: Mapped[str] = stored_value("file_volume_id", String(36), "")
+    has_file_volume_id: Mapped[bool] = presence_flag()
+    file_volume_id = optional_value("file_volume_id", "")
 
 
 class User(Base):
@@ -85,13 +110,17 @@ class User(Base):
     """
 
     __tablename__ = "veriq_users"
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
     email: Mapped[str] = mapped_column(String(254, collation="utf8mb4_0900_as_ci"), unique=True)
     display_name: Mapped[str] = mapped_column(String(160))
     password_hash: Mapped[str] = mapped_column(String(255, collation="ascii_bin"))
     disabled: Mapped[bool] = mapped_column(Boolean, default=False)
     system_admin: Mapped[bool] = mapped_column(Boolean, default=False)
-    oauth_revoked_before: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
+    oauth_revoked_before_value: Mapped[datetime] = stored_value(
+        "oauth_revoked_before", DATETIME(fsp=6), ABSENT_TIME
+    )
+    has_oauth_revoked_before: Mapped[bool] = presence_flag()
+    oauth_revoked_before = optional_value("oauth_revoked_before", ABSENT_TIME)
     created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
 
 
@@ -101,16 +130,36 @@ class UserSession(Base):
     """
 
     __tablename__ = "veriq_user_sessions"
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
-    user_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.id"), index=True)
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        uuid_type, ForeignKey("veriq_users.business_id"), index=True
+    )
     token_hash: Mapped[str] = mapped_column(hash_type, unique=True)
     expires_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
     created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
-    browser: Mapped[str | None] = mapped_column(String(16, collation="ascii_bin"))
-    operating_system: Mapped[str | None] = mapped_column(String(16, collation="ascii_bin"))
-    browser_version: Mapped[str | None] = mapped_column(String(32, collation="ascii_bin"))
-    operating_system_version: Mapped[str | None] = mapped_column(String(32, collation="ascii_bin"))
-    last_active_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
+    browser_value: Mapped[str] = stored_value("browser", String(16, collation="ascii_bin"), "")
+    has_browser: Mapped[bool] = presence_flag()
+    browser = optional_value("browser", "")
+    operating_system_value: Mapped[str] = stored_value(
+        "operating_system", String(16, collation="ascii_bin"), ""
+    )
+    has_operating_system: Mapped[bool] = presence_flag()
+    operating_system = optional_value("operating_system", "")
+    browser_version_value: Mapped[str] = stored_value(
+        "browser_version", String(32, collation="ascii_bin"), ""
+    )
+    has_browser_version: Mapped[bool] = presence_flag()
+    browser_version = optional_value("browser_version", "")
+    operating_system_version_value: Mapped[str] = stored_value(
+        "operating_system_version", String(32, collation="ascii_bin"), ""
+    )
+    has_operating_system_version: Mapped[bool] = presence_flag()
+    operating_system_version = optional_value("operating_system_version", "")
+    last_active_at_value: Mapped[datetime] = stored_value(
+        "last_active_at", DATETIME(fsp=6), ABSENT_TIME
+    )
+    has_last_active_at: Mapped[bool] = presence_flag()
+    last_active_at = optional_value("last_active_at", ABSENT_TIME)
 
 
 class OAuthGrant(Base):
@@ -118,7 +167,9 @@ class OAuthGrant(Base):
 
     __tablename__ = "veriq_oauth_grants"
     key: Mapped[str] = mapped_column(hash_type, primary_key=True)
-    user_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.id"), index=True)
+    user_id: Mapped[str] = mapped_column(
+        uuid_type, ForeignKey("veriq_users.business_id"), index=True
+    )
     session_id: Mapped[str] = mapped_column(uuid_type, unique=True)
     authenticated_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
     expires_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
@@ -133,12 +184,16 @@ class UserToken(Base):
     """
 
     __tablename__ = "veriq_user_tokens"
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
-    user_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.id"), index=True)
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        uuid_type, ForeignKey("veriq_users.business_id"), index=True
+    )
     token_hash: Mapped[str] = mapped_column(hash_type, unique=True)
     expires_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
     # 旧令牌保留空值；新签发以数据库 UTC 记录，邮件冷却不依赖各 API 节点墙钟或内存。
-    issued_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
+    issued_at_value: Mapped[datetime] = stored_value("issued_at", DATETIME(fsp=6), ABSENT_TIME)
+    has_issued_at: Mapped[bool] = presence_flag()
+    issued_at = optional_value("issued_at", ABSENT_TIME)
     consumed: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
@@ -148,13 +203,19 @@ class AuditLog(Base):
     """
 
     __tablename__ = "veriq_audit_logs"
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
-    actor_id: Mapped[str | None] = mapped_column(uuid_type)
-    target_id: Mapped[str | None] = mapped_column(uuid_type)
-    workspace_id: Mapped[str | None] = mapped_column(
-        uuid_type, ForeignKey("veriq_workspaces.id"), index=True
-    )
-    source_version_id: Mapped[str | None] = mapped_column(uuid_type)
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
+    actor_id_value: Mapped[str] = stored_value("actor_id", uuid_type, "")
+    has_actor_id: Mapped[bool] = presence_flag()
+    actor_id = optional_value("actor_id", "")
+    target_id_value: Mapped[str] = stored_value("target_id", uuid_type, "")
+    has_target_id: Mapped[bool] = presence_flag()
+    target_id = optional_value("target_id", "")
+    workspace_id_value: Mapped[str] = stored_value("workspace_id", uuid_type, "", index=True)
+    has_workspace_id: Mapped[bool] = presence_flag()
+    workspace_id = optional_value("workspace_id", "")
+    source_version_id_value: Mapped[str] = stored_value("source_version_id", uuid_type, "")
+    has_source_version_id: Mapped[bool] = presence_flag()
+    source_version_id = optional_value("source_version_id", "")
     action: Mapped[str] = mapped_column(String(80, collation="ascii_bin"))
     created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
 
@@ -167,7 +228,7 @@ class Workspace(Base):
     """
 
     __tablename__ = "veriq_workspaces"
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
     key: Mapped[str] = mapped_column(String(160, collation="ascii_bin"), unique=True)
     name: Mapped[str] = mapped_column(String(160))
     archived: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -192,9 +253,9 @@ class McpOperation(Base):
             name="ck_mcp_operation_status",
         ),
     )
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
-    workspace_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_workspaces.id"))
-    employee_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.id"))
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_workspaces.business_id"))
+    employee_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.business_id"))
     # MCP 授权指纹覆盖 issuer、subject、grant 和 client，刷新同一授权后仍可访问。
     grant_key: Mapped[str] = mapped_column(hash_type)
     tool_name: Mapped[str] = mapped_column(String(128, collation="ascii_bin"))
@@ -207,8 +268,12 @@ class McpOperation(Base):
     status: Mapped[str] = mapped_column(String(20, collation="ascii_bin"))
     created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
     expires_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
-    decided_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
-    applied_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
+    decided_at_value: Mapped[datetime] = stored_value("decided_at", DATETIME(fsp=6), ABSENT_TIME)
+    has_decided_at: Mapped[bool] = presence_flag()
+    decided_at = optional_value("decided_at", ABSENT_TIME)
+    applied_at_value: Mapped[datetime] = stored_value("applied_at", DATETIME(fsp=6), ABSENT_TIME)
+    has_applied_at: Mapped[bool] = presence_flag()
+    applied_at = optional_value("applied_at", ABSENT_TIME)
     receipt: Mapped[dict[str, Any] | None] = mapped_column(JSON)
 
 
@@ -221,10 +286,10 @@ class WorkspaceMember(Base):
 
     __tablename__ = "veriq_workspace_members"
     workspace_id: Mapped[str] = mapped_column(
-        uuid_type, ForeignKey("veriq_workspaces.id"), primary_key=True
+        uuid_type, ForeignKey("veriq_workspaces.business_id"), primary_key=True
     )
     user_id: Mapped[str] = mapped_column(
-        uuid_type, ForeignKey("veriq_users.id"), primary_key=True, index=True
+        uuid_type, ForeignKey("veriq_users.business_id"), primary_key=True, index=True
     )
     role: Mapped[str] = mapped_column(String(16, collation="ascii_bin"))
     status: Mapped[str] = mapped_column(String(16, collation="ascii_bin"))
@@ -239,9 +304,9 @@ class WorkspaceInvite(Base):
 
     __tablename__ = "veriq_workspace_invites"
     __table_args__ = (UniqueConstraint("token_hash"),)
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
     workspace_id: Mapped[str] = mapped_column(
-        uuid_type, ForeignKey("veriq_workspaces.id"), index=True
+        uuid_type, ForeignKey("veriq_workspaces.business_id"), index=True
     )
     email: Mapped[str] = mapped_column(String(254, collation="utf8mb4_0900_as_ci"))
     role: Mapped[str] = mapped_column(String(16, collation="ascii_bin"))
@@ -263,8 +328,8 @@ class NotificationEvent(Base):
             name="ck_notification_event_kind",
         ),
     )
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
-    workspace_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_workspaces.id"))
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_workspaces.business_id"))
     kind: Mapped[str] = mapped_column(String(24, collation="ascii_bin"))
     subject_id: Mapped[str] = mapped_column(uuid_type)
     occurred_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
@@ -275,7 +340,9 @@ class NotificationInboxState(Base):
     """每个账户单独保存最近投递位置和变更版本，已读只推进变更版本，新投递同时取得未使用过的顺序号。"""
 
     __tablename__ = "veriq_notification_inbox_states"
-    user_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.id"), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        uuid_type, ForeignKey("veriq_users.business_id"), primary_key=True
+    )
     revision: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
     sequence: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
 
@@ -286,20 +353,29 @@ class Notification(Base):
     __tablename__ = "veriq_notifications"
     __table_args__ = (
         UniqueConstraint("event_id", "user_id", name="uq_notification_recipient"),
-        UniqueConstraint("user_id", "sequence", name="uq_notification_sequence"),
-        Index("ix_notification_due", "sequence", "suppressed_at", "deliver_at", "id"),
+        Index("ix_notification_due", "sequence", "suppressed_at", "deliver_at", "business_id"),
         CheckConstraint(
-            "(sequence IS NULL OR suppressed_at IS NULL) AND (read_at IS NULL OR sequence IS NOT NULL)",
+            "(has_sequence = 0 OR has_suppressed_at = 0) AND (has_read_at = 0 OR has_sequence = 1)",
             name="ck_notification_delivery",
         ),
     )
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
-    event_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_notification_events.id"))
-    user_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.id"))
-    sequence: Mapped[int | None] = mapped_column(BigInteger)
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
+    event_id: Mapped[str] = mapped_column(
+        uuid_type, ForeignKey("veriq_notification_events.business_id")
+    )
+    user_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.business_id"))
+    sequence_value: Mapped[int] = stored_value("sequence", BigInteger, 0)
+    has_sequence: Mapped[bool] = presence_flag()
+    sequence = optional_value("sequence", 0)
     deliver_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
-    read_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
-    suppressed_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
+    read_at_value: Mapped[datetime] = stored_value("read_at", DATETIME(fsp=6), ABSENT_TIME)
+    has_read_at: Mapped[bool] = presence_flag()
+    read_at = optional_value("read_at", ABSENT_TIME)
+    suppressed_at_value: Mapped[datetime] = stored_value(
+        "suppressed_at", DATETIME(fsp=6), ABSENT_TIME
+    )
+    has_suppressed_at: Mapped[bool] = presence_flag()
+    suppressed_at = optional_value("suppressed_at", ABSENT_TIME)
 
 
 def instrument_database(engine: Engine) -> None:
@@ -379,7 +455,10 @@ class Database:
             settings.database_url.get_secret_value(),
             isolation_level="READ COMMITTED",
             pool_pre_ping=True,
-            connect_args={"charset": "utf8mb4", "init_command": "SET time_zone = '+00:00'"},
+            connect_args={
+                "charset": "utf8mb4",
+                "init_command": "SET time_zone = '+00:00', foreign_key_checks = 1",
+            },
             hide_parameters=True,
         )
         instrument_database(self.engine.sync_engine)
@@ -405,7 +484,7 @@ class Database:
         elif len(self._pending_activity) < _SESSION_ACTIVITY_LIMIT:
             self._pending_activity[session_id] = observed_at
         if self._activity_writer is None and self._pending_activity:
-            with use_trace(new_trace()):
+            with use_trace(new_trace()), use_audit_actor("SYSTEM:SESSION_ACTIVITY"):
                 self._activity_writer = asyncio.create_task(self._write_session_activity())
 
     async def _write_session_activity(self) -> None:
@@ -425,7 +504,7 @@ class Database:
                                 UserSession.id == session_id,
                                 UserSession.expires_at > datetime.now(UTC).replace(tzinfo=None),
                                 or_(
-                                    UserSession.last_active_at.is_(None),
+                                    UserSession.has_last_active_at.is_not(True),
                                     UserSession.last_active_at
                                     <= observed - SESSION_ACTIVITY_INTERVAL,
                                 ),
@@ -461,16 +540,22 @@ class Resource(Base):
     __tablename__ = "veriq_resources"
     __table_args__ = (
         UniqueConstraint("workspace_id", "kind", "key"),
-        UniqueConstraint("workspace_id", "id"),
+        UniqueConstraint("workspace_id", "business_id"),
     )
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
-    workspace_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_workspaces.id"))
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_workspaces.business_id"))
     kind: Mapped[str] = mapped_column(String(24, collation="ascii_bin"))
     key: Mapped[str] = mapped_column(String(160, collation="ascii_bin"))
     name: Mapped[str] = mapped_column(String(160))
     status: Mapped[str] = mapped_column(String(16, collation="ascii_bin"))
-    latest_version_id: Mapped[str | None] = mapped_column(uuid_type)
-    creation_request_hash: Mapped[str | None] = mapped_column(String(64, collation="ascii_bin"))
+    latest_version_id_value: Mapped[str] = stored_value("latest_version_id", uuid_type, "")
+    has_latest_version_id: Mapped[bool] = presence_flag()
+    latest_version_id = optional_value("latest_version_id", "")
+    creation_request_hash_value: Mapped[str] = stored_value(
+        "creation_request_hash", String(64, collation="ascii_bin"), ""
+    )
+    has_creation_request_hash: Mapped[bool] = presence_flag()
+    creation_request_hash = optional_value("creation_request_hash", "")
 
 
 class ResourceDraft(Base):
@@ -483,14 +568,17 @@ class ResourceDraft(Base):
     __tablename__ = "veriq_resource_drafts"
     __table_args__ = (
         ForeignKeyConstraint(
-            ["workspace_id", "resource_id"], ["veriq_resources.workspace_id", "veriq_resources.id"]
+            ["workspace_id", "resource_id"],
+            ["veriq_resources.workspace_id", "veriq_resources.business_id"],
         ),
     )
     resource_id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
     workspace_id: Mapped[str] = mapped_column(uuid_type)
     revision: Mapped[int] = mapped_column(BigInteger)
     document_json: Mapped[dict[str, Any]] = mapped_column(JSON)
-    updated_by: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.id"))
+    updated_by: Mapped[str] = mapped_column(
+        "last_editor_user_id", uuid_type, ForeignKey("veriq_users.business_id")
+    )
     updated_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
 
 
@@ -504,13 +592,14 @@ class ResourceVersion(Base):
     __tablename__ = "veriq_resource_versions"
     __table_args__ = (
         UniqueConstraint("resource_id", "version_no"),
-        UniqueConstraint("workspace_id", "id"),
+        UniqueConstraint("workspace_id", "business_id"),
         UniqueConstraint("resource_id", "draft_revision"),
         ForeignKeyConstraint(
-            ["workspace_id", "resource_id"], ["veriq_resources.workspace_id", "veriq_resources.id"]
+            ["workspace_id", "resource_id"],
+            ["veriq_resources.workspace_id", "veriq_resources.business_id"],
         ),
     )
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
     resource_id: Mapped[str] = mapped_column(uuid_type)
     workspace_id: Mapped[str] = mapped_column(uuid_type)
     kind: Mapped[str] = mapped_column(String(24, collation="ascii_bin"))
@@ -521,7 +610,7 @@ class ResourceVersion(Base):
     source_hash: Mapped[str] = mapped_column(hash_type)
     engine_version: Mapped[str] = mapped_column(String(80, collation="ascii_bin"))
     receipt_id: Mapped[str] = mapped_column(uuid_type)
-    published_by: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.id"))
+    published_by: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.business_id"))
     published_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
 
 
@@ -536,11 +625,11 @@ class ResourceDependency(Base):
     __table_args__ = (
         ForeignKeyConstraint(
             ["workspace_id", "version_id"],
-            ["veriq_resource_versions.workspace_id", "veriq_resource_versions.id"],
+            ["veriq_resource_versions.workspace_id", "veriq_resource_versions.business_id"],
         ),
         ForeignKeyConstraint(
             ["workspace_id", "dependency_version_id"],
-            ["veriq_resource_versions.workspace_id", "veriq_resource_versions.id"],
+            ["veriq_resource_versions.workspace_id", "veriq_resource_versions.business_id"],
         ),
     )
     workspace_id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
@@ -559,18 +648,26 @@ class Artifact(Base):
         DATETIME(fsp=6), server_default=text("CURRENT_TIMESTAMP(6)")
     )
     workspace_id: Mapped[str] = mapped_column(
-        uuid_type, ForeignKey("veriq_workspaces.id"), primary_key=True
+        uuid_type, ForeignKey("veriq_workspaces.business_id"), primary_key=True
     )
     sha256: Mapped[str] = mapped_column(hash_type, primary_key=True)
-    content: Mapped[bytes | None] = mapped_column(LONGBLOB, nullable=True)
+    content_value: Mapped[bytes] = stored_value("content", LONGBLOB, b"")
+    has_content: Mapped[bool] = presence_flag()
+    content = optional_value("content", b"")
     size_bytes: Mapped[int] = mapped_column(Integer)
     media_type: Mapped[str] = mapped_column(String(80, collation="ascii_bin"))
     storage_backend: Mapped[str] = mapped_column(
         String(16), default="INLINE", server_default="INLINE"
     )
-    storage_incarnation: Mapped[str | None] = mapped_column(uuid_type)
-    expired_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
-    deleted_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
+    storage_incarnation_value: Mapped[str] = stored_value("storage_incarnation", uuid_type, "")
+    has_storage_incarnation: Mapped[bool] = presence_flag()
+    storage_incarnation = optional_value("storage_incarnation", "")
+    expired_at_value: Mapped[datetime] = stored_value("expired_at", DATETIME(fsp=6), ABSENT_TIME)
+    has_expired_at: Mapped[bool] = presence_flag()
+    expired_at = optional_value("expired_at", ABSENT_TIME)
+    deleted_at_value: Mapped[datetime] = stored_value("deleted_at", DATETIME(fsp=6), ABSENT_TIME)
+    has_deleted_at: Mapped[bool] = presence_flag()
+    deleted_at = optional_value("deleted_at", ABSENT_TIME)
 
 
 class ArtifactDeletion(Base):
@@ -581,12 +678,16 @@ class ArtifactDeletion(Base):
 
     __tablename__ = "veriq_artifact_deletions"
     __table_args__ = (Index("ix_artifact_delete_pending", "workspace_id", "deleted_at"),)
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
-    workspace_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_workspaces.id"))
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_workspaces.business_id"))
     sha256: Mapped[str] = mapped_column(hash_type)
     storage_backend: Mapped[str] = mapped_column(String(16))
-    storage_incarnation: Mapped[str | None] = mapped_column(uuid_type)
-    deleted_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
+    storage_incarnation_value: Mapped[str] = stored_value("storage_incarnation", uuid_type, "")
+    has_storage_incarnation: Mapped[bool] = presence_flag()
+    storage_incarnation = optional_value("storage_incarnation", "")
+    deleted_at_value: Mapped[datetime] = stored_value("deleted_at", DATETIME(fsp=6), ABSENT_TIME)
+    has_deleted_at: Mapped[bool] = presence_flag()
+    deleted_at = optional_value("deleted_at", ABSENT_TIME)
 
 
 class ArtifactPublication(Base):
@@ -598,22 +699,22 @@ class ArtifactPublication(Base):
 
     __tablename__ = "veriq_artifact_publications"
     __table_args__ = (
-        Index("ix_artifact_publication_pending", "workspace_id", "state", "id"),
+        Index("ix_artifact_publication_pending", "workspace_id", "state", "business_id"),
         CheckConstraint("state IN ('PENDING','COMMITTED','RETIRED')", name="ck_publication_state"),
         CheckConstraint(
-            "(upload_id IS NULL) <> (offline_upload_id IS NULL)", name="ck_publication_owner"
-        ),
-        ForeignKeyConstraint(
-            ["workspace_id", "offline_upload_id"],
-            ["veriq_offline_import_uploads.workspace_id", "veriq_offline_import_uploads.id"],
+            "(has_upload_id = 0) <> (has_offline_upload_id = 0)", name="ck_publication_owner"
         ),
     )
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
-    workspace_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_workspaces.id"))
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_workspaces.business_id"))
     sha256: Mapped[str] = mapped_column(hash_type)
     storage_backend: Mapped[str] = mapped_column(String(16))
-    upload_id: Mapped[str | None] = mapped_column(uuid_type, ForeignKey("veriq_attempt_uploads.id"))
-    offline_upload_id: Mapped[str | None] = mapped_column(uuid_type)
+    upload_id_value: Mapped[str] = stored_value("upload_id", uuid_type, "")
+    has_upload_id: Mapped[bool] = presence_flag()
+    upload_id = optional_value("upload_id", "")
+    offline_upload_id_value: Mapped[str] = stored_value("offline_upload_id", uuid_type, "")
+    has_offline_upload_id: Mapped[bool] = presence_flag()
+    offline_upload_id = optional_value("offline_upload_id", "")
     state: Mapped[str] = mapped_column(String(16), default="PENDING")
 
 
@@ -624,76 +725,32 @@ class Job(Base):
 
     __tablename__ = "veriq_jobs"
     __table_args__ = (
-        UniqueConstraint("workspace_id", "id"),
-        UniqueConstraint("workspace_id", "validation_key"),
-        UniqueConstraint(
-            "workspace_id", "id", "server_compilation_id", name="uq_job_server_compile"
-        ),
-        Index("ix_veriq_job_claim", "workspace_id", "state", "created_at", "id"),
-        Index("ix_job_server_compile_queue", "kind", "state", "created_at", "id"),
+        UniqueConstraint("workspace_id", "business_id"),
+        Index("ix_veriq_job_claim", "workspace_id", "state", "created_at", "business_id"),
+        Index("ix_job_server_compile_queue", "kind", "state", "created_at", "business_id"),
         Index("ix_job_server_compile_slots", "state", "server_compile_expires_at", "workspace_id"),
         CheckConstraint(
-            "server_compilation_id IS NULL OR (kind = 'VALIDATE' AND active_attempt_id IS NULL)",
+            "has_server_compilation_id = 0 OR (kind = 'VALIDATE' AND has_active_attempt_id = 0)",
             name="ck_job_server_compile_origin",
         ),
         CheckConstraint(
-            "server_compile_expires_at IS NULL OR server_compilation_id IS NOT NULL",
+            "has_server_compile_expires_at = 0 OR (has_server_compilation_id = 1 AND state = 'RUNNING')",
             name="ck_job_server_compile_lease",
-        ),
-        ForeignKeyConstraint(
-            ["workspace_id", "maintenance_id"],
-            ["veriq_maintenance_receipts.workspace_id", "veriq_maintenance_receipts.id"],
-            name="fk_job_maintenance",
         ),
         CheckConstraint(
             "kind <> 'TEST' OR subject_id = case_execution_id", name="ck_job_case_subject"
         ),
         CheckConstraint(
-            (
-                "kind <> 'CLEANUP' OR (maintenance_id IS NOT NULL AND subject_id = maintenance_id AND "
-                "origin_attempt_id IS NOT NULL)"
-            ),
+            "kind <> 'CLEANUP' OR (has_maintenance_id = 1 AND subject_id = maintenance_id "
+            "AND has_origin_attempt_id = 1)",
             name="ck_job_cleanup_subject",
         ),
         CheckConstraint("kind IN ('TEST','VALIDATE','CLEANUP')", name="ck_job_kind"),
         CheckConstraint("max_retries >= 0 AND max_retries <= 1", name="ck_job_retry_bound"),
         CheckConstraint(
-            (
-                "(kind = 'TEST' AND run_id IS NOT NULL AND case_execution_id IS NOT NULL) OR (kind <> 'TEST' AND "
-                "run_id IS NULL AND case_execution_id IS NULL)"
-            ),
+            "(kind = 'TEST' AND has_run_id = 1 AND has_case_execution_id = 1) OR "
+            "(kind <> 'TEST' AND has_run_id = 0 AND has_case_execution_id = 0)",
             name="ck_job_subject",
-        ),
-        ForeignKeyConstraint(
-            ["workspace_id", "run_id", "case_execution_id"],
-            [
-                "veriq_case_executions.workspace_id",
-                "veriq_case_executions.run_id",
-                "veriq_case_executions.id",
-            ],
-            name="fk_job_run_execution",
-        ),
-        ForeignKeyConstraint(
-            ["workspace_id", "origin_attempt_id"],
-            ["veriq_attempts.workspace_id", "veriq_attempts.id"],
-            name="fk_job_origin_attempt",
-            use_alter=True,
-        ),
-        ForeignKeyConstraint(
-            ["workspace_id", "run_id"],
-            ["veriq_runs.workspace_id", "veriq_runs.id"],
-            name="fk_job_run",
-        ),
-        ForeignKeyConstraint(
-            ["workspace_id", "case_execution_id"],
-            ["veriq_case_executions.workspace_id", "veriq_case_executions.id"],
-            name="fk_job_execution",
-        ),
-        ForeignKeyConstraint(
-            ["workspace_id", "id", "active_attempt_id"],
-            ["veriq_attempts.workspace_id", "veriq_attempts.job_id", "veriq_attempts.id"],
-            name="fk_job_active_attempt",
-            use_alter=True,
         ),
         ForeignKeyConstraint(
             ["workspace_id", "snapshot_hash"],
@@ -704,36 +761,78 @@ class Job(Base):
             ["veriq_artifacts.workspace_id", "veriq_artifacts.sha256"],
         ),
     )
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
-    workspace_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_workspaces.id"))
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_workspaces.business_id"))
     kind: Mapped[str] = mapped_column(String(16, collation="ascii_bin"))
     subject_id: Mapped[str] = mapped_column(uuid_type)
     state: Mapped[str] = mapped_column(String(24, collation="ascii_bin"), index=True)
     snapshot_hash: Mapped[str] = mapped_column(hash_type)
     manifest_hash: Mapped[str] = mapped_column(hash_type)
-    validation_key: Mapped[str | None] = mapped_column(hash_type)
+    validation_key_value: Mapped[str] = stored_value("validation_key", hash_type, "")
+    has_validation_key: Mapped[bool] = presence_flag()
+    validation_key = optional_value("validation_key", "")
     required_capabilities: Mapped[dict[str, Any]] = mapped_column(JSON)
-    active_attempt_id: Mapped[str | None] = mapped_column(uuid_type)
+    active_attempt_id_value: Mapped[str] = stored_value("active_attempt_id", uuid_type, "")
+    has_active_attempt_id: Mapped[bool] = presence_flag()
+    active_attempt_id = optional_value("active_attempt_id", "")
     # 服务端编译的围栏独立于设备租约，完成后保留同一标识作为回执来源，作业终态不保留活动期限。
-    server_compilation_id: Mapped[str | None] = mapped_column(uuid_type)
-    server_compile_expires_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
-    server_compile_preferred_node: Mapped[str | None] = mapped_column(uuid_type)
-    server_compile_preferred_until: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
-    server_compile_result: Mapped[dict[str, Any] | None] = mapped_column(JSON)
-    run_id: Mapped[str | None] = mapped_column(uuid_type)
-    case_execution_id: Mapped[str | None] = mapped_column(uuid_type)
-    requested_runtime_id: Mapped[str | None] = mapped_column(uuid_type)
-    requested_location: Mapped[str | None] = mapped_column(String(24, collation="ascii_bin"))
-    requester_service_token_id: Mapped[str | None] = mapped_column(
-        uuid_type, ForeignKey("veriq_service_tokens.id", name="fk_job_service_requester")
+    server_compilation_id_value: Mapped[str] = stored_value("server_compilation_id", uuid_type, "")
+    has_server_compilation_id: Mapped[bool] = presence_flag()
+    server_compilation_id = optional_value("server_compilation_id", "")
+    server_compile_expires_at_value: Mapped[datetime] = stored_value(
+        "server_compile_expires_at", DATETIME(fsp=6), ABSENT_TIME
     )
-    origin_attempt_id: Mapped[str | None] = mapped_column(uuid_type)
-    maintenance_id: Mapped[str | None] = mapped_column(uuid_type)
-    outcome: Mapped[str | None] = mapped_column(String(24, collation="ascii_bin"))
-    wait_reason: Mapped[str | None] = mapped_column(String(24, collation="ascii_bin"))
+    has_server_compile_expires_at: Mapped[bool] = presence_flag()
+    server_compile_expires_at = optional_value("server_compile_expires_at", ABSENT_TIME)
+    server_compile_preferred_node_value: Mapped[str] = stored_value(
+        "server_compile_preferred_node", uuid_type, ""
+    )
+    has_server_compile_preferred_node: Mapped[bool] = presence_flag()
+    server_compile_preferred_node = optional_value("server_compile_preferred_node", "")
+    server_compile_preferred_until_value: Mapped[datetime] = stored_value(
+        "server_compile_preferred_until", DATETIME(fsp=6), ABSENT_TIME
+    )
+    has_server_compile_preferred_until: Mapped[bool] = presence_flag()
+    server_compile_preferred_until = optional_value("server_compile_preferred_until", ABSENT_TIME)
+    server_compile_result: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    run_id_value: Mapped[str] = stored_value("run_id", uuid_type, "")
+    has_run_id: Mapped[bool] = presence_flag()
+    run_id = optional_value("run_id", "")
+    case_execution_id_value: Mapped[str] = stored_value("case_execution_id", uuid_type, "")
+    has_case_execution_id: Mapped[bool] = presence_flag()
+    case_execution_id = optional_value("case_execution_id", "")
+    requested_runtime_id_value: Mapped[str] = stored_value("requested_runtime_id", uuid_type, "")
+    has_requested_runtime_id: Mapped[bool] = presence_flag()
+    requested_runtime_id = optional_value("requested_runtime_id", "")
+    requested_location_value: Mapped[str] = stored_value(
+        "requested_location", String(24, collation="ascii_bin"), ""
+    )
+    has_requested_location: Mapped[bool] = presence_flag()
+    requested_location = optional_value("requested_location", "")
+    requester_service_token_id_value: Mapped[str] = stored_value(
+        "requester_service_token_id", uuid_type, ""
+    )
+    has_requester_service_token_id: Mapped[bool] = presence_flag()
+    requester_service_token_id = optional_value("requester_service_token_id", "")
+    origin_attempt_id_value: Mapped[str] = stored_value("origin_attempt_id", uuid_type, "")
+    has_origin_attempt_id: Mapped[bool] = presence_flag()
+    origin_attempt_id = optional_value("origin_attempt_id", "")
+    maintenance_id_value: Mapped[str] = stored_value("maintenance_id", uuid_type, "")
+    has_maintenance_id: Mapped[bool] = presence_flag()
+    maintenance_id = optional_value("maintenance_id", "")
+    outcome_value: Mapped[str] = stored_value("outcome", String(24, collation="ascii_bin"), "")
+    has_outcome: Mapped[bool] = presence_flag()
+    outcome = optional_value("outcome", "")
+    wait_reason_value: Mapped[str] = stored_value(
+        "wait_reason", String(24, collation="ascii_bin"), ""
+    )
+    has_wait_reason: Mapped[bool] = presence_flag()
+    wait_reason = optional_value("wait_reason", "")
     max_retries: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     fence: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
-    created_by: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.id"))
+    created_by: Mapped[str] = mapped_column(
+        "initiator_user_id", uuid_type, ForeignKey("veriq_users.business_id")
+    )
     created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
 
 
@@ -745,10 +844,11 @@ class ValidationReceipt(Base):
     __tablename__ = "veriq_validation_receipts"
     __table_args__ = (
         ForeignKeyConstraint(
-            ["workspace_id", "resource_id"], ["veriq_resources.workspace_id", "veriq_resources.id"]
+            ["workspace_id", "resource_id"],
+            ["veriq_resources.workspace_id", "veriq_resources.business_id"],
         ),
         ForeignKeyConstraint(
-            ["workspace_id", "job_id"], ["veriq_jobs.workspace_id", "veriq_jobs.id"]
+            ["workspace_id", "job_id"], ["veriq_jobs.workspace_id", "veriq_jobs.business_id"]
         ),
         ForeignKeyConstraint(
             ["workspace_id", "compiled_bundle_sha256"],
@@ -756,27 +856,12 @@ class ValidationReceipt(Base):
         ),
         UniqueConstraint("job_id"),
         CheckConstraint(
-            "(server_compilation_id IS NULL AND runtime_id IS NOT NULL AND attempt_id IS NOT NULL) OR "
-            "(server_compilation_id IS NOT NULL AND runtime_id IS NULL AND attempt_id IS NULL)",
+            "(has_server_compilation_id = 0 AND has_runtime_id = 1 AND has_attempt_id = 1) OR "
+            "(has_server_compilation_id = 1 AND has_runtime_id = 0 AND has_attempt_id = 0)",
             name="ck_validation_provenance",
         ),
-        ForeignKeyConstraint(
-            ["workspace_id", "job_id", "server_compilation_id"],
-            ["veriq_jobs.workspace_id", "veriq_jobs.id", "veriq_jobs.server_compilation_id"],
-            name="fk_validation_server_compile",
-        ),
-        ForeignKeyConstraint(
-            ["workspace_id", "job_id", "attempt_id", "runtime_id"],
-            [
-                "veriq_attempts.workspace_id",
-                "veriq_attempts.job_id",
-                "veriq_attempts.id",
-                "veriq_attempts.runtime_id",
-            ],
-            name="fk_validation_attempt",
-        ),
     )
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
     workspace_id: Mapped[str] = mapped_column(uuid_type)
     resource_id: Mapped[str] = mapped_column(uuid_type)
     job_id: Mapped[str] = mapped_column(uuid_type)
@@ -784,9 +869,15 @@ class ValidationReceipt(Base):
     source_hash: Mapped[str] = mapped_column(hash_type)
     engine_version: Mapped[str] = mapped_column(String(80, collation="ascii_bin"))
     compiled_bundle_sha256: Mapped[str] = mapped_column(hash_type)
-    runtime_id: Mapped[str | None] = mapped_column(uuid_type)
-    attempt_id: Mapped[str | None] = mapped_column(uuid_type)
-    server_compilation_id: Mapped[str | None] = mapped_column(uuid_type)
+    runtime_id_value: Mapped[str] = stored_value("runtime_id", uuid_type, "")
+    has_runtime_id: Mapped[bool] = presence_flag()
+    runtime_id = optional_value("runtime_id", "")
+    attempt_id_value: Mapped[str] = stored_value("attempt_id", uuid_type, "")
+    has_attempt_id: Mapped[bool] = presence_flag()
+    attempt_id = optional_value("attempt_id", "")
+    server_compilation_id_value: Mapped[str] = stored_value("server_compilation_id", uuid_type, "")
+    has_server_compilation_id: Mapped[bool] = presence_flag()
+    server_compilation_id = optional_value("server_compilation_id", "")
     compiler_trust: Mapped[str] = mapped_column(String(24, collation="ascii_bin"))
     validated_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
 
@@ -800,7 +891,7 @@ class SecretRef(Base):
 
     __tablename__ = "veriq_secret_refs"
     workspace_id: Mapped[str] = mapped_column(
-        uuid_type, ForeignKey("veriq_workspaces.id"), primary_key=True
+        uuid_type, ForeignKey("veriq_workspaces.business_id"), primary_key=True
     )
     key: Mapped[str] = mapped_column(String(160, collation="ascii_bin"), primary_key=True)
     created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
@@ -819,9 +910,9 @@ class SecretVersion(Base):
             ["workspace_id", "secret_ref"],
             ["veriq_secret_refs.workspace_id", "veriq_secret_refs.key"],
         ),
-        UniqueConstraint("workspace_id", "id"),
+        UniqueConstraint("workspace_id", "business_id"),
     )
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
     workspace_id: Mapped[str] = mapped_column(uuid_type)
     secret_ref: Mapped[str] = mapped_column(String(160, collation="ascii_bin"))
     key_id: Mapped[str] = mapped_column(String(80, collation="ascii_bin"))
@@ -840,9 +931,9 @@ class AuthAdapterVersion(Base):
     """
 
     __tablename__ = "veriq_auth_adapter_versions"
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
     workspace_id: Mapped[str] = mapped_column(
-        uuid_type, ForeignKey("veriq_workspaces.id"), index=True
+        uuid_type, ForeignKey("veriq_workspaces.business_id"), index=True
     )
     content_hash: Mapped[str] = mapped_column(hash_type)
     configuration: Mapped[dict[str, Any]] = mapped_column(JSON)
@@ -860,21 +951,29 @@ class Runtime(Base):
     __tablename__ = "veriq_runtimes"
     __table_args__ = (
         CheckConstraint(
-            "(owner_user_id IS NULL) <> (owner_service_account_id IS NULL)",
+            "(has_owner_user_id = 0) <> (has_owner_service_account_id = 0)",
             name="ck_runtime_one_owner",
         ),
     )
-    owner_service_account_id: Mapped[str | None] = mapped_column(
-        uuid_type, ForeignKey("veriq_service_accounts.id")
+    owner_service_account_id_value: Mapped[str] = stored_value(
+        "owner_service_account_id", uuid_type, ""
     )
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
-    owner_user_id: Mapped[str | None] = mapped_column(uuid_type, ForeignKey("veriq_users.id"))
+    has_owner_service_account_id: Mapped[bool] = presence_flag()
+    owner_service_account_id = optional_value("owner_service_account_id", "")
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
+    owner_user_id_value: Mapped[str] = stored_value("owner_user_id", uuid_type, "")
+    has_owner_user_id: Mapped[bool] = presence_flag()
+    owner_user_id = optional_value("owner_user_id", "")
     name: Mapped[str] = mapped_column(String(160))
     location: Mapped[str] = mapped_column(String(24, collation="ascii_bin"))
     trust_status: Mapped[str] = mapped_column(String(24, collation="ascii_bin"))
     capabilities: Mapped[dict[str, Any]] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
-    last_seen_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
+    last_seen_at_value: Mapped[datetime] = stored_value(
+        "last_seen_at", DATETIME(fsp=6), ABSENT_TIME
+    )
+    has_last_seen_at: Mapped[bool] = presence_flag()
+    last_seen_at = optional_value("last_seen_at", ABSENT_TIME)
 
 
 class RuntimeBinding(Base):
@@ -886,14 +985,14 @@ class RuntimeBinding(Base):
 
     __tablename__ = "veriq_runtime_bindings"
     runtime_id: Mapped[str] = mapped_column(
-        uuid_type, ForeignKey("veriq_runtimes.id"), primary_key=True
+        uuid_type, ForeignKey("veriq_runtimes.business_id"), primary_key=True
     )
     workspace_id: Mapped[str] = mapped_column(
-        uuid_type, ForeignKey("veriq_workspaces.id"), primary_key=True
+        uuid_type, ForeignKey("veriq_workspaces.business_id"), primary_key=True
     )
     shared_with_workspace: Mapped[bool] = mapped_column(Boolean, default=False)
     allow_credential_delivery: Mapped[bool] = mapped_column(Boolean, default=False)
-    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class RuntimeGrant(Base):
@@ -912,7 +1011,9 @@ class RuntimeGrant(Base):
     )
     runtime_id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
     workspace_id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
-    user_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.id"), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        uuid_type, ForeignKey("veriq_users.business_id"), primary_key=True
+    )
 
 
 class RuntimeEnrollment(Base):
@@ -923,16 +1024,22 @@ class RuntimeEnrollment(Base):
     """
 
     __tablename__ = "veriq_runtime_enrollments"
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
     user_code_hash: Mapped[str] = mapped_column(hash_type, unique=True)
     device_code_hash: Mapped[str] = mapped_column(hash_type, unique=True)
-    last_polled_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
+    last_polled_at_value: Mapped[datetime] = stored_value(
+        "last_polled_at", DATETIME(fsp=6), ABSENT_TIME
+    )
+    has_last_polled_at: Mapped[bool] = presence_flag()
+    last_polled_at = optional_value("last_polled_at", ABSENT_TIME)
     request_hash: Mapped[str] = mapped_column(hash_type, index=True)
     name: Mapped[str] = mapped_column(String(160))
     capabilities: Mapped[dict[str, Any]] = mapped_column(JSON)
     expires_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
     created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
-    runtime_id: Mapped[str | None] = mapped_column(uuid_type, ForeignKey("veriq_runtimes.id"))
+    runtime_id_value: Mapped[str] = stored_value("runtime_id", uuid_type, "")
+    has_runtime_id: Mapped[bool] = presence_flag()
+    runtime_id = optional_value("runtime_id", "")
     consumed: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
@@ -944,7 +1051,7 @@ class RuntimeToken(Base):
     """
 
     __tablename__ = "veriq_runtime_tokens"
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
     runtime_id: Mapped[str] = mapped_column(uuid_type)
     workspace_id: Mapped[str] = mapped_column(uuid_type)
     __table_args__ = (
@@ -957,8 +1064,12 @@ class RuntimeToken(Base):
     expires_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
     revoked: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
-    rotation_request_id: Mapped[str | None] = mapped_column(uuid_type)
-    successor_hash: Mapped[str | None] = mapped_column(hash_type)
+    rotation_request_id_value: Mapped[str] = stored_value("rotation_request_id", uuid_type, "")
+    has_rotation_request_id: Mapped[bool] = presence_flag()
+    rotation_request_id = optional_value("rotation_request_id", "")
+    successor_hash_value: Mapped[str] = stored_value("successor_hash", hash_type, "")
+    has_successor_hash: Mapped[bool] = presence_flag()
+    successor_hash = optional_value("successor_hash", "")
 
 
 class ServiceAccount(Base):
@@ -969,13 +1080,15 @@ class ServiceAccount(Base):
     """
 
     __tablename__ = "veriq_service_accounts"
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
     workspace_id: Mapped[str] = mapped_column(
-        uuid_type, ForeignKey("veriq_workspaces.id"), index=True
+        uuid_type, ForeignKey("veriq_workspaces.business_id"), index=True
     )
     name: Mapped[str] = mapped_column(String(160))
     disabled: Mapped[bool] = mapped_column(Boolean, default=False)
-    created_by: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.id"))
+    created_by: Mapped[str] = mapped_column(
+        "initiator_user_id", uuid_type, ForeignKey("veriq_users.business_id")
+    )
     created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
 
 
@@ -986,17 +1099,21 @@ class ServiceToken(Base):
     """
 
     __tablename__ = "veriq_service_tokens"
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
     service_account_id: Mapped[str] = mapped_column(
-        uuid_type, ForeignKey("veriq_service_accounts.id"), index=True
+        uuid_type, ForeignKey("veriq_service_accounts.business_id"), index=True
     )
     token_hash: Mapped[str] = mapped_column(hash_type, unique=True)
     purpose: Mapped[str] = mapped_column(String(40, collation="ascii_bin"))
     operation_scopes: Mapped[list[str] | None] = mapped_column(JSON)
     plan_scopes: Mapped[list[str] | None] = mapped_column(JSON)
     expires_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
-    consumed_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
-    revoked_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
+    consumed_at_value: Mapped[datetime] = stored_value("consumed_at", DATETIME(fsp=6), ABSENT_TIME)
+    has_consumed_at: Mapped[bool] = presence_flag()
+    consumed_at = optional_value("consumed_at", ABSENT_TIME)
+    revoked_at_value: Mapped[datetime] = stored_value("revoked_at", DATETIME(fsp=6), ABSENT_TIME)
+    has_revoked_at: Mapped[bool] = presence_flag()
+    revoked_at = optional_value("revoked_at", ABSENT_TIME)
     created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
 
 
@@ -1006,15 +1123,17 @@ class ExecutionPlan(Base):
     """
 
     __tablename__ = "veriq_execution_plans"
-    __table_args__ = (UniqueConstraint("workspace_id", "id"),)
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
-    workspace_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_workspaces.id"))
+    __table_args__ = (UniqueConstraint("workspace_id", "business_id"),)
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_workspaces.business_id"))
     name: Mapped[str] = mapped_column(String(160))
     revision: Mapped[int] = mapped_column(Integer, default=1)
     next_sequence: Mapped[int] = mapped_column(Integer, default=0)
     archived: Mapped[bool] = mapped_column(Boolean, default=False)
     selection: Mapped[dict[str, Any]] = mapped_column(JSON)
-    created_by: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.id"))
+    created_by: Mapped[str] = mapped_column(
+        "initiator_user_id", uuid_type, ForeignKey("veriq_users.business_id")
+    )
     created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
 
 
@@ -1025,35 +1144,49 @@ class Run(Base):
 
     __tablename__ = "veriq_runs"
     __table_args__ = (
+        CheckConstraint(
+            "has_plan_id = has_plan_revision AND has_plan_id = has_plan_sequence",
+            name="ck_run_plan_parts",
+        ),
         ForeignKeyConstraint(
             ["workspace_id", "snapshot_hash"],
             ["veriq_artifacts.workspace_id", "veriq_artifacts.sha256"],
         ),
-        UniqueConstraint("workspace_id", "id"),
+        UniqueConstraint("workspace_id", "business_id"),
         UniqueConstraint("workspace_id", "idempotency_key"),
-        UniqueConstraint("plan_id", "plan_sequence", name="uq_run_plan_sequence"),
-        ForeignKeyConstraint(
-            ["workspace_id", "plan_id"],
-            ["veriq_execution_plans.workspace_id", "veriq_execution_plans.id"],
-            name="fk_run_plan",
-        ),
     )
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
-    workspace_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_workspaces.id"))
-    created_by: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.id"))
-    plan_id: Mapped[str | None] = mapped_column(uuid_type)
-    plan_revision: Mapped[int | None] = mapped_column(Integer)
-    plan_sequence: Mapped[int | None] = mapped_column(Integer)
-    requester_service_token_id: Mapped[str | None] = mapped_column(
-        uuid_type, ForeignKey("veriq_service_tokens.id")
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_workspaces.business_id"))
+    created_by: Mapped[str] = mapped_column(
+        "initiator_user_id", uuid_type, ForeignKey("veriq_users.business_id")
     )
+    plan_id_value: Mapped[str] = stored_value("plan_id", uuid_type, "")
+    has_plan_id: Mapped[bool] = presence_flag()
+    plan_id = optional_value("plan_id", "")
+    plan_revision_value: Mapped[int] = stored_value("plan_revision", Integer, 0)
+    has_plan_revision: Mapped[bool] = presence_flag()
+    plan_revision = optional_value("plan_revision", 0)
+    plan_sequence_value: Mapped[int] = stored_value("plan_sequence", Integer, 0)
+    has_plan_sequence: Mapped[bool] = presence_flag()
+    plan_sequence = optional_value("plan_sequence", 0)
+    requester_service_token_id_value: Mapped[str] = stored_value(
+        "requester_service_token_id", uuid_type, ""
+    )
+    has_requester_service_token_id: Mapped[bool] = presence_flag()
+    requester_service_token_id = optional_value("requester_service_token_id", "")
     idempotency_key: Mapped[str] = mapped_column(String(160, collation="ascii_bin"))
     request_hash: Mapped[str] = mapped_column(hash_type)
     trigger_kind: Mapped[str] = mapped_column(String(24, collation="ascii_bin"))
-    reason_code: Mapped[str | None] = mapped_column(String(80, collation="ascii_bin"))
+    reason_code_value: Mapped[str] = stored_value(
+        "reason_code", String(80, collation="ascii_bin"), ""
+    )
+    has_reason_code: Mapped[bool] = presence_flag()
+    reason_code = optional_value("reason_code", "")
     source: Mapped[str] = mapped_column(String(24, collation="ascii_bin"))
     state: Mapped[str] = mapped_column(String(24, collation="ascii_bin"))
-    outcome: Mapped[str | None] = mapped_column(String(24, collation="ascii_bin"))
+    outcome_value: Mapped[str] = stored_value("outcome", String(24, collation="ascii_bin"), "")
+    has_outcome: Mapped[bool] = presence_flag()
+    outcome = optional_value("outcome", "")
     snapshot_hash: Mapped[str] = mapped_column(hash_type)
     created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
 
@@ -1065,40 +1198,44 @@ class CaseExecution(Base):
 
     __tablename__ = "veriq_case_executions"
     __table_args__ = (
-        UniqueConstraint("workspace_id", "run_id", "id"),
+        UniqueConstraint("workspace_id", "run_id", "business_id"),
         ForeignKeyConstraint(
             ["workspace_id", "source_snapshot_hash"],
             ["veriq_artifacts.workspace_id", "veriq_artifacts.sha256"],
         ),
-        ForeignKeyConstraint(
-            ["workspace_id", "published_case_version_id"],
-            ["veriq_resource_versions.workspace_id", "veriq_resource_versions.id"],
-        ),
         CheckConstraint(
-            "(published_case_version_id IS NULL) <> (candidate_version_id IS NULL)",
+            "(has_published_case_version_id = 0) <> (has_candidate_version_id = 0)",
             name="ck_case_source_kind",
         ),
         CheckConstraint(
-            "case_version_id = COALESCE(published_case_version_id, candidate_version_id)",
+            "case_version_id = IF(has_published_case_version_id, published_case_version_id, candidate_version_id)",
             name="ck_case_source_identity",
         ),
-        UniqueConstraint("workspace_id", "id"),
+        UniqueConstraint("workspace_id", "business_id"),
         UniqueConstraint("run_id", "variant_key"),
         ForeignKeyConstraint(
-            ["workspace_id", "run_id"], ["veriq_runs.workspace_id", "veriq_runs.id"]
+            ["workspace_id", "run_id"], ["veriq_runs.workspace_id", "veriq_runs.business_id"]
         ),
     )
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
     workspace_id: Mapped[str] = mapped_column(uuid_type)
     run_id: Mapped[str] = mapped_column(uuid_type)
     case_version_id: Mapped[str] = mapped_column(uuid_type)
-    published_case_version_id: Mapped[str | None] = mapped_column(uuid_type)
-    candidate_version_id: Mapped[str | None] = mapped_column(uuid_type)
+    published_case_version_id_value: Mapped[str] = stored_value(
+        "published_case_version_id", uuid_type, ""
+    )
+    has_published_case_version_id: Mapped[bool] = presence_flag()
+    published_case_version_id = optional_value("published_case_version_id", "")
+    candidate_version_id_value: Mapped[str] = stored_value("candidate_version_id", uuid_type, "")
+    has_candidate_version_id: Mapped[bool] = presence_flag()
+    candidate_version_id = optional_value("candidate_version_id", "")
     source_snapshot_hash: Mapped[str] = mapped_column(hash_type)
     variant_key: Mapped[str] = mapped_column(hash_type)
     provenance: Mapped[dict[str, Any]] = mapped_column(JSON)
     state: Mapped[str] = mapped_column(String(24, collation="ascii_bin"))
-    outcome: Mapped[str | None] = mapped_column(String(24, collation="ascii_bin"))
+    outcome_value: Mapped[str] = stored_value("outcome", String(24, collation="ascii_bin"), "")
+    has_outcome: Mapped[bool] = presence_flag()
+    outcome = optional_value("outcome", "")
 
 
 class Attempt(Base):
@@ -1110,8 +1247,10 @@ class Attempt(Base):
 
     __tablename__ = "veriq_attempts"
     __table_args__ = (
-        Index("ix_veriq_attempt_expiry", "workspace_id", "phase", "lease_expires_at", "id"),
-        UniqueConstraint("workspace_id", "id", "runtime_id"),
+        Index(
+            "ix_veriq_attempt_expiry", "workspace_id", "phase", "lease_expires_at", "business_id"
+        ),
+        UniqueConstraint("workspace_id", "business_id", "runtime_id"),
         ForeignKeyConstraint(
             ["workspace_id", "snapshot_hash"],
             ["veriq_artifacts.workspace_id", "veriq_artifacts.sha256"],
@@ -1130,12 +1269,12 @@ class Attempt(Base):
         CheckConstraint(
             "capacity_state IN ('HELD','QUARANTINED','RELEASED')", name="ck_attempt_capacity_state"
         ),
-        UniqueConstraint("workspace_id", "id"),
+        UniqueConstraint("workspace_id", "business_id"),
         UniqueConstraint("job_id", "attempt_no"),
-        UniqueConstraint("workspace_id", "job_id", "id"),
-        UniqueConstraint("workspace_id", "job_id", "id", "runtime_id"),
+        UniqueConstraint("workspace_id", "job_id", "business_id"),
+        UniqueConstraint("workspace_id", "job_id", "business_id", "runtime_id"),
         ForeignKeyConstraint(
-            ["workspace_id", "job_id"], ["veriq_jobs.workspace_id", "veriq_jobs.id"]
+            ["workspace_id", "job_id"], ["veriq_jobs.workspace_id", "veriq_jobs.business_id"]
         ),
         ForeignKeyConstraint(
             ["runtime_id", "workspace_id"],
@@ -1143,7 +1282,7 @@ class Attempt(Base):
         ),
         CheckConstraint("attempt_no >= 1 AND attempt_no <= 2", name="ck_attempt_retry_bound"),
     )
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
     workspace_id: Mapped[str] = mapped_column(uuid_type)
     job_id: Mapped[str] = mapped_column(uuid_type)
     runtime_id: Mapped[str] = mapped_column(uuid_type)
@@ -1153,14 +1292,24 @@ class Attempt(Base):
     lease_token_hash: Mapped[str] = mapped_column(hash_type)
     fencing_token: Mapped[int] = mapped_column(BigInteger)
     lease_expires_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
-    activated_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
+    activated_at_value: Mapped[datetime] = stored_value(
+        "activated_at", DATETIME(fsp=6), ABSENT_TIME
+    )
+    has_activated_at: Mapped[bool] = presence_flag()
+    activated_at = optional_value("activated_at", ABSENT_TIME)
     phase: Mapped[str] = mapped_column(String(24, collation="ascii_bin"))
-    outcome: Mapped[str | None] = mapped_column(String(24, collation="ascii_bin"))
+    outcome_value: Mapped[str] = stored_value("outcome", String(24, collation="ascii_bin"), "")
+    has_outcome: Mapped[bool] = presence_flag()
+    outcome = optional_value("outcome", "")
     capacity_state: Mapped[str] = mapped_column(String(24, collation="ascii_bin"))
     facts: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     execution_provenance: Mapped[dict[str, Any] | None] = mapped_column(JSON)
-    finished_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
-    finish_hash: Mapped[str | None] = mapped_column(hash_type)
+    finished_at_value: Mapped[datetime] = stored_value("finished_at", DATETIME(fsp=6), ABSENT_TIME)
+    has_finished_at: Mapped[bool] = presence_flag()
+    finished_at = optional_value("finished_at", ABSENT_TIME)
+    finish_hash_value: Mapped[str] = stored_value("finish_hash", hash_type, "")
+    has_finish_hash: Mapped[bool] = presence_flag()
+    finish_hash = optional_value("finish_hash", "")
     finish_receipt: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     last_sequence: Mapped[int] = mapped_column(BigInteger, default=0)
     created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
@@ -1190,7 +1339,8 @@ class ResourceLease(Base):
     __tablename__ = "veriq_resource_leases"
     __table_args__ = (
         ForeignKeyConstraint(
-            ["workspace_id", "attempt_id"], ["veriq_attempts.workspace_id", "veriq_attempts.id"]
+            ["workspace_id", "attempt_id"],
+            ["veriq_attempts.workspace_id", "veriq_attempts.business_id"],
         ),
     )
     attempt_id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
@@ -1217,16 +1367,14 @@ class ClaimReceipt(Base):
             ["runtime_id", "workspace_id"],
             ["veriq_runtime_bindings.runtime_id", "veriq_runtime_bindings.workspace_id"],
         ),
-        ForeignKeyConstraint(
-            ["workspace_id", "attempt_id", "runtime_id"],
-            ["veriq_attempts.workspace_id", "veriq_attempts.id", "veriq_attempts.runtime_id"],
-        ),
     )
     runtime_id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
     client_request_id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
     workspace_id: Mapped[str] = mapped_column(uuid_type)
     request_hash: Mapped[str] = mapped_column(hash_type)
-    attempt_id: Mapped[str | None] = mapped_column(uuid_type)
+    attempt_id_value: Mapped[str] = stored_value("attempt_id", uuid_type, "")
+    has_attempt_id: Mapped[bool] = presence_flag()
+    attempt_id = optional_value("attempt_id", "")
     created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
 
 
@@ -1239,7 +1387,8 @@ class AttemptEvent(Base):
     __tablename__ = "veriq_attempt_events"
     __table_args__ = (
         ForeignKeyConstraint(
-            ["workspace_id", "attempt_id"], ["veriq_attempts.workspace_id", "veriq_attempts.id"]
+            ["workspace_id", "attempt_id"],
+            ["veriq_attempts.workspace_id", "veriq_attempts.business_id"],
         ),
     )
     attempt_id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
@@ -1259,17 +1408,20 @@ class AttemptUpload(Base):
     __tablename__ = "veriq_attempt_uploads"
     __table_args__ = (
         ForeignKeyConstraint(
-            ["workspace_id", "attempt_id"], ["veriq_attempts.workspace_id", "veriq_attempts.id"]
+            ["workspace_id", "attempt_id"],
+            ["veriq_attempts.workspace_id", "veriq_attempts.business_id"],
         ),
     )
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
     attempt_id: Mapped[str] = mapped_column(uuid_type, index=True)
     workspace_id: Mapped[str] = mapped_column(uuid_type)
     sha256: Mapped[str] = mapped_column(hash_type)
     size_bytes: Mapped[int] = mapped_column(Integer)
     metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON)
     content: Mapped[bytes] = mapped_column(LONGBLOB, default=bytes)
-    expired_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
+    expired_at_value: Mapped[datetime] = stored_value("expired_at", DATETIME(fsp=6), ABSENT_TIME)
+    has_expired_at: Mapped[bool] = presence_flag()
+    expired_at = optional_value("expired_at", ABSENT_TIME)
     complete: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
@@ -1281,10 +1433,10 @@ class MaintenanceReceipt(Base):
     """
 
     __tablename__ = "veriq_maintenance_receipts"
-    __table_args__ = (UniqueConstraint("workspace_id", "id"),)
-    id: Mapped[str] = mapped_column(uuid_type)
+    __table_args__ = (UniqueConstraint("workspace_id", "business_id"),)
+    id: Mapped[str] = mapped_column("business_id", uuid_type)
     workspace_id: Mapped[str] = mapped_column(
-        uuid_type, ForeignKey("veriq_workspaces.id"), primary_key=True
+        uuid_type, ForeignKey("veriq_workspaces.business_id"), primary_key=True
     )
     idempotency_key: Mapped[str] = mapped_column(
         String(160, collation="ascii_bin"), primary_key=True
@@ -1301,13 +1453,15 @@ class AiProvider(Base):
     """
 
     __tablename__ = "veriq_ai_providers"
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
     workspace_id: Mapped[str] = mapped_column(
-        uuid_type, ForeignKey("veriq_workspaces.id"), index=True
+        uuid_type, ForeignKey("veriq_workspaces.business_id"), index=True
     )
     revision: Mapped[int] = mapped_column(Integer)
     config: Mapped[dict[str, Any]] = mapped_column(JSON)
-    public_base_url: Mapped[str | None] = mapped_column(String(2048))
+    public_base_url_value: Mapped[str] = stored_value("public_base_url", String(2048), "")
+    has_public_base_url: Mapped[bool] = presence_flag()
+    public_base_url = optional_value("public_base_url", "")
     enabled: Mapped[bool] = mapped_column(Boolean)
     deleted: Mapped[bool] = mapped_column(Boolean, default=False)
     key_id: Mapped[str] = mapped_column(String(80))
@@ -1333,12 +1487,14 @@ class AiGeneration(Base):
     __tablename__ = "veriq_ai_generations"
     __table_args__ = (
         UniqueConstraint("workspace_id", "request_id", name="uq_ai_request"),
-        Index("ix_ai_history", "workspace_id", "created_at", "id"),
+        Index("ix_ai_history", "workspace_id", "created_at", "business_id"),
     )
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
-    workspace_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_workspaces.id"))
-    provider_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_ai_providers.id"))
-    actor_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.id"))
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_workspaces.business_id"))
+    provider_id: Mapped[str] = mapped_column(
+        uuid_type, ForeignKey("veriq_ai_providers.business_id")
+    )
+    actor_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.business_id"))
     request_id: Mapped[str] = mapped_column(uuid_type)
     request_hash: Mapped[str] = mapped_column(hash_type)
     created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
@@ -1346,7 +1502,9 @@ class AiGeneration(Base):
     status: Mapped[str] = mapped_column(String(20))
     purpose: Mapped[str] = mapped_column(String(24))
     reserved_micros: Mapped[int] = mapped_column(BigInteger)
-    cost_micros: Mapped[int | None] = mapped_column(BigInteger)
+    cost_micros_value: Mapped[int] = stored_value("cost_micros", BigInteger, 0)
+    has_cost_micros: Mapped[bool] = presence_flag()
+    cost_micros = optional_value("cost_micros", 0)
     data: Mapped[dict[str, Any]] = mapped_column(JSON)
 
 
@@ -1358,14 +1516,14 @@ class AgentSettings(Base):
 
     __tablename__ = "veriq_agent_settings"
     workspace_id: Mapped[str] = mapped_column(
-        uuid_type, ForeignKey("veriq_workspaces.id"), primary_key=True
+        uuid_type, ForeignKey("veriq_workspaces.business_id"), primary_key=True
     )
-    default_provider_id: Mapped[str | None] = mapped_column(
-        uuid_type, ForeignKey("veriq_ai_providers.id")
-    )
-    agent_provider_id: Mapped[str | None] = mapped_column(
-        uuid_type, ForeignKey("veriq_ai_providers.id")
-    )
+    default_provider_id_value: Mapped[str] = stored_value("default_provider_id", uuid_type, "")
+    has_default_provider_id: Mapped[bool] = presence_flag()
+    default_provider_id = optional_value("default_provider_id", "")
+    agent_provider_id_value: Mapped[str] = stored_value("agent_provider_id", uuid_type, "")
+    has_agent_provider_id: Mapped[bool] = presence_flag()
+    agent_provider_id = optional_value("agent_provider_id", "")
 
 
 class AgentSession(Base):
@@ -1377,12 +1535,17 @@ class AgentSession(Base):
     __tablename__ = "veriq_agent_sessions"
     __table_args__ = (
         Index(
-            "ix_agent_session_history", "workspace_id", "user_id", "archived", "created_at", "id"
+            "ix_agent_session_history",
+            "workspace_id",
+            "user_id",
+            "archived",
+            "created_at",
+            "business_id",
         ),
     )
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
-    workspace_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_workspaces.id"))
-    user_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.id"))
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_workspaces.business_id"))
+    user_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.business_id"))
     title: Mapped[str] = mapped_column(String(160))
     title_locked: Mapped[bool] = mapped_column(Boolean, server_default=text("1"))
     created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
@@ -1399,47 +1562,75 @@ class AgentTurn(Base):
     __tablename__ = "veriq_agent_turns"
     __table_args__ = (
         UniqueConstraint("session_id", "request_id", name="uq_agent_turn_request"),
-        Index("ix_agent_turn_history", "session_id", "created_at", "id"),
+        Index("ix_agent_turn_history", "session_id", "created_at", "business_id"),
         CheckConstraint(
             "status IN ('RUNNING', 'COMPLETED', 'FAILED')", name="ck_agent_turn_status"
         ),
         CheckConstraint(
-            "(provider_id IS NULL) = (provider_revision IS NULL)", name="ck_agent_turn_provider"
+            "(has_provider_id = 0) = (has_provider_revision = 0)", name="ck_agent_turn_provider"
         ),
     )
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
-    session_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_agent_sessions.id"))
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
+    session_id: Mapped[str] = mapped_column(
+        uuid_type, ForeignKey("veriq_agent_sessions.business_id")
+    )
     request_id: Mapped[str] = mapped_column(uuid_type)
-    attempt_id: Mapped[str | None] = mapped_column(uuid_type)
-    provider_id: Mapped[str | None] = mapped_column(uuid_type, ForeignKey("veriq_ai_providers.id"))
-    provider_revision: Mapped[int | None] = mapped_column(Integer)
-    related_run_id: Mapped[str | None] = mapped_column(uuid_type, ForeignKey("veriq_runs.id"))
+    attempt_id_value: Mapped[str] = stored_value("attempt_id", uuid_type, "")
+    has_attempt_id: Mapped[bool] = presence_flag()
+    attempt_id = optional_value("attempt_id", "")
+    provider_id_value: Mapped[str] = stored_value("provider_id", uuid_type, "")
+    has_provider_id: Mapped[bool] = presence_flag()
+    provider_id = optional_value("provider_id", "")
+    provider_revision_value: Mapped[int] = stored_value("provider_revision", Integer, 0)
+    has_provider_revision: Mapped[bool] = presence_flag()
+    provider_revision = optional_value("provider_revision", 0)
+    related_run_id_value: Mapped[str] = stored_value("related_run_id", uuid_type, "")
+    has_related_run_id: Mapped[bool] = presence_flag()
+    related_run_id = optional_value("related_run_id", "")
     created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
     text: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(12, collation="ascii_bin"))
     reply: Mapped[str | None] = mapped_column(Text)
-    error_code: Mapped[str | None] = mapped_column(String(80, collation="ascii_bin"))
+    error_code_value: Mapped[str] = stored_value(
+        "error_code", String(80, collation="ascii_bin"), ""
+    )
+    has_error_code: Mapped[bool] = presence_flag()
+    error_code = optional_value("error_code", "")
     proposal: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
     receipt: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
     thinking: Mapped[str | None] = mapped_column(Text)
     reasoning_summary: Mapped[str | None] = mapped_column(Text)
     steps: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON(none_as_null=True))
     attachments: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON(none_as_null=True))
-    attachment_fingerprint: Mapped[str | None] = mapped_column(hash_type)
-    delegation_mode: Mapped[str | None] = mapped_column(String(8, collation="ascii_bin"))
-    workspace_capability: Mapped[str | None] = mapped_column(String(32, collation="ascii_bin"))
+    attachment_fingerprint_value: Mapped[str] = stored_value(
+        "attachment_fingerprint", hash_type, ""
+    )
+    has_attachment_fingerprint: Mapped[bool] = presence_flag()
+    attachment_fingerprint = optional_value("attachment_fingerprint", "")
+    delegation_mode_value: Mapped[str] = stored_value(
+        "delegation_mode", String(8, collation="ascii_bin"), ""
+    )
+    has_delegation_mode: Mapped[bool] = presence_flag()
+    delegation_mode = optional_value("delegation_mode", "")
+    workspace_capability_value: Mapped[str] = stored_value(
+        "workspace_capability", String(32, collation="ascii_bin"), ""
+    )
+    has_workspace_capability: Mapped[bool] = presence_flag()
+    workspace_capability = optional_value("workspace_capability", "")
 
 
 class AgentFormReceipt(Base):
     """领域事务的私有回执关联来源轮次，只保存操作类型、实体标识和可选修订号，不保存用户填写的表单内容。"""
 
     __tablename__ = "veriq_agent_form_receipts"
-    __table_args__ = (Index("ix_agent_form_history", "turn_id", "created_at", "id"),)
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
-    turn_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_agent_turns.id"))
+    __table_args__ = (Index("ix_agent_form_history", "turn_id", "created_at", "business_id"),)
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
+    turn_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_agent_turns.business_id"))
     action: Mapped[str] = mapped_column(String(64, collation="ascii_bin"))
     target_id: Mapped[str] = mapped_column(uuid_type)
-    revision: Mapped[int | None] = mapped_column(BigInteger)
+    revision_value: Mapped[int] = stored_value("revision", BigInteger, 0)
+    has_revision: Mapped[bool] = presence_flag()
+    revision = optional_value("revision", 0)
     created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
 
 
@@ -1449,22 +1640,34 @@ class AgentTask(Base):
     __tablename__ = "veriq_agent_tasks"
     __table_args__ = (
         UniqueConstraint("session_id", "request_id", "mode", name="uq_agent_task_request"),
-        Index("ix_agent_task_session", "session_id", "created_at", "id"),
-        Index("ix_agent_task_due", "next_check_at", "id"),
+        Index("ix_agent_task_session", "session_id", "created_at", "business_id"),
+        Index("ix_agent_task_due", "next_check_at", "business_id"),
         Index("ix_agent_task_usage", "analysis_attempt_id"),
     )
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
-    session_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_agent_sessions.id"))
-    run_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_runs.id"))
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
+    session_id: Mapped[str] = mapped_column(
+        uuid_type, ForeignKey("veriq_agent_sessions.business_id")
+    )
+    run_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_runs.business_id"))
     request_id: Mapped[str] = mapped_column(String(48, collation="ascii_bin"))
     mode: Mapped[str] = mapped_column(String(6, collation="ascii_bin"))
     state: Mapped[str] = mapped_column(String(12, collation="ascii_bin"))
-    error_code: Mapped[str | None] = mapped_column(String(80, collation="ascii_bin"))
+    error_code_value: Mapped[str] = stored_value(
+        "error_code", String(80, collation="ascii_bin"), ""
+    )
+    has_error_code: Mapped[bool] = presence_flag()
+    error_code = optional_value("error_code", "")
     analysis_requested: Mapped[bool] = mapped_column(Boolean, default=False)
-    analysis_attempt_id: Mapped[str | None] = mapped_column(uuid_type)
+    analysis_attempt_id_value: Mapped[str] = stored_value("analysis_attempt_id", uuid_type, "")
+    has_analysis_attempt_id: Mapped[bool] = presence_flag()
+    analysis_attempt_id = optional_value("analysis_attempt_id", "")
     analysis: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
     created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
-    next_check_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
+    next_check_at_value: Mapped[datetime] = stored_value(
+        "next_check_at", DATETIME(fsp=6), ABSENT_TIME
+    )
+    has_next_check_at: Mapped[bool] = presence_flag()
+    next_check_at = optional_value("next_check_at", ABSENT_TIME)
 
 
 class Bundle(Base):
@@ -1475,11 +1678,11 @@ class Bundle(Base):
     """
 
     __tablename__ = "veriq_bundles"
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
     workspace_id: Mapped[str] = mapped_column(
-        uuid_type, ForeignKey("veriq_workspaces.id"), index=True
+        uuid_type, ForeignKey("veriq_workspaces.business_id"), index=True
     )
-    exported_by: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.id"))
+    exported_by: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.business_id"))
     manifest_hash: Mapped[str] = mapped_column(hash_type)
     archive_hash: Mapped[str] = mapped_column(hash_type)
     snapshot_hash: Mapped[str] = mapped_column(hash_type)
@@ -1498,13 +1701,15 @@ class BundleExport(Base):
 
     __tablename__ = "veriq_bundle_exports"
     __table_args__ = (UniqueConstraint("workspace_id", "idempotency_key"),)
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
-    workspace_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_workspaces.id"))
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_workspaces.business_id"))
     idempotency_key: Mapped[str] = mapped_column(String(160, collation="ascii_bin"))
-    actor_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.id"))
+    actor_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.business_id"))
     request_hash: Mapped[str] = mapped_column(hash_type)
     state: Mapped[str] = mapped_column(String(16))
-    bundle_id: Mapped[str | None] = mapped_column(uuid_type, ForeignKey("veriq_bundles.id"))
+    bundle_id_value: Mapped[str] = stored_value("bundle_id", uuid_type, "")
+    has_bundle_id: Mapped[bool] = presence_flag()
+    bundle_id = optional_value("bundle_id", "")
     authority: Mapped[dict[str, Any]] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
 
@@ -1520,14 +1725,14 @@ class OfflineImport(Base):
     __tablename__ = "veriq_offline_imports"
     __table_args__ = (
         UniqueConstraint("workspace_id", "bundle_id", "local_run_id"),
-        UniqueConstraint("workspace_id", "id"),
+        UniqueConstraint("workspace_id", "business_id"),
     )
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
-    workspace_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_workspaces.id"))
-    bundle_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_bundles.id"))
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_workspaces.business_id"))
+    bundle_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_bundles.business_id"))
     local_run_id: Mapped[str] = mapped_column(uuid_type)
-    actor_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.id"))
-    run_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_runs.id"))
+    actor_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.business_id"))
+    run_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_runs.business_id"))
     request_hash: Mapped[str] = mapped_column(hash_type)
     declared: Mapped[dict[str, Any]] = mapped_column(JSON)
     verified: Mapped[dict[str, Any]] = mapped_column(JSON)
@@ -1546,7 +1751,7 @@ class OfflineImportKey(Base):
     __table_args__ = (
         ForeignKeyConstraint(
             ["workspace_id", "import_id"],
-            ["veriq_offline_imports.workspace_id", "veriq_offline_imports.id"],
+            ["veriq_offline_imports.workspace_id", "veriq_offline_imports.business_id"],
         ),
     )
     workspace_id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
@@ -1567,16 +1772,16 @@ class OfflineAttempt(Base):
     __table_args__ = (
         ForeignKeyConstraint(
             ["workspace_id", "import_id"],
-            ["veriq_offline_imports.workspace_id", "veriq_offline_imports.id"],
+            ["veriq_offline_imports.workspace_id", "veriq_offline_imports.business_id"],
         ),
-        UniqueConstraint("workspace_id", "id"),
+        UniqueConstraint("workspace_id", "business_id"),
         UniqueConstraint("case_execution_id", "attempt_no"),
     )
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
     workspace_id: Mapped[str] = mapped_column(uuid_type)
     import_id: Mapped[str] = mapped_column(uuid_type)
     case_execution_id: Mapped[str] = mapped_column(
-        uuid_type, ForeignKey("veriq_case_executions.id")
+        uuid_type, ForeignKey("veriq_case_executions.business_id")
     )
     local_attempt_id: Mapped[str] = mapped_column(uuid_type)
     attempt_no: Mapped[int] = mapped_column(Integer)
@@ -1603,23 +1808,33 @@ class OfflineImportUpload(Base):
 
     __tablename__ = "veriq_offline_import_uploads"
     __table_args__ = (
-        UniqueConstraint("workspace_id", "id"),
+        UniqueConstraint("workspace_id", "business_id"),
         UniqueConstraint("workspace_id", "bundle_id", "local_run_id", "local_attempt_id", "path"),
     )
-    id: Mapped[str] = mapped_column(uuid_type, primary_key=True)
-    workspace_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_workspaces.id"))
-    bundle_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_bundles.id"))
+    id: Mapped[str] = mapped_column("business_id", uuid_type, primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_workspaces.business_id"))
+    bundle_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_bundles.business_id"))
     local_run_id: Mapped[str] = mapped_column(uuid_type)
     local_attempt_id: Mapped[str] = mapped_column(uuid_type)
-    actor_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.id"))
+    actor_id: Mapped[str] = mapped_column(uuid_type, ForeignKey("veriq_users.business_id"))
     path: Mapped[str] = mapped_column(String(240, collation="ascii_bin"))
     sha256: Mapped[str] = mapped_column(hash_type)
     size_bytes: Mapped[int] = mapped_column(Integer)
     kind: Mapped[str] = mapped_column(String(16))
     sensitivity: Mapped[str] = mapped_column(String(24))
-    content: Mapped[bytes | None] = mapped_column(LONGBLOB)
+    content_value: Mapped[bytes] = stored_value("content", LONGBLOB, b"")
+    has_content: Mapped[bool] = presence_flag()
+    content = optional_value("content", b"")
     state: Mapped[str] = mapped_column(String(16))
-    storage_incarnation: Mapped[str | None] = mapped_column(uuid_type)
+    storage_incarnation_value: Mapped[str] = stored_value("storage_incarnation", uuid_type, "")
+    has_storage_incarnation: Mapped[bool] = presence_flag()
+    storage_incarnation = optional_value("storage_incarnation", "")
     created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
     expires_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
-    expired_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
+    expired_at_value: Mapped[datetime] = stored_value("expired_at", DATETIME(fsp=6), ABSENT_TIME)
+    has_expired_at: Mapped[bool] = presence_flag()
+    expired_at = optional_value("expired_at", ABSENT_TIME)
+
+
+register_optional_indexes(Base.metadata)
+register_relations(Base.metadata)

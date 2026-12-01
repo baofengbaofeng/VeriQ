@@ -146,7 +146,8 @@ async def require_report_metadata(s: AsyncSession, run: Run) -> None:
             .join(Job, Attempt.job_id == Job.id)
             .where(
                 Job.workspace_id == run.workspace_id,
-                Job.run_id == run.id,
+                Job.has_run_id.is_(True),
+                Job.run_id_value == run.id,
                 Job.kind == "TEST",
                 func.coalesce(Attempt.facts["metadataExpiredAt"].as_string(), "") != "",
             )

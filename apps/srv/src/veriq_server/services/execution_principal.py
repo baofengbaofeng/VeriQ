@@ -6,6 +6,7 @@ import json
 from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from ..audit_context import bind_authenticated_actor
 from ..db import (
     database_time,
     Job,
@@ -128,7 +129,7 @@ async def authenticate_execution(session: AsyncSession, authorization: str) -> S
             select(ServiceToken).where(
                 ServiceToken.token_hash == digest(authorization[7:]),
                 ServiceToken.purpose == "EXECUTION",
-                ServiceToken.revoked_at.is_(None),
+                ServiceToken.has_revoked_at.is_not(True),
                 ServiceToken.expires_at > now(),
             )
         )
@@ -136,6 +137,7 @@ async def authenticate_execution(session: AsyncSession, authorization: str) -> S
     account = await session.get(ServiceAccount, token.service_account_id) if token else None
     if not token or not account or account.disabled:
         raise Problem(401, "SERVICE_TOKEN_INVALID", "Current execution token required")
+    bind_authenticated_actor("SERVICE", account.id)
     return ServicePrincipal(token.id, account.created_by)
 
 
