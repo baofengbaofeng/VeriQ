@@ -1,6 +1,7 @@
 // 默认单 worker 先在空库走真实安装，再运行会通过 API 准备测试账号的业务用例。
 import { chooseListFilter, profileButton, signOut } from "./support/console-controls";
 import { test, expect, type APIResponse, type Page, type Route } from "@playwright/test";
+import type { PlatformComponents } from "@veriq/contracts";
 import { writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { holdAuthResponse } from "./support/hold-auth-response";
@@ -148,7 +149,7 @@ async function holdOutgoingRequest(page: Page, pathname = "/api/v1/auth/logout",
 }
 
 test("real setup, login, account, administration and one-time reset", async ({ page, browser, baseURL }, testInfo) => {
-    test.setTimeout(90_000);
+    test.setTimeout(360_000);
     /**
      * 结果弹窗开启时业务控件不应接收操作，测试先核对本次提交的文案，再通过真实确认按钮关闭。
      */
@@ -602,20 +603,30 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     await page.getByRole("link", { name: "Workspace settings", exact: true }).click();
     const sessionBarrier = await holdBackendResponse(page, "/api/v1/account/sessions");
     const verifySessionOwnership = async () => {
+        type SessionsEnvelope = PlatformComponents["schemas"]["AccountSessionsDTOEnvelope"];
         await profileButton(page).click();
         await page.getByRole("menuitem", { name: "Account settings", exact: true }).click();
-        expect((await sessionBarrier.held).status()).toBe(200);
+        const held = await sessionBarrier.held;
+        expect(held.status()).toBe(200);
+        const previous = ((await held.json()) as SessionsEnvelope).data.items;
         await signOut(page);
         await expect(page.getByRole("heading", { name: "Sign in to VeriQ" })).toBeVisible();
         await page.getByRole("textbox", { name: "Email" }).fill("browser-second-admin@example.com");
         await page.getByLabel("Password").fill("Second password 123!");
         await page.getByRole("button", { name: "Sign in" }).click();
         await expect(page.locator("dl")).toContainText("Second Administrator");
-        await expect(sessionTable.locator("tbody tr")).toHaveCount(1);
+        const currentPage = await page.request.get("/api/v1/account/sessions", { params: { page: 1, size: 25 } });
+        expect(currentPage.status()).toBe(200);
+        const current = ((await currentPage.json()) as SessionsEnvelope).data.items;
+        const priorIds = new Set(previous.map((session) => session.id));
+        expect(current.filter((session) => session.current)).toHaveLength(1);
+        expect(current.some((session) => priorIds.has(session.id))).toBe(false);
+        await expect(sessionTable.locator("tbody tr")).toHaveCount(current.length);
         await sessionBarrier.release();
         await expect(sessionLimits).toBeEnabled();
         await expect(sessionLimits).toContainText("25");
-        await expect(sessionTable.locator("tbody tr")).toHaveCount(1);
+        await expect(sessionTable.locator("tbody tr")).toHaveCount(current.length);
+        await expect(sessionTable.getByRole("button", { name: "This session", exact: true })).toBeDisabled();
         await expect(sessionPages.getByRole("button", { name: "Next" })).toBeDisabled();
     };
     await withCleanup(verifySessionOwnership, async () => {

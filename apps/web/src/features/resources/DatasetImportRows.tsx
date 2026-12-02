@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useId, useRef, useState } from "react";
+import { useDropzone } from "react-dropzone";
 import { Button, Section } from "@veriq/ui";
 import type { DataRowV2, DatasetV2 } from "@veriq/contracts";
 import { Select, SelectItem } from "../../components/Select";
@@ -190,7 +191,6 @@ export function ImportRows({
     const [error, setError] = useState(""),
         [pending, setPending] = useState(false),
         loading = useRef(0);
-    const input = useRef<HTMLInputElement>(null);
     const textarea = useRef<HTMLTextAreaElement>(null);
     useEffect(
         () => () => {
@@ -218,10 +218,10 @@ export function ImportRows({
         setFormat(next);
     };
     // 祖先字段组禁用时，文本和文件控件都拒绝预检或应用，拖放也不会绕过只读和保存中的控件限制。
-    const isLocked = () => readOnly || input.current?.matches(":disabled") || textarea.current?.matches(":disabled");
-    async function acceptFiles(files: FileList | null) {
-        const file = files?.item(0);
-        if (isLocked() || !fileExtension || !files || !file) return;
+    const isLocked = () => readOnly || inputRef.current?.matches(":disabled") || textarea.current?.matches(":disabled");
+    async function acceptFiles(files: File[]) {
+        const file = files[0];
+        if (isLocked() || !fileExtension || !file) return;
         clear();
         setText("");
         setSelectedFile(undefined);
@@ -248,6 +248,24 @@ export function ImportRows({
             if (current === loading.current && !isLocked()) setError("FILE_READ_FAILED");
         }
     }
+    const { getInputProps, getRootProps, inputRef, open, clearFiles } = useDropzone({
+        // 浏览器选取与投放使用同一条预检路径，格式和大小仍由现有校验提供本地化错误。
+        onDrop: (files) => {
+            setDragging(false);
+            void acceptFiles(files);
+            clearFiles();
+        },
+        getFilesFromEvent: async (event) => {
+            if (Array.isArray(event)) return [];
+            if ("dataTransfer" in event) return Array.from(event.dataTransfer?.files ?? []);
+            return event.target instanceof HTMLInputElement ? Array.from(event.target.files ?? []) : [];
+        },
+        noClick: true,
+        noKeyboard: true,
+        noPaste: true,
+        useFsAccessApi: false,
+        disabled: readOnly,
+    });
     async function readPreview() {
         if (isLocked()) return;
         clear();
@@ -359,36 +377,41 @@ export function ImportRows({
                             {!standalone && <span>{tx("Import file")}</span>}
                             <input
                                 key={format}
-                                ref={input}
-                                type="file"
-                                aria-label={tx("Import file")}
-                                disabled={readOnly}
-                                accept={fileExtension}
-                                hidden
-                                onChange={(event) => {
-                                    void acceptFiles(event.currentTarget.files);
-                                    event.currentTarget.value = "";
-                                }}
+                                {...getInputProps({
+                                    "aria-label": tx("Import file"),
+                                    disabled: readOnly,
+                                    accept: fileExtension,
+                                    hidden: true,
+                                    multiple: false,
+                                    style: undefined,
+                                })}
                             />
                             <fieldset
-                                className="vq-dataset-control-lock"
-                                onDragOver={(event) => {
-                                    if (!event.dataTransfer.types.includes("Files")) return;
+                                {...getRootProps({
+                                    className: "vq-dataset-control-lock",
+                                    role: "group",
+                                    onDragOver: (event) => {
+                                        if (!event.dataTransfer.types.includes("Files")) return;
+                                        setDragging(true);
+                                    },
+                                    onDragLeave: (event) => {
+                                        const next = event.relatedTarget;
+                                        if (!(next instanceof Node) || !event.currentTarget.contains(next))
+                                            setDragging(false);
+                                    },
+                                })}
+                                onDragOverCapture={(event) => {
+                                    if (!isLocked() || !event.dataTransfer.types.includes("Files")) return;
                                     event.preventDefault();
-                                    const locked = isLocked();
-                                    event.dataTransfer.dropEffect = locked ? "none" : "copy";
-                                    setDragging(!locked);
-                                }}
-                                onDragLeave={(event) => {
-                                    const next = event.relatedTarget;
-                                    if (!(next instanceof Node) || !event.currentTarget.contains(next))
-                                        setDragging(false);
-                                }}
-                                onDrop={(event) => {
-                                    if (!event.dataTransfer.types.includes("Files")) return;
-                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    event.dataTransfer.dropEffect = "none";
                                     setDragging(false);
-                                    void acceptFiles(event.dataTransfer.files);
+                                }}
+                                onDropCapture={(event) => {
+                                    if (!isLocked() || !event.dataTransfer.types.includes("Files")) return;
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    setDragging(false);
                                 }}
                             >
                                 <button
@@ -398,7 +421,7 @@ export function ImportRows({
                                     aria-label={tx("Choose import file")}
                                     aria-describedby={uploadHintId}
                                     disabled={readOnly}
-                                    onClick={() => input.current?.click()}
+                                    onClick={open}
                                 >
                                     <span className="vq-dataset-upload-icon">
                                         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none">

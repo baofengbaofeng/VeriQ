@@ -16,5 +16,7 @@ cd -- "$release_dir"
 sha256sum --check sha256sums
 python3.12 -I -B deploy/release_admission.py "$release_dir"
 python3.12 -m venv "$target"
-"$target/bin/python" -m pip install --no-index --find-links "$release_dir/wheelhouse" "$release_dir"/veriq_server-*.whl
+"$target/bin/python" -m pip install --no-index --only-binary=:all: \
+    --find-links "$release_dir/wheelhouse" "$release_dir"/veriq_server-*.whl
+"$target/bin/python" -I -B -c 'import MySQLdb; print(MySQLdb.get_client_info())'
 echo "VeriQ installed. Initialize external configuration before starting."

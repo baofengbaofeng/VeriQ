@@ -667,6 +667,8 @@ test("production candidate completes the real connected desktop workflow", async
                     id: "open",
                     action: "goto",
                     path: "/",
+                    // 平台取消经下一次心跳送达，测试夹具主动挂起的导航须覆盖完整心跳间隔。
+                    timeoutMs: 30_000,
                     afterAssertions: [
                         {
                             id: "visible",
@@ -1056,7 +1058,7 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
             await signInDesktop(electron!, page);
             await selectDesktopWorkspace(page, workspaceId);
         };
-        // 故障恢复、退出、取消和有头取证各用独立 Run，释放业务响应后才做后续登录，避免耗尽同一次导航的十秒预算。
+        // 故障恢复、退出、取消和有头取证各用独立 Run，释放业务响应后才做后续登录，避免耗尽本次动作的预算。
         const crashed = await queuedRun("renderer-crash");
         expect((await report(crashed.id)).run.state).toBe("RUNNING");
         const recovered = await terminateRenderer(electron, root, evidence);
@@ -1663,19 +1665,37 @@ test("shared cloud editor publishes through the desktop host transport", async (
         await acknowledge("Compilation validated");
         await article.getByRole("button", { name: "Publish version", exact: true }).click();
         await acknowledge("Version published");
-        const publicationReceipt = article.getByText(/^v1 · [0-9a-f-]{36} · [0-9a-f]{64}$/);
-        await expect(publicationReceipt).toBeVisible();
-        const publication = await publicationReceipt.innerText();
-        await article.getByRole("combobox", { name: "Retained file", exact: true }).click();
-        await page
-            .getByRole("listbox")
-            .getByRole("option", { name: /\.ts · / })
-            .first()
+        // 页面展示版本标识，发布摘要由当前员工通过宿主读取同一个不可变版本。
+        const publishedResources = (await page.evaluate(
+            ({ workspaceId, key }) =>
+                window.veriq.cloud({ operation: "listResources", params: { workspaceId }, query: { key } }),
+            { workspaceId, key },
+        )) as PlatformComponents["schemas"]["ResourceDTOPageEnvelope"]["data"];
+        expect(publishedResources.items).toHaveLength(1);
+        const resource = publishedResources.items[0]!;
+        expect(resource).toMatchObject({ key, workspaceId, status: "PUBLISHED" });
+        const versionId = resource.latestVersionId;
+        if (!versionId) throw new Error("PUBLISHED_VERSION_NOT_FOUND");
+        expect(versionId).toMatch(/^[0-9a-f-]{36}$/);
+        const version = (await page.evaluate((params) => window.veriq.cloud({ operation: "getVersion", params }), {
+            workspaceId,
+            resourceId: resource.id,
+            versionId,
+        })) as PlatformComponents["schemas"]["ResourceVersionDTO"];
+        expect(version).toMatchObject({ id: versionId, resourceId: resource.id, workspaceId, versionNo: 1 });
+        expect(version.sha256).toMatch(/^[0-9a-f]{64}$/);
+        await expect(article.getByRole("combobox", { name: "Base version", exact: true })).toHaveValue(
+            `v1 · ${versionId}`,
+        );
+        const publication = `v${version.versionNo} · ${version.id} · ${version.sha256}`;
+        const files = article.getByRole("table", { name: "Retained file", exact: true });
+        await files
+            .getByRole("row")
+            .filter({ has: page.getByRole("cell", { name: `cases/${versionId}.test.ts`, exact: true }) })
+            .getByRole("button", { name: "View source", exact: true })
             .click();
-        const generated = article
-            .getByRole("heading", { name: "Actual generated TypeScript (read only)", exact: true })
-            .locator("..")
-            .locator(".vq-monaco");
+        const source = page.getByRole("dialog", { name: "View source", exact: true });
+        const generated = source.locator(".vq-monaco");
         await expect(generated).toBeVisible();
         await expect(generated).toContainText("import");
         await expect(generated).toHaveAttribute("data-mode-id", "typescript");
@@ -1708,6 +1728,7 @@ test("shared cloud editor publishes through the desktop host transport", async (
             resolve(evidence, "cloud-editor-publications.jsonl"),
             JSON.stringify({ key, publication, workspaceId, assets, workerObservation }) + "\n",
         );
+        await source.getByRole("button", { name: "Close", exact: true }).click();
         await page
             .getByRole("dialog")
             .filter({ has: article })

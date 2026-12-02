@@ -163,12 +163,15 @@ def clean_install(
                 "--python",
                 str(python),
                 "--no-index",
+                "--only-binary",
+                ":all:",
                 "--link-mode",
                 "copy",
                 "--find-links",
                 str(wheelhouse.resolve()),
                 str(wheel.resolve()),
             ],
+            [str(python), "-I", "-B", "-c", "import MySQLdb; print(MySQLdb.get_client_info())"],
         ]
         with (evidence / "clean-install.log").open("w", encoding="utf-8") as log:
             for command in commands:

@@ -3,7 +3,7 @@ import { pageQueryString } from "../../page-query";
  * 通知传输复用 Web 会话和标准事件流解析，连接只发送失效信号，内容由各自授权的快照请求读取。
  */
 import { EventSourceParserStream } from "eventsource-parser/stream";
-import { ApiError, request, streamAuthorizationError, streamRequest } from "../../api";
+import { ApiError, request, streamAuthorizationError, streamRequest, waitForStreamRetry } from "../../api";
 import type { AgentNotificationTarget, InboxNotification, InboxPage } from "./model";
 
 const path = "/notifications";
@@ -34,22 +34,6 @@ export const notificationApi = {
  */
 export async function acknowledgeAgentReply(target: AgentNotificationTarget, signal: AbortSignal): Promise<void> {
     await request<{ acknowledged: boolean }>(`${path}/agent-seen`, "POST", target, signal);
-}
-
-/**
- * 重连等待绑定当前账户的有效期，取消立即清理计时器与监听器，退出后的连接不能再次访问收件箱。
- */
-function retryDelay(milliseconds: number, signal: AbortSignal): Promise<void> {
-    signal.throwIfAborted();
-    return new Promise((resolve) => {
-        function finish() {
-            window.clearTimeout(timer);
-            signal.removeEventListener("abort", finish);
-            resolve();
-        }
-        const timer = window.setTimeout(finish, milliseconds);
-        signal.addEventListener("abort", finish, { once: true });
-    });
 }
 
 /**
@@ -92,7 +76,7 @@ export async function observeInbox(invalidate: () => void, signal: AbortSignal):
                 return;
             }
         }
-        if (!signal.aborted) await retryDelay(wait, signal);
+        if (!signal.aborted) await waitForStreamRetry(wait, signal);
         wait = Math.min(wait * 2, 15000);
     }
 }

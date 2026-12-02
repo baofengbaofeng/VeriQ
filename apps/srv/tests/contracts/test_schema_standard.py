@@ -8,17 +8,33 @@ from sqlalchemy.dialects.mysql import dialect
 from sqlalchemy.schema import CreateTable
 
 from veriq_server.db import Base, User
+from veriq_server.migrations.logical_references_0040 import _references
+from veriq_server.schema_integrity import _head_shapes
 import veriq_server.table_queries  # noqa: F401
 
 
 def test_readiness_head_manifest_covers_all_models_and_frozen_migration_shapes():
     """终态门禁必须覆盖全部模型，且不能与冻结迁移的目标定义分叉。"""
     root = Path(__file__).parents[2] / "src/veriq_server/migrations"
-    signatures = json.loads((root / "schema_head_0038.json").read_text())
+    previous = json.loads((root / "schema_head_0038.json").read_text())
+    signatures, _ = _head_shapes()
     migration = json.loads((root / "schema_0038.json").read_text())
     assert set(signatures) == set(Base.metadata.tables) | {"veriq_alembic_version"}
     for name, stages in migration["physical_shapes"].items():
-        assert signatures[name] == stages["final"], name
+        assert previous[name] == stages["final"], name
+    expected = {
+        (
+            table.name,
+            foreign.referred_table.name,
+            tuple((item.parent.name, item.column.name) for item in foreign.elements),
+            foreign.ondelete == "CASCADE",
+        )
+        for table in Base.metadata.tables.values()
+        for foreign in table.foreign_key_constraints
+    }
+    frozen = {(ref.child, ref.parent, ref.columns, ref.cascade) for ref in _references()}
+    assert len(expected) == len(_references())
+    assert frozen == expected
 
 
 @pytest.mark.parametrize("table", list(Base.metadata.tables.values()), ids=lambda t: t.name)
@@ -40,6 +56,7 @@ def test_physical_audit_fields_have_database_defaults(table):
     assert "CURRENT_TIMESTAMP" in str(columns["created_at"].server_default.arg).upper()
     ddl = str(CreateTable(table).compile(dialect=dialect())).upper()
     assert "ON UPDATE CURRENT_TIMESTAMP" in ddl
+    assert "FOREIGN KEY" not in ddl
 
 
 @pytest.mark.parametrize("table", list(Base.metadata.tables.values()), ids=lambda t: t.name)

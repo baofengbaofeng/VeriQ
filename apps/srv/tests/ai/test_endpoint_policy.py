@@ -13,7 +13,7 @@ from tornado.httpserver import HTTPServer
 from tornado.netutil import bind_sockets
 from tornado.web import Application, RequestHandler
 
-from veriq_server.app import make_app
+from control_fixture import listen_control
 from veriq_server.db import AiGeneration, AiProvider
 from veriq_server.infrastructure.providers import DraftContext, ProviderGateway
 from veriq_server.logging_context import inbound_trace, use_trace
@@ -92,15 +92,13 @@ async def test_endpoint_revoked_during_generation_settles_without_exposing_outpu
             environment="development",
             ai_allowed_base_urls=[model.base_url],
         )
-        app = make_app(config, db)
-        server = HTTPServer(app)
         sockets = bind_sockets(0, "127.0.0.1")
-        server.add_sockets(sockets)
-        try:
+        async with listen_control(config, db, sockets):
             async with httpx.AsyncClient(
                 base_url=f"http://127.0.0.1:{sockets[0].getsockname()[1]}",
                 cookies=client.cookies,
                 headers=dict(client.headers),
+                trust_env=False,
             ) as control:
                 model.wait, model.usage = True, usage
                 model.output = {"suggestions": ["withheld advice"], "basis": "controlled reply"}
@@ -139,11 +137,6 @@ async def test_endpoint_revoked_during_generation_settles_without_exposing_outpu
                 ).status_code == 422
                 assert (await control.delete(route)).is_success
                 assert len(model.calls) == 1
-        finally:
-            server.stop()
-            await server.close_all_connections()
-            await app.settings["notification_watcher"].close()
-            await app.settings["table_query_sweeper"].close()
 
 
 @pytest.mark.parametrize("adapter", ["OPENAI_COMPATIBLE", "ANTHROPIC"])

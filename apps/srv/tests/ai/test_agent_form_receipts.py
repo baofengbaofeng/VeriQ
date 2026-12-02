@@ -103,7 +103,7 @@ async def test_private_credential_receipt_has_bounded_model_projection_and_live_
 
     target_ids = []
     private_values = {direct.json()["data"]["versionId"]}
-    for index in range(4):
+    for index in range(12):
         value = credential(f"reviewed-form-{index}")
         created = await admin.post(
             route, json=value, headers={"X-VeriQ-Agent-Form": original["id"]}
@@ -115,7 +115,7 @@ async def test_private_credential_receipt_has_bounded_model_projection_and_live_
         )
     reviewed = (await history(admin, turns))[original["id"]]
     receipts = reviewed["workspaceFormReceipts"]
-    assert [row["targetId"] for row in receipts] == target_ids
+    assert [row["targetId"] for row in receipts] == target_ids[-10:]
     for receipt in receipts:
         assert set(receipt) == {"id", "action", "capability", "targetId", "createdAt"}
         assert receipt["action"] == "credential.version.created"
@@ -152,3 +152,10 @@ async def test_private_credential_receipt_has_bounded_model_projection_and_live_
     )
     assert restored.is_success, restored.text
     assert (await history(admin, turns))[original["id"]]["workspaceFormReceipts"] == receipts
+    archived = await admin.delete(turns.removesuffix("/turns"))
+    assert archived.status_code == 200, archived.text
+    detail = await admin.get(f"{turns}/{original['id']}")
+    assert detail.status_code == 200, detail.text
+    archived_turn = detail.json()["data"]
+    assert "workspaceForm" not in archived_turn
+    assert archived_turn["workspaceFormReceipts"] == receipts

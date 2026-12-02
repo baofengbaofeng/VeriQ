@@ -1,0 +1,43 @@
+name: Check OpenAPI compatibility
+
+on:
+    pull_request:
+        paths:
+            - "packages/contracts/openapi/**"
+            - "packages/contracts/schemas/**"
+            - "packages/contracts/package.json"
+            - "packages/contracts/scripts/bundle-openapi.mjs"
+            - "pnpm-lock.yaml"
+            - "scripts/check_openapi_compatibility.py"
+            - ".github/workflows/openapi-compatibility.yml"
+
+permissions:
+    contents: read
+
+jobs:
+    compatibility:
+        runs-on: ubuntu-24.04
+        steps:
+            - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+            - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+              with:
+                  go-version: "1.26.5"
+                  cache: false
+            - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+              with:
+                  node-version: "24"
+            - name: Install the contract tooling
+              run: |
+                  npm install --prefix "$RUNNER_TEMP/veriq-contract-tools" pnpm@11.25.0 --ignore-scripts
+                  "$RUNNER_TEMP/veriq-contract-tools/node_modules/.bin/pnpm" --filter @veriq/contracts install --frozen-lockfile --ignore-scripts
+            - name: Install oasdiff
+              env:
+                  GOTOOLCHAIN: local
+              run: go install github.com/oasdiff/oasdiff@v1.41.0
+            - name: Compare against the target branch
+              env:
+                  CONTRACT_BASE: ${{ github.event.pull_request.base.sha }}
+              run: python3 -B scripts/check_openapi_compatibility.py "$CONTRACT_BASE"

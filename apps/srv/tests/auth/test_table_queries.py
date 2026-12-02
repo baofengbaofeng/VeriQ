@@ -1,8 +1,12 @@
 """使用真实授权接口验证临时工作副本的后端页码查询、完整搜索范围、版本竞争和独立的生命周期。"""
 
+import asyncio
 from hashlib import sha256
+from importlib.util import find_spec
+from threading import Event
 from uuid import uuid4
 
+import pytest
 from sqlalchemy import text
 
 from test_auth import login, setup
@@ -71,8 +75,194 @@ async def test_temporary_query_revisions_delete_and_source_isolation(site):
     async with db.sessions() as session:
         count = await session.scalar(text("SELECT COUNT(*) FROM veriq_resource_drafts"))
         assert count == 0
-    assert (await client.delete(path)).status_code == 204
+    closed = await client.delete(path)
+    assert closed.status_code == 204 and closed.content == b""
     assert (await client.get(path, params={"revision": 2})).status_code == 404
+
+
+@pytest.mark.skipif(
+    find_spec("MySQLdb") is None, reason="Requires the production Django ORM driver"
+)
+async def test_native_replacement_releases_revision_lock_with_matching_rows(site, monkeypatch):
+    from veriq_server import table_query_drf
+
+    client, _ = site
+    base, context, rows = await _context(client)
+    path = f"{base}/{context['id']}"
+    loop = asyncio.get_running_loop()
+    writing, reading = asyncio.Event(), asyncio.Event()
+    release = Event()
+    save, locked_context = table_query_drf._save, table_query_drf._locked_context
+
+    def wait_to_commit(request, context, *fields):
+        save(request, context, *fields)
+        if request.method == "PUT":
+            loop.call_soon_threadsafe(writing.set)
+            assert release.wait(10)
+
+    def observe_read(request, *args, **kwargs):
+        if request.method == "GET":
+            loop.call_soon_threadsafe(reading.set)
+        return locked_context(request, *args, **kwargs)
+
+    monkeypatch.setattr(table_query_drf, "_save", wait_to_commit)
+    monkeypatch.setattr(table_query_drf, "_locked_context", observe_read)
+    writer = asyncio.create_task(client.put(path, json={"revision": 1, "rows": rows[-2:]}))
+    try:
+        await asyncio.wait_for(writing.wait(), 10)
+        reader = asyncio.create_task(client.get(path, params={"revision": 2, "page": 1}))
+        await asyncio.wait_for(reading.wait(), 10)
+    finally:
+        release.set()
+    written, read = await asyncio.gather(writer, reader)
+    assert written.status_code == 200, written.text
+    assert read.status_code == 200, read.text
+    assert read.json()["data"]["items"] == rows[-2:]
+
+    store = table_query_drf._store
+
+    def fail_after_inserting(request, identifier, prepared):
+        store(request, identifier, prepared)
+        raise RuntimeError("Temporary write failed after row insertion")
+
+    monkeypatch.setattr(table_query_drf, "_store", fail_after_inserting)
+    failure = await client.put(path, json={"revision": 2, "rows": rows[:3]})
+    assert failure.status_code == 500
+    restored = await client.get(path, params={"revision": 2})
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["data"]["items"] == rows[-2:]
+
+
+@pytest.mark.skipif(
+    find_spec("MySQLdb") is None, reason="Requires the production Django ORM driver"
+)
+async def test_native_disconnect_rolls_back_uncommitted_context_and_audits(site, monkeypatch):
+    from veriq_server import table_query_drf
+    from veriq_server.native_control import native_state
+
+    client, db = site
+    base, context, rows = await _context(client)
+    loop = asyncio.get_running_loop()
+    wrote = asyncio.Event()
+    entered = asyncio.Event()
+    store = table_query_drf._store
+    create = table_query_drf.TableQueryCollection.post
+    abandoned: list[str] = []
+
+    def observe_other(view, request, workspace_id):
+        if request.headers.get("X-Test-Live-Request"):
+            loop.call_soon_threadsafe(entered.set)
+        return create(view, request, workspace_id)
+
+    def wait_for_disconnect(request, identifier, prepared):
+        store(request, identifier, prepared)
+        if request.headers.get("X-Test-Live-Request"):
+            return
+        abandoned.append(identifier)
+        loop.call_soon_threadsafe(wrote.set)
+        disconnected = native_state(request).disconnect
+        assert disconnected is not None and disconnected.wait(10)
+
+    monkeypatch.setattr(table_query_drf, "_store", wait_for_disconnect)
+    monkeypatch.setattr(table_query_drf.TableQueryCollection, "post", observe_other)
+    pending = asyncio.create_task(client.post(base, json={"kind": "IMPORT_MAPPING", "rows": rows}))
+    other = None
+    try:
+        await asyncio.wait_for(wrote.wait(), 10)
+        other = asyncio.create_task(
+            client.post(
+                base,
+                json={"kind": "IMPORT_MAPPING", "rows": rows[:1]},
+                headers={"X-Test-Live-Request": "1"},
+            )
+        )
+        await asyncio.wait_for(entered.wait(), 10)
+    finally:
+        pending.cancel()
+        await asyncio.gather(pending, return_exceptions=True)
+        if other is not None:
+            success = await other
+    assert success.status_code == 201, success.text
+    created = success.json()["data"]
+    listed = await client.get(f"{base}/{created['id']}", params={"revision": created["revision"]})
+    assert listed.json()["data"]["items"] == rows[:1]
+
+    async with asyncio.timeout(10):
+        while True:
+            async with db.sessions() as session:
+                actor = await session.scalar(
+                    text(
+                        "SELECT actor_id FROM veriq_audit_logs "
+                        "WHERE workspace_id=:workspace AND action='http.cookie.499.post.table-queries'"
+                    ),
+                    {"workspace": base.split("/")[4]},
+                )
+                if actor:
+                    finished = await session.scalar(
+                        text("SELECT action FROM veriq_audit_logs WHERE business_id=:id"),
+                        {"id": success.headers["X-Request-Id"]},
+                    )
+                    assert finished == "http.cookie.201.post.table-queries"
+                    counts = await session.execute(
+                        text(
+                            "SELECT (SELECT COUNT(*) FROM veriq_table_queries WHERE business_id=:id), "
+                            "(SELECT COUNT(*) FROM veriq_table_query_rows WHERE query_id=:id), "
+                            "(SELECT user_id FROM veriq_table_queries WHERE business_id=:existing)"
+                        ),
+                        {"id": abandoned[0], "existing": context["id"]},
+                    )
+                    assert counts.one() == (0, 0, actor)
+                    break
+            await asyncio.sleep(0.05)
+
+
+async def test_close_and_expiry_remove_private_rows_without_database_cascade(site):
+    from sqlalchemy import func, select, update
+
+    from veriq_server.service import now
+    from veriq_server.table_queries import TableQuery, TableQueryRow
+
+    client, db = site
+    base, context, rows = await _context(client)
+    async with db.engine.begin() as connection:
+        fk_name = (
+            await connection.execute(
+                text(
+                    "SELECT constraint_name FROM information_schema.referential_constraints "
+                    "WHERE constraint_schema=DATABASE() AND table_name='veriq_table_query_rows' "
+                    "AND referenced_table_name='veriq_table_queries' AND delete_rule='CASCADE'"
+                )
+            )
+        ).scalar_one_or_none()
+        if fk_name:
+            assert fk_name.replace("_", "").isalnum()
+            await connection.execute(
+                text(f"ALTER TABLE veriq_table_query_rows DROP FOREIGN KEY `{fk_name}`")
+            )
+
+    other = await client.post(base, json={"kind": "IMPORT_MAPPING", "rows": rows[:2]})
+    assert other.status_code == 201
+    expired_id = other.json()["data"]["id"]
+
+    async def row_count(identifier):
+        async with db.sessions() as session:
+            return await session.scalar(
+                select(func.count())
+                .select_from(TableQueryRow)
+                .where(TableQueryRow.query_id == identifier)
+            )
+
+    assert await row_count(context["id"]) == len(rows)
+    assert (await client.delete(f"{base}/{context['id']}")).status_code == 204
+    assert await row_count(context["id"]) == 0
+    assert await row_count(expired_id) == 2
+    async with db.sessions.begin() as session:
+        await session.execute(
+            update(TableQuery).where(TableQuery.id == expired_id).values(expires_at=now())
+        )
+    async with db.sessions.begin() as session:
+        assert await cleanup_table_queries(session) == 1
+    assert await row_count(expired_id) == 0
 
 
 async def test_temporary_query_expiry_and_foreign_context_denied(site):
@@ -87,7 +277,8 @@ async def test_temporary_query_expiry_and_foreign_context_denied(site):
     async with db.sessions.begin() as session:
         await session.execute(
             text(
-                "UPDATE veriq_table_queries SET expires_at=DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 1 SECOND) WHERE id=:id"
+                "UPDATE veriq_table_queries "
+                "SET expires_at=DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 1 SECOND) WHERE business_id=:id"
             ),
             {"id": context["id"]},
         )
@@ -150,7 +341,7 @@ async def test_expiry_cleanup_does_not_delete_a_concurrently_renewed_context(sit
 
     def observed(_connection, _cursor, statement, _parameters, _context, _many):
         if (
-            "SELECT veriq_table_queries.id" in statement
+            "SELECT veriq_table_queries.business_id" in statement
             and "ORDER BY veriq_table_queries.expires_at" in statement
         ):
             selected.set()
@@ -185,7 +376,7 @@ async def test_expiry_cleanup_does_not_delete_a_concurrently_renewed_context(sit
 def test_query_transport_preserves_existing_ten_mib_dataset_capacity():
     """私有稳定行标识和位置包装不得缩小原十MiB业务正文的可浏览范围，接近原上限的合法草稿仍能建立临时查询。"""
     from veriq_server.contracts import canonical_bytes
-    from veriq_server.services.table_query import _prepare
+    from veriq_server.services.table_query import prepare_temporary_rows
 
     source = [{"key": f"row_{i}", "values": {"text": "x" * 980}} for i in range(10000)]
     dataset = {
@@ -202,7 +393,7 @@ def test_query_transport_preserves_existing_ten_mib_dataset_capacity():
         {"id": str(uuid4()), "value": {"row": row, "index": i}} for i, row in enumerate(source)
     ]
     assert len(canonical_bytes(wrapped)) > 10 * 1024 * 1024
-    prepared, size = _prepare("DATASET_ROWS", wrapped)
+    prepared, size = prepare_temporary_rows("DATASET_ROWS", wrapped)
     assert len(prepared) == len(source) and size == len(canonical_bytes(wrapped))
 
 
@@ -229,13 +420,13 @@ async def test_preflight_rejects_unhashable_shape_without_internal_error(site):
 
 async def test_application_starts_cleanup_without_new_table_context(site):
     """应用重启后即使没有任何新建工作副本请求，过期回收调度也必须立即启用，不能让上次进程留下的正文无限期留库。"""
-    from veriq_server.app import make_app
+    from veriq_server.control_asgi import make_asgi_app
     from veriq_server.settings import Settings
 
     _, db = site
-    app = make_app(
+    app = make_asgi_app(
         Settings(
-            database_url=str(db.engine.url),
+            database_url=db.engine.url.render_as_string(hide_password=False),
             environment="development",
             public_url="http://127.0.0.1:23328",
             master_key="a" * 64,
@@ -243,12 +434,11 @@ async def test_application_starts_cleanup_without_new_table_context(site):
         ),
         db,
     )
-    sweeper = app.settings["table_query_sweeper"]
+    sweeper = app.components["table_query_sweeper"]
     try:
-        assert sweeper.callback.is_running()
+        assert sweeper.is_running()
     finally:
-        await sweeper.close()
-        await app.settings["notification_watcher"].close()
+        await app.close()
 
 
 async def test_large_legal_dataset_query_transport_and_business_limit(site):
@@ -287,14 +477,14 @@ def test_search_projection_rejects_utf8_beyond_mediumtext_capacity():
     """按编码后的字节限制单行搜索投影，多字节正文不能在通过工作副本总预算后使数据库写入失败。"""
     import pytest
     from veriq_server.service import Problem
-    from veriq_server.services.table_query import _prepare
+    from veriq_server.services.table_query import prepare_temporary_rows
 
     rows = [{"id": "message", "value": {"cells": [{"text": "界" * 5592406, "html": ""}]}}]
     with pytest.raises(Problem) as error:
-        _prepare("MESSAGE_TABLE", rows)
+        prepare_temporary_rows("MESSAGE_TABLE", rows)
     assert error.value.status == 413 and error.value.code == "BODY_TOO_LARGE"
     rows[0]["value"]["cells"][0]["text"] = "界" * 5592405
-    prepared, _ = _prepare("MESSAGE_TABLE", rows)
+    prepared, _ = prepare_temporary_rows("MESSAGE_TABLE", rows)
     assert len(prepared[0]["search_text"].encode("utf-8")) == 16777215
 
 
@@ -377,11 +567,15 @@ async def test_http_parameter_declarations_and_form_rows_use_revision_pages(site
     ]
     assert [r["value"] for r in found["items"]] == ["parameter_30"]
     rows = [{"id": str(i), "value": {"index": i, "terms": [name]}} for i, name in enumerate(names)]
+    rows[0]["value"]["type"] = None
+    rows[-1]["value"]["type"] = "null"
     form = await client.post(base, json={"kind": "FORM_ROWS", "rows": rows})
-    result = await client.get(
-        base + "/" + form.json()["data"]["id"], params={"revision": 1, "q": "parameter_30"}
-    )
+    form_path = base + "/" + form.json()["data"]["id"]
+    result = await client.get(form_path, params={"revision": 1, "q": "parameter_30"})
     assert result.json()["data"]["items"] == [rows[30]]
+    typed = await client.get(form_path, params={"revision": 1, "rowType": "null"})
+    assert typed.status_code == 200, typed.text
+    assert typed.json()["data"]["items"] == [rows[-1]]
 
 
 async def test_private_v1_undeclared_fields_are_projected_before_paging(site):

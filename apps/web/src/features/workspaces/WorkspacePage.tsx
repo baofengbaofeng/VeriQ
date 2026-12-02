@@ -17,6 +17,7 @@ import { Button, Field as FormField, Input, Select, SelectItem } from "../../com
 import * as Dialog from "@radix-ui/react-dialog";
 import { FormDialog } from "../../components/FormDialog";
 import { Auth } from "../../auth-context";
+import { copyForAudit, useUiAudit } from "../../BrowserOperationAudit";
 import { Field, Notice, Panel, useAction, values } from "../../ui";
 import { useOperationFeedback } from "../../operation-feedback";
 import { useWorkspaceDirectory, WorkspaceStatus } from "./WorkspaceDirectory";
@@ -24,7 +25,9 @@ import { useWorkspace } from "./WorkspaceContext";
 import type { WorkspaceCapability } from "../agent/workspace-forms";
 import { WorkspaceAiProviders } from "../ai/ProviderControls";
 import { WorkspaceIdentityManager } from "../environments/IdentityManager";
-import { SettingsPanel, SettingsTabs, settingsTabs, type SettingsTab } from "./SettingsTabs";
+import { SettingsPanel, SettingsTabs, visibleSettingsTabs, type SettingsTab } from "./SettingsTabs";
+import { RolePolicy } from "./RolePolicy";
+import { hasWorkspacePermission } from "../../workspace-access";
 import { MemberActions, MemberRoster } from "./MemberActions";
 import { WorkspaceTableFilters } from "./WorkspaceTableFilters";
 import "./workspace-management.css";
@@ -121,7 +124,6 @@ function WorkspaceDetail({ id, identity, pinned }: { id: string; identity: strin
     const navigate = useNavigate();
     const prefix = useId();
     const params = new URLSearchParams(location.search);
-    const tab = pinned ?? settingsTabs.find((entry) => entry.id === params.get("tab"))?.id ?? "basic";
     function activate(next: SettingsTab) {
         if (next === tab) return;
         if (!params.has("fromAgentForm") && tab === "auth-credentials") params.delete("workspaceId");
@@ -134,6 +136,10 @@ function WorkspaceDetail({ id, identity, pinned }: { id: string; identity: strin
         queryKey: [...key, "detail"],
         queryFn: ({ signal }) => api.workspace(id, signal),
     });
+    const canConfigurePermissions =
+        !!detail.data?.permissions && hasWorkspacePermission(detail.data, "manage_role_policy");
+    const tabs = visibleSettingsTabs(canConfigurePermissions);
+    const tab = pinned ?? tabs.find((entry) => entry.id === params.get("tab"))?.id ?? "basic";
     const [invitation, setInvitation] = useState("");
     const accessGeneration = useRef(0);
     const clearInvitation = useCallback(() => {
@@ -142,7 +148,8 @@ function WorkspaceDetail({ id, identity, pinned }: { id: string; identity: strin
     }, []);
     const accessFailure = deniesWorkspaceAccess(detail.error);
     const denied =
-        accessFailure || (detail.isSuccess && (!["OWNER", "ADMIN"].includes(detail.data.role) || detail.data.archived));
+        accessFailure ||
+        (detail.isSuccess && (!hasWorkspacePermission(detail.data, "manage_members") || detail.data.archived));
     // 详情暂时失败时保留已签发的一次性链接，确认管理权限撤销时立即清除，并阻止较早的异步提交重新放回链接。
     useLayoutEffect(() => {
         if (denied) clearInvitation();
@@ -192,6 +199,9 @@ function WorkspaceDetail({ id, identity, pinned }: { id: string; identity: strin
         "ai-providers": tab === "ai-providers" && (
             <WorkspaceAiProviders key={`${ws.role}-${ws.archived}`} workspace={ws} />
         ),
+        "role-policy": tab === "role-policy" && canConfigurePermissions && (
+            <RolePolicy workspaceId={id} identity={identity} signal={signal} archived={ws.archived} onSaved={refresh} />
+        ),
     };
     return (
         <article className="vq-workspace-settings">
@@ -200,8 +210,13 @@ function WorkspaceDetail({ id, identity, pinned }: { id: string; identity: strin
                 panels[pinned]
             ) : (
                 <>
-                    <SettingsTabs selected={tab} prefix={prefix} activate={activate} />
-                    {settingsTabs.map(({ id: tabId }) => (
+                    <SettingsTabs
+                        selected={tab}
+                        prefix={prefix}
+                        activate={activate}
+                        canConfigurePermissions={canConfigurePermissions}
+                    />
+                    {tabs.map(({ id: tabId }) => (
                         <SettingsPanel key={tabId} tab={tabId} prefix={prefix} selected={tab}>
                             {panels[tabId]}
                         </SettingsPanel>
@@ -227,12 +242,13 @@ type SettingsProps = { ws: Workspace; refresh: () => Promise<void> };
  * 概览集中展示所选工作区的标识和状态，归档单独提供给所有者，名称更新和权限状态仍以服务端回读为准。
  */
 function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & { archiveOnly?: boolean }) {
+    const recordAudit = useUiAudit();
     const { signal } = useWorkspace(),
         a = useAction();
     const { language } = useAppLocale();
     const { id } = ws;
-    const canManage = ["OWNER", "ADMIN"].includes(ws.role) && !ws.archived;
-    const canArchive = ws.role === "OWNER" && !ws.archived;
+    const canManage = hasWorkspacePermission(ws, "manage_workspace") && !ws.archived;
+    const canArchive = hasWorkspacePermission(ws, "ownership") && !ws.archived;
     const titleId = useId();
     const renameTrigger = useRef<HTMLButtonElement>(null);
     const [renameOpen, setRenameOpen] = useState(false);
@@ -246,7 +262,7 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
         if (signal?.aborted) return;
         setCopyState(undefined);
         try {
-            await navigator.clipboard.writeText(id);
+            await copyForAudit(recordAudit, "copyWorkspaceId", id, id);
             if (!signal?.aborted) setCopyState("done");
         } catch {
             if (!signal?.aborted) setCopyState("failed");
@@ -504,9 +520,10 @@ function WorkspaceMembers({
     onClearIssued: () => void;
     membersOnly: boolean;
 }) {
+    const recordAudit = useUiAudit();
     const { signal } = useWorkspace(),
         a = useAction();
-    const canManage = ["OWNER", "ADMIN"].includes(ws.role) && !ws.archived;
+    const canManage = hasWorkspacePermission(ws, "manage_members") && !ws.archived;
     const globalAdmin = useContext(Auth).user?.systemAdmin === true;
     const globalDirectory = globalAdmin && !membersOnly;
     const [q, setQ] = useState("");
@@ -594,7 +611,7 @@ function WorkspaceMembers({
                     label={tx("Members")}
                     searchLabel={tx("Search users")}
                     searchMaxLength={254}
-                    exportAllowed={canExportWorkspaceTable(ws.role)}
+                    exportAllowed={canExportWorkspaceTable(ws)}
                     busy={users.isFetching || users.isError || !memberRows}
                     view={{
                         rows: memberRows ?? [],
@@ -933,7 +950,7 @@ function WorkspaceMembers({
                                         disabled={a.busy}
                                         onClick={() =>
                                             void a.submit(async (complete) => {
-                                                await navigator.clipboard.writeText(link);
+                                                await copyForAudit(recordAudit, "copyInvitationLink", link, ws.id);
                                                 complete("Link copied.");
                                             })
                                         }
@@ -972,7 +989,7 @@ function WorkspaceMembers({
                         view={invitationAccessDenied ? { ...inviteView, rows: [], filteredCount: 0 } : inviteView}
                         searchLabel={tx("Search email")}
                         searchMaxLength={254}
-                        exportAllowed={canExportWorkspaceTable(ws.role)}
+                        exportAllowed={canExportWorkspaceTable(ws)}
                         busy={invites.isFetching || invites.isError || invitationAccessDenied}
                         exportColumns={[
                             { label: tx("Email"), value: (invite) => invite.email },

@@ -5,17 +5,17 @@ import shutil
 from contextlib import closing
 from datetime import datetime
 from hashlib import sha256
-from pathlib import Path
-from runpy import run_path
 
 import boto3
 import pytest
+from database_safety import reset_isolated_tables
 from moto.server import ThreadedMotoServer
-from sqlalchemy import text
+from sqlalchemy import MetaData, text
 
-from veriq_server.db import Database
+from veriq_server.auth.role_policy import RolePolicy
+from veriq_server.db import Base, Database
 from veriq_server.migrate import migrate
-from veriq_server.recovery import backup, restore
+from veriq_server.recovery import _require_valid_snapshot_references, backup, restore
 from veriq_server.settings import Settings
 from veriq_server.snapshot_io import encode_value, file_digest
 
@@ -67,11 +67,15 @@ async def _seed_snapshot(connection):
         text("INSERT INTO veriq_users (id, business_id, email) VALUES (211, :user, :email)"),
         {"user": _USER, "email": "recovery@example.invalid"},
     )
+    policy = RolePolicy.load({}).storage()
+    policy["version"] = 2
+    policy["roles"]["EDITOR"].remove("edit")
     await connection.execute(
         text(
-            "INSERT INTO veriq_workspaces (id, business_id, `key`) VALUES (307, :workspace, 'backup')"
+            "INSERT INTO veriq_workspaces (id, business_id, `key`, role_policy) "
+            "VALUES (307, :workspace, 'backup', CAST(:policy AS JSON))"
         ),
-        {"workspace": _WORKSPACE},
+        {"workspace": _WORKSPACE, "policy": json.dumps(policy)},
     )
     await connection.execute(
         text(
@@ -144,6 +148,37 @@ def _archive_with_inconsistent_owner(source, target):
     return file_digest(manifest_path)
 
 
+async def test_restored_data_checks_business_references_without_reflected_fk(
+    migration_database, site_environment
+):
+    connection = migration_database
+    await migrate(
+        Settings(
+            database_url=site_environment["mysql_dsn"],
+            public_url="http://127.0.0.1:18889",
+            master_key="a" * 64,
+            signing_key="b" * 64,
+            environment="development",
+        )
+    )
+    await connection.execute(text("DROP TRIGGER trg_ref_runtime_bindings_bi"))
+    await connection.execute(
+        text("INSERT INTO veriq_workspaces (business_id, `key`) VALUES (:workspace, 'scope')"),
+        {"workspace": _WORKSPACE},
+    )
+    await connection.execute(
+        text(
+            "INSERT INTO veriq_runtime_bindings (runtime_id, workspace_id) VALUES (:runtime, :workspace)"
+        ),
+        {"runtime": _RUNTIME, "workspace": _WORKSPACE},
+    )
+    installed = MetaData()
+    await connection.run_sync(installed.reflect)
+    with pytest.raises(ValueError, match="BACKUP_FOREIGN_KEY_INVALID"):
+        await _require_valid_snapshot_references(connection, installed, Base.metadata)
+    await connection.rollback()
+
+
 async def test_recovery_preserves_version_runtime_relationship_and_s3_history(
     migration_database, site_environment, static_package, recovery_storage, tmp_path
 ):
@@ -170,7 +205,7 @@ async def test_recovery_preserves_version_runtime_relationship_and_s3_history(
         archived_owner = await _read_row(connection, "SELECT * FROM veriq_runtime_user_owners")
         assert archived_version == {
             "id": 823,
-            "version_num": "0038_optional_relations",
+            "version_num": "0040_logical_references",
             "created_at": _CREATED,
             "updated_at": _UPDATED,
             "created_by": "SYSTEM:UNKNOWN_LEGACY",
@@ -200,8 +235,7 @@ async def test_recovery_preserves_version_runtime_relationship_and_s3_history(
         assert manifest["s3Tombstones"] == [_TOMBSTONE_KEY]
 
         # 使用与首次清库相同的名单和专用库校验重建目标。
-        fixtures = run_path(str(Path(__file__).parents[1] / "auth" / "conftest.py"))
-        await fixtures["_clear_test_tables"](database)
+        await reset_isolated_tables(database)
         await migrate(settings)
         fresh_version = await _read_row(connection, "SELECT * FROM veriq_alembic_version")
         await connection.rollback()
@@ -264,6 +298,11 @@ async def test_recovery_preserves_version_runtime_relationship_and_s3_history(
         recovered_owner = await _read_row(connection, "SELECT * FROM veriq_runtime_user_owners")
         assert recovered_owner.pop("id") != archived_owner.pop("id")
         assert recovered_owner == archived_owner
+        recovered_policy = json.loads(
+            await connection.scalar(text("SELECT role_policy FROM veriq_workspaces"))
+        )
+        assert RolePolicy.load(recovered_policy).version == 2
+        assert "edit" not in recovered_policy["roles"]["EDITOR"]
         artifact_rows = (
             await connection.execute(text("SELECT sha256,has_expired_at FROM veriq_artifacts"))
         ).all()

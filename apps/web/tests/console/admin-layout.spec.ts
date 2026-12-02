@@ -71,23 +71,24 @@ test("reopened account menu retains focus when its previous menu returns focus",
 test("reopened workspace menu retains focus when its previous menu returns focus", async ({ page }) => {
     const scope = await editorScope(page, `reopened-menu-${randomUUID()}`, "/workspaces");
     const trigger = workspacePicker(page);
-    await trigger.press("Enter");
-    const menu = page.getByRole("menu").and(page.locator(".vq-workspace-menu"));
-    await menu.getByRole("searchbox").fill(scope.key);
-    await expect(menu.getByRole("menuitemradio")).toHaveCount(1);
-    const selected = menu.getByRole("menuitemradio").and(page.locator(`[data-workspace-id="${scope.workspaceId}"]`));
-    await expect(selected).toBeChecked();
+    await trigger.press("ArrowDown");
+    const menu = page.getByRole("listbox", { name: "Select Workspace" });
+    await trigger.fill(scope.key);
+    await expect(menu.getByRole("option")).toHaveCount(1);
+    const selected = workspaceOption(page, scope.workspaceId);
+    await expect(selected).toHaveAttribute("aria-selected", "true");
+    await trigger.press("ArrowDown");
     await page.clock.install({ time: new Date("2026-11-29T00:00:00Z") });
     await page.clock.pauseAt(new Date("2026-11-29T00:00:01Z"));
-    await selected.press("Enter");
-    await expect(menu).toHaveCount(0);
     await trigger.press("Enter");
+    await expect(menu).toHaveCount(0);
+    await trigger.press("ArrowDown");
     await expect(trigger).toHaveAttribute("aria-expanded", "true");
     await expect(menu).toBeVisible();
-    await expect(selected).toBeFocused();
+    await expect(trigger).toBeFocused();
     await page.clock.runFor(1);
     await expect(trigger).toHaveAttribute("aria-expanded", "true");
-    await expect(selected).toBeFocused();
+    await expect(trigger).toBeFocused();
     await page.keyboard.press("Escape");
     await page.clock.runFor(1);
     await expect(menu).toHaveCount(0);
@@ -356,9 +357,12 @@ async function expectBannerControls(page: Page, count: number, maxHeight = 32) {
  * 工作区菜单按触发器的实际宽度排版，极窄时保留可读下限；直接测量浮层以覆盖浏览器定位后的尺寸。
  */
 async function expectWorkspaceMenuWidth(page: Page, menu: Locator) {
-    const trigger = await workspacePicker(page).boundingBox();
+    const trigger = await workspacePicker(page).locator("..").boundingBox();
     if (!trigger) throw new Error("Workspace trigger has no visible bounding box");
-    expect((await menu.boundingBox())?.width).toBeCloseTo(Math.max(trigger.width, 160), 0);
+    const popup = await menu.locator("..").boundingBox();
+    if (!popup) throw new Error("Workspace picker has no visible listbox popup");
+    expect(popup.width).toBeGreaterThanOrEqual(trigger.width - 1);
+    expect(popup.width).toBeLessThanOrEqual(384);
 }
 
 /**
@@ -393,6 +397,7 @@ test("server console follows the approved layout", async ({ page }) => {
     const controls = [
         hamburger,
         workspacePicker(page),
+        header.getByRole("button", { name: "Select Workspace", exact: true }),
         header.getByRole("button", { name: "Add workspace", exact: true }),
         header.getByRole("link", { name: "Workspace settings" }),
         header.getByRole("button", { name: "Test Agent" }),
@@ -415,9 +420,9 @@ test("server console follows the approved layout", async ({ page }) => {
     }
     expect(viewport - right).toBeLessThanOrEqual(24);
     await expect(header).toHaveCSS("height", "65px");
-    await expectBannerControls(page, 8);
-    await expect(controls[2]).toHaveCSS("width", "32px");
+    await expectBannerControls(page, 9);
     await expect(controls[3]).toHaveCSS("width", "32px");
+    await expect(controls[4]).toHaveCSS("width", "32px");
     await expect(hamburger).toHaveAttribute("aria-expanded", "true");
     await expect(hamburger).toHaveCSS("width", "32px");
     const sidebar = page.getByRole("complementary");
@@ -611,7 +616,7 @@ test.describe("desktop touch console", () => {
         const header = page.getByRole("banner");
         await expect(header).toHaveCSS("height", "72px");
         await expect(header.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
-        await expectBannerControls(page, 8);
+        await expectBannerControls(page, 9);
     });
 });
 
@@ -900,7 +905,7 @@ test("TailAdmin profile dimensions and theme persist through real navigation", a
     await theme.click();
     await expect(theme).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
-    await expect(workspacePicker(page)).toHaveCSS("border-color", "rgb(52, 64, 84)");
+    await expect(workspacePicker(page).locator("..")).toHaveCSS("border-color", "rgb(52, 64, 84)");
     const resourceName = page.getByRole("textbox", { name: "Prepare path", exact: true });
     await expect(resourceName).toHaveValue("/unsubmitted-resource");
     await expect(resourceName).toHaveCSS("background-color", "rgb(16, 24, 40)");
@@ -923,19 +928,18 @@ test("TailAdmin profile dimensions and theme persist through real navigation", a
     await closeResourceEditor(page);
     await page.goto("/agent");
     await chooseWorkspace(page, workspaceId);
-    const conversations = page.getByRole("button", {
-        name: "Choose a conversation",
-        exact: true,
-        includeHidden: true,
-    });
+    const conversations = page.getByRole("combobox", { name: "Choose a conversation", exact: true });
     await expect(conversations).toBeVisible();
     await conversations.press("Enter");
     await expect(conversations).toHaveAttribute("aria-expanded", "true");
-    await expect(page.getByRole("menu")).toBeVisible();
+    const controls = await conversations.getAttribute("aria-controls");
+    const conversationList = page.locator(`[id="${controls}"]`);
+    await expect(conversationList).toHaveAttribute("role", "listbox");
+    await expect(conversationList.locator("..")).toBeVisible();
     await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
     await page.keyboard.press("Escape");
     await expect(conversations).toBeFocused();
-    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(conversationList).toHaveCount(0);
     await profile.press("Enter");
     const menu = page.getByRole("menu");
     await expect(menu).toHaveCSS("width", "200px");
@@ -998,6 +1002,7 @@ test("TailAdmin header sizes and nested language choices preserve the resource d
     page: operator,
     browser,
 }) => {
+    test.setTimeout(480_000);
     await signIn(operator);
     const session = (await (await operator.request.get("/api/v1/auth/session")).json()).data;
     const headers = { Origin: new URL(operator.url()).origin, "X-CSRF-Token": session.csrfToken };
@@ -1045,7 +1050,7 @@ test("TailAdmin header sizes and nested language choices preserve the resource d
             await expect(user.getByText(longName, { exact: true })).toHaveCSS("font-size", "13px");
             const picker = workspacePicker(page);
             const toggle = banner.getByRole("button", { name: "Toggle application menu" });
-            for (let i = 0; i < 26; i++) {
+            for (let i = 0; i < 100; i++) {
                 const response = await page.request.post("/api/v1/workspaces", {
                     headers: scope.headers,
                     data: { key: `zz-${randomUUID()}`, name: `Workspace ${i}` },
@@ -1080,41 +1085,35 @@ test("TailAdmin header sizes and nested language choices preserve the resource d
                 "href",
                 "/workspaces",
             );
-            await expectBannerControls(page, 6);
+            await expectBannerControls(page, 7);
             const workspaces = await openWorkspaceMenu(page);
             await expect(toggle).toHaveAttribute("aria-expanded", "true");
             await expectWorkspaceMenuWidth(page, workspaces);
-            const longOption = workspaces.getByRole("menuitemradio", { name: scope.key, exact: true });
-            await expect(longOption).toBeChecked();
-            await expect(longOption).toHaveCSS("height", "32px");
-            await expect(longOption).toHaveAttribute("title", scope.key);
+            const longOption = workspaces.getByRole("option", { name: scope.key, exact: true });
+            await expect(longOption).toHaveAttribute("aria-selected", "true");
+            await expect(longOption).toHaveCSS("min-height", "32px");
             const optionName = longOption.getByText(scope.key, { exact: true });
-            await expect(optionName).toHaveCSS("white-space", "nowrap");
-            await expect(optionName).toHaveCSS("text-overflow", "ellipsis");
-            await expect(optionName).toHaveCSS("overflow", "hidden");
-            expect(await optionName.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+            await expect(optionName).toHaveCSS("white-space", "normal");
+            await expect(optionName).toHaveCSS("overflow-wrap", "anywhere");
+            expect(await optionName.evaluate((element) => element.clientHeight > 18)).toBe(true);
             expect(await longOption.evaluate((row) => row.scrollWidth <= row.clientWidth)).toBe(true);
             await longOption.scrollIntoViewIfNeeded();
             const check = longOption.locator("svg");
             await expect(check).toHaveCSS("width", "14px");
             await expect(check).toBeInViewport({ ratio: 1 });
-            await expect(
-                workspaces
-                    .getByRole("navigation", { name: "Select Workspace" })
-                    .getByRole("button", { name: "Next", exact: true }),
-            ).toBeInViewport();
+            await expect(banner.getByRole("button", { name: "Load more", exact: true })).toBeInViewport();
             await page.keyboard.press("Escape");
             await expect(toggle).toHaveCSS("width", "32px");
             await expect(picker).toBeFocused();
             await expect(user).toBeVisible();
             await expect(banner).toHaveCSS("height", "72px");
-            await expectBannerControls(page, 9);
+            await expectBannerControls(page, 10);
             await expectWorkspaceRow(page);
             const themeBox = await theme.boundingBox();
             const account = await user.boundingBox();
             if (!themeBox || !account) throw new Error("Expanded header controls must have visible bounds");
             expect(account.y + account.height / 2).toBeCloseTo(themeBox.y + themeBox.height / 2, 0);
-            for (const name of [picker.locator("span"), user.locator(".vq-user-name")]) {
+            for (const name of [picker, user.locator(".vq-user-name")]) {
                 await expect(name).toHaveCSS("text-overflow", "ellipsis");
                 expect(await name.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
             }
@@ -1233,7 +1232,7 @@ test("TailAdmin header sizes and nested language choices preserve the resource d
 });
 
 test("Workspace toolbar browses paginated members and opens workspace settings", async ({ page }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(240_000);
     await signIn(page);
     const header = page.getByRole("banner");
     const settings = header.getByRole("link", { name: "Workspace settings" });
@@ -1243,50 +1242,54 @@ test("Workspace toolbar browses paginated members and opens workspace settings",
     ).toHaveCount(0);
     const session = (await (await page.request.get("/api/v1/auth/session")).json()).data;
     const headers = { Origin: new URL(page.url()).origin, "X-CSRF-Token": session.csrfToken };
-    for (let i = 0; i < 51; i++) {
+    const keyPrefix = `zzzz-picker-${randomUUID()}`;
+    let laterWorkspace: string | undefined;
+    for (let i = 0; i < 101; i++) {
         const created = await page.request.post("/api/v1/workspaces", {
             headers,
             data: {
-                key: `zzzz-picker-${randomUUID()}`,
+                key: `${keyPrefix}-${String(i).padStart(3, "0")}`,
                 name: `Menu workspace ${i}`,
             },
         });
         expect(created.status()).toBe(201);
+        if (i === 100) laterWorkspace = (await created.json()).data.id;
     }
+    if (!laterWorkspace) throw new Error("Expected a workspace beyond the first directory page");
+    await page.reload();
+    await chooseWorkspace(page, laterWorkspace);
     await settings.click();
     await expect(page.getByRole("heading", { name: "Workspaces", level: 1 })).toBeVisible();
-    const trigger = header.getByRole("button", { name: /^Workspace:/ });
-    await trigger.press("Enter");
-    const menu = page.getByRole("menu", { name: /^Workspace:/ });
-    await expectWorkspaceMenuWidth(page, menu);
-    const group = menu.getByRole("group");
-    expect((await group.boundingBox())?.height).toBeLessThanOrEqual(256);
-    expect(await group.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
-    const selected = menu.getByRole("menuitemradio", { checked: true });
-    await expect(selected).toHaveCount(1);
-    const first = await selected.getAttribute("data-workspace-id");
+    const trigger = workspacePicker(page);
+    await expect(trigger).toHaveAttribute("data-workspace-id", laterWorkspace);
+    await trigger.press("ArrowDown");
+    const list = header.getByRole("listbox", { name: "Select Workspace", exact: true });
+    await expect(list).toBeVisible();
+    await expectWorkspaceMenuWidth(page, list);
+    expect((await list.boundingBox())?.height).toBeLessThanOrEqual(256);
+    expect(await list.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+    await expect(workspaceOption(page, laterWorkspace)).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(trigger).toBeFocused();
     await trigger.press("ArrowDown");
-    const more = menu
-        .getByRole("navigation", { name: "Select Workspace" })
-        .getByRole("button", { name: "Next", exact: true });
+    const popup = list.locator("..");
+    const more = popup.getByRole("button", { name: "Load more", exact: true });
     await page.setViewportSize({ width: 1280, height: 240 });
     await expect(more).toBeInViewport({ ratio: 1 });
-    expect((await group.boundingBox())?.height).toBeLessThan(240);
+    expect((await list.boundingBox())?.height).toBeLessThan(240);
     await page.route(
         (url) => url.pathname === "/api/v1/workspaces" && Number(url.searchParams.get("page")) > 1,
         (r) => r.abort("failed"),
         { times: 1 },
     );
     await more.press("Enter");
-    const retry = menu.getByRole("menuitem", { name: "Retry Workspaces" });
+    const retry = popup.getByRole("button", { name: "Retry Workspaces", exact: true });
     await expect(retry).toBeInViewport();
-    await expect(retry).toHaveCSS("height", "32px");
-    const radios = menu.getByRole("menuitemradio");
+    await expect(retry).toHaveCSS("height", "28px");
+    const options = list.getByRole("option");
     for (let action = retry; ; action = more) {
         const before = new Set(
-            await radios.evaluateAll((rows) => rows.map((row) => row.getAttribute("data-workspace-id"))),
+            await options.evaluateAll((rows) => rows.map((row) => row.getAttribute("data-workspace-id"))),
         );
         const response = page.waitForResponse((r) => {
             const url = new URL(r.url());
@@ -1301,15 +1304,16 @@ test("Workspace toolbar browses paginated members and opens workspace settings",
         await expect(workspaceOption(page, added.id)).toBeVisible();
         if (data.page >= data.totalPages) break;
     }
-    await expect(more).toBeDisabled();
-    const option = menu.getByRole("menuitemradio").first();
+    await expect(more).toBeHidden();
+    await expect(list.getByRole("option", { selected: true })).toHaveAttribute("data-workspace-id", laterWorkspace);
+    const option = options.first();
     await expect(option).toHaveCSS("height", "32px");
     await expect(option).toHaveCSS("font-size", "12px");
-    await expect(option).toHaveCSS("line-height", "16px");
-    const last = menu.getByRole("menuitemradio").last();
+    await expect(option).toHaveCSS("line-height", "18px");
+    const last = list.getByRole("option", { selected: false }).last();
     const id = await last.getAttribute("data-workspace-id");
     expect(id).toBeTruthy();
-    expect(id).not.toBe(first);
+    expect(id).not.toBe(laterWorkspace);
     await last.press("Enter");
     await expect(trigger).toHaveAttribute("data-workspace-id", id!);
     await expect(trigger).toBeFocused();
@@ -1318,10 +1322,10 @@ test("Workspace toolbar browses paginated members and opens workspace settings",
     // 地址更新先于导航布局的焦点交接，等新页面的标题或主区接到焦点后再用键盘打开工作区菜单。
     await expect(page.getByRole("heading", { name: "Dataset", level: 1, exact: true })).toBeVisible();
     await expect(page.locator("#main-content:focus, #main-content h1:focus")).toHaveCount(1);
-    await trigger.press("Enter");
-    await expect(menu).toBeVisible();
+    await trigger.press("ArrowDown");
+    await expect(list).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(menu).toBeHidden();
+    await expect(list).toBeHidden();
     await page.setViewportSize({ width: 700, height: 750 });
     const expander = header.getByRole("button", { name: "Toggle application menu" });
     await expect(expander).toBeVisible();
@@ -1355,8 +1359,8 @@ test("Workspace toolbar browses paginated members and opens workspace settings",
     await settings.press("Enter");
     await expect(page).toHaveURL(/\/workspaces$/);
     await trigger.click();
-    await expect(menu).toHaveCSS("background-color", "rgb(30, 38, 53)");
-    const bounds = await menu.boundingBox();
+    await expect(popup).toHaveCSS("background-color", "rgb(30, 38, 53)");
+    const bounds = await popup.boundingBox();
     expect(bounds?.x).toBeGreaterThanOrEqual(0);
     expect(bounds && bounds.x + bounds.width).toBeLessThanOrEqual(700);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(700);

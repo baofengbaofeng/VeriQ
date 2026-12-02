@@ -2,7 +2,8 @@
 
 import json
 import re
-from collections.abc import Iterable
+from collections.abc import Awaitable, Callable, Iterable
+from dataclasses import dataclass
 from hashlib import sha256
 from typing import Any
 from uuid import uuid4
@@ -51,7 +52,11 @@ async def protected_test(repo: ResourceRepository, job: Job, snapshot_hash: str)
     """只使用当前 Attempt 已冻结的数据依赖和认证模式确定证据策略，其他变体和客户端参数不改变本次义务。"""
     if job.kind != "TEST":
         return False
-    subject = await frozen_object(repo, snapshot_hash)
+    return protected_subject(await frozen_object(repo, snapshot_hash))
+
+
+def protected_subject(subject: dict[str, Any]) -> bool:
+    """判断任务是否须使用结构化脱敏证据。"""
     return bool(
         subject.get("datasetVersionId")
         or subject.get("datasetBindings")
@@ -357,6 +362,28 @@ def revalidation_key(group: str, generation: int) -> str:
     return checksum({"group": group, "generation": generation}) if generation else group
 
 
+def required_revalidation(
+    source: dict[str, Any], bundle: dict[str, Any], capabilities: dict[str, Any]
+) -> dict[str, Any] | None:
+    """仅当冻结编译字节或能力仍是旧协议时安排再验证。"""
+    retained = {k: v for k, v in source.items() if k != "validationTarget"}
+    expected = project_source(retained)
+    if expected is retained:
+        return None
+    member = next((f for f in bundle["files"] if f["path"] == "source/asset-snapshot.json"), None)
+    if not member:
+        raise Problem(409, "COMPILED_PROVENANCE_REQUIRED", "Compiled source missing")
+    needed = http_capabilities(source)
+    projected = member["sha256"] == checksum(expected) and capabilities.get("connectedDatasets")
+    if projected and all(capabilities.get(k) == v for k, v in needed.items()):
+        return None
+    if not projected and member["sha256"] != checksum(retained):
+        raise Problem(
+            409, "COMPILED_PROVENANCE_REQUIRED", "Retained source differs from frozen version"
+        )
+    return needed
+
+
 async def revalidate_bundle(
     repo: ResourceRepository,
     validation: Job,
@@ -369,23 +396,9 @@ async def revalidate_bundle(
     plan_id: str | None = None,
 ) -> tuple[Job, str | None]:
     """旧发布回执不可变，以独立幂等验证任务重新编译原始冻结快照，使用同一个版本和引擎，绝不读取当前草稿。"""
-    retained = {k: v for k, v in source.items() if k != "validationTarget"}
-    expected = project_source(retained)
-    if expected is retained:
+    needed = required_revalidation(source, bundle, validation.required_capabilities)
+    if needed is None:
         return validation, receipt.compiled_bundle_sha256
-    member = next((f for f in bundle["files"] if f["path"] == "source/asset-snapshot.json"), None)
-    if not member:
-        raise Problem(409, "COMPILED_PROVENANCE_REQUIRED", "Compiled source missing")
-    needed = http_capabilities(source)
-    projected = member["sha256"] == checksum(expected) and validation.required_capabilities.get(
-        "connectedDatasets"
-    )
-    if projected and all(validation.required_capabilities.get(k) == v for k, v in needed.items()):
-        return validation, receipt.compiled_bundle_sha256
-    if not projected and member["sha256"] != checksum(retained):
-        raise Problem(
-            409, "COMPILED_PROVENANCE_REQUIRED", "Retained source differs from frozen version"
-        )
     group = revalidation_group(validation.id, requester, service_token, plan_id, needed)
     # 已有版本使用单一幂等键；同一组后续重验证另取代次键。保留失败任务和旧依赖的关联，使既有运行终态可追查。
     existing = (
@@ -518,29 +531,110 @@ async def static_bytes(
     repo: ResourceRepository, job: Job, snapshot_hash: str, selection: dict[str, Any]
 ) -> bytes:
     """验证候选源只在验证任务内可读，执行任务从其用例冻结的完整闭包重建编译输入，行选择还必须匹配该次矩阵。"""
+
+    async def load_artifact(digest: str) -> bytes:
+        return (await repo.artifact(digest)).content
+
+    async def load_case() -> FrozenDatasetCase | None:
+        row = await repo.session.get(CaseExecution, job.case_execution_id)
+        if row is None:
+            return None
+        return FrozenDatasetCase(
+            row.id, row.workspace_id, row.run_id, row.case_version_id, row.source_snapshot_hash
+        )
+
+    return await static_dataset_content(
+        repo.scope.workspace_id,
+        job.kind,
+        job.required_capabilities,
+        snapshot_hash,
+        selection,
+        load_artifact=load_artifact,
+        load_case=load_case,
+    )
+
+
+@dataclass(frozen=True)
+class FrozenDatasetCase:
+    """验证冻结数据通道与指定执行用例的关联所需字段。"""
+
+    id: str
+    workspace_id: str
+    run_id: str
+    case_version_id: str
+    source_snapshot_hash: str
+
+
+async def assigned_http_dataset(
+    workspace_id: str,
+    run_id: str | None,
+    environment_id: str | None,
+    version_id: str,
+    case: FrozenDatasetCase | None,
+    subject: dict[str, Any],
+    load_source: Callable[[str], Awaitable[dict[str, Any]]],
+) -> dict[str, Any]:
+    """取出当前冻结用例命名的数据源，核对原始闭包、版本摘要和环境。"""
+    denied = Problem(403, "DATASET_NOT_ASSIGNED", "Dataset is not assigned to this Attempt")
+    if (
+        not case
+        or case.workspace_id != workspace_id
+        or case.run_id != run_id
+        or subject.get("schemaVersion") != "2.0"
+        or case.id != subject.get("caseExecutionId")
+        or case.case_version_id != subject.get("caseVersionId")
+        or subject.get("runId") != run_id
+        or subject.get("workspaceId") != workspace_id
+        or version_id not in subject.get("datasetBindings", {}).values()
+    ):
+        raise denied
+    source = await load_source(case.source_snapshot_hash)
+    versions = {asset["versionId"]: asset for asset in source["assets"]}
+    owner = versions.get(case.case_version_id, {})
+    asset = versions.get(version_id, {})
+    document = asset.get("document")
+    if (
+        asset_source_hash(source) != subject.get("assetSourceHash")
+        or source.get("workspaceId") != workspace_id
+        or owner.get("kind") != "CASE"
+        or case.case_version_id not in source.get("entryCaseVersionIds", [])
+        or owner["document"].get("datasetBindings") != subject["datasetBindings"]
+        or asset.get("kind") != "DATASET"
+        or not isinstance(document, dict)
+        or document.get("source", {}).get("kind") != "HTTP"
+        or checksum({"kind": "DATASET", "document": document}) != asset["sha256"]
+        or subject.get("environmentVersionId") != environment_id
+    ):
+        raise denied
+    return document
+
+
+async def static_dataset_content(
+    workspace_id: str,
+    kind: str,
+    capabilities: dict[str, Any],
+    snapshot_hash: str,
+    selection: dict[str, Any],
+    *,
+    load_artifact: Callable[[str], Awaitable[bytes]],
+    load_case: Callable[[], Awaitable[FrozenDatasetCase | None]],
+) -> bytes:
+    """应用验证源、数据版本和矩阵行的共同快照约束。"""
     denied = Problem(403, "DATASET_NOT_ASSIGNED", "Dataset selection is not assigned to Attempt")
-    subject = json.loads((await repo.artifact(snapshot_hash)).content)
-    if subject.get("workspaceId") != repo.scope.workspace_id:
+    subject = json.loads(await load_artifact(snapshot_hash))
+    if subject.get("workspaceId") != workspace_id:
         raise denied
     mode = selection["selection"]
-    if (
-        job.kind == "VALIDATE"
-        and mode == "VALIDATION_SOURCE"
-        and job.required_capabilities.get("connectedDatasets")
-    ):
+    if kind == "VALIDATE" and mode == "VALIDATION_SOURCE" and capabilities.get("connectedDatasets"):
         if asset_source_hash(subject) != subject["sourceHash"]:
             raise Problem(409, "SOURCE_HASH_MISMATCH", "Frozen validation source differs")
         return canonical_bytes(subject)
-    if job.kind != "TEST" or mode == "VALIDATION_SOURCE" or subject.get("schemaVersion") != "2.0":
+    if kind != "TEST" or mode == "VALIDATION_SOURCE" or subject.get("schemaVersion") != "2.0":
         raise denied
-    case = await repo.session.get(CaseExecution, job.case_execution_id)
-    if (
-        not case
-        or case.workspace_id != repo.scope.workspace_id
-        or case.id != subject["caseExecutionId"]
-    ):
+    case = await load_case()
+    if not case or case.workspace_id != workspace_id or case.id != subject["caseExecutionId"]:
         raise denied
-    source = json.loads((await repo.artifact(case.source_snapshot_hash)).content)
+    source = json.loads(await load_artifact(case.source_snapshot_hash))
     if (
         source["workspaceId"] != case.workspace_id
         or asset_source_hash(source) != subject["assetSourceHash"]
@@ -560,7 +654,7 @@ async def static_bytes(
     if asset["sha256"] != checksum({"kind": "DATASET", "document": doc}):
         raise Problem(409, "DATASET_HASH_MISMATCH", "Frozen dataset differs")
     if doc.get("source", {}).get("kind") == "HTTP" and (
-        mode != "DATASET" or job.required_capabilities.get("httpDatasets") != "1.0"
+        mode != "DATASET" or capabilities.get("httpDatasets") != "1.0"
     ):
         raise denied
     if mode == "DATASET":
@@ -593,7 +687,11 @@ async def legacy_source(repo: ResourceRepository, job: Job) -> dict[str, Any] | 
         if not case or case.workspace_id != repo.scope.workspace_id:
             raise Problem(409, "COMPILED_PROVENANCE_REQUIRED", "Missing original case")
         digest = case.source_snapshot_hash
-    source = await frozen_object(repo, digest)
+    return historical_dataset_source(await frozen_object(repo, digest))
+
+
+def historical_dataset_source(source: dict[str, Any]) -> dict[str, Any] | None:
+    """核查历史源是否仍携带必须经受控通道交付的完整数据集。"""
     assets = source.get("assets", [])
     if not isinstance(assets, list) or any(
         not isinstance(asset, dict) or not asset.get("kind") for asset in assets

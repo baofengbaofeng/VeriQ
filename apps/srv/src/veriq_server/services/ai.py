@@ -5,9 +5,11 @@
 """
 
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal, ROUND_CEILING
 from hashlib import sha256
-from typing import Any, AsyncIterator, Awaitable, Callable
+from typing import Any, AsyncIterator, Awaitable, Callable, Protocol
 from uuid import uuid4
 import asyncio
 
@@ -49,11 +51,127 @@ ADVICE_SCHEMA = {
 }
 
 
+def decode_provider_key(
+    settings: Settings,
+    workspace_id: str,
+    provider_id: str,
+    key_version: str,
+    value: EncryptedValue,
+) -> str:
+    """在原模型加密域中读取已授权模型的访问密钥。"""
+    try:
+        result = configured_keyring(settings, purpose=PURPOSE).decrypt(
+            workspace_id,
+            provider_id,
+            key_version,
+            value,
+        )
+        if not isinstance(result, str):
+            raise ValueError
+        return result
+    except Exception:
+        raise Problem(
+            409, "AI_KEY_UNAVAILABLE", "Provider key is unavailable; configure it again"
+        ) from None
+
+
+def check_generation_output(
+    raw_output: Any, key: str, purpose: str, selected_version_ids: list[str]
+) -> tuple[Any, list[dict[str, str]]]:
+    """验证脱敏后输出的可移植性、结构及已审阅的版本引用。"""
+    diagnostics = []
+    output = None
+    # 模型输出的格式、结构或引用校验失败时记为生成诊断，使已核实的用量随失败结果一并保存。
+    # 数据库和授权检查仍在这段内容校验之外。
+    try:
+        canonical_bytes(raw_output)
+        output = sanitize(raw_output, {key})
+        canonical_bytes(output)
+        if purpose == "CASE_DRAFT":
+            if (
+                validate_schema("ResourceDocumentV1", output)
+                or not isinstance(output, dict)
+                or output.get("kind") != "CASE"
+            ):
+                diagnostics = [
+                    {
+                        "code": "AI_SCHEMA_INVALID",
+                        "message": "Output must be a canonical CASE resource document",
+                    }
+                ]
+            elif any(v not in selected_version_ids for v, _ in asset_references(output)):
+                diagnostics = [
+                    {
+                        "code": "AI_REFERENCE_UNSELECTED",
+                        "message": "Output references a version outside reviewed context",
+                    }
+                ]
+        elif not Draft202012Validator(ADVICE_SCHEMA).is_valid(output):
+            diagnostics = [
+                {
+                    "code": "AI_SCHEMA_INVALID",
+                    "message": "Advice must contain bounded suggestions and basis",
+                }
+            ]
+    except RecursionError:
+        diagnostics = [
+            {
+                "code": "AI_OUTPUT_NESTING_LIMIT",
+                "message": "Model output exceeds supported JSON nesting",
+            }
+        ]
+    except ValueError:
+        diagnostics = [
+            {
+                "code": "AI_OUTPUT_NOT_PORTABLE",
+                "message": "Model output must contain portable Unicode JSON",
+            }
+        ]
+    return output, diagnostics
+
+
+def settled_model_usage(
+    reply: ModelReply | None, data: dict[str, Any], config: dict[str, Any]
+) -> int | None:
+    """仅按预留范围内的输入和输出用量结算，缺失或超限数据继续保留预算。"""
+    output_bound = data.get("outputTokenBound", config["maxOutputTokens"])
+    if (
+        reply
+        and type(reply.input_tokens) is int
+        and type(reply.output_tokens) is int
+        and 0 <= reply.input_tokens <= data["inputTokenBound"]
+        and 0 <= reply.output_tokens <= output_bound
+    ):
+        data.update(inputTokens=reply.input_tokens, outputTokens=reply.output_tokens)
+        return priced(reply.input_tokens, reply.output_tokens, config)
+    return None
+
+
+def generation_record_data(
+    req: dict[str, Any], preview: dict[str, Any], revision: int, config: dict[str, Any]
+) -> dict[str, Any]:
+    """保存生成结算、审阅和来源复核所需的脱敏上下文及价格快照。"""
+    data = {
+        "context": preview["context"],
+        "provenance": preview["provenance"],
+        "providerRevision": revision,
+        "pricing": {**config, "currency": "USD", "basis": "CONFIGURED_ESTIMATE"},
+        "inputTokenBound": preview["inputTokenBound"],
+        "selectedVersionIds": [v["versionId"] for v in preview["provenance"] if "versionId" in v],
+    }
+    if req.get("resourceId"):
+        data.update(
+            resourceId=req["resourceId"],
+            revision=preview["_revision"],
+            original=preview["_original"],
+        )
+    if req.get("runId"):
+        data["runId"] = req["runId"]
+    return data
+
+
 def output_schema(purpose: str) -> dict[str, Any]:
-    """按生成目的返回期望输出 JSON schema，供模型响应结构校验，output_schema 遵守本文件边界，失败返回稳定 Problem。
-    output_schema 实现于 apps/srv/src/veriq_server/services/ai.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
-    """
+    """按生成目的返回期望输出 JSON schema，供模型响应结构校验，output_schema 遵守本文件边界，失败返回稳定 Problem。"""
     if purpose != "CASE_DRAFT":
         return ADVICE_SCHEMA
     definitions = _schema()["$defs"]
@@ -85,17 +203,77 @@ def output_schema(purpose: str) -> dict[str, Any]:
 def micros(value: Any) -> int:
     """将价格输入规范为微单位整数，拒绝非有限或非法数值，micros 遵守本文件边界，失败返回稳定 Problem，
     并在事务提交前完成全部不变量检查。
-    micros 实现于 apps/srv/src/veriq_server/services/ai.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
     """
     return int((Decimal(str(value)) * 1000000).to_integral_value(rounding=ROUND_CEILING))
+
+
+def provider_budget(month: str, limit: int, used: int, held: int) -> dict[str, Any]:
+    """公开按配置估算的月用量和已预留金额，将微单位转为 API 的美元数值。"""
+    return {
+        "month": month,
+        "estimatedUsedUsd": used / 1000000,
+        "heldUsd": held / 1000000,
+        "availableUsd": max(0, limit - used - held) / 1000000,
+        "pricingBasis": "CONFIGURED_ESTIMATE",
+    }
+
+
+class GenerationMetadata(Protocol):
+    """生成历史的公开标识、状态和持久化模型输出。"""
+
+    provider_id: str
+    request_id: str
+    created_at: datetime
+    status: str
+    purpose: str
+    reserved_micros: int
+    data: dict[str, Any]
+
+
+def generation_representation(
+    identifier: str, generation: GenerationMetadata, cost_micros: int | None, *, reveal: bool
+) -> dict[str, Any]:
+    """按当前授权投影生成结果，保留不可恢复输出的历史计费和受限错误码。"""
+    result = {
+        "id": identifier,
+        "providerId": generation.provider_id,
+        "requestId": generation.request_id,
+        "createdAt": stamp(generation.created_at),
+        "status": generation.status,
+        "purpose": generation.purpose,
+        "reservedUsd": generation.reserved_micros / 1000000,
+        "costState": "UNKNOWN" if cost_micros is None else "ESTIMATED",
+    }
+    if cost_micros is not None:
+        result["costUsd"] = cost_micros / 1000000
+    data = generation.data
+    if data.get("metadataExpiredAt"):
+        return {**result, "errorCode": "AI_GENERATION_EXPIRED"}
+    fields = {"inputTokens", "outputTokens"}
+    if isinstance(pricing := data.get("pricing"), dict):
+        result["pricing"] = public_provider_config(pricing)
+    if reveal:
+        fields |= {
+            "output",
+            "context",
+            "provenance",
+            "diagnostics",
+            "resourceId",
+            "resourceState",
+            "revision",
+            "original",
+        }
+        if "errorCode" in data:
+            result["errorCode"] = data["errorCode"]
+    else:
+        result["errorCode"] = "AI_OUTPUT_WITHHELD"
+    result.update({key: value for key, value in data.items() if key in fields})
+    return result
 
 
 def priced(input_tokens: int, output_tokens: int, prices: dict[str, Any]) -> int:
     """按输入输出 token 数量与单价计算费用微单位，priced 遵守本文件边界，失败返回稳定 Problem，
     并在事务提交前完成全部不变量检查。
-    priced 实现于 apps/srv/src/veriq_server/services/ai.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
     """
     return int(
         (
@@ -108,8 +286,6 @@ def priced(input_tokens: int, output_tokens: int, prices: dict[str, Any]) -> int
 def sanitize(value: Any, protected: set[str] | None = None) -> Any:
     """递归清理提示与上下文中的受保护密钥字段，防止回显泄露，sanitize 遵守本文件边界，失败返回稳定 Problem，
     并在事务提交前完成全部不变量检查。
-    sanitize 实现于 apps/srv/src/veriq_server/services/ai.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
     """
     value = redact(value, protected or set())
     if isinstance(value, str):
@@ -141,8 +317,115 @@ def sanitize(value: Any, protected: set[str] | None = None) -> Any:
     return value
 
 
+@dataclass(frozen=True)
+class GenerationVersion:
+    """发布版本及其当前资源类型。"""
+
+    resource_id: str
+    kind: str
+    status: str
+    document_json: dict[str, Any]
+    sha256: str
+
+
+async def build_generation_context(
+    req: dict[str, Any],
+    configuration: dict[str, Any],
+    *,
+    candidate: Callable[[str], Awaitable[tuple[dict[str, Any], int]]],
+    published: Callable[[str], Awaitable[GenerationVersion]],
+    report_input: Callable[[str], Awaitable[tuple[dict[str, Any], list[dict[str, Any]]]]],
+    load_key: Callable[[], Awaitable[str]],
+) -> tuple[dict[str, Any], DraftContext]:
+    """构造经过授权、脱敏及预算校验的同一份模型输入。"""
+    context = {
+        "purpose": req["purpose"],
+        "requirement": req["prompt"],
+        "openapi": req.get("openapi", {}),
+        "data": req.get("data", {}),
+        "resources": [],
+    }
+    provenance: list[dict[str, Any]] = []
+    original = None
+    revision = None
+    selected = set(req.get("versionIds", []))
+    if req.get("resourceId"):
+        original, revision = await candidate(req["resourceId"])
+        context["candidate"] = original
+        provenance.append({"resourceId": req["resourceId"], "revision": revision})
+        selected.update(v for v, _ in asset_references(original))
+    if len(selected) > 20:
+        raise Problem(413, "AI_CONTEXT_LIMIT", "Selected dependency context exceeds 20 versions")
+    for vid in sorted(selected):
+        version = await published(vid)
+        if version.status == "ARCHIVED" or version.kind not in {
+            "ELEMENT_CATALOG",
+            "DATASET",
+            "FLOW",
+            "ASSERTION_TEMPLATE",
+            "FIXTURE",
+        }:
+            raise Problem(422, "AI_SOURCE_KIND", "Selected version kind is not permitted")
+        # FIXTURE 的 document 只保留 inputSchema，kind 与外层 versionId 仍进入上下文，执行身份和传输配置留在服务端。
+        if version.kind == "FIXTURE":
+            value = {
+                "kind": "FIXTURE",
+                "document": {
+                    "inputSchema": version.document_json["document"].get("inputSchema", {})
+                },
+            }
+        else:
+            value = version.document_json
+        context["resources"].append({"versionId": vid, "content": value})
+        provenance.append(
+            {
+                "versionId": vid,
+                "resourceId": version.resource_id,
+                "kind": version.kind,
+                "sha256": version.sha256,
+            }
+        )
+    if req["purpose"] == "FAILURE_ANALYSIS":
+        if not req.get("runId"):
+            raise Problem(422, "AI_RUN_REQUIRED", "Choose a Run for sanitized failure analysis")
+        context["report"], context["events"] = await report_input(req["runId"])
+        provenance.append(
+            {
+                "runId": req["runId"],
+                "projection": "sanitized",
+                "attemptLimit": 10,
+                "eventsPerAttempt": 30,
+            }
+        )
+    key = await load_key()
+    context = sanitize(context, {key})
+    if len(canonical_bytes(context)) > 65536:
+        raise Problem(
+            413, "AI_CONTEXT_LIMIT", "Selected context exceeds 64 KiB; select fewer inputs"
+        )
+    dc = DraftContext(context, output_schema(req["purpose"]), configuration["maxOutputTokens"])
+    bound = dc.input_bound()
+    reserve = priced(bound, dc.max_output_tokens, configuration)
+    if bound > 262144 or reserve > micros(configuration["maxRequestUsd"]):
+        raise Problem(
+            422, "AI_REQUEST_LIMIT", "Context and output reservation exceed request limits"
+        )
+    result = {
+        "context": context,
+        "contextHash": sha256(canonical_bytes(context)).hexdigest(),
+        "inputTokenBound": bound,
+        "reservedUsd": reserve / 1000000,
+        "provenance": provenance,
+    }
+    # 原始候选的脱敏副本和绑定的草稿修订号供生成记录及审核使用，预览响应会滤掉这两个内部字段。
+    if original is not None:
+        result["_original"] = sanitize(original, {key})
+        result["_revision"] = revision
+    return result, dc
+
+
 class AiService:
-    """编排提供方 CRUD、生成、预览、取消与审核，强制 Workspace 与预算边界，AiService 遵守本文件边界。AiService 属于 AI
+    """编排提供方 CRUD、生成、预览、取消与审核，强制 Workspace 与预算边界。AiService 属于 AI
     辅助路径：无有效 Provider 时不得假装成功，
 
     模型输出不得自动发布为正式资产。
@@ -156,10 +439,7 @@ class AiService:
         registry: Any = None,
         refresh_identity: Callable[[], Awaitable[None]] | None = None,
     ):
-        """注入依赖，包括会话工厂、设置与可选模型调用端口，AiService.__init__ 遵守本文件边界，失败返回稳定 Problem。
-        __init__ 实现于 apps/srv/src/veriq_server/services/ai.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
-        """
+        """注入依赖，包括会话工厂、设置与可选模型调用端口，AiService.__init__ 遵守本文件边界，失败返回稳定 Problem。"""
         self.db, self.settings, self.identity, self.registry = db, settings, identity, registry
         self.refresh_identity = refresh_identity
 
@@ -172,10 +452,7 @@ class AiService:
         *,
         snapshot: bool = False,
     ) -> AsyncIterator[tuple[AsyncSession, User]]:
-        """在事务中执行 AI 相关写操作并统一映射为 Problem，AiService.transaction 遵守本文件边界。
-        transaction 实现于 apps/srv/src/veriq_server/services/ai.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
-        """
+        """在事务中执行 AI 相关写操作并统一映射为 Problem，AiService.transaction 遵守本文件边界。"""
         if self.refresh_identity:
             await self.refresh_identity()
         sessions = self.db.page_sessions if snapshot else self.db.sessions
@@ -188,10 +465,7 @@ class AiService:
     async def provider(
         self, s: AsyncSession, scope: WorkspaceScope, pid: str, *, enabled: bool = False
     ) -> AiProvider:
-        """按 ID 加载本 Workspace 的 AI 提供方配置行，AiService.provider 遵守本文件边界，失败返回稳定 Problem。
-        provider 实现于 apps/srv/src/veriq_server/services/ai.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
-        """
+        """按 ID 加载本 Workspace 的 AI 提供方配置行，AiService.provider 遵守本文件边界，失败返回稳定 Problem。"""
         row = await s.get(AiProvider, pid)
         if not row or row.workspace_id != scope.workspace_id or row.deleted:
             raise Problem(404, "AI_PROVIDER_NOT_FOUND", "Provider not found")
@@ -204,8 +478,6 @@ class AiService:
     async def budget(self, s: AsyncSession, row: AiProvider) -> dict[str, Any]:
         """计算提供方剩余预算与当前用量快照信息，AiService.budget 遵守本文件边界，失败返回稳定 Problem，
         并在事务提交前完成全部不变量检查。
-        budget 实现于 apps/srv/src/veriq_server/services/ai.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
         """
         month = now().strftime("%Y-%m")
         used, held = (
@@ -232,20 +504,10 @@ class AiService:
                 ).where(AiGeneration.provider_id == row.id)
             )
         ).one()
-        return {
-            "month": month,
-            "estimatedUsedUsd": int(used) / 1000000,
-            "heldUsd": int(held) / 1000000,
-            "availableUsd": max(0, micros(row.config["monthlyBudgetUsd"]) - int(used) - int(held))
-            / 1000000,
-            "pricingBasis": "CONFIGURED_ESTIMATE",
-        }
+        return provider_budget(month, micros(row.config["monthlyBudgetUsd"]), int(used), int(held))
 
     async def provider_dto(self, s: AsyncSession, row: AiProvider) -> dict[str, Any]:
-        """导出提供方 DTO，并遮蔽任何密钥明文材料，AiService.provider_dto 遵守本文件边界，失败返回稳定 Problem。
-        provider_dto 实现于 apps/srv/src/veriq_server/services/ai.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
-        """
+        """导出提供方 DTO，并遮蔽任何密钥明文材料，AiService.provider_dto 遵守本文件边界，失败返回稳定 Problem。"""
         return {
             **public_provider_config(row.config),
             "id": row.id,
@@ -265,10 +527,7 @@ class AiService:
         adapter: str | None = None,
         enabled: bool | None = None,
     ) -> dict[str, Any]:
-        """列出当前 Workspace 内全部 AI 提供方配置，AiService.providers 遵守本文件边界，失败返回稳定 Problem。
-        providers 实现于 apps/srv/src/veriq_server/services/ai.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
-        """
+        """列出当前 Workspace 内全部 AI 提供方配置，AiService.providers 遵守本文件边界，失败返回稳定 Problem。"""
         if pid:
             return await self.provider_dto(s, await self.provider(s, scope, pid))
         query = select(AiProvider).where(
@@ -295,10 +554,7 @@ class AiService:
         *,
         form_origin: str | None = None,
     ) -> dict[str, Any]:
-        """配置变更须使用当前获准的端点；撤销授权后管理员仍可停用原配置，或改用获准的地址修复配置。
-        write_provider 实现于 apps/srv/src/veriq_server/services/ai.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
-        """
+        """配置变更须使用当前获准的端点；撤销授权后管理员仍可停用原配置，或改用获准的地址修复配置。"""
         async with self.transaction(scope, Permission.MANAGE_WORKSPACE, True) as (s, user):
             config = {k: v for k, v in data.items() if k not in {"apiKey", "enabled"}}
             if pid:
@@ -393,10 +649,7 @@ class AiService:
         *,
         form_origin: str | None = None,
     ) -> dict[str, Any]:
-        """删除提供方配置，不影响既有生成历史行，AiService.delete_provider 遵守本文件边界，失败返回稳定 Problem。
-        delete_provider 实现于 apps/srv/src/veriq_server/services/ai.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
-        """
+        """删除提供方配置，不影响既有生成历史行，AiService.delete_provider 遵守本文件边界，失败返回稳定 Problem。"""
         async with self.transaction(scope, Permission.MANAGE_WORKSPACE, True) as (s, user):
             row = await self.provider(s, scope, pid)
             row.enabled = False
@@ -423,76 +676,29 @@ class AiService:
         req: dict[str, Any],
         provider: AiProvider,
     ) -> tuple[dict[str, Any], DraftContext]:
-        """组装生成上下文预览，内容已经过 sanitize 处理，AiService.context 遵守本文件边界，失败返回稳定 Problem。
-        context 实现于 apps/srv/src/veriq_server/services/ai.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
-        """
+        """组装生成上下文预览，内容已经过 sanitize 处理，AiService.context 遵守本文件边界，失败返回稳定 Problem。"""
         repo = ResourceRepository(s, scope)
-        context = {
-            "purpose": req["purpose"],
-            "requirement": req["prompt"],
-            "openapi": req.get("openapi", {}),
-            "data": req.get("data", {}),
-            "resources": [],
-        }
-        provenance: list[dict[str, Any]] = []
-        original = None
-        revision = None
-        selected = set(req.get("versionIds", []))
-        if req.get("resourceId"):
-            r = await repo.resource(req["resourceId"])
-            if r.kind != "CASE" or r.status == "ARCHIVED":
+
+        async def candidate(identifier: str) -> tuple[dict[str, Any], int]:
+            resource = await repo.resource(identifier)
+            if resource.kind != "CASE" or resource.status == "ARCHIVED":
                 raise Problem(422, "AI_SOURCE_KIND", "Only an active CASE can be a draft target")
-            draft = await repo.draft(r.id)
-            original = draft.document_json
-            revision = draft.revision
-            context["candidate"] = original
-            provenance.append({"resourceId": r.id, "revision": revision})
-            selected.update(v for v, _ in asset_references(original))
-        if len(selected) > 20:
-            raise Problem(
-                413, "AI_CONTEXT_LIMIT", "Selected dependency context exceeds 20 versions"
-            )
-        for vid in sorted(selected):
-            version = await repo.version(vid)
+            draft = await repo.draft(resource.id)
+            return draft.document_json, draft.revision
+
+        async def published(identifier: str) -> GenerationVersion:
+            version = await repo.version(identifier)
             resource = await repo.resource(version.resource_id)
-            if resource.status == "ARCHIVED" or resource.kind not in {
-                "ELEMENT_CATALOG",
-                "DATASET",
-                "FLOW",
-                "ASSERTION_TEMPLATE",
-                "FIXTURE",
-            }:
-                raise Problem(422, "AI_SOURCE_KIND", "Selected version kind is not permitted")
-            # FIXTURE 的 document 只保留 inputSchema，kind 与外层 versionId 仍进入上下文，执行身份和传输配置留在服务端。
-            if resource.kind == "FIXTURE":
-                value = {
-                    "kind": "FIXTURE",
-                    "document": {
-                        "inputSchema": version.document_json["document"].get("inputSchema", {})
-                    },
-                }
-            else:
-                value = version.document_json
-            context["resources"].append({"versionId": vid, "content": value})
-            provenance.append(
-                {
-                    "versionId": vid,
-                    "resourceId": resource.id,
-                    "kind": resource.kind,
-                    "sha256": version.sha256,
-                }
+            return GenerationVersion(
+                resource.id, resource.kind, resource.status, version.document_json, version.sha256
             )
-        if req["purpose"] == "FAILURE_ANALYSIS":
-            if not req.get("runId"):
-                raise Problem(422, "AI_RUN_REQUIRED", "Choose a Run for sanitized failure analysis")
-            report = ReportService(s, user, self.settings)
-            run = await report.get(scope, req["runId"])
-            # 失败分析仅取当前 Workspace 的报告投影与限量事件，模型上下文排除原始日志、制品和凭据解析结果。
-            context["report"] = run
+
+        async def report_input(identifier: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+            service = ReportService(s, user, self.settings)
+            run = await service.get(scope, identifier)
             events = []
-            for attempt in (await report.attempts(scope, req["runId"]))[:10]:
-                projection = await report.events(scope, attempt.id, 0, limit=30, byte_budget=8192)
+            for attempt in (await service.attempts(scope, identifier))[:10]:
+                projection = await service.events(scope, attempt.id, 0, limit=30, byte_budget=8192)
                 events.append(
                     {
                         "attemptId": attempt.id,
@@ -500,79 +706,41 @@ class AiService:
                         "hasMore": projection["hasMore"],
                     }
                 )
-            context["events"] = events
-            provenance.append(
-                {
-                    "runId": req["runId"],
-                    "projection": "sanitized",
-                    "attemptLimit": 10,
-                    "eventsPerAttempt": 30,
-                }
-            )
-        key = self.key(provider)
-        context = sanitize(context, {key})
-        if len(canonical_bytes(context)) > 65536:
-            raise Problem(
-                413, "AI_CONTEXT_LIMIT", "Selected context exceeds 64 KiB; select fewer inputs"
-            )
-        dc = DraftContext(
-            context, output_schema(req["purpose"]), provider.config["maxOutputTokens"]
+            return run, events
+
+        async def load_key() -> str:
+            return self.key(provider)
+
+        return await build_generation_context(
+            req,
+            provider.config,
+            candidate=candidate,
+            published=published,
+            report_input=report_input,
+            load_key=load_key,
         )
-        bound = dc.input_bound()
-        reserve = priced(bound, dc.max_output_tokens, provider.config)
-        if bound > 262144 or reserve > micros(provider.config["maxRequestUsd"]):
-            raise Problem(
-                422, "AI_REQUEST_LIMIT", "Context and output reservation exceed request limits"
-            )
-        result = {
-            "context": context,
-            "contextHash": sha256(canonical_bytes(context)).hexdigest(),
-            "inputTokenBound": bound,
-            "reservedUsd": reserve / 1000000,
-            "provenance": provenance,
-        }
-        # 原始候选的脱敏副本和绑定的草稿修订号供生成记录及审核使用，预览响应会滤掉这两个内部字段。
-        if original is not None:
-            result["_original"] = sanitize(original, {key})
-            result["_revision"] = revision
-        return result, dc
 
     def key(self, row: AiProvider) -> str:
         """派生提供方缓存或幂等键，结果中不含密钥明文，AiService.key 遵守本文件边界，失败返回稳定 Problem，
         并在事务提交前完成全部不变量检查。
-        key 实现于 apps/srv/src/veriq_server/services/ai.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
         """
-        try:
-            result = configured_keyring(self.settings, purpose=PURPOSE).decrypt(
-                row.workspace_id,
-                row.id,
-                row.key_version,
-                EncryptedValue(row.key_id, row.nonce, row.ciphertext),
-            )
-            if not isinstance(result, str):
-                raise ValueError
-            return result
-        except Exception:
-            raise Problem(
-                409, "AI_KEY_UNAVAILABLE", "Provider key is unavailable; configure it again"
-            ) from None
+        return decode_provider_key(
+            self.settings,
+            row.workspace_id,
+            row.id,
+            row.key_version,
+            EncryptedValue(row.key_id, row.nonce, row.ciphertext),
+        )
 
     async def preview(self, scope: WorkspaceScope, req: dict[str, Any]) -> dict[str, Any]:
-        """预览生成请求费用与上下文，不落库正式草稿，AiService.preview 遵守本文件边界，失败返回稳定 Problem。
-        preview 实现于 apps/srv/src/veriq_server/services/ai.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
-        """
+        """预览生成请求费用与上下文，不落库正式草稿，AiService.preview 遵守本文件边界，失败返回稳定 Problem。"""
         async with self.transaction(scope, Permission.EDIT) as (s, user):
             p = await self.provider(s, scope, req["providerId"], enabled=True)
             result, _ = await self.context(s, user, scope, req, p)
             return {k: v for k, v in result.items() if not k.startswith("_")}
 
     async def generation(self, s: AsyncSession, scope: WorkspaceScope, gid: str) -> AiGeneration:
-        """加载生成记录并校验属于当前 Workspace，AiService.generation 遵守本文件边界，失败返回稳定 Problem。
-        generation 实现于 apps/srv/src/veriq_server/services/ai.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
-        """
+        """加载生成记录并校验属于当前 Workspace，AiService.generation 遵守本文件边界，失败返回稳定 Problem。"""
         g = await s.get(AiGeneration, gid)
         if not g or g.workspace_id != scope.workspace_id or g.purpose == AGENT_PURPOSE:
             raise Problem(404, "AI_GENERATION_NOT_FOUND", "Generation not found")
@@ -581,52 +749,19 @@ class AiService:
         return g
 
     async def dto(self, s: AsyncSession, scope: WorkspaceScope, g: AiGeneration) -> dict[str, Any]:
-        """导出生成记录 DTO，含状态与费用，不含原始密钥，AiService.dto 遵守本文件边界，失败返回稳定 Problem。
-        dto 实现于 apps/srv/src/veriq_server/services/ai.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
-        """
-        result = {
-            "id": g.id,
-            "providerId": g.provider_id,
-            "requestId": g.request_id,
-            "createdAt": stamp(g.created_at),
-            "status": g.status,
-            "purpose": g.purpose,
-            "reservedUsd": g.reserved_micros / 1000000,
-            "costState": "UNKNOWN" if g.cost_micros is None else "ESTIMATED",
-        }
-        if g.cost_micros is not None:
-            result["costUsd"] = g.cost_micros / 1000000
+        """导出生成记录 DTO，含状态与费用，不含原始密钥，AiService.dto 遵守本文件边界，失败返回稳定 Problem。"""
         if g.data.get("metadataExpiredAt"):
-            return {**result, "errorCode": "AI_GENERATION_EXPIRED"}
+            return generation_representation(g.id, g, g.cost_micros, reveal=False)
         p = await s.get(AiProvider, g.provider_id)
-        public = {"inputTokens", "outputTokens", "errorCode"}
-        if isinstance(pricing := g.data.get("pricing"), dict):
-            result["pricing"] = public_provider_config(pricing)
-        base_url = p.config.get("baseURL") if p and p.workspace_id == scope.workspace_id else None
-        if (
+        reveal = bool(
             p
+            and p.workspace_id == scope.workspace_id
             and not p.deleted
             and p.enabled
-            and p.revision == g.data["providerRevision"]
-            and endpoint_allowed(self.settings, base_url)
-        ):
-            public |= {
-                "output",
-                "context",
-                "provenance",
-                "diagnostics",
-                "resourceId",
-                "resourceState",
-                "revision",
-                "original",
-            }
-        else:
-            result["errorCode"] = "AI_OUTPUT_WITHHELD"
-        result.update({k: v for k, v in g.data.items() if k in public and k != "errorCode"})
-        if "errorCode" not in result and "errorCode" in g.data:
-            result["errorCode"] = g.data["errorCode"]
-        return result
+            and p.revision == g.data.get("providerRevision")
+            and endpoint_allowed(self.settings, p.config.get("baseURL"))
+        )
+        return generation_representation(g.id, g, g.cost_micros, reveal=reveal)
 
     async def history(
         self,
@@ -637,10 +772,7 @@ class AiService:
         *,
         status: str | None = None,
     ) -> dict[str, Any]:
-        """分页列出 Workspace 内的 AI 生成历史记录，AiService.history 遵守本文件边界，失败返回稳定 Problem。
-        history 实现于 apps/srv/src/veriq_server/services/ai.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
-        """
+        """分页列出 Workspace 内的 AI 生成历史记录，AiService.history 遵守本文件边界，失败返回稳定 Problem。"""
         if gid:
             return await self.dto(s, scope, await self.generation(s, scope, gid))
         q = select(AiGeneration).where(
@@ -699,24 +831,14 @@ class AiService:
     ) -> None:
         """仅接受预留范围内的非负整数用量来结算费用，供应商缺失用量或返回超限数字时继续保留整笔预留。工具调用循环
         跨轮次累加输出，调用方可传入 outputTokenBound 放宽单轮上限。"""
-        output_bound = d.get("outputTokenBound", config["maxOutputTokens"])
-        if (
-            reply
-            and type(reply.input_tokens) is int
-            and type(reply.output_tokens) is int
-            and 0 <= reply.input_tokens <= d["inputTokenBound"]
-            and 0 <= reply.output_tokens <= output_bound
-        ):
-            g.cost_micros = priced(reply.input_tokens, reply.output_tokens, config)
-            d.update(inputTokens=reply.input_tokens, outputTokens=reply.output_tokens)
+        cost = settled_model_usage(reply, d, config)
+        if cost is not None:
+            g.cost_micros = cost
 
     async def create_draft(
         self, scope: WorkspaceScope, req: dict[str, Any], *, connection: bool = False
     ) -> dict[str, Any]:
-        """创建生成草稿并调用模型端口；失败记 FAILED 且不发布，AiService.create_draft 遵守本文件边界。
-        create_draft 实现于 apps/srv/src/veriq_server/services/ai.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
-        """
+        """创建生成草稿并调用模型端口；失败记 FAILED 且不发布，AiService.create_draft 遵守本文件边界。"""
         request_hash = sha256(canonical_bytes(req)).hexdigest()
         async with self.transaction(
             scope, Permission.MANAGE_WORKSPACE if connection else Permission.EDIT, True
@@ -740,24 +862,7 @@ class AiService:
             if req.get("contextHash") and req["contextHash"] != preview["contextHash"]:
                 raise Problem(409, "AI_CONTEXT_CHANGED", "Preview context changed; review it again")
             reserve = micros(preview["reservedUsd"])
-            data = {
-                "context": preview["context"],
-                "provenance": preview["provenance"],
-                "providerRevision": p.revision,
-                "pricing": {**p.config, "currency": "USD", "basis": "CONFIGURED_ESTIMATE"},
-                "inputTokenBound": preview["inputTokenBound"],
-                "selectedVersionIds": [
-                    v["versionId"] for v in preview["provenance"] if "versionId" in v
-                ],
-            }
-            if req.get("resourceId"):
-                data.update(
-                    resourceId=req["resourceId"],
-                    revision=preview["_revision"],
-                    original=preview["_original"],
-                )
-            if req.get("runId"):
-                data["runId"] = req["runId"]
+            data = generation_record_data(req, preview, p.revision, p.config)
             g = await self.reserve_usage(
                 s,
                 p,
@@ -830,56 +935,9 @@ class AiService:
             if refusal is not None:
                 error = refusal.code
             if reply and not error:
-                diagnostics = []
-                output = None
-                # 模型输出的格式、结构或引用校验失败时记为生成诊断，使已核实的用量随失败结果一并保存。
-                # 数据库和授权检查仍在这段内容校验之外。
-                try:
-                    canonical_bytes(reply.output)
-                    output = sanitize(reply.output, {key})
-                    canonical_bytes(output)
-                    if req["purpose"] == "CASE_DRAFT":
-                        if (
-                            validate_schema("ResourceDocumentV1", output)
-                            or not isinstance(output, dict)
-                            or output.get("kind") != "CASE"
-                        ):
-                            diagnostics = [
-                                {
-                                    "code": "AI_SCHEMA_INVALID",
-                                    "message": "Output must be a canonical CASE resource document",
-                                }
-                            ]
-                        elif any(
-                            v not in d["selectedVersionIds"] for v, _ in asset_references(output)
-                        ):
-                            diagnostics = [
-                                {
-                                    "code": "AI_REFERENCE_UNSELECTED",
-                                    "message": "Output references a version outside reviewed context",
-                                }
-                            ]
-                    elif not Draft202012Validator(ADVICE_SCHEMA).is_valid(output):
-                        diagnostics = [
-                            {
-                                "code": "AI_SCHEMA_INVALID",
-                                "message": "Advice must contain bounded suggestions and basis",
-                            }
-                        ]
-                except RecursionError:
-                    diagnostics = [
-                        {
-                            "code": "AI_OUTPUT_NESTING_LIMIT",
-                            "message": "Model output exceeds supported JSON nesting",
-                        }
-                    ]
-                except ValueError:
-                    diagnostics = [
-                        {
-                            "code": "AI_OUTPUT_NOT_PORTABLE",
-                            "message": "Model output must contain portable Unicode JSON",
-                        }
-                    ]
+                output, diagnostics = check_generation_output(
+                    reply.output, key, req["purpose"], d["selectedVersionIds"]
+                )
                 if diagnostics:
                     error = "AI_OUTPUT_INVALID"
                     d["diagnostics"] = diagnostics
@@ -898,8 +956,6 @@ class AiService:
     async def cancel(self, scope: WorkspaceScope, gid: str) -> dict[str, Any]:
         """取消进行中的生成任务并更新状态机，AiService.cancel 遵守本文件边界，失败返回稳定 Problem，
         并在事务提交前完成全部不变量检查。
-        cancel 实现于 apps/srv/src/veriq_server/services/ai.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
         """
         async with self.transaction(scope, Permission.EDIT, True) as (s, user):
             g = await self.generation(s, scope, gid)
@@ -910,10 +966,7 @@ class AiService:
             return await self.dto(s, scope, g)
 
     async def review(self, scope: WorkspaceScope, gid: str, data: dict[str, Any]) -> dict[str, Any]:
-        """人工审核生成结果，通过后才可进入资源草稿编辑流，AiService.review 遵守本文件边界，失败返回稳定 Problem。
-        review 实现于 apps/srv/src/veriq_server/services/ai.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
-        """
+        """人工审核生成结果，通过后才可进入资源草稿编辑流，AiService.review 遵守本文件边界，失败返回稳定 Problem。"""
         async with self.transaction(scope, Permission.EDIT, True) as (s, user):
             g = await self.generation(s, scope, gid)
             p = await self.provider(s, scope, g.provider_id, enabled=True)

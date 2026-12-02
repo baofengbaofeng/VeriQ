@@ -26,12 +26,15 @@ async def test_engine_switch_conflicts_stale_preview_and_keeps_old_job(site) -> 
 
     安装行锁沿用资源写入事务协议。比较读取到的 Artifact 原始字节，而非只比较内存 DTO。
     """
+
     client, database = site
     await setup(client)
     await login(client)
     ws = await workspace(client, "engine-selection")
     path = await create(client, ws)
     resource_id = path.rsplit("/", 1)[1]
+    response = await client.get(path + "/validation-preview")
+    assert response.status_code == 200, response.text
     async with database.sessions.begin() as session:
         await lock_installation(session)
         user = (
@@ -40,6 +43,7 @@ async def test_engine_switch_conflicts_stale_preview_and_keeps_old_job(site) -> 
         scope = WorkspaceScope(ws)
         previous = ResourceService(session, user)
         preview = await previous.preview(scope, resource_id)
+        assert response.json()["data"] == preview
         queued = await previous.validate(
             scope, resource_id, preview["revision"], preview["sourceHash"]
         )
@@ -86,10 +90,9 @@ async def test_selected_engine_publishes_through_http_with_matching_receipt(site
     因而漏传引擎配置会稳定失败。发布结果必须保留回执来源摘要和明确的 1.0.0 版本。
     """
     import httpx
-    from tornado.httpserver import HTTPServer
     from tornado.netutil import bind_sockets
     from test_publish import queue, completed
-    from veriq_server.app import make_app
+    from control_fixture import listen_control
 
     client, database = site
     await setup(client)
@@ -103,11 +106,10 @@ async def test_selected_engine_publishes_through_http_with_matching_receipt(site
         environment="development",
         validation_engine_version="1.0.0",
     )
-    application = make_app(settings, database)
-    server = HTTPServer(application)
-    server.add_sockets(sockets)
-    try:
-        async with httpx.AsyncClient(base_url=origin, headers={"Origin": origin}) as current:
+    async with listen_control(settings, database, sockets):
+        async with httpx.AsyncClient(
+            base_url=origin, headers={"Origin": origin}, trust_env=False
+        ) as current:
             state = await current.get("/api/v1/setup")
             current.headers["X-CSRF-Token"] = state.json()["data"]["csrfToken"]
             assert (await login(current)).status_code == 200
@@ -136,7 +138,3 @@ async def test_selected_engine_publishes_through_http_with_matching_receipt(site
                 assert persisted.source_hash == receipt["sourceHash"] == snapshot["sourceHash"]
                 assert persisted.workspace_id == workspace_id
                 assert persisted.id == snapshot["validationTarget"]["versionId"]
-    finally:
-        server.stop()
-        await server.close_all_connections()
-        await application.settings["reset_dispatcher"].close()

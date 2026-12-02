@@ -1,3 +1,4 @@
+import { hasWorkspacePermission } from "../../workspace-access";
 import { useCollectionPage, useSelectedOptions } from "../../collection-page";
 /**
  * 工作区设置与完整 AI 页面共用同一份模型目录和管理表单，配置入口只查询提供方，调用历史及生成输入由原页面拥有。
@@ -96,7 +97,7 @@ export function useProviderDirectory(
         const result = await providers.refetch();
         return result.data?.items ?? [];
     };
-    const manage = ["OWNER", "ADMIN"].includes(workspace.role) && !workspace.archived;
+    const manage = hasWorkspacePermission(workspace, "manage_workspace") && !workspace.archived;
     return { adapter, signal, providers, rows, refreshProviders, manage, busy, error, setError, action };
 }
 
@@ -547,7 +548,7 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                     searchLabel={t("searchProviders")}
                     searchMaxLength={254}
                     paginationLabel={t("providerPages")}
-                    exportAllowed={canExportWorkspaceTable(workspace.role)}
+                    exportAllowed={canExportWorkspaceTable(workspace)}
                     busy={busy || providers.isFetching || providers.isError || signal.aborted}
                     exportColumns={[
                         { label: t("name"), value: (provider) => provider.name },

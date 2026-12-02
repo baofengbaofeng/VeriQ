@@ -12,10 +12,9 @@ from sqlalchemy import select
 from test_auth import login, setup
 from test_publish import create, publish
 from test_workspace import client, new_member, workspace
-from tornado.httpserver import HTTPServer
 from tornado.netutil import bind_sockets
 
-from veriq_server.app import make_app
+from control_fixture import listen_control
 from veriq_server.db import AiGeneration, AiProvider
 from veriq_server.settings import Settings
 
@@ -33,6 +32,7 @@ async def test_provider_list_is_scoped_and_empty_without_keys(site):
 
 async def test_provider_key_is_write_only_and_generation_disabled(site):
     """新建已保存密钥的停用供应商，核对响应只暴露配置状态，并确认生成请求返回供应商停用错误。"""
+
     c, _ = site
     await setup(c)
     await login(c)
@@ -56,6 +56,20 @@ async def test_provider_key_is_write_only_and_generation_disabled(site):
     provider = response.json()["data"]
     assert provider["keyConfigured"] is True
     assert "synthetic-provider-key" not in response.text
+    path = base + "/providers/" + provider["id"]
+    details = await c.get(path)
+    assert details.status_code == 200 and details.json()["data"] == provider
+    listing = await c.get(
+        base + "/providers",
+        params={"adapter": "OPENAI_COMPATIBLE", "enabled": "false", "q": "EXAMP"},
+    )
+    assert listing.status_code == 200 and listing.json()["data"]["items"] == [provider]
+    update = dict(config, name="Renamed Provider")
+    del update["apiKey"]
+    renamed = await c.put(path, json=update)
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["data"]["revision"] == 2
+    assert renamed.json()["data"]["keyConfigured"] is True
 
     response = await c.post(
         base + "/generations",
@@ -68,6 +82,8 @@ async def test_provider_key_is_write_only_and_generation_disabled(site):
     )
     assert response.status_code == 409, response.text
     assert response.json()["code"] == "AI_PROVIDER_DISABLED"
+    assert (await c.delete(path)).status_code == 200
+    assert (await c.get(path)).status_code == 404
 
 
 def provider_config(endpoint, **changes):
@@ -113,6 +129,7 @@ def request(pid, **changes):
 @pytest.mark.parametrize("adapter", ["OPENAI_COMPATIBLE", "ANTHROPIC"])
 async def test_sdk_real_http_usage_context_and_idempotency(site, adapter):
     """分别经两种供应商协议提交带敏感字段的生成请求，核对脱敏、按实际用量结算以及重复请求的调用次数。"""
+
     c, db = site
     async with emulator() as model:
         model.output = {"suggestions": ["Empty password is rejected"], "basis": "REQ-1"}
@@ -151,9 +168,20 @@ async def test_sdk_real_http_usage_context_and_idempotency(site, adapter):
             row = await s.scalar(select(AiProvider))
             assert b"synthetic-provider-key" not in row.ciphertext
 
+        connection_route = base + f"/providers/{p['id']}/connection-tests"
+        connection_request = {"requestId": str(uuid4())}
+        connected = await c.post(connection_route, json=connection_request)
+        assert connected.status_code == 200, connected.text
+        connection = connected.json()["data"]
+        assert (connection["purpose"], connection["status"]) == ("CONNECTION_TEST", "SUCCEEDED")
+        repeated = await c.post(connection_route, json=connection_request)
+        assert repeated.json()["data"]["id"] == connection["id"]
+        assert len(model.calls) == 2
+
 
 async def test_canonical_case_review_writes_only_draft(site):
     """从已发布目录版本生成用例，核对人工接受之前资源列表为空，接受之后也尚未出现已发布的版本。"""
+
     c, db = site
     async with emulator() as model:
         ws, base, p = await ai_setup(c, model.base_url)
@@ -185,6 +213,7 @@ async def test_canonical_case_review_writes_only_draft(site):
 
 async def test_concurrent_budget_cancel_unknown_cost_and_revocation(site):
     """阻塞首个真实模型请求后再竞争同一预算，核对取消时成本未知的预留及停用供应商后的重放结果。"""
+
     c, _ = site
     async with emulator() as model:
         model.output = {"suggestions": [], "basis": "REQ-1"}
@@ -321,19 +350,27 @@ async def test_zero_budget_even_with_zero_price_blocks_http(site):
 
 async def test_provider_delete_matches_contract_and_history_is_withheld(site):
     """先生成可用建议再删除供应商，核对删除响应结构、列表变化以及已有生成记录对结果的遮蔽。"""
+
     c, _ = site
     async with emulator() as model:
         _, base, p = await ai_setup(c, model.base_url)
         model.output = {"suggestions": [], "basis": "REQ"}
         generated = await c.post(base + "/generations", json=request(p["id"]))
         assert generated.status_code == 201
+        data = generated.json()["data"]
+        path = base + "/generations/" + data["id"]
+        detail = await c.get(path)
+        assert detail.status_code == 200 and detail.json()["data"] == data
         deleted = await c.delete(base + "/providers/" + p["id"])
         assert deleted.status_code == 200, deleted.text
         assert deleted.json()["data"] == {}
         assert (await c.get(base + "/providers")).json()["data"]["items"] == []
-        history = (await c.get(base + "/generations")).json()["data"]["items"]
+        history = (await c.get(base + "/generations", params={"q": "suggestion"})).json()["data"][
+            "items"
+        ]
         assert "output" not in history[0]
         assert history[0]["errorCode"] == "AI_OUTPUT_WITHHELD"
+        assert (await c.get(path)).json()["data"] == history[0]
 
 
 async def test_candidate_changed_during_model_http_rejects_stale_output(site):
@@ -397,13 +434,11 @@ async def test_operator_endpoint_revocation_withholds_output_and_allows_config_r
             signing_key="b" * 64,
             environment="development",
         )
-        server = HTTPServer(make_app(settings, db))
         test_sockets = bind_sockets(0, "127.0.0.1")
         test_origin = f"http://127.0.0.1:{test_sockets[0].getsockname()[1]}"
-        server.add_sockets(test_sockets)
-        try:
+        async with listen_control(settings, db, test_sockets):
             async with httpx.AsyncClient(
-                base_url=test_origin, cookies=c.cookies, headers=dict(c.headers)
+                base_url=test_origin, cookies=c.cookies, headers=dict(c.headers), trust_env=False
             ) as restarted:
                 history = (await restarted.get(base + "/generations")).json()["data"]["items"]
                 assert "output" not in history[0]
@@ -413,9 +448,6 @@ async def test_operator_endpoint_revocation_withholds_output_and_allows_config_r
                 updated = await restarted.put(base + "/providers/" + p["id"], json=repaired)
                 assert updated.status_code == 200, updated.text
                 assert len(model.calls) == 1
-        finally:
-            server.stop()
-            await server.close_all_connections()
 
 
 async def test_nonfinite_prices_are_rejected_as_invalid_json_without_provider_row(site):

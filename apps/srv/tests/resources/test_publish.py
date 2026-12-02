@@ -69,6 +69,8 @@ def test_resource_create_accepts_client_draft_id():
 
 
 async def test_recorded_draft_create_retry_and_revision_conflict(site):
+    """通过 MySQL 验证草稿创建和修订的重放与并发版本。"""
+
     c, db = site
     await setup(c)
     await login(c)
@@ -329,6 +331,7 @@ async def publish(c, db, path):
 
 
 async def test_draft_revision_is_atomic_and_validation_is_pending(site):
+
     c, db = site
     await setup(c)
     await login(c)
@@ -362,12 +365,15 @@ async def test_draft_revision_is_atomic_and_validation_is_pending(site):
 
 
 async def test_immutable_publication_and_stale_receipts(site):
+
     c, db = site
     await setup(c)
     await login(c)
     ws = await workspace(c)
     path = await create(c, ws)
     version, receipt, snapshot = await publish(c, db, path)
+    retry = await c.post(path + "/publish", json={"revision": 1, "validationReceiptId": receipt})
+    assert retry.status_code == 201 and retry.json()["data"] == version
     adopted = copy.deepcopy(snapshot)
     adopted.pop("validationTarget")
     assert asset_source_hash(adopted) == snapshot["sourceHash"]
@@ -491,12 +497,13 @@ async def test_publication_rejects_tampered_provenance(site, tamper):
     if tamper == "attempt":
         from sqlalchemy.exc import IntegrityError
 
-        # 把校验回执改为引用不存在的执行尝试后立即刷新事务，验证数据库会通过组合外键直接拒绝这条写入。
-        with pytest.raises(IntegrityError, match="fk_validation_attempt"):
+        # 当前迁移使用逻辑引用触发器拒绝不存在的尝试，并保留 MySQL 引用冲突错误码。
+        with pytest.raises(IntegrityError) as rejected:
             async with db.sessions.begin() as s:
                 r = await s.get(ValidationReceipt, rid)
                 r.attempt_id = str(uuid4())
                 await s.flush()
+        assert rejected.value.orig.args[0] == 1452
         return
     async with db.sessions.begin() as s:
         r = await s.get(ValidationReceipt, rid)
@@ -559,7 +566,7 @@ async def test_large_document_bounded_lists_and_small_auth_limit(site):
     ).status_code == 413
 
 
-async def test_all_eight_kinds_share_publication_rules(site, monkeypatch):
+async def test_all_eight_kinds_share_publication_rules(site):
     c, db = site
     await setup(c)
     await login(c)
@@ -724,6 +731,110 @@ async def test_version_pages_receipt_polling_and_current_membership(site):
             assert (await viewer.get(route)).status_code == 403
 
 
+async def test_native_job_diagnostics_receipt_history_and_scope(site):
+    """停用旧作业查阅，核对编译诊断、设备回执、作用域和历史回执的发布边界。"""
+
+    c, db = site
+    await setup(c)
+    await login(c)
+    ws = await workspace(c)
+    foreign = await workspace(c, "other-jobs")
+    path = await create(c, ws)
+    preview, job = await queue(c, path)
+    failed_path = await create(c, ws, "failed-catalog")
+    _, failed_job = await queue(c, failed_path)
+    member_id = await new_member(c, ws, role="VIEWER")
+
+    job_path = f"/api/v1/workspaces/{ws}/jobs/{job['id']}"
+    receipt_path = job_path + "/validation-receipt"
+    pending = await c.get(receipt_path)
+    assert pending.status_code == 409 and pending.json()["code"] == "VALIDATION_RECEIPT_UNAVAILABLE"
+    queued = await c.get(job_path)
+    assert queued.is_success and queued.json()["data"]["state"] == "QUEUED"
+
+    receipt_id, _ = await completed(db, job["id"])
+    diagnostic = {
+        "code": "UNKNOWN_ELEMENT",
+        "path": "/elements/0",
+        "pathStatus": "EXACT",
+        "message": "A referenced element does not exist",
+    }
+    async with db.sessions.begin() as session:
+        recorded = await session.get(Job, job["id"])
+        attempt = await session.get(Attempt, recorded.active_attempt_id)
+        attempt.facts = {"errorCode": "INTERNAL_LEGACY", "diagnostics": [diagnostic]}
+        failed = await session.get(Job, failed_job["id"])
+        failed.state, failed.outcome = "FINISHED", "ERROR"
+        failed.server_compilation_id = str(uuid4())
+        failed.server_compile_result = {
+            "errorCode": "invalid non-public code",
+            "diagnostics": [diagnostic],
+            "rawLog": "private compiler diagnostic",
+        }
+    details = (await c.get(job_path)).json()["data"]
+    assert details["errorCode"] == "INTERNAL_LEGACY" and details["diagnostics"] == [diagnostic]
+    failed_read = await c.get(f"/api/v1/workspaces/{ws}/jobs/{failed_job['id']}")
+    assert failed_read.is_success and "private compiler diagnostic" not in failed_read.text
+    failed_data = failed_read.json()["data"]
+    assert failed_data["diagnostics"] == [diagnostic] and "errorCode" not in failed_data
+
+    receipt = (await c.get(receipt_path)).json()["data"]
+    assert receipt["id"] == receipt_id and receipt["revision"] == preview["revision"]
+    assert receipt["runtimeId"] and receipt["attemptId"] == details["activeAttemptId"]
+    assert "serverCompilationId" not in receipt
+    foreign_job = f"/api/v1/workspaces/{foreign}/jobs/{job['id']}"
+    assert (await c.get(foreign_job)).json()["code"] == "JOB_NOT_FOUND"
+    assert (await c.get(foreign_job + "/validation-receipt")).status_code == 404
+
+    published = await c.post(
+        path + "/publish", json={"revision": 1, "validationReceiptId": receipt_id}
+    )
+    assert published.status_code == 201, published.text
+    update = await c.put(path + "/draft", json={"revision": 1, "content": CATALOG})
+    assert update.is_success and update.json()["data"]["revision"] == 2
+    unchanged = await c.get(receipt_path)
+    assert unchanged.is_success and unchanged.json()["data"] == receipt
+    stale = await c.post(path + "/publish", json={"revision": 2, "validationReceiptId": receipt_id})
+    assert stale.status_code == 409 and stale.json()["code"] == "INVALID_RECEIPT"
+
+    server_path = await create(c, ws, "server-catalog")
+    server_preview, server_job = await queue(c, server_path)
+    server_receipt, _ = await completed(db, server_job["id"])
+    compilation = str(uuid4())
+    async with db.sessions.begin() as session:
+        row = await session.get(Job, server_job["id"])
+        row.active_attempt_id = None
+        row.server_compilation_id = compilation
+        row.outcome = "PASSED"
+        await session.flush()
+        proof = await session.get(ValidationReceipt, server_receipt)
+        proof.runtime_id = None
+        proof.attempt_id = None
+        proof.server_compilation_id = compilation
+    server_receipt_path = f"/api/v1/workspaces/{ws}/jobs/{server_job['id']}/validation-receipt"
+    server_read = await c.get(server_receipt_path)
+    assert server_read.is_success, server_read.text
+    server_data = server_read.json()["data"]
+    assert server_data["id"] == server_receipt and server_data["serverCompilationId"] == compilation
+    assert "runtimeId" not in server_data and "attemptId" not in server_data
+    server_published = await c.post(
+        server_path + "/publish",
+        json={"revision": server_preview["revision"], "validationReceiptId": server_receipt},
+    )
+    assert server_published.status_code == 201, server_published.text
+
+    async with client(c, "member@example.com") as viewer:
+        assert (await viewer.get(receipt_path)).is_success
+        assert (await viewer.get(foreign_job)).status_code == 403
+        disabled = await c.put(
+            f"/api/v1/workspaces/{ws}/members/{member_id}",
+            json={"role": "VIEWER", "status": "DISABLED"},
+        )
+        assert disabled.is_success
+        assert (await viewer.get(job_path)).status_code == 403
+        assert (await viewer.get(receipt_path)).status_code == 403
+
+
 async def test_resource_migration_preserves_workspace_and_members(historical_site):
     ws = None
 
@@ -783,9 +894,8 @@ async def test_engine_change_cannot_republish_same_immutable_revision(site):
     确认历史响应没有被新配置改写。
     """
     import httpx
-    from tornado.httpserver import HTTPServer
     from tornado.netutil import bind_sockets
-    from veriq_server.app import make_app
+    from control_fixture import listen_control
     from veriq_server.settings import Settings
 
     c, db = site
@@ -804,11 +914,10 @@ async def test_engine_change_cannot_republish_same_immutable_revision(site):
         environment="development",
         validation_engine_version="0.2.0",
     )
-    application = make_app(settings, db)
-    server = HTTPServer(application)
-    server.add_sockets(sockets)
-    try:
-        async with httpx.AsyncClient(base_url=origin, headers={"Origin": origin}) as current:
+    async with listen_control(settings, db, sockets):
+        async with httpx.AsyncClient(
+            base_url=origin, headers={"Origin": origin}, trust_env=False
+        ) as current:
             state = await current.get("/api/v1/setup")
             current.headers["X-CSRF-Token"] = state.json()["data"]["csrfToken"]
             assert (await login(current)).status_code == 200
@@ -821,10 +930,6 @@ async def test_engine_change_cannot_republish_same_immutable_revision(site):
             )
             assert response.status_code == 409, response.text
             assert (await c.get(path + "/versions/" + old["id"])).json()["data"] == old
-    finally:
-        server.stop()
-        await server.close_all_connections()
-        await application.settings["reset_dispatcher"].close()
 
 
 @pytest.mark.parametrize("changed_bytes", [False, True])
@@ -952,6 +1057,7 @@ async def test_named_dataset_dependency_uses_only_local_published_version(site):
 
 
 async def test_compiled_file_pages_verify_publication_before_projection(site):
+
     c, db = site
     await setup(c)
     await login(c)
@@ -978,6 +1084,9 @@ async def test_compiled_file_pages_verify_publication_before_projection(site):
         base_url=str(c.base_url), cookies=c.cookies, headers=c.headers
     ) as raw:
         body = await raw.get(source, params={"path": chosen_meta["path"]})
+    assert body.status_code == 200 and body.headers["content-type"] == "text/plain; charset=utf-8"
+    assert body.headers["content-security-policy"] == "default-src 'none'; sandbox"
+    assert body.headers["cache-control"] == "private, no-store"
     assert sha256(body.content).hexdigest() == chosen_meta["sha256"]
     other = await workspace(c, "unrelated")
     assert (await c.get(source.replace(ws, other) + "/files")).status_code == 404

@@ -33,14 +33,26 @@ _FORMS = {
 CAPABILITY_IDS = tuple(_FORMS)
 
 
+def workspace_form_rule(capability: str, *, opening: bool) -> tuple[Permission, bool]:
+    """返回当前表单能力需要的权限和写入状态要求。"""
+    if not isinstance(capability, str) or capability not in _FORMS:
+        raise Problem(422, "AGENT_CAPABILITY_INVALID", "Select a supported workspace form")
+    permission, writable = _FORMS[capability]
+    return permission, opening and writable
+
+
 async def workspace_form_card(
     session: AsyncSession, scope: WorkspaceScope, user: User, capability: str
 ) -> dict[str, str]:
     """根据当前成员、归档状态和表单类型重新建立卡片；员工归属的会话及轮次由调用方从可信存储取出。"""
     await authorize_workspace_form(session, scope, user, capability, opening=True)
+    return workspace_form_payload(scope.workspace_id, capability)
+
+
+def workspace_form_payload(workspace_id: str, capability: str) -> dict[str, str]:
     return {
         "type": "OPEN_WORKSPACE_FORM",
-        "workspaceId": scope.workspace_id,
+        "workspaceId": workspace_id,
         "capability": capability,
     }
 
@@ -49,12 +61,8 @@ async def authorize_workspace_form(
     session: AsyncSession, scope: WorkspaceScope, user: User, capability: str, *, opening: bool
 ) -> None:
     """打开写入类表单时要求空间可写，读取历史回执仍检查对应领域权限，同时允许获授权员工核对归档前的事实。"""
-    if not isinstance(capability, str) or capability not in _FORMS:
-        raise Problem(422, "AGENT_CAPABILITY_INVALID", "Select a supported workspace form")
-    permission, writable = _FORMS[capability]
-    await WorkspaceRepository(session, scope).authorize(
-        user, permission, write=opening and writable
-    )
+    permission, write = workspace_form_rule(capability, opening=opening)
+    await WorkspaceRepository(session, scope).authorize(user, permission, write=write)
 
 
 async def _open_form(call: "ToolExecution", arguments: dict[str, Any]) -> dict[str, Any]:

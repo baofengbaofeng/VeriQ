@@ -528,6 +528,11 @@ async def test_attempt_metadata_expiry_hides_live_report_projections(
             "state": "AVAILABLE",
         }
     ]
+    matches = _json(
+        await run.client.get(artifacts_path, params={"q": "trace", "page": 2, "size": 1}),
+        "ReportArtifactsDTOEnvelope",
+    )["data"]
+    assert matches["total"] == 1 and matches["items"] == []
     display = _json(await run.client.get(display_path), "ReportDisplayDTOEnvelope")["data"]
     assert display["metadataStatus"] == "ABSENT"
     await _expire_attempt(run)
@@ -641,3 +646,50 @@ async def test_raw_evidence_keeps_independent_acl_and_expiry(
             upload.expired_at = service.now() if expire_upload else None
             artifact.expired_at = None if expire_upload else service.now()
         _error(await run.client.get(path), 410, "ARTIFACT_EXPIRED")
+
+
+async def test_raw_evidence_reauthorizes_after_external_read(
+    active_run: _OnlineRun,
+    uploaded_trace: models.AttemptUpload,
+    monkeypatch,
+) -> None:
+    """外部文件读取期间撤权，生产下载必须在写领域审计和发送字节前拒绝。"""
+    from veriq_server.services.artifact import FileArtifactStore
+
+    run = active_run
+    actor = (await _account(run.client))["id"]
+    path = f"{run.attempt_url}/artifacts/{uploaded_trace.id}"
+    finished_read = asyncio.Event()
+    release_read = asyncio.Event()
+    original = FileArtifactStore.read
+
+    async def blocked_read(store, workspace, digest, size, incarnation=None):
+        content = await original(store, workspace, digest, size, incarnation)
+        finished_read.set()
+        await release_read.wait()
+        return content
+
+    monkeypatch.setattr(FileArtifactStore, "read", blocked_read)
+    pending = asyncio.create_task(run.client.get(path))
+    try:
+        await asyncio.wait_for(finished_read.wait(), timeout=5)
+        async with run.database.sessions.begin() as session:
+            await service.lock_installation(session)
+            member = await session.get(models.WorkspaceMember, (run.workspace_id, actor))
+            assert member is not None
+            member.role = "EXECUTOR"
+    finally:
+        release_read.set()
+        response = await asyncio.wait_for(pending, timeout=5)
+    _error(response, 403, "WORKSPACE_FORBIDDEN")
+    async with run.database.sessions() as session:
+        audit = await session.get(models.AuditLog, response.headers["X-Request-Id"])
+        denied_download = await session.scalar(
+            sqlalchemy.select(models.AuditLog).where(
+                models.AuditLog.action == "artifact.download",
+                models.AuditLog.target_id == uploaded_trace.id,
+            )
+        )
+        assert audit is not None and audit.action == "http.cookie.403.get.report-artifact"
+        assert audit.workspace_id == run.workspace_id and audit.actor_id == actor
+        assert denied_download is None

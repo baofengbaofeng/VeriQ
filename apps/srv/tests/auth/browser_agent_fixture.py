@@ -22,6 +22,7 @@ async def seed(workspace_id: str):
     """单独登录测试工作区并生成准备所需的资产，输出严格限定为测试用例可以公开引用的标识，不包括令牌。"""
     # 复用 pytest 中按测试目录导入的准备函数，入口自身不启动第二组数据库迁移或创建另一套服务端。
     tests = Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(tests))
     for name in ("execution", "resources"):
         sys.path.insert(0, str(tests / name))
     from test_trigger import plan_assets

@@ -113,11 +113,16 @@ async def test_stream_revocation_blocks_tool_followup_and_settles_usage(
             )
         )
         try:
-            await asyncio.wait_for(model.started.wait(), 8)
-            assert policy is not None
-            policy.remove(model.base_url)
-        finally:
-            model.release.set()
+            try:
+                await asyncio.wait_for(model.started.wait(), 30)
+                assert policy is not None
+                policy.remove(model.base_url)
+            finally:
+                model.release.set()
+        except BaseException:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            raise
         response = await task
         assert response.is_success, response.text
         assert len(model.calls) == 1

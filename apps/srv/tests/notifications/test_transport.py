@@ -1,21 +1,23 @@
-"""站内信传输用真实会话和两套独立 Tornado 应用验证，请求以同一部署域进行 CSRF 核对且只连接专用测试库。"""
+"""站内信传输用真实会话和两套独立 Django ASGI 应用验证，请求沿同一部署域进行 CSRF 核对。"""
 
 import asyncio
 import json
 import os
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
+from uuid import uuid4
 
-from database_safety import assert_isolated_database
+from database_safety import assert_isolated_database, reset_isolated_tables
 
 import httpx
 import pytest
-from sqlalchemy import delete, event, text
-from tornado.httpserver import HTTPServer
+from django.db.backends.signals import connection_created
+from sqlalchemy import delete, event
 from tornado.netutil import bind_sockets
 
-from veriq_server.app import make_app
-from veriq_server.db import Base, Database, UserSession
+from control_fixture import listen_control
+from test_inbox import _bring_deliveries_due, _make_replies
+from veriq_server.db import AuditLog, Database, User, UserSession, Workspace
 from veriq_server.migrate import migrate
 from veriq_server.service import digest, lock_installation, provision_setup_secret
 from veriq_server.settings import Settings
@@ -30,17 +32,11 @@ _ROOT = "/api/v1/notifications"
 async def _node(settings):
     """每个节点使用单独连接池和应用状态，通过系统分配环回端口，避免与本机开发服务或其它测试进程争用。"""
     database = Database(settings)
-    application = make_app(settings, database)
     sockets = bind_sockets(0, "127.0.0.1")
-    server = HTTPServer(application)
-    server.add_sockets(sockets)
     try:
-        yield f"http://127.0.0.1:{sockets[0].getsockname()[1]}", database
+        async with listen_control(settings, database, sockets):
+            yield f"http://127.0.0.1:{sockets[0].getsockname()[1]}", database
     finally:
-        server.stop()
-        await server.close_all_connections()
-        await application.settings["notification_watcher"].close()
-        await application.settings["table_query_sweeper"].close()
         await database.close()
 
 
@@ -64,13 +60,7 @@ async def _notification_nodes(tmp_path):
     )
     database = Database(settings)
     try:
-        async with database.engine.begin() as connection:
-            tables = (await connection.execute(text("SHOW TABLES"))).scalars().all()
-            assert set(tables) <= {*Base.metadata.tables, "veriq_alembic_version"}
-            await connection.execute(text("SET FOREIGN_KEY_CHECKS=0"))
-            for table in tables:
-                await connection.execute(text(f"DROP TABLE `{table}`"))
-            await connection.execute(text("SET FOREIGN_KEY_CHECKS=1"))
+        await reset_isolated_tables(database)
         await migrate(settings)
         await provision_setup_secret(database, "operator-secret")
     finally:
@@ -83,7 +73,7 @@ async def _notification_nodes(tmp_path):
 async def _client(address, email=None):
     """发起真实匿名初始化请求获取防跨站令牌，按用例需要登录后使用服务端更新过的令牌和会话 Cookie。"""
     async with httpx.AsyncClient(
-        base_url=address, headers={"Origin": _ORIGIN}, timeout=10
+        base_url=address, headers={"Origin": _ORIGIN}, timeout=10, trust_env=False
     ) as client:
         boot = await client.get("/api/v1/setup")
         client.headers["X-CSRF-Token"] = boot.json()["data"]["csrfToken"]
@@ -188,7 +178,7 @@ async def _receive_invitation(owner, recipient):
 async def _mark_and_reconnect(address, recipient, through, revision):
     """在原写入节点复用现有浏览器会话并标记旧快照，重新创建连接时只依据该节点读出的持久化版本继续。"""
     async with httpx.AsyncClient(
-        base_url=address, cookies=recipient.cookies, headers=recipient.headers
+        base_url=address, cookies=recipient.cookies, headers=recipient.headers, trust_env=False
     ) as other:
         read_all = await other.post(_ROOT + "/read-all", json={"through": through})
         assert read_all.status_code == 200 and read_all.json()["data"] == {"updated": 1}
@@ -230,6 +220,152 @@ async def test_cross_node_stream_reconnect_and_read_watermark(notification_nodes
         }
 
 
+async def test_native_inbox_scope_updates_and_watermark(notification_nodes):
+    """验证两个节点共用投递水位、权限约束及快捷接受结果。"""
+    pytest.importorskip("MySQLdb")
+
+    (first, _), (second, _) = notification_nodes
+    await _install(first)
+    async with (
+        _client(first, "admin@example.com") as owner,
+        _client(second, "recipient@example.com") as recipient,
+    ):
+        scope, invitation_id = await _invite(owner, "native-inbox-first")
+        listing = await recipient.get(_ROOT, params={"q": "NATIVE-INBOX", "size": 1})
+        assert listing.is_success, listing.text
+        inbox = listing.json()["data"]
+        validate_api("NotificationInboxDTO", inbox)
+        assert (inbox["total"], inbox["unreadCount"]) == (1, 1)
+        assert inbox["items"][0]["invitationId"] == invitation_id
+        path = f"{_ROOT}/{inbox['items'][0]['id']}"
+        assert (await owner.get(path)).status_code == 404
+        assert (await recipient.get(path)).json()["data"]["readAt"] is None
+
+        later, _ = await _invite(owner, "native-inbox-second")
+        read_all = await recipient.post(f"{_ROOT}/read-all", json={"through": inbox["readThrough"]})
+        assert read_all.is_success, read_all.text
+        assert read_all.json()["data"] == {"updated": 1}
+        older = (await recipient.get(_ROOT, params={"page": 2, "size": 1})).json()["data"]
+        assert older["total"] == 2
+        assert older["items"][0]["workspaceId"] == scope and older["items"][0]["readAt"]
+        newest = (await recipient.get(_ROOT, params={"unread": "true"})).json()["data"]
+        assert newest["total"] == 1 and newest["items"][0]["workspaceId"] == later
+        newer_path = f"{_ROOT}/{newest['items'][0]['id']}"
+        wrong = await owner.post(f"{_ROOT}/read-all", json={"through": inbox["readThrough"]})
+        assert wrong.status_code == 400 and wrong.json()["code"] == "INVALID_READ_THROUGH"
+        mark = await recipient.post(newer_path + "/read", json={})
+        assert mark.is_success and mark.json()["data"]["readAt"]
+        accepted = await recipient.post(path + "/accept", json={})
+        assert accepted.is_success and accepted.json()["data"] == {"workspaceId": scope}
+        repeat = await recipient.post(path + "/accept", json={})
+        assert repeat.is_success and repeat.json()["data"] == accepted.json()["data"]
+        assert (await recipient.get(f"/api/v1/workspaces/{scope}")).is_success
+        unseen = await recipient.post(
+            f"{_ROOT}/agent-seen",
+            json={"workspaceId": scope, "sessionId": invitation_id, "turnId": invitation_id},
+        )
+        assert unseen.is_success and unseen.json()["data"] == {"acknowledged": False}
+
+
+async def test_native_list_delivers_due_agent_only_after_authorization(notification_nodes):
+    """同一账号查询直接推进到期 Agent 回复，未投递确认或失权时不增加可见未读。"""
+    pytest.importorskip("MySQLdb")
+    (first, writer), (second, _) = notification_nodes
+    await _install(first)
+    async with (
+        _client(first, "admin@example.com") as owner,
+        _client(second, "recipient@example.com") as recipient,
+    ):
+        scope, _ = await _invite(owner, "native-agent-inbox")
+        owner_id = (await owner.get("/api/v1/account")).json()["data"]["id"]
+        async with writer.sessions() as session:
+            workspace = await session.get(Workspace, scope)
+            employee = await session.get(User, owner_id)
+        early, late = str(uuid4()), str(uuid4())
+        conversation = await _make_replies(writer, workspace, employee, early, late)
+
+        async def seen(account, turn):
+            return await account.post(
+                f"{_ROOT}/agent-seen",
+                json={"workspaceId": scope, "sessionId": conversation, "turnId": turn},
+            )
+
+        for account, eligible in ((recipient, False), (owner, True)):
+            response = await seen(account, early)
+            assert response.is_success and response.json()["data"] == {"acknowledged": eligible}
+        await _bring_deliveries_due(writer, employee)
+        listed = await owner.get(_ROOT, params={"q": "PRIVATE CONVERSATION"})
+        assert listed.is_success, listed.text
+        items = listed.json()["data"]
+        assert (items["total"], items["unreadCount"]) == (1, 1)
+        assert [(item["turnId"], item["preview"]) for item in items["items"]] == [
+            (late, "答" * 120)
+        ]
+        assert (await seen(owner, late)).json()["data"] == {"acknowledged": True}
+        assert (await owner.get(_ROOT)).json()["data"]["unreadCount"] == 0
+
+        async with owner.stream("POST", _ROOT + "/stream", json={}) as stream:
+            assert stream.is_success
+            lines = stream.aiter_lines()
+            previous = int((await _frame(lines))["data"]["revision"])
+            prompted = str(uuid4())
+            await _make_replies(writer, workspace, employee, prompted)
+            await _bring_deliveries_due(writer, employee)
+            revision = await _frame(lines)
+            assert revision["event"] == "inbox" and int(revision["data"]["revision"]) > previous
+        later_delivered = (await owner.get(_ROOT, params={"unread": "true"})).json()["data"]
+        assert [item["turnId"] for item in later_delivered["items"]] == [prompted]
+
+
+async def test_native_notification_stream_closes_after_peer_logout(notification_nodes):
+    """验证通知流投递首帧，并在另一节点撤销会话后终止。"""
+    pytest.importorskip("MySQLdb")
+
+    (first, _), (second, reader) = notification_nodes
+    await _install(first)
+    async with _client(second, "recipient@example.com") as recipient:
+        async with recipient.stream("POST", _ROOT + "/stream", json={}) as response:
+            assert response.status_code == 200
+            correlation = response.headers["X-Request-Id"]
+            lines = response.aiter_lines()
+            assert await _frame(lines) == {"event": "inbox", "data": {"revision": "0"}}
+            async with httpx.AsyncClient(
+                base_url=first,
+                cookies=recipient.cookies,
+                headers=recipient.headers,
+                trust_env=False,
+            ) as other:
+                assert (await other.post("/api/v1/auth/logout", json={})).is_success
+            assert await _frame(lines) == {
+                "event": "authorization",
+                "data": {"code": "AUTHENTICATION_REQUIRED"},
+            }
+            async with asyncio.timeout(5):
+                assert [line async for line in lines] == []
+    assert (
+        await _stream_audit(reader, correlation)
+    ).action == "http.cookie.401.post.notification-stream"
+
+    async with _client(second, "recipient@example.com") as recipient:
+        async with recipient.stream("POST", _ROOT + "/stream", json={}) as response:
+            assert response.status_code == 200
+            correlation = response.headers["X-Request-Id"]
+            assert (await _frame(response.aiter_lines()))["event"] == "inbox"
+    assert (
+        await _stream_audit(reader, correlation)
+    ).action == "http.cookie.499.post.notification-stream"
+
+
+async def _stream_audit(reader, correlation):
+    async with asyncio.timeout(5):
+        while True:
+            async with reader.sessions() as session:
+                outcome = await session.get(AuditLog, correlation)
+            if outcome is not None:
+                return outcome
+            await asyncio.sleep(0.01)
+
+
 async def test_stream_session_revocation_visible_across_nodes(notification_nodes):
     """已建立的流连接仍按活跃会话检查，另一节点退出之后只收到稳定授权事件，随后连接结束且无法读取通知。"""
     (first, _), (second, _) = notification_nodes
@@ -240,7 +376,10 @@ async def test_stream_session_revocation_visible_across_nodes(notification_nodes
             lines = response.aiter_lines()
             assert (await _frame(lines))["event"] == "inbox"
             async with httpx.AsyncClient(
-                base_url=first, cookies=recipient.cookies, headers=recipient.headers
+                base_url=first,
+                cookies=recipient.cookies,
+                headers=recipient.headers,
+                trust_env=False,
             ) as other:
                 assert (await other.post("/api/v1/auth/logout", json={})).status_code == 200
             assert await _frame(lines) == {
@@ -256,17 +395,32 @@ async def test_stream_session_revocation_visible_across_nodes(notification_nodes
 def _observe_installation_lock(database):
     """观察读节点已提交给驱动的行锁查询，测试在持有写锁时等这个信号或过早响应，无需猜测请求何时开始等待。"""
     attempting = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    attached = []
 
     def record(statement, **_context):
-        """数据库允许提交注销前只采集安装单例锁的查询开始事件，真实 SQL 执行与网络响应仍由 Tornado 控制。"""
+        """数据库允许提交注销前只采集安装单例锁的查询开始事件，真实 SQL 和网络响应保持原样。"""
         if "veriq_installation" in statement and "FOR UPDATE" in statement:
-            attempting.set()
+            loop.call_soon_threadsafe(attempting.set)
+
+    def observe(execute, sql, params, many, context):
+        record(sql)
+        return execute(sql, params, many, context)
+
+    def record_django(sender, connection, **kwargs):
+        if connection not in attached:
+            connection.execute_wrappers.append(observe)
+            attached.append(connection)
 
     engine = database.engine.sync_engine
     event.listen(engine, "before_cursor_execute", record, named=True)
+    connection_created.connect(record_django, weak=False)
     try:
         yield attempting
     finally:
+        connection_created.disconnect(record_django)
+        for connection in attached:
+            connection.execute_wrappers.remove(observe)
         event.remove(engine, "before_cursor_execute", record)
 
 
@@ -323,7 +477,7 @@ async def test_http_logout_waits_for_installation_lock(notification_nodes):
     async with _client(second, "recipient@example.com") as recipient:
         assert (await recipient.get(_ROOT)).status_code == 200
         async with httpx.AsyncClient(
-            base_url=first, cookies=recipient.cookies, headers=recipient.headers
+            base_url=first, cookies=recipient.cookies, headers=recipient.headers, trust_env=False
         ) as logout_client:
             async with asyncio.TaskGroup() as tasks:
                 with _observe_installation_lock(writer) as attempting:

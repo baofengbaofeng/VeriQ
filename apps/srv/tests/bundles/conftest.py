@@ -4,12 +4,13 @@ import json
 import runpy
 import shutil
 import sys
+from functools import partial
 from hashlib import sha256
 from pathlib import Path
 
 import pytest
 
-from veriq_server.app import handler_for, make_app
+from legacy_control_fixture import listen_legacy_control
 from veriq_server.bundles.issuer import Issuer
 from veriq_server.contracts import canonical_bytes
 from veriq_server.validation import api_document
@@ -38,66 +39,26 @@ def _bundle_issuer(monkeypatch, tmp_path):
     fixture_path = (
         Path(__file__).resolve().parents[4] / "packages/contracts/openapi/offline-fixtures.json"
     )
+    offline_paths = json.loads(fixture_path.read_text(encoding="utf-8"))["paths"]
     fixture_paths = dict(live["paths"])
-    for path, operations in json.loads(fixture_path.read_text(encoding="utf-8"))["paths"].items():
-        fixture_paths[path] = {**fixture_paths.get(path, {}), **operations}
-    monkeypatch.setitem(
-        site.__wrapped__.__globals__, "api_document", lambda: {**live, "paths": fixture_paths}
-    )
+    for path, operations in offline_paths.items():
+        published = fixture_paths.get(path, {})
+        assert not published.keys() & operations.keys()
+        fixture_paths[path] = {**published, **operations}
+    globals_ = site.__wrapped__.__globals__
+    monkeypatch.setitem(globals_, "api_document", lambda: {**live, "paths": fixture_paths})
 
     issuer_path = tmp_path / "issuer" / "keys.json"
     Issuer.initialize(issuer_path)
 
-    def application(settings, db, *args, **kwargs):
-        """给测试应用指定临时签发密钥并仅在本实例挂载历史离线路由，使导入、导出及下载均经过真实处理器。"""
+    def listener(settings, db, sockets, *, inventory=None):
         settings.bundle_issuer_path = str(issuer_path)
-        app = make_app(settings, db, *args, **kwargs)
-        # 历史协议样例显式在本夹具注册退役路由，正式应用没有配置开关可启用离线导出与导入。
-        legacy_routes = [
-            (
-                "/internal/v1/workspaces/([0-9a-fA-F-]{36})/bundles/([0-9a-fA-F-]{36})/download",
-                "native-bundle-download",
-            ),
-            ("/api/v1/workspaces/([0-9a-fA-F-]{36})/result-imports", "result-imports"),
-            (
-                "/api/v1/workspaces/([0-9a-fA-F-]{36})/result-import-uploads",
-                "result-import-uploads",
-            ),
-            (
-                "/api/v1/workspaces/([0-9a-fA-F-]{36})/result-import-uploads/([0-9a-fA-F-]{36})",
-                "result-import-uploads",
-            ),
-            ("/internal/v1/workspaces/([0-9a-fA-F-]{36})/result-imports", "native-result-imports"),
-            (
-                "/internal/v1/workspaces/([0-9a-fA-F-]{36})/result-import-uploads",
-                "native-result-import-uploads",
-            ),
-            (
-                "/internal/v1/workspaces/([0-9a-fA-F-]{36})/result-import-uploads/([0-9a-fA-F-]{36})",
-                "native-result-import-uploads",
-            ),
-            ("/api/v1/workspaces/([0-9a-fA-F-]{36})/bundles", "bundles"),
-            ("/api/v1/workspaces/([0-9a-fA-F-]{36})/bundles/([0-9a-fA-F-]{36})", "bundle"),
-            (
-                "/api/v1/workspaces/([0-9a-fA-F-]{36})/bundles/([0-9a-fA-F-]{36})/manifest",
-                "bundle-manifest",
-            ),
-            (
-                "/api/v1/workspaces/([0-9a-fA-F-]{36})/bundles/([0-9a-fA-F-]{36})/download",
-                "bundle-download",
-            ),
-        ]
-        app.add_handlers(
-            ".*",
-            [
-                (path, handler_for(action), {"config": settings, "db": db, "action": action})
-                for path, action in legacy_routes
-            ],
-        )
-        return app
+        if inventory is not None:
+            settings.approved_engine_inventory_path = str(inventory)
+        return listen_legacy_control(settings, db, sockets, paths=offline_paths)
 
-    monkeypatch.setitem(site.__wrapped__.__globals__, "make_app", application)
-    return application
+    monkeypatch.setitem(globals_, "listen_control", listener)
+    return listener
 
 
 @pytest.fixture
@@ -129,10 +90,9 @@ def approved_metadata(monkeypatch, tmp_path, bundle_issuer):
     path = tmp_path / "inventory.json"
     path.write_bytes(canonical_bytes(inventory))
 
-    def application(settings, db, *args, **kwargs):
-        """在创建历史路由应用前设置本用例的引擎批准库存，供归档测试比对清单所列摘要与实际依赖字节。"""
-        settings.approved_engine_inventory_path = str(path)
-        return bundle_issuer(settings, db, *args, **kwargs)
-
-    monkeypatch.setitem(site.__wrapped__.__globals__, "make_app", application)
+    monkeypatch.setitem(
+        site.__wrapped__.__globals__,
+        "listen_control",
+        partial(bundle_issuer, inventory=path),
+    )
     return bodies

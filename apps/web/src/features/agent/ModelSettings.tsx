@@ -2,6 +2,7 @@
  * 工作区对话的模型设置由服务端解析。顶栏按钮与生效状态由 AgentModelControls 持有，只读详情与编辑表单以弹窗呈现，
  * 避免占用对话首屏；保存与读取仍共用同一份设置缓存。
  */
+import { hasWorkspacePermission } from "../../workspace-access";
 import { useCallback, useId, useLayoutEffect, useMemo, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { FormDialog } from "../../components/FormDialog";
@@ -85,7 +86,7 @@ function ModelSettingsForm({
     settings,
     settingsKey,
 }: ModelSettingsProps) {
-    const manage = !workspace.archived && ["OWNER", "ADMIN"].includes(workspace.role);
+    const manage = !workspace.archived && hasWorkspacePermission(workspace, "manage_workspace");
     const defaultField = useId();
     const conversationField = useId();
     const { showPending } = useOperationFeedback();

@@ -1,3 +1,4 @@
+import { hasWorkspacePermission } from "../../workspace-access";
 import { useCollectionPage, useSelectedOptions, CollectionControls } from "../../collection-page";
 /**
  * AI 页在当前工作区预览上下文、发起生成并审核输出，历史共享筛选与分页，刷新后可取消仍在进行的本地调用。
@@ -103,7 +104,7 @@ export function AiWorkspaceView({
     const t = useLabels();
     const { showPending } = useOperationFeedback();
     const { signal, providers, rows, busy, error, setError, action } = useProviderDirectory(workspace, adapter, parent);
-    const edit = ["OWNER", "ADMIN", "EDITOR"].includes(workspace.role) && !workspace.archived;
+    const edit = hasWorkspacePermission(workspace, "edit") && !workspace.archived;
     const [generating, setGenerating] = useState(false);
     const [requestState, setRequestState] = useState<RequestState>({
         inputs: {
@@ -450,7 +451,7 @@ export function AiWorkspaceView({
                     view={callView}
                     searchLabel={t("searchCalls")}
                     paginationLabel={t("callPages")}
-                    exportAllowed={canExportWorkspaceTable(workspace.role)}
+                    exportAllowed={canExportWorkspaceTable(workspace)}
                     busy={history.isFetching || history.isError || signal.aborted}
                     exportColumns={[
                         { label: t("purpose"), value: (call) => t(call.purpose) },

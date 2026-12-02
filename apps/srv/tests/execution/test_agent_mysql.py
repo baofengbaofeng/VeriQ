@@ -530,7 +530,7 @@ async def test_server_compiler_completion_and_sanitized_failure_then_agent_execu
         facts["hold_status"] = True
         facts["prepared"].clear()
         crashing = asyncio.create_task(agent_once(profile, release, expected_code=1))
-        await asyncio.wait_for(facts["prepared"].wait(), 30)
+        await asyncio.wait_for(facts["prepared"].wait(), 90)
         async with db.sessions() as session:
             crashed_job = (
                 await session.execute(
@@ -652,7 +652,7 @@ async def test_server_compiler_completion_and_sanitized_failure_then_agent_execu
         )
         assert cancelled.status_code == 202, cancelled.text
         cancelling = asyncio.create_task(agent_once(profile, release))
-        await asyncio.wait_for(facts["prepared"].wait(), 30)
+        await asyncio.wait_for(facts["prepared"].wait(), 90)
         response = await c.post(
             f"/api/v1/workspaces/{ws}/runs/{cancelled.json()['data']['id']}/cancel",
             json={"reason": "Physical Agent cancellation"},

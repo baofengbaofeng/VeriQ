@@ -2,6 +2,7 @@
 
 from uuid import uuid4
 
+import httpx
 import pytest
 from emulator import emulator
 from test_agent_sessions import _create, _scope
@@ -87,7 +88,9 @@ async def test_workspace_cards_recheck_role_scope_and_archive_without_mutating(s
 
 async def test_reopening_saved_form_requires_original_actor_session_and_workspace(site):
     """经普通模型响应保存入口后重新读取，验证同一空间其他编辑者、同一员工别的会话和别的空间都不能借用。"""
+
     c, _ = site
+    c.timeout = httpx.Timeout(15)
     ws = await _scope(c)
     foreign = await workspace(c, "another")
     await new_member(c, ws, role="EDITOR")

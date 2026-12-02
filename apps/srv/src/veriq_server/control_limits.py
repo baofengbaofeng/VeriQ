@@ -1,0 +1,4 @@
+"""HTTP 传输的通用正文上限。"""
+
+MAX_HTTP_BODY_BYTES = 8 * 1024 * 1024
+DEFAULT_BODY_BYTES = 64 * 1024

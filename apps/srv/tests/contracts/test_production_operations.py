@@ -2,41 +2,16 @@
 
 import re
 
-import pytest
-from tornado.web import RequestHandler
-from veriq_server.app import UnknownAPI, handler_for, make_app
+from django.urls import resolve
+
+from veriq_server.app import control_routes
+from veriq_server.control_asgi import make_asgi_app
 from veriq_server.db import Database
-from veriq_server.handlers.agent import AgentAPI
-from veriq_server.handlers.ai import AiAPI
-from veriq_server.handlers.bundle import NativeBundleAPI
-from veriq_server.handlers.credential import CredentialResolveAPI
-from veriq_server.handlers.enrollment import DeviceAPI
-from veriq_server.handlers.notification import NotificationAPI
 from veriq_server.settings import Settings
 from veriq_server.validation import api_document
 
 
-@pytest.mark.parametrize(
-    ("action", "handler"),
-    [
-        ("agent-", AgentAPI),
-        ("agent-unregistered", AgentAPI),
-        ("ai-unregistered", AiAPI),
-        ("notification-unregistered", NotificationAPI),
-        ("native-bundle-download", NativeBundleAPI),
-        ("native-bundle-unregistered", UnknownAPI),
-        ("agent", UnknownAPI),
-        ("AI-unregistered", UnknownAPI),
-        ("prefix-notification-unregistered", UnknownAPI),
-        ("", UnknownAPI),
-    ],
-)
-def test_action_lookup_preserves_reserved_prefixes_and_fallback(action, handler):
-    """保留前缀按原样识别未登记的动作，历史离线动作继续给夹具使用，其他拼写交给统一错误处理器。"""
-    assert handler_for(action) is handler
-
-
-def expected_security(handler, action, method):
+def expected_security(action, method):
     """按登记的入口与身份协议核对文档，读请求无 CSRF，外部令牌仅适用于获准的计划操作。"""
     if action in {
         "public-live",
@@ -58,10 +33,29 @@ def expected_security(handler, action, method):
         "lifecycle/expire",
     }:
         return [{"ServiceToken": []}]
-    if issubclass(handler, (DeviceAPI, CredentialResolveAPI)):
+    if action in {
+        "activate",
+        "claim",
+        "content",
+        "credential-resolve",
+        "dataset-http",
+        "dataset-static",
+        "device-info",
+        "device-logout",
+        "device-rotate",
+        "events",
+        "finish",
+        "heartbeat",
+        "issuer-trust",
+        "reconcile",
+        "upload-chunk",
+        "upload-create",
+    }:
         return [{"DeviceToken": []}]
     if action in {"setup", "login", "reset-request", "reset-confirm", "accept-invitation"}:
         return [{"CsrfToken": []}]
+    if action == "desktop-audit-ingest":
+        return [{"EmployeeOAuth": ["veriq:employee"]}]
     session = {"WebSession": []}
     if method != "GET":
         session["CsrfToken"] = []
@@ -75,7 +69,7 @@ def expected_security(handler, action, method):
 
 
 async def test_openapi_matches_registered_production_methods_and_authentication():
-    """用可满足各路由约束的路径实例匹配真实 Tornado 注册表，双向核对所有操作并检查实际处理器提供对应动词。"""
+    """双向核对生产组件交给 Django 的路由、动词和权限声明，确认每个动词均有实际处理方法。"""
     config = Settings(
         database_url="mysql+asyncmy://test:test@127.0.0.1/veriq_test",
         public_url="http://127.0.0.1:18889",
@@ -84,9 +78,9 @@ async def test_openapi_matches_registered_production_methods_and_authentication(
         environment="development",
     )
     db = Database(config)
-    app = make_app(config, db)
+    app = make_asgi_app(config, db)
     try:
-        routes = [rule for rule in app.wildcard_router.rules if rule.target is not UnknownAPI]
+        routes = control_routes()
         contract = api_document()["paths"]
         runtime_paths = {
             "/api/v1/runtime/jobs/claim": "/internal/v1/jobs/claim",
@@ -112,22 +106,25 @@ async def test_openapi_matches_registered_production_methods_and_authentication(
                 "00000000-0000-4000-8000-000000000001",
                 path.replace("{sha256}", "a" * 64).replace("{secretRef}", "sample"),
             )
-            rules = [rule for rule in routes if rule.matcher.regex.fullmatch(sample)]
-            assert len(rules) == 1, path
-            rule = rules[0]
-            assert rule not in matched, path
-            matched.add(rule)
-            assert {method.upper() for method in operations} == set(
-                rule.target_kwargs["methods"]
+            matches = [
+                index
+                for index, (pattern, _, _) in enumerate(routes)
+                if re.fullmatch(pattern, sample)
+            ]
+            assert len(matches) == 1, path
+            index = matches[0]
+            assert index not in matched, path
+            matched.add(index)
+            _, action, methods = routes[index]
+            view = resolve(sample, urlconf=app.urlconf).func
+            assert (
+                {method.upper() for method in operations} == set(methods) == view.native_methods
             ), path
+            assert view.action == action
             for name, operation in operations.items():
-                assert getattr(rule.target, name) is not getattr(RequestHandler, name), (path, name)
-                action = rule.target_kwargs["action"]
-                assert operation["security"] == expected_security(
-                    rule.target, action, name.upper()
-                ), (path, name)
-        assert matched == set(routes)
+                security = expected_security(action, name.upper())
+                assert operation["security"] == security, (path, name)
+        assert len(matched) == len(routes)
     finally:
-        await app.settings["notification_watcher"].close()
-        await app.settings["table_query_sweeper"].close()
+        await app.close()
         await db.close()

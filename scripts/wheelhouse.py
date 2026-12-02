@@ -1,39 +1,42 @@
-(
-    """离线 wheelhouse 生成器使用 uv 已解析的冻结生产需求与锁文件中的真实下载地址，不自行推导依赖关系；只选择适合
-    Python3.12 Linux x64 且不高于 Ubuntu24.04 glibc
-    """
-    """基线的二进制 wheel。
+"""按冻结依赖选择 Linux x64 wheel，唯一的受锁源码构建用于补齐 mysqlclient 二进制。"""
 
-每个下载必须匹配 uv.lock 的 SHA256，不能回退源码编译。
-实际 Ubuntu 与容器启动验收仍由对应环境执行。
-在 Debian 上制作兼容候选不等于已经验证目标操作系统。
-"""
-)
+from __future__ import annotations
 
-from hashlib import sha256
-from typing import Any
+from hashlib import file_digest
 from pathlib import Path
 import re
+import shutil
 import subprocess
+from tempfile import TemporaryDirectory
 import tomllib
+from typing import TYPE_CHECKING, Any
 import urllib.request
-from release_processes import RunProcess
 
 from packaging.requirements import Requirement
-from packaging.tags import sys_tags
+from packaging.tags import Tag, sys_tags
 from packaging.utils import canonicalize_name, parse_wheel_filename
 
+if TYPE_CHECKING:
+    from release_processes import RunProcess
 
-def wheelhouse(
-    root: Path, destination: Path, run_process: RunProcess = subprocess.run
-) -> list[dict[str, Any]]:
-    """先让 uv 按冻结锁导出生产依赖，再从每个锁定包的 wheel 列表选择当前 ABI 可安装的兼容文件；缺少二进制、
-    哈希不符或空间不足均失败，不用宿主编译产物补齐发行。
+_CONNECTOR = {
+    "url": "https://codeload.github.com/mariadb-corporation/mariadb-connector-c/tar.gz/refs/tags/v3.4.8",
+    "hash": "sha256:ced7e5063c91fe2bfafd9d63a759490fe53e81df80599a9abad01c570c202f0c",
+}
+_CONNECTOR_FILENAME = "mariadb-connector-c-3.4.8.tar.gz"
+_DRIVER_TAG = Tag("cp312", "cp312", "manylinux_2_36_x86_64")
 
-    marker 由 packaging 标准解析器按当前 Python3.12 Linux 环境判断。wheel 文件名与标签由同一成熟库解析。
-    下载以临时文件落盘，校验后才改名为可安装 wheel。requirements.txt
-    保留 uv 给出的完整哈希供离线审计。
-    """
+
+def _digest(path: Path) -> str:
+    with path.open("rb") as stream:
+        return file_digest(stream, "sha256").hexdigest()
+
+
+def _requirements(
+    root: Path, run_process: RunProcess, group: str | None = None
+) -> list[Requirement]:
+    """uv 决定已冻结的依赖闭包，构建依赖和运行依赖独立导出。"""
+    scope = ["--only-group", group] if group else ["--no-dev"]
     exported = run_process(
         [
             "uv",
@@ -41,77 +44,183 @@ def wheelhouse(
             "--project",
             "apps/srv",
             "--frozen",
-            "--no-dev",
             "--no-emit-project",
             "--format",
             "requirements-txt",
+            *scope,
         ],
         cwd=root,
         text=True,
         check=True,
         stdout=subprocess.PIPE,
     ).stdout
-    destination.mkdir(parents=True, exist_ok=True)
-    (destination / "requirements.txt").write_text(exported, encoding="utf-8")
-    with (root / "apps/srv/uv.lock").open("rb") as lock:
-        packages = {canonicalize_name(item["name"]): item for item in tomllib.load(lock)["package"]}
-    tags = list(sys_tags())
-    rank = {tag: index for index, tag in enumerate(tags)}
-    selected = []
-    for line in exported.splitlines():
-        if not line or line.startswith(("#", " ", "-")):
-            continue
-        requirement = Requirement(line.rstrip(" \\"))
-        if requirement.marker and not requirement.marker.evaluate():
-            continue
-        package = packages[canonicalize_name(requirement.name)]
-        candidates = []
-        for item in package.get("wheels", []):
-            filename = item["url"].rsplit("/", 1)[1]
-            _, version, _, supported = parse_wheel_filename(filename)
-            if version not in requirement.specifier:
-                continue
-            compatible = []
-            for tag in supported:
-                platform = tag.platform
-                match = re.fullmatch(r"manylinux_2_(\d+)_x86_64", platform)
-                allowed = platform in {
-                    "any",
-                    "manylinux1_x86_64",
-                    "manylinux2010_x86_64",
-                    "manylinux2014_x86_64",
-                } or (match is not None and int(match[1]) <= 39)
-                if allowed and tag in rank:
-                    compatible.append(rank[tag])
-            if compatible:
-                candidates.append((min(compatible), filename, item))
-        if not candidates:
-            raise ValueError(f"No compatible locked wheel: {requirement.name}")
-        _, filename, item = min(candidates, key=lambda value: (value[0], value[1]))
-        target = destination / filename
-        digest = item["hash"].removeprefix("sha256:")
-        if not target.exists():
-            temporary = target.with_suffix(".partial")
-            try:
-                with (
-                    urllib.request.urlopen(item["url"], timeout=60) as response,
-                    temporary.open("wb") as stream,
-                ):
-                    while chunk := response.read(1024 * 1024):
-                        stream.write(chunk)
-                if sha256(temporary.read_bytes()).hexdigest() != digest:
-                    raise ValueError("Locked wheel hash mismatch")
-                temporary.rename(target)
-            finally:
-                temporary.unlink(missing_ok=True)
-        if sha256(target.read_bytes()).hexdigest() != digest:
+    requirements = [
+        Requirement(line.rstrip(" \\"))
+        for line in exported.splitlines()
+        if line and not line.startswith(("#", " ", "-"))
+    ]
+    return [entry for entry in requirements if entry.marker is None or entry.marker.evaluate()]
+
+
+def _download(item: dict[str, Any], target: Path) -> str:
+    """写入候选目录前检查下载摘要；已有文件也必须是相同字节的普通文件。"""
+    digest = str(item["hash"]).removeprefix("sha256:")
+    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise ValueError("Invalid locked package hash")
+    if target.is_symlink() or (target.exists() and not target.is_file()):
+        raise ValueError("Invalid locked package destination")
+    if target.exists():
+        if _digest(target) != digest:
             raise ValueError("Existing wheelhouse hash mismatch")
-        selected.append(
-            {
-                "name": package["name"],
-                "version": package["version"],
-                "filename": filename,
-                "sha256": digest,
-            }
+        return digest
+    temporary = target.with_suffix(".partial")
+    try:
+        with (
+            urllib.request.urlopen(item["url"], timeout=60) as response,
+            temporary.open("xb") as stream,
+        ):
+            shutil.copyfileobj(response, stream, length=1024 * 1024)
+        if _digest(temporary) != digest:
+            raise ValueError("Locked package hash mismatch")
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return digest
+
+
+def _wheel_rank(tag: Tag, rank: dict[Tag, int]) -> int:
+    match = re.fullmatch(r"manylinux_2_(\d+)_x86_64", tag.platform)
+    if tag.platform in {"any", "manylinux1_x86_64", "manylinux2010_x86_64", "manylinux2014_x86_64"}:
+        return rank.get(tag, len(rank))
+    if match is not None and int(match[1]) <= 39:
+        return rank.get(tag, len(rank))
+    return len(rank)
+
+
+def _locked_wheel(
+    requirement: Requirement, package: dict[str, Any], destination: Path, rank: dict[Tag, int]
+) -> dict[str, str] | None:
+    choices = []
+    for item in package.get("wheels", []):
+        filename = item["url"].rsplit("/", 1)[1]
+        name, version, _, supported = parse_wheel_filename(filename)
+        chosen = min((_wheel_rank(tag, rank) for tag in supported), default=len(rank))
+        if (
+            name == canonicalize_name(requirement.name)
+            and version in requirement.specifier
+            and chosen < len(rank)
+        ):
+            choices.append((chosen, filename, item))
+    if not choices:
+        return None
+    _, filename, item = min(choices, key=lambda value: (value[0], value[1]))
+    return {
+        "name": package["name"],
+        "version": package["version"],
+        "filename": filename,
+        "sha256": _download(item, destination / filename),
+    }
+
+
+def _write_requirements(destination: Path, entries: list[dict[str, str]]) -> None:
+    """记录目标平台实际装入闭包的版本和摘要，允许重复核对已修复 wheel 的字节。"""
+    (destination / "requirements.txt").write_text(
+        "".join(
+            f"{item['name']}=={item['version']} --hash=sha256:{item['sha256']}\n"
+            for item in entries
+        ),
+        encoding="utf-8",
+    )
+
+
+def _build_mysqlclient(
+    root: Path,
+    destination: Path,
+    requirement: Requirement,
+    packages: dict[str, Any],
+    rank: dict[Tag, int],
+    run_process: RunProcess,
+) -> dict[str, str]:
+    """在固定 Linux 构建容器里编译锁定源码，最终目录仅接纳修复后且符合目标 ABI 的驱动 wheel。"""
+    package = packages["mysqlclient"]
+    source = package["sdist"]
+    version = package["version"]
+    filename = f"mysqlclient-{version}.tar.gz"
+    if source["url"].rsplit("/", 1)[1] != filename or version not in requirement.specifier:
+        raise ValueError("Invalid locked mysqlclient source")
+    with TemporaryDirectory(prefix="mysqlclient-", dir=destination.parent) as scratch:
+        staging = Path(scratch)
+        context = staging / "context"
+        tools = context / "tools"
+        tools.mkdir(parents=True)
+        source_digest = _download(source, context / filename)
+        connector_digest = _download(_CONNECTOR, context / _CONNECTOR_FILENAME)
+        tool_entries = []
+        for tool in _requirements(root, run_process, "release-wheel-builder"):
+            entry = _locked_wheel(tool, packages[canonicalize_name(tool.name)], tools, rank)
+            if entry is None:
+                raise ValueError(f"No compatible locked builder wheel: {tool.name}")
+            tool_entries.append(entry)
+        _write_requirements(tools, tool_entries)
+        built = staging / "built"
+        run_process(
+            [
+                "docker",
+                "buildx",
+                "build",
+                "--platform",
+                "linux/amd64",
+                "--file",
+                str(root / "scripts/Dockerfile.mysqlclient"),
+                "--output",
+                f"type=local,dest={built}",
+                str(context),
+            ],
+            cwd=root,
+            check=True,
         )
+        outputs = list(built.iterdir())
+        if len(outputs) != 1 or outputs[0].is_symlink() or not outputs[0].is_file():
+            raise ValueError("Expected exactly one mysqlclient wheel")
+        wheel = outputs[0]
+        name, built_version, _, tags = parse_wheel_filename(wheel.name)
+        if name != "mysqlclient" or str(built_version) != version or _DRIVER_TAG not in tags:
+            raise ValueError("Unexpected mysqlclient wheel identity or ABI")
+        digest = _digest(wheel)
+        target = destination / wheel.name
+        if target.is_symlink() or target.exists():
+            raise ValueError("mysqlclient wheel destination already exists")
+        wheel.replace(target)
+    return {
+        "name": "mysqlclient",
+        "version": version,
+        "filename": target.name,
+        "sha256": digest,
+        "sourceFilename": filename,
+        "sourceSha256": source_digest,
+        "connectorSha256": connector_digest,
+    }
+
+
+def wheelhouse(
+    root: Path, destination: Path, run_process: RunProcess = subprocess.run
+) -> list[dict[str, str]]:
+    """先使用上游锁定 wheel，只有目标 Linux 的 mysqlclient 缺少二进制时才调用受控构建。"""
+    requirements = _requirements(root, run_process)
+    with (root / "apps/srv/uv.lock").open("rb") as lock:
+        packages: dict[str, Any] = {
+            canonicalize_name(item["name"]): item for item in tomllib.load(lock)["package"]
+        }
+    rank = {tag: index for index, tag in enumerate(sys_tags())}
+    destination.mkdir(parents=True, exist_ok=True)
+    selected = []
+    for requirement in requirements:
+        name = canonicalize_name(requirement.name)
+        entry = _locked_wheel(requirement, packages[name], destination, rank)
+        if entry is None:
+            if name != "mysqlclient" or _DRIVER_TAG not in rank:
+                raise ValueError(f"No compatible locked wheel: {requirement.name}")
+            entry = _build_mysqlclient(root, destination, requirement, packages, rank, run_process)
+        selected.append(entry)
+    _write_requirements(destination, selected)
     return selected

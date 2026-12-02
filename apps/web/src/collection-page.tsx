@@ -16,6 +16,8 @@ type Options<Result extends Metadata> = {
     subscribed?: boolean;
     gcTime?: number;
     refetchOnMount?: UseQueryOptions<Result>["refetchOnMount"];
+    refetchOnWindowFocus?: UseQueryOptions<Result>["refetchOnWindowFocus"];
+    refetchOnReconnect?: UseQueryOptions<Result>["refetchOnReconnect"];
     refetchInterval?: UseQueryOptions<Result>["refetchInterval"];
 };
 

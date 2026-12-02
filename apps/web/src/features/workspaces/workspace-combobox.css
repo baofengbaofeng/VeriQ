@@ -100,6 +100,31 @@
     scrollbar-width: thin;
 }
 
+.vq-workspace-menu.vq-aria-role-popup {
+    z-index: 3000;
+    width: var(--trigger-width);
+    padding: 6px;
+    gap: 4px;
+    font-size: var(--vq-console-text-size, 12px);
+}
+
+.vq-aria-role-list {
+    min-height: 0;
+    max-height: 256px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+
+.vq-aria-role-list .vq-workspace-combobox-option[data-hovered] {
+    background: var(--vq-hover);
+}
+
+.vq-aria-role-list .vq-workspace-combobox-option[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
 .vq-workspace-combobox-option {
     display: flex;
     align-items: center;
@@ -129,7 +154,7 @@
     background: var(--vq-hover);
 }
 
-.vq-workspace-combobox-option[data-highlighted][data-keyboard] {
+.vq-workspace-combobox-option:is([data-highlighted][data-keyboard], [data-focus-visible]) {
     background: #ecf3ff;
     color: #3641f5;
 }
@@ -192,7 +217,7 @@
     cursor: wait;
 }
 
-[data-theme="dark"] .vq-workspace-combobox-option[data-highlighted][data-keyboard],
+[data-theme="dark"] .vq-workspace-combobox-option:is([data-highlighted][data-keyboard], [data-focus-visible]),
 [data-theme="dark"] .vq-workspace-combobox button:focus-visible {
     background: #1d2939;
     color: #9cb9ff;
@@ -209,7 +234,7 @@
         border-color: Highlight;
     }
 
-    .vq-workspace-combobox-option[data-highlighted][data-keyboard],
+    .vq-workspace-combobox-option:is([data-highlighted][data-keyboard], [data-focus-visible]),
     .vq-workspace-combobox button:focus-visible {
         background: Highlight;
         color: HighlightText;

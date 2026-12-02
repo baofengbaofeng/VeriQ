@@ -15,14 +15,16 @@ import {
     type Dispatch,
     type SetStateAction,
 } from "react";
-import { Navigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Auth } from "../../auth-context";
+import { useUiAudit } from "../../BrowserOperationAudit";
 import { Button } from "../../components/Button";
 import { useOperationFeedback } from "../../operation-feedback";
 import { Panel } from "../../ui";
 import { canExportWorkspaceTable, DataTable } from "../../table-view";
+import { hasWorkspacePermission } from "../../workspace-access";
 import { useWorkspaceDirectory, WorkspaceStatus } from "../workspaces/WorkspaceDirectory";
 import { useWorkspace } from "../workspaces/WorkspaceContext";
 import {
@@ -35,6 +37,7 @@ import {
     type ReportEvent,
 } from "./adapters";
 import { reportI18n } from "./i18n";
+import { OperationAudit } from "./OperationAudit";
 import "./reports.css";
 const useLabels = () => useTranslation("reports", { i18n: reportI18n }).t;
 const shown = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value ?? null, null, 2));
@@ -70,8 +73,14 @@ export function ReportPage({
                     key={`${user.id}/${selected}/${initialRunId}`}
                     adapter={adapter}
                     signal={signal}
-                    rawEvidenceAllowed={["OWNER", "ADMIN"].includes(workspace.role)}
-                    allowTableExport={canExportWorkspaceTable(workspace.role)}
+                    rawEvidenceAllowed={hasWorkspacePermission(workspace, "manage_environment")}
+                    allowTableExport={canExportWorkspaceTable(workspace)}
+                    auditAllowed={hasWorkspacePermission(workspace, "read_audit")}
+                    auditHref={
+                        !initialAuditOpen && workspace.permissions && hasWorkspacePermission(workspace, "read_audit")
+                            ? `/reports/audit?workspaceId=${encodeURIComponent(workspace.id)}`
+                            : undefined
+                    }
                 />
             )}
         </Panel>
@@ -87,6 +96,9 @@ export function ReportWorkspaceView({
     signal,
     rawEvidenceAllowed = false,
     allowTableExport = false,
+    auditAllowed = true,
+    auditHref,
+    operationAudit,
 }: {
     initialRunId?: string;
     initialAuditOpen?: boolean;
@@ -94,8 +106,12 @@ export function ReportWorkspaceView({
     signal?: AbortSignal;
     rawEvidenceAllowed?: boolean;
     allowTableExport?: boolean;
+    auditAllowed?: boolean;
+    auditHref?: string;
+    operationAudit?: { identity: string; workspaceId: string };
 }) {
     const { language } = useAppLocale();
+    const recordAudit = useUiAudit();
     const t = useLabels(),
         [selected, setSelected] = useState(initialRunId);
     const runs = useCollectionPage({
@@ -103,8 +119,14 @@ export function ReportWorkspaceView({
         queryFn: ({ pageParam, signal: querySignal }) =>
             adapter.list(pageParam, signal ? AbortSignal.any([signal, querySignal]) : querySignal),
     });
-    const auditPanel = !adapter.readOnly && (
-        <WorkspaceAudit adapter={adapter} signal={signal} initiallyOpen={initialAuditOpen} />
+    const auditPanel = auditAllowed && !adapter.readOnly && (
+        <WorkspaceAudit
+            adapter={adapter}
+            signal={signal}
+            initiallyOpen={initialAuditOpen}
+            auditHref={auditHref}
+            operationAudit={operationAudit}
+        />
     );
     const runView = { ...runs.view, rows: runs.data?.items ?? [] };
     const formatDate = (value: string) => new Date(value).toLocaleString(language, { timeZone: "Asia/Shanghai" });
@@ -178,7 +200,10 @@ export function ReportWorkspaceView({
                                                 size="compact"
                                                 tone="secondary"
                                                 aria-pressed={selected === run.id}
-                                                onClick={() => setSelected(run.id)}
+                                                onClick={() => {
+                                                    setSelected(run.id);
+                                                    recordAudit("viewRunReport");
+                                                }}
                                             >
                                                 {run.id}
                                             </Button>
@@ -218,13 +243,18 @@ function WorkspaceAudit({
     adapter,
     signal,
     initiallyOpen,
+    auditHref,
+    operationAudit,
 }: {
     adapter: ReportAdapter;
     signal?: AbortSignal;
     initiallyOpen: boolean;
+    auditHref?: string;
+    operationAudit?: { identity: string; workspaceId: string };
 }) {
     const t = useLabels();
     const [open, setOpen] = useState(initiallyOpen);
+    const [expanded, setExpanded] = useState(false);
     const audit = useCollectionPage({
         queryKey: ["workspace", "report-audit-pages", adapter],
         enabled: open,
@@ -236,6 +266,13 @@ function WorkspaceAudit({
     return (
         <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
             <summary>{t("audit")}</summary>
+            {open && auditHref && <Link to={auditHref}>{tx("Open operation audit")}</Link>}
+            {open && operationAudit && (
+                <details onToggle={(event) => setExpanded(event.currentTarget.open)}>
+                    <summary>{tx("Open operation audit")}</summary>
+                    {expanded && <OperationAudit {...operationAudit} signal={signal} />}
+                </details>
+            )}
             {audit.error && (
                 <>
                     <p role="alert">{audit.error.message}</p>
@@ -422,6 +459,7 @@ function ReportSubscription({
                 (r) => {
                     if (!active.aborted) {
                         snapshot.abort();
+                        setError("");
                         setReport(r);
                         setGeneration((g) => g + 1);
                     }

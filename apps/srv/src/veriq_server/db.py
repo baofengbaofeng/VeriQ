@@ -1,6 +1,7 @@
 """SQLAlchemy 模型与异步引擎：所有表以 veriq_ 为前缀，Workspace 作为资源与授权边界，会话隔离级别为 READ COMMITTED。
 
-uuid/hash 列使用 ascii_bin 校对，邮箱用 utf8mb4_0900_as_ci；复合外键强制同 Workspace 引用不可跨租户。
+uuid/hash 列使用 ascii_bin 校对，邮箱用 utf8mb4_0900_as_ci。0040 以同 Workspace 的逻辑引用和触发器保障归属，
+关系元数据供历史结构和恢复检查使用。正式 MySQL 表采用零物理外键基线。
 Job/Attempt/容量与发布围栏相关约束在表级 CheckConstraint 固化，防止服务层遗漏破坏不变量。
 Database 隐藏连接参数并启用 pool_pre_ping，连接时固定 UTC 时区。"""
 
@@ -43,6 +44,7 @@ from .outbound import outbound
 from .provider_url import public_provider_config
 from .settings import Settings
 from .audit_context import use_audit_actor
+from .services.audit_spool import OperationAuditSpool
 from . import audit_writes as _audit_writes  # noqa: F401
 from .optional_relations import register_optional_indexes, register_relations
 from .optional_values import (
@@ -62,9 +64,6 @@ async def database_time(session: AsyncSession) -> datetime:
 
 class Base(DeclarativeBase):
     """全部 ORM 模型的声明式基类，集中注册元数据，供 Alembic 迁移脚本与异步引擎共享同一套表定义。表前缀统一为 veriq_。
-    Base 实现于
-
-    apps/srv/src/veriq_server/db.py：请按该符号的输入校验、错误码与调用方契约阅读，勿假设通用成功默认值。
     """
 
     @classmethod
@@ -87,8 +86,6 @@ _SESSION_ACTIVITY_LIMIT = 64
 
 class Installation(Base):
     """安装单例行记录是否已初始化以及 setup 密钥摘要；开局与依赖安装护栏的突变必须 FOR UPDATE 该行。该行 id 恒为 1。
-    Installation 实现于 apps/srv/src/veriq_server/db.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
     """
 
     __tablename__ = "veriq_installation"
@@ -104,9 +101,7 @@ class Installation(Base):
 
 class User(Base):
     """控制面用户账号：唯一邮箱（大小写不敏感）、Argon2 口令哈希、禁用标记与系统管理员标志。邮箱唯一索引防重复注册。
-    邮箱唯一索引防止重复注册。User 实现于
-
-    apps/srv/src/veriq_server/db.py：请按该符号的输入校验、错误码与调用方契约阅读，勿假设通用成功默认值。
+    邮箱唯一索引防止重复注册。
     """
 
     __tablename__ = "veriq_users"
@@ -179,8 +174,6 @@ class OAuthGrant(Base):
 class UserToken(Base):
     """密码重置一次性令牌只存哈希与过期/消费标记；新签发清空同用户旧令牌以保证链接互斥。consumed 标记防二次使用。
     consumed 标记防止令牌二次使用。
-    UserToken 实现于 apps/srv/src/veriq_server/db.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
     """
 
     __tablename__ = "veriq_user_tokens"
@@ -198,8 +191,7 @@ class UserToken(Base):
 
 
 class AuditLog(Base):
-    """安全审计追加日志可绑定 actor、target 与 Workspace，随业务事务提交失败则回滚。不承载业务补偿逻辑。AuditLog
-    必须坚持 Workspace 归属与成员授权，嵌套资源引用不得跨空间隐式放行。
+    """安全审计追加日志可绑定 actor、target 与 Workspace，随业务事务提交失败则回滚。不承载业务补偿逻辑。
     """
 
     __tablename__ = "veriq_audit_logs"
@@ -222,9 +214,7 @@ class AuditLog(Base):
 
 class Workspace(Base):
     """租户 Workspace 持有稳定 ascii key、显示名与归档标记，是资源与授权的根边界。归档后仍保留历史只读。
-    归档后历史数据仍可只读保留。Workspace 必须坚持 Workspace 归属与成员授权，
-
-    嵌套资源引用不得跨空间隐式放行。
+    归档后历史数据仍可只读保留。
     """
 
     __tablename__ = "veriq_workspaces"
@@ -232,6 +222,9 @@ class Workspace(Base):
     key: Mapped[str] = mapped_column(String(160, collation="ascii_bin"), unique=True)
     name: Mapped[str] = mapped_column(String(160))
     archived: Mapped[bool] = mapped_column(Boolean, default=False)
+    role_policy: Mapped[dict[str, Any]] = mapped_column(
+        JSON, default=dict, server_default=text("(JSON_OBJECT())")
+    )
     created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
 
 
@@ -279,9 +272,7 @@ class McpOperation(Base):
 
 class WorkspaceMember(Base):
     """Workspace 成员关系以复合主键携带角色与状态，授权查询以此表为真源。status 区分邀请中与生效。status
-    区分邀请中与已生效成员。WorkspaceMember 必须坚持 Workspace 归属与成员授权，
-
-    嵌套资源引用不得跨空间隐式放行。
+    区分邀请中与已生效成员。
     """
 
     __tablename__ = "veriq_workspace_members"
@@ -296,10 +287,7 @@ class WorkspaceMember(Base):
 
 
 class WorkspaceInvite(Base):
-    """成员邀请以 token_hash 唯一，含过期、消费与吊销标志，防止重复接受。revoked 与 consumed 互不复活。WorkspaceInvite
-    必须坚持 Workspace 归属与成员授权，
-
-    嵌套资源引用不得跨空间隐式放行。
+    """成员邀请以 token_hash 唯一，含过期、消费与吊销标志，防止重复接受。revoked 与 consumed 互不复活。
     """
 
     __tablename__ = "veriq_workspace_invites"
@@ -441,15 +429,11 @@ def instrument_database(engine: Engine) -> None:
 
 
 class Database:
-    """异步引擎与会话工厂：READ COMMITTED、utf8mb4、UTC，并 hide_parameters 防日志泄密。Database 实现于
-
-    apps/srv/src/veriq_server/db.py：请按该符号的输入校验、错误码与调用方契约阅读，勿假设通用成功默认值。
+    """异步引擎与会话工厂：READ COMMITTED、utf8mb4、UTC，并 hide_parameters 防日志泄密。
     """
 
     def __init__(self, settings: Settings):
-        """根据 Settings 创建隐藏 SQL 参数的异步引擎，以及 expire_on_commit=False 的会话工厂供请求复用。__init__ 实现于
-
-        apps/srv/src/veriq_server/db.py：请按该符号的输入校验、错误码与调用方契约阅读，勿假设通用成功默认值。
+        """根据 Settings 创建隐藏 SQL 参数的异步引擎，以及 expire_on_commit=False 的会话工厂供请求复用。
         """
         self.engine = create_async_engine(
             settings.database_url.get_secret_value(),
@@ -463,6 +447,8 @@ class Database:
         )
         instrument_database(self.engine.sync_engine)
         self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
+        self.operation_audit_spool = OperationAuditSpool(settings)
+        self.pending_operation_audits: set[asyncio.Task[None]] = set()
         # 共用连接池；只在分页请求事务内启用可重复读，使授权、匹配总数和当前页使用同一快照。
         self.page_sessions = async_sessionmaker(
             self.engine.execution_options(isolation_level="REPEATABLE READ"), expire_on_commit=False
@@ -517,7 +503,7 @@ class Database:
             self._activity_writer = None
 
     async def close(self) -> None:
-        """先关闭活动登记并取消正在执行的可选写入，再释放连接池，避免关闭后由后台任务重新建立数据库连接。"""
+        """停止活动统计，等待已接收的操作审计结算，再释放连接池。"""
         self._closing = True
         self._pending_activity.clear()
         if writer := self._activity_writer:
@@ -526,15 +512,18 @@ class Database:
                 await writer
             except asyncio.CancelledError:
                 pass
+        if self.pending_operation_audits:
+            try:
+                async with asyncio.timeout(4):
+                    await asyncio.gather(*self.pending_operation_audits, return_exceptions=True)
+            except TimeoutError:
+                log("_undef", "audit.shutdown_timeout", level=WARNING)
         await self.engine.dispose()
 
 
 # 不可变源码、内容与校验溯源均归属既有 Workspace，查询与外键不得跨租户拼接。
 class Resource(Base):
-    """Workspace 内资源头：kind+key 唯一，跟踪状态与 latest_version_id 发布指针。跨 Workspace 查询必须失败。Resource
-    必须坚持 Workspace 归属与成员授权，
-
-    嵌套资源引用不得跨空间隐式放行。
+    """Workspace 内资源头：kind+key 唯一，跟踪状态与 latest_version_id 发布指针。跨 Workspace 查询必须失败。
     """
 
     __tablename__ = "veriq_resources"
@@ -559,10 +548,7 @@ class Resource(Base):
 
 
 class ResourceDraft(Base):
-    """可编辑草稿以 revision 乐观锁保护 document_json，发布时冻结为不可变版本。更新必须比对 revision。ResourceDraft
-    必须坚持 Workspace 归属与成员授权，
-
-    嵌套资源引用不得跨空间隐式放行。
+    """可编辑草稿以 revision 乐观锁保护 document_json，发布时冻结为不可变版本。更新必须比对 revision。
     """
 
     __tablename__ = "veriq_resource_drafts"
@@ -616,9 +602,7 @@ class ResourceVersion(Base):
 
 class ResourceDependency(Base):
     """同 Workspace 版本依赖边两侧外键均带 workspace_id，阻断跨租户引用。依赖版本必须同租户。依赖版本必须与引用方同租户
-    。ResourceDependency 必须坚持 Workspace 归属与成员授权，
-
-    嵌套资源引用不得跨空间隐式放行。
+    。
     """
 
     __tablename__ = "veriq_resource_dependencies"
@@ -673,7 +657,6 @@ class Artifact(Base):
 class ArtifactDeletion(Base):
     """待物理删除队列记录后端与 incarnation，供维护任务幂等清理外部对象。deleted_at 空表示仍待清理。deleted_at
     为空表示仍待物理清理。
-    ArtifactDeletion 必须坚持 Workspace 归属与成员授权，嵌套资源引用不得跨空间隐式放行。
     """
 
     __tablename__ = "veriq_artifact_deletions"
@@ -692,9 +675,7 @@ class ArtifactDeletion(Base):
 
 class ArtifactPublication(Base):
     """发布围栏 PENDING/COMMITTED/RETIRED，在线上传与离线上传所有者互斥。CheckConstraint
-    固化所有者互斥。ArtifactPublication 必须坚持 Workspace 归属与成员授权，
-
-    嵌套资源引用不得跨空间隐式放行。
+    固化所有者互斥。
     """
 
     __tablename__ = "veriq_artifact_publications"
@@ -720,7 +701,6 @@ class ArtifactPublication(Base):
 
 class Job(Base):
     """执行任务 TEST/VALIDATE/CLEANUP，含 fencing fence、重试上限≤1 与主体外键约束。active_attempt_id 指向当前尝试。
-    Job 必须坚持 Workspace 归属与成员授权，嵌套资源引用不得跨空间隐式放行。
     """
 
     __tablename__ = "veriq_jobs"
@@ -884,9 +864,7 @@ class ValidationReceipt(Base):
 
 class SecretRef(Base):
     """Workspace 密钥引用名只存 key；密文与身份白名单在 SecretVersion。不在此表存放任何密文字节。
-    本表不存放任何密文字节内容。SecretRef 必须坚持 Workspace 归属与成员授权，
-
-    嵌套资源引用不得跨空间隐式放行。SecretRef 触及凭证材料：管理面不得回传明文，日志与审计只能保留摘要或引用标识。
+    本表不存放任何密文字节内容。SecretRef 触及凭证材料：管理面不得回传明文，日志与审计只能保留摘要或引用标识。
     """
 
     __tablename__ = "veriq_secret_refs"
@@ -899,9 +877,7 @@ class SecretRef(Base):
 
 class SecretVersion(Base):
     """密钥不可变版本：主密钥封装密文、允许身份列表与吊销标记，解析须版本钉死。revoked 后不可再被解析投递。revoked
-    后不可再被解析或投递。SecretVersion 必须坚持 Workspace 归属与成员授权，
-
-    嵌套资源引用不得跨空间隐式放行。SecretVersion 触及凭证材料：管理面不得回传明文，日志与审计只能保留摘要或引用标识。
+    后不可再被解析或投递。SecretVersion 触及凭证材料：管理面不得回传明文，日志与审计只能保留摘要或引用标识。
     """
 
     __tablename__ = "veriq_secret_versions"
@@ -942,10 +918,7 @@ class AuthAdapterVersion(Base):
 
 
 class Runtime(Base):
-    """执行设备 Runtime：用户或服务账号二选一所有者，含信任状态、位置与能力。trust_status 影响正式门禁资格。Runtime
-    实现于
-
-    apps/srv/src/veriq_server/db.py：请按该符号的输入校验、错误码与调用方契约阅读，勿假设通用成功默认值。
+    """执行设备 Runtime：用户或服务账号二选一所有者，含信任状态、位置与能力。trust_status 影响正式门禁资格。
     """
 
     __tablename__ = "veriq_runtimes"
@@ -997,9 +970,7 @@ class RuntimeBinding(Base):
 
 class RuntimeGrant(Base):
     """私有 Runtime 显式共享给 Workspace 内具名用户的授权行，非全员默认开放。授权变更需管理权限。
-    变更共享授权需要管理工作区权限。RuntimeGrant 必须坚持 Workspace 归属与成员授权，
-
-    嵌套资源引用不得跨空间隐式放行。
+    变更共享授权需要管理工作区权限。
     """
 
     __tablename__ = "veriq_runtime_grants"
@@ -1019,8 +990,6 @@ class RuntimeGrant(Base):
 class RuntimeEnrollment(Base):
     """人机注册请求仅存审批码与轮询密钥哈希，短窗过期不可复活，明文不落库。审批与轮询密钥职责分离。
     审批码与轮询密钥职责严格分离。
-    RuntimeEnrollment 实现于 apps/srv/src/veriq_server/db.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
     """
 
     __tablename__ = "veriq_runtime_enrollments"
@@ -1045,9 +1014,7 @@ class RuntimeEnrollment(Base):
 
 class RuntimeToken(Base):
     """设备凭证代际以哈希存当前/候选轮换令牌，配合 fencing 防旧代重放。轮换候选未确认前不覆盖当前。
-    轮换候选未确认前不覆盖当前令牌。RuntimeToken 必须坚持 Workspace 归属与成员授权，
-
-    嵌套资源引用不得跨空间隐式放行。
+    轮换候选未确认前不覆盖当前令牌。
     """
 
     __tablename__ = "veriq_runtime_tokens"
@@ -1074,9 +1041,7 @@ class RuntimeToken(Base):
 
 class ServiceAccount(Base):
     """Workspace 服务账号用于无人值守 Runtime 注册与维护触发，禁用后令牌失效。名称仅在 Workspace
-    内有意义。ServiceAccount 必须坚持 Workspace 归属与成员授权，
-
-    嵌套资源引用不得跨空间隐式放行。
+    内有意义。
     """
 
     __tablename__ = "veriq_service_accounts"
@@ -1094,8 +1059,6 @@ class ServiceAccount(Base):
 
 class ServiceToken(Base):
     """服务账号令牌只存哈希可吊销，供 /internal 维护与 service enroll 消费。吊销立即拒绝后续 Bearer。
-    ServiceToken 实现于 apps/srv/src/veriq_server/db.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
     """
 
     __tablename__ = "veriq_service_tokens"
@@ -1192,8 +1155,7 @@ class Run(Base):
 
 
 class CaseExecution(Base):
-    """Run 内单用例执行：绑定发布或冻结草稿版本，并聚合 Attempt 结果与门禁。与 Job.subject 外键对齐。CaseExecution
-    必须坚持 Workspace 归属与成员授权，嵌套资源引用不得跨空间隐式放行。
+    """Run 内单用例执行：绑定发布或冻结草稿版本，并聚合 Attempt 结果与门禁。与 Job.subject 外键对齐。
     """
 
     __tablename__ = "veriq_case_executions"
@@ -1240,9 +1202,7 @@ class CaseExecution(Base):
 
 class Attempt(Base):
     """Job 一次领取尝试：租约、围栏、阶段与容量；过期或未知进程失权威并隔离容量。lease_token 仅存哈希。lease_token
-    仅以哈希形式持久化。Attempt 必须坚持 Workspace 归属与成员授权，
-
-    嵌套资源引用不得跨空间隐式放行。
+    仅以哈希形式持久化。
     """
 
     __tablename__ = "veriq_attempts"
@@ -1317,8 +1277,6 @@ class Attempt(Base):
 
 class CapacityPool(Base):
     """命名容量池 claim 时固定顺序加锁增减 used；默认全局浏览器 4、Workspace 2。used 不得超过 limit。
-    CapacityPool 实现于 apps/srv/src/veriq_server/db.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
     """
 
     __tablename__ = "veriq_capacity_pools"
@@ -1332,8 +1290,7 @@ class ResourceLease(Base):
     """Attempt 容量占用行 HELD/QUARANTINED/RELEASED，释放时必须回退 pool.used。隔离态不回退 used
     直至调和。ResourceLease 路径涉及租约或 fencing：过期、
 
-    错配令牌或不属于本设备的占用必须失败关闭而非降级继续。ResourceLease 必须坚持 Workspace 归属与成员授权，
-    嵌套资源引用不得跨空间隐式放行。
+    错配令牌或不属于本设备的占用必须失败关闭而非降级继续。
     """
 
     __tablename__ = "veriq_resource_leases"
@@ -1381,7 +1338,6 @@ class ClaimReceipt(Base):
 class AttemptEvent(Base):
     """执行事件流条目须在有效租约与围栏校验后按序追加，供报告只读消费。序号冲突拒绝写入。序号冲突时拒绝写入事件；
     AttemptEvent 的查询与外键均不得跨租户拼接。
-    AttemptEvent 必须坚持 Workspace 归属与成员授权，嵌套资源引用不得跨空间隐式放行。
     """
 
     __tablename__ = "veriq_attempt_events"
@@ -1399,10 +1355,7 @@ class AttemptEvent(Base):
 
 
 class AttemptUpload(Base):
-    """在线证据上传会话分块写入并与 publication 围栏联动，提交前对报告不可见。完成后才提交 publication。AttemptUpload
-    必须坚持 Workspace 归属与成员授权，
-
-    嵌套资源引用不得跨空间隐式放行。
+    """在线证据上传会话分块写入并与 publication 围栏联动，提交前对报告不可见。完成后才提交 publication。
     """
 
     __tablename__ = "veriq_attempt_uploads"
@@ -1446,8 +1399,7 @@ class MaintenanceReceipt(Base):
 
 
 class AiProvider(Base):
-    """Workspace AI 提供方限制允许 base URL、密钥引用与预算；测试可不依赖真实模型。密钥经主密钥封装存放。AiProvider
-    必须坚持 Workspace 归属与成员授权，嵌套资源引用不得跨空间隐式放行。
+    """Workspace AI 提供方限制允许 base URL、密钥引用与预算；测试可不依赖真实模型。密钥经主密钥封装存放。
 
     AiProvider 属于 AI 辅助路径：无有效 Provider 时不得假装成功，模型输出不得自动发布为正式资产。
     """
@@ -1478,9 +1430,7 @@ class AiProvider(Base):
 
 class AiGeneration(Base):
     """AI 生成草稿含预览/失败/人工审核状态机，模型输出永不自动发布为资源版本。审核通过才可进入草稿编辑。
-    审核通过后才可进入草稿编辑流。AiGeneration 必须坚持 Workspace 归属与成员授权，
-
-    嵌套资源引用不得跨空间隐式放行。AiGeneration 属于 AI 辅助路径：无有效 Provider 时不得假装成功，
+    审核通过后才可进入草稿编辑流。AiGeneration 属于 AI 辅助路径：无有效 Provider 时不得假装成功，
     模型输出不得自动发布为正式资产。
     """
 
@@ -1672,9 +1622,7 @@ class AgentTask(Base):
 
 class Bundle(Base):
     """离线导出包元数据含清单哈希、过期与签名信息；字节由导出流水线组装签名。下载需 Workspace 授权。下载接口必须校验
-    Workspace 授权。Bundle 必须坚持 Workspace 归属与成员授权，
-
-    嵌套资源引用不得跨空间隐式放行。
+    Workspace 授权。
     """
 
     __tablename__ = "veriq_bundles"
@@ -1693,10 +1641,7 @@ class Bundle(Base):
 
 
 class BundleExport(Base):
-    """导出幂等预订用 Idempotency-Key 绑定 Workspace 与请求指纹，同键可安全重放。并发导出受信号量限制。BundleExport
-    必须坚持 Workspace 归属与成员授权，
-
-    嵌套资源引用不得跨空间隐式放行。
+    """导出幂等预订用 Idempotency-Key 绑定 Workspace 与请求指纹，同键可安全重放。并发导出受信号量限制。
     """
 
     __tablename__ = "veriq_bundle_exports"
@@ -1716,9 +1661,7 @@ class BundleExport(Base):
 
 class OfflineImport(Base):
     """离线结果导入头：幂等键与清单哈希，来源固定 OFFLINE_IMPORT，重复返回既有回执。不提升非正式结果门禁。
-    导入不提升非正式结果的正式门禁。OfflineImport 必须坚持 Workspace 归属与成员授权，
-
-    嵌套资源引用不得跨空间隐式放行。OfflineImport 处理导入或离线回传时需保持幂等键与来源标识，重复提交不得制造双份业务副
+    导入不提升非正式结果的正式门禁。OfflineImport 处理导入或离线回传时需保持幂等键与来源标识，重复提交不得制造双份业务副
     作用。
     """
 
@@ -1741,9 +1684,7 @@ class OfflineImport(Base):
 
 class OfflineImportKey(Base):
     """导入幂等键登记确保同 Workspace 键不被不同清单或主体悄悄复用覆盖。键与主体一并固化。键与导入主体一并固化登记。
-    OfflineImportKey 必须坚持 Workspace 归属与成员授权，
-
-    嵌套资源引用不得跨空间隐式放行。OfflineImportKey 处理导入或离线回传时需保持幂等键与来源标识，
+    OfflineImportKey 处理导入或离线回传时需保持幂等键与来源标识，
     重复提交不得制造双份业务副作用。
     """
 
@@ -1763,9 +1704,7 @@ class OfflineImportKey(Base):
 
 class OfflineAttempt(Base):
     """导入生成的离线 Attempt 投影供报告只读；变体缺失时正式门禁保持未通过。不参与在线领取状态机。
-    不参与在线领取与租约状态机。OfflineAttempt 必须坚持 Workspace 归属与成员授权，
-
-    嵌套资源引用不得跨空间隐式放行。
+    不参与在线领取与租约状态机。
     """
 
     __tablename__ = "veriq_offline_attempts"
@@ -1792,8 +1731,6 @@ class OfflineAttempt(Base):
     @property
     def last_sequence(self) -> int:
         """从离线 Attempt 文档读取 lastSequence 整型字段，供事件流与报告对齐导入侧已经写入的最大事件序号值。
-        last_sequence 实现于 apps/srv/src/veriq_server/db.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
         """
         return int(self.document["lastSequence"])
 

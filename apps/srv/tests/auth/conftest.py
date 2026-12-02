@@ -6,98 +6,21 @@ from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 
-from database_safety import assert_isolated_database
+from database_safety import reset_isolated_tables
 
 import boto3
 import httpx
 import pytest
 from moto.server import ThreadedMotoServer
-from sqlalchemy import text
 from sqlalchemy.engine import make_url
-from tornado.httpserver import HTTPServer
 from tornado.netutil import bind_sockets
 
-from veriq_server.app import make_app
+from control_fixture import listen_control
 from veriq_server.db import Database, Installation
-from veriq_server.handlers.base import MAX_HTTP_BODY_BYTES
 from veriq_server.migrate import migrate
-from veriq_server.optional_relations import RELATIONS
 from veriq_server.service import provision_setup_secret
 from veriq_server.settings import Settings
 from veriq_server.validation import api_document, validate_api
-
-
-async def _clear_test_tables(db: Database) -> None:
-    """在删除第一张表之前先比对实际表名和许可名单，遇到未知表时使整个清理流程直接失败。"""
-    assert_isolated_database(db.engine.url)
-    async with db.engine.begin() as conn:
-        tables = (await conn.execute(text("SHOW TABLES"))).scalars().all()
-        owned = {
-            "veriq_table_query_rows",
-            "veriq_table_queries",
-            "veriq_execution_plans",
-            "veriq_offline_imports",
-            "veriq_offline_import_keys",
-            "veriq_offline_attempts",
-            "veriq_offline_import_uploads",
-            "veriq_bundles",
-            "veriq_bundle_exports",
-            "veriq_ai_providers",
-            "veriq_ai_generations",
-            "veriq_agent_settings",
-            "veriq_agent_sessions",
-            "veriq_agent_form_receipts",
-            "veriq_agent_turns",
-            "veriq_agent_tasks",
-            "veriq_notification_events",
-            "veriq_notifications",
-            "veriq_notification_inbox_states",
-            "veriq_runs",
-            "veriq_case_executions",
-            "veriq_attempts",
-            "veriq_capacity_pools",
-            "veriq_resource_leases",
-            "veriq_claim_receipts",
-            "veriq_attempt_events",
-            "veriq_attempt_uploads",
-            "veriq_maintenance_receipts",
-            "veriq_service_accounts",
-            "veriq_service_tokens",
-            "veriq_runtimes",
-            "veriq_runtime_bindings",
-            "veriq_runtime_grants",
-            "veriq_runtime_enrollments",
-            "veriq_runtime_tokens",
-            "veriq_installation",
-            "veriq_users",
-            "veriq_user_sessions",
-            "veriq_oauth_grants",
-            "veriq_mcp_operations",
-            "veriq_user_tokens",
-            "veriq_audit_logs",
-            "veriq_alembic_version",
-            "veriq_workspaces",
-            "veriq_workspace_members",
-            "veriq_workspace_invites",
-            "veriq_resources",
-            "veriq_resource_drafts",
-            "veriq_resource_versions",
-            "veriq_resource_dependencies",
-            "veriq_artifacts",
-            "veriq_artifact_deletions",
-            "veriq_artifact_publications",
-            "veriq_jobs",
-            "veriq_validation_receipts",
-            "veriq_secret_refs",
-            "veriq_auth_adapter_versions",
-            "veriq_secret_versions",
-        }
-        owned.update(relation.name for relation in RELATIONS)
-        assert set(tables) <= owned
-        await conn.execute(text("SET FOREIGN_KEY_CHECKS=0"))
-        for table in tables:
-            await conn.execute(text(f"DROP TABLE `{table}`"))
-        await conn.execute(text("SET FOREIGN_KEY_CHECKS=1"))
 
 
 async def _validate_response(response: httpx.Response) -> None:
@@ -161,6 +84,7 @@ async def _site(request, monkeypatch, site_environment, *, prepare=None):
     """重建表前核对测试数据库名称及现有表名单，再运行真实迁移并启动带契约校验的回环站点供当前用例独占。"""
     env = site_environment
     model_port = int(os.environ.get("VERIQ_TEST_MODEL_PORT", "18890"))
+    private_path = request.getfixturevalue("tmp_path")
     assert make_url(env["mysql_dsn"]).database == "veriq_test"
     moto, storage = _start_storage(request, monkeypatch)
     settings = Settings(
@@ -174,6 +98,8 @@ async def _site(request, monkeypatch, site_environment, *, prepare=None):
         master_key="a" * 64,
         signing_key="b" * 64,
         environment="development",
+        artifact_directory=str(private_path / "artifacts"),
+        audit_spool_directory=str(private_path / "audit-spool"),
         ai_allowed_base_urls=[
             f"http://127.0.0.1:{model_port}/v1",
             "https://api.openai.com/v1",
@@ -187,7 +113,7 @@ async def _site(request, monkeypatch, site_environment, *, prepare=None):
         settings.employee_oauth = request.getfixturevalue("oauth_deployment").configuration
     db = Database(settings)
     try:
-        await _clear_test_tables(db)
+        await reset_isolated_tables(db)
         if prepare is not None:
             await prepare(db)
         await migrate(settings)
@@ -198,24 +124,17 @@ async def _site(request, monkeypatch, site_environment, *, prepare=None):
         if not initialized:
             await provision_setup_secret(db, "operator-secret")
         sockets = bind_sockets(urlsplit(settings.public_url).port, "127.0.0.1")
-        application = make_app(settings, db)
-        server = HTTPServer(application, max_body_size=MAX_HTTP_BODY_BYTES)
-        server.add_sockets(sockets)
-
-        try:
+        async with listen_control(settings, db, sockets):
             async with httpx.AsyncClient(
                 base_url=settings.public_url,
                 headers={"Origin": settings.public_url},
+                trust_env=False,
                 event_hooks={"response": _response_hooks(request, _validate_response)},
+                timeout=30,
             ) as c:
                 state = await c.get("/api/v1/setup")
                 c.headers["X-CSRF-Token"] = state.json()["data"]["csrfToken"]
                 yield c, db
-        finally:
-            server.stop()
-            await server.close_all_connections()
-            await application.settings["notification_watcher"].close()
-            await application.settings["table_query_sweeper"].close()
     finally:
         await db.close()
         if moto:
@@ -252,7 +171,7 @@ async def legacy_database(site_environment):
         )
     )
     try:
-        await _clear_test_tables(database)
+        await reset_isolated_tables(database)
         yield database
     finally:
         await database.close()

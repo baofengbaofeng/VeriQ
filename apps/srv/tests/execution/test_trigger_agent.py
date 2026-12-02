@@ -5,6 +5,7 @@
 import asyncio
 import json
 import os
+import sys
 from pathlib import Path
 from uuid import uuid4
 import httpx
@@ -231,7 +232,7 @@ async def test_real_service_plan_agent_ci_is_independent_of_creator_login(site, 
             assert replay.status_code == 200, replay.text
             output = tmp_path / "junit.xml"
             ci = await asyncio.create_subprocess_exec(
-                "python",
+                sys.executable,
                 "scripts/veriq_ci.py",
                 "--server",
                 str(c.base_url).rstrip("/"),

@@ -6,6 +6,8 @@ from ..contracts import _schema
 from ..services.mcp_asset_operations import (
     AssetChanges,
     AssetValidation,
+    asset_change_access,
+    asset_publication_access,
     authorize_asset_change,
     authorize_asset_publication,
     authorize_asset_validation,
@@ -56,6 +58,7 @@ def asset_operations(settings: Settings) -> list[BusinessOperation]:
     policy = ApprovalPolicy(
         preview=service.preview,
         is_current=service.is_current,
+        access=asset_change_access,
         receipt_schema=object_schema(
             {
                 "resourceId": IDENTIFIER,
@@ -141,6 +144,7 @@ def _validation_operations(settings: Settings) -> list[BusinessOperation]:
             approval=ApprovalPolicy(
                 preview=service.preview,
                 is_current=service.is_current,
+                access=asset_publication_access,
                 receipt_schema=object_schema(
                     {
                         "resourceId": IDENTIFIER,

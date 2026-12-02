@@ -13,6 +13,7 @@ export const settingsTabs = [
     { id: "members", label: "Members", icon: "admin" },
     { id: "auth-credentials", label: "Authentication and credentials", icon: "account" },
     { id: "ai-providers", label: "AI providers", icon: "ai-settings" },
+    { id: "role-policy", label: "Role permissions", icon: "admin" },
 ] as const;
 /**
  * 仅接受设置标签表中列出的路由查询值，外部链接携带其他值时由调用方退回默认的基本信息面板。
@@ -26,14 +27,16 @@ export function SettingsTabs({
     selected,
     prefix,
     activate,
+    canConfigurePermissions,
 }: {
     selected: SettingsTab;
     prefix: string;
     activate: (tab: SettingsTab) => void;
+    canConfigurePermissions: boolean;
 }) {
     return (
         <SettingsTabList
-            tabs={settingsTabs.map((tab) => ({ ...tab, label: tx(tab.label) }))}
+            tabs={visibleSettingsTabs(canConfigurePermissions).map((tab) => ({ ...tab, label: tx(tab.label) }))}
             selected={selected}
             prefix={prefix}
             activate={activate}
@@ -42,6 +45,9 @@ export function SettingsTabs({
         />
     );
 }
+
+export const visibleSettingsTabs = (canConfigurePermissions: boolean) =>
+    settingsTabs.filter((tab) => canConfigurePermissions || tab.id !== "role-policy");
 
 /**
  * 标签列表保留单个 Tab 停靠点，离开列表后回到当前选中的标签；方向键只处理本列表排列方向上的移动。

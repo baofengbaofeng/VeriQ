@@ -18,7 +18,7 @@ import { isScopedFormPath } from "../agent/workspace-forms";
 import { useWorkspace } from "./WorkspaceContext";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const linkedRoutes = ["/reports", "/agent", "/execution-plans"];
+const linkedRoutes = ["/reports", "/reports/audit", "/agent", "/execution-plans"];
 type Directory = {
     items: Workspace[];
     workspace?: Workspace;
@@ -60,8 +60,10 @@ export function WorkspaceDirectory({ children }: { children: ReactNode }) {
     const resourceDetails = resourcePageAt(location.pathname);
     const datasetDetails = !!matchPath(datasetDetailRoute, location.pathname) || catalogDetails || !!resourceDetails;
     const formTarget = params.get("fromAgentForm") === "1" && isScopedFormPath(location.pathname);
+    const auditTarget = !!matchPath("/reports/audit", location.pathname) && params.has("workspaceId");
     const invalidTarget =
-        (formTarget || datasetDetails || (credentialTab && params.has("workspaceId"))) && !uuid.test(raw);
+        (formTarget || datasetDetails || auditTarget || (credentialTab && params.has("workspaceId"))) &&
+        !uuid.test(raw);
     const linked =
         formTarget ||
         datasetDetails ||

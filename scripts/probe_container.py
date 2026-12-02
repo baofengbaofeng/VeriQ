@@ -25,17 +25,27 @@ from pathlib import Path
 import shutil
 import sys
 
+import MySQLdb
+from sqlalchemy.engine import make_url
 from veriq_server.db import Database
 from veriq_server.service import lock_installation
 from veriq_server.services.artifact import artifact_store
 from veriq_server.settings import load_settings
+
+settings = load_settings(Path("/etc/veriq/veriq.json"))
+url = make_url(settings.database_url.get_secret_value())
+with MySQLdb.connect(
+    host=url.host, port=url.port, user=url.username, passwd=url.password, db=url.database,
+) as native:
+    with native.cursor() as cursor:
+        cursor.execute("SELECT VERSION()")
+        assert cursor.fetchone()[0].startswith("8.4.")
 
 async def main():
     assert all(shutil.which(name) is None for name in ("node", "chromium", "google-chrome"))
     payload = b"veriq-compose-artifact-fixture"
     workspace = "11111111-1111-4111-8111-111111111111"
     digest = sha256(payload).hexdigest()
-    settings = load_settings(Path("/etc/veriq/veriq.json"))
     database = Database(settings)
     try:
         async with database.sessions.begin() as session:
@@ -45,7 +55,8 @@ async def main():
                 await store.put(workspace, digest, payload)
             assert await store.read(workspace, digest, len(payload)) == payload
             assert installation.file_volume_id
-            print(json.dumps({"volumeId": installation.file_volume_id, "sha256": digest}))
+            print(json.dumps({"volumeId": installation.file_volume_id, "sha256": digest,
+                              "mysqlClientVersion": MySQLdb.get_client_info()}))
     finally:
         await database.close()
 
@@ -254,6 +265,7 @@ def _exercise(project: _Compose, build: dict[str, Any]) -> dict[str, Any]:
     return {
         "mysqlImage": mysql,
         "mysqlVersion": project.run("exec", "-T", "database", "mysqld", "--version", capture=True),
+        "mysqlClientVersion": artifact["mysqlClientVersion"],
         "readiness": checks,
         "artifactSha256": artifact["sha256"],
         "apiRestarted": True,

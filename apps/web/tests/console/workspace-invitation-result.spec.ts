@@ -28,10 +28,15 @@ test("shows an acknowledged result before returning to the invitation link", asy
     await expect(download).toBeVisible();
     await expect(toolbar.getByRole("button", { name: "Invite a member", exact: true })).toHaveCount(0);
     const heading = page.getByRole("heading", { name: "Invitations", exact: true });
-    const [titleBox, inviteBox] = await Promise.all([heading.boundingBox(), invite.boundingBox()]);
-    if (!titleBox || !inviteBox) throw new Error("Invitation title and create button must be visible");
+    const header = page.locator(".vq-workspace-table-heading").filter({ has: heading });
+    const [titleBox, inviteBox, headerBox] = await Promise.all([
+        heading.boundingBox(),
+        invite.boundingBox(),
+        header.boundingBox(),
+    ]);
+    if (!titleBox || !inviteBox || !headerBox) throw new Error("Invitation heading and create button must be visible");
     expect(inviteBox.x).toBeGreaterThanOrEqual(titleBox.x + titleBox.width);
-    expect(inviteBox.x - (titleBox.x + titleBox.width)).toBeLessThanOrEqual(12);
+    expect(Math.abs(inviteBox.x + inviteBox.width - headerBox.x - headerBox.width)).toBeLessThanOrEqual(1);
     expect(Math.abs(inviteBox.y + inviteBox.height / 2 - titleBox.y - titleBox.height / 2)).toBeLessThanOrEqual(1);
     await invite.click();
     const create = page.getByRole("dialog", { name: "Invite a member", exact: true });

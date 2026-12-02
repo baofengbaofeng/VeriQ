@@ -205,9 +205,11 @@ test("keeps dataset row identity across page size and search changes", async ({ 
     await page.getByRole("link", { name: "Details for Paged employees (employee_pages)" }).click();
     const editor = page.getByRole("article");
     const table = editor.getByRole("table", { name: "Dataset rows" });
-    const size = editor.getByRole("combobox", { name: "Dataset rows per page" });
-    await expect(size).toBeVisible();
-    await selectResourceOption(size, "5");
+    const size = editor.getByRole("combobox", { name: "Dataset rows per page", includeHidden: true });
+    await expect(size).toBeEnabled();
+    await size.press("ArrowDown");
+    await expect(size).toHaveAttribute("aria-expanded", "true");
+    await page.getByRole("listbox").getByRole("option", { name: "5", exact: true }).click();
     await expect(table.getByRole("row")).toHaveCount(6);
     const pagination = editor.getByRole("navigation", { name: "Dataset row pagination" });
     await pagination.getByRole("button", { name: "Next", exact: true }).click();
@@ -267,15 +269,12 @@ test("keeps dataset import controls aligned and accepts file drops", async ({ pa
     expect(
         Math.abs(fieldActionBox.y + fieldActionBox.height / 2 - fieldHeadingBox.y - fieldHeadingBox.height / 2),
     ).toBeLessThan(2);
-    const wrapper = editor.getByRole("table", { name: "Dataset rows", exact: true }).locator("../..");
-    const tableBox = await wrapper.boundingBox();
-    const actionBox = await editor.getByRole("button", { name: "Add row", exact: true }).boundingBox();
-    if (!tableBox || !actionBox) throw new Error("Expected a visible table and action");
-    expect(actionBox.y - (tableBox.y + tableBox.height)).toBeGreaterThanOrEqual(8);
-
+    const rowsHeading = editor.getByRole("heading", { name: "Dataset rows", exact: true });
     const rowButton = editor.getByRole("button", { name: "Add row", exact: true });
-    const rowBox = await rowButton.boundingBox();
-    if (!rowBox) throw new Error("Expected the dataset row action");
+    const [rowHeadingBox, rowBox] = await Promise.all([rowsHeading.boundingBox(), rowButton.boundingBox()]);
+    if (!rowHeadingBox || !rowBox) throw new Error("Expected a dataset row heading and action");
+    expect(rowBox.x).toBeGreaterThan(rowHeadingBox.x + rowHeadingBox.width);
+    expect(Math.abs(rowBox.y + rowBox.height / 2 - rowHeadingBox.y - rowHeadingBox.height / 2)).toBeLessThan(2);
     const draftActions = ["Save draft", "Compile and validate", "Publish version"];
     for (const name of draftActions) {
         const box = await editor.getByRole("button", { name, exact: true }).boundingBox();
@@ -283,11 +282,11 @@ test("keeps dataset import controls aligned and accepts file drops", async ({ pa
         expect(box.height).toBe(rowBox.height);
     }
     await tabs.getByRole("tab", { name: "Settings & references", exact: true }).click();
-    for (const name of ["Rename", "Archive"]) {
-        const box = await editor.getByRole("button", { name, exact: true }).boundingBox();
-        if (!box) throw new Error(`Missing the ${name} resource action`);
-        expect(box.height).toBe(rowBox.height);
-    }
+    const [renameBox, archiveBox] = await Promise.all(
+        ["Rename", "Archive"].map((name) => editor.getByRole("button", { name, exact: true }).boundingBox()),
+    );
+    if (!renameBox || !archiveBox) throw new Error("Expected both resource settings actions");
+    expect(renameBox.height).toBe(archiveBox.height);
     await importTab.click();
     const section = editor.getByRole("tabpanel", { name: "Import", exact: true });
     const importHeading = section.getByRole("heading", { name: "Import rows", exact: true });

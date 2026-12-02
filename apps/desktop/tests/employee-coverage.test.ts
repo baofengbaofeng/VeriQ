@@ -13,9 +13,14 @@ test("the native catalog covers every employee operation and excludes internal c
     );
     for (const [path, methods] of Object.entries(api.paths)) {
         for (const operation of Object.values(
-            methods as Record<string, { operationId: string; security: Record<string, unknown>[] }>,
+            methods as Record<
+                string,
+                { operationId: string; security: Record<string, unknown>[]; "x-veriq-host-only"?: boolean }
+            >,
         )) {
-            if (operation.security.some((item) => "EmployeeOAuth" in item)) {
+            if (operation["x-veriq-host-only"]) {
+                assert.equal(Object.hasOwn(catalog, operation.operationId), false, operation.operationId);
+            } else if (operation.security.some((item) => "EmployeeOAuth" in item)) {
                 assert.ok(Object.hasOwn(catalog, operation.operationId), operation.operationId);
             } else if (path.startsWith("/internal/")) {
                 assert.equal(Object.hasOwn(catalog, operation.operationId), false, operation.operationId);
@@ -23,6 +28,7 @@ test("the native catalog covers every employee operation and excludes internal c
         }
     }
     assert.throws(() => resolveOperation({ operation: "login", data: {} }, undefined), /IPC_OPERATION_DENIED/);
+    assert.throws(() => resolveOperation({ operation: "submitDesktopAudit" }, undefined), /IPC_OPERATION_DENIED/);
 });
 
 /**

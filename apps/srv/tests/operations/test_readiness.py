@@ -39,7 +39,7 @@ from sqlalchemy.ext import asyncio as sqlalchemy_asyncio
 from tornado import escape, httputil
 
 from veriq_server import db, readiness, settings, validation
-from veriq_server.handlers import static
+from veriq_server import published_site as static
 
 from apps.srv.tests.operations import readiness_support
 
@@ -394,7 +394,7 @@ def _replace_static_inventory(context: readiness_support.ReadinessSite, marker: 
     info["staticManifestHash"] = hashlib.sha256(inventory_bytes).hexdigest()
     info_path.write_text(json.dumps(info), encoding="utf-8")
 
-    admitted = context["application"].settings["published_site"]
+    admitted = context["components"]["published_site"]
     current = static.load_published_site(context["config"])
     assert admitted is not None and current is not None
     assert current.public_files == admitted.public_files
@@ -543,7 +543,7 @@ async def test_liveness_never_calls_dependency_monitor(readiness_site, monkeypat
     真实依赖已由前面的场景检查，此处不通过断网或修改全局驱动制造与路由无关的噪音。
     """
     monkeypatch.setattr(
-        readiness_site["application"].settings["readiness_monitor"], "check", _unexpected_probe
+        readiness_site["components"]["readiness_monitor"], "check", _unexpected_probe
     )
     for path, data in (
         ("/health/live", {"status": "ok", "checks": {"process": True}}),
@@ -653,7 +653,7 @@ class _GatedQueryProbe:
             if (
                 connection.engine is engine
                 and isinstance(statement, sqlalchemy.sql.elements.TextClause)
-                and statement.text == "SELECT 1"
+                and statement.text == "SELECT VERSION()"
             ):
                 worker = asyncio.current_task()
                 assert worker is not None
@@ -710,7 +710,7 @@ async def test_readiness_concurrent_waiters_share_probe(
     readiness_site: readiness_support.ReadinessSite, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """两条真实就绪请求在同一探针等待期间均可读存活接口，明确取消第三个直接调用后，两条请求仍成功。"""
-    monitor = readiness_site["application"].settings["readiness_monitor"]
+    monitor = readiness_site["components"]["readiness_monitor"]
     assert isinstance(monitor, readiness.ReadinessMonitor)
     probe = _GatedDatabaseProbe()
     probe.install(monitor, monkeypatch)
@@ -762,7 +762,7 @@ async def test_readiness_blocking_timeout_keeps_one_worker(
     readiness_site: readiness_support.ReadinessSite, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """线程跨过真实两秒后仍由监视器持有，过期检查不得再次启动存储线程，关闭要等受控释放后才完成。"""
-    monitor = readiness_site["application"].settings["readiness_monitor"]
+    monitor = readiness_site["components"]["readiness_monitor"]
     assert isinstance(monitor, readiness.ReadinessMonitor)
     probe = _GatedFileProbe()
     probe.install(monitor, monkeypatch)
@@ -812,7 +812,7 @@ async def test_readiness_response_deadline_keeps_one_database_worker(
     readiness_site: readiness_support.ReadinessSite, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """数据库协程晚于外层三秒完成时保留唯一工作者，晚到成功不会改写降级缓存，过期后真实查询可恢复。"""
-    monitor = readiness_site["application"].settings["readiness_monitor"]
+    monitor = readiness_site["components"]["readiness_monitor"]
     assert isinstance(monitor, readiness.ReadinessMonitor)
     probe = _GatedDatabaseProbe()
     probe.install(monitor, monkeypatch)
@@ -885,25 +885,24 @@ async def test_readiness_database_query_deadline(
         "ALTER TABLE veriq_workspaces RENAME INDEX unq_workspaces_key TO uq_drift",
         "ALTER TABLE veriq_users MODIFY updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)",
         "DROP TRIGGER trg_jobs_relations_ai",
+        "DROP TRIGGER trg_ref_runtime_bindings_bi",
         "ALTER TABLE veriq_workspaces DROP INDEX unq_workspaces_key",
         "ALTER TABLE veriq_runtimes DROP CHECK ck_runtime_one_owner, "
         "ADD CONSTRAINT ck_runtime_one_owner CHECK (has_owner_user_id IN (0, 1))",
         "ALTER TABLE veriq_users DROP COLUMN display_name",
-        (
-            "ALTER TABLE veriq_runtime_bindings DROP FOREIGN KEY veriq_runtime_bindings_ibfk_1",
-            "ALTER TABLE veriq_runtime_bindings ADD CONSTRAINT veriq_runtime_bindings_ibfk_1 "
-            "FOREIGN KEY (runtime_id) REFERENCES veriq_runtimes(business_id) ON UPDATE CASCADE",
-        ),
+        "ALTER TABLE veriq_runtime_bindings ADD CONSTRAINT veriq_drift_test_fk "
+        "FOREIGN KEY (runtime_id) REFERENCES veriq_runtimes(business_id)",
     ),
     ids=(
         "missing-database-default",
         "nonstandard-index",
         "missing-on-update",
         "missing-witness-trigger",
+        "missing-logical-reference-guard",
         "missing-business-unique",
         "same-name-weaker-check",
         "missing-business-column",
-        "changed-foreign-update-rule",
+        "unexpected-physical-foreign-key",
     ),
 )
 async def test_current_revision_with_structural_drift_is_not_ready(readiness_site, ddl):
@@ -918,6 +917,9 @@ async def test_current_revision_with_structural_drift_is_not_ready(readiness_sit
     assert checks["database"] is True
     assert checks["mysqlVersion"] is True
     assert checks["schema"] is False
+    scan = context["components"]["readiness_monitor"]._schema_worker
+    assert scan is not None
+    assert await asyncio.wait_for(asyncio.shield(scan), _SCHEDULING_WATCHDOG) is False
 
 
 async def test_schema_inspection_failure_never_reports_unverified_ready(
@@ -928,8 +930,48 @@ async def test_schema_inspection_failure_never_reports_unverified_ready(
     def unavailable(connection, expected_tables):
         raise sqlalchemy.exc.SQLAlchemyError("injected schema inspection failure")
 
-    monkeypatch.setattr(readiness, "inspect_mysql_schema", unavailable)
+    monkeypatch.setattr(readiness, "inspect_schema_integrity", unavailable)
     response = await readiness_site["client"].get("/health/ready")
     assert response.status_code == 503
     assert response.json()["data"]["checks"]["schema"] is False
+    scan = readiness_site["components"]["readiness_monitor"]._schema_worker
+    assert scan is not None
+    assert await asyncio.wait_for(asyncio.shield(scan), _SCHEDULING_WATCHDOG) is False
     assert (await readiness_site["client"].get("/health/live")).status_code == 200
+
+
+async def test_late_structure_probe_can_verify_a_later_request(readiness_site, monkeypatch):
+    """结构查询跨过一次 HTTP 期限时只保留一个探针，实际核验完成后才能接受就绪。"""
+    engine = readiness_site["database"].engine
+    client = readiness_site["client"]
+    release = asyncio.Event()
+    workers = []
+    original = sqlalchemy_asyncio.AsyncConnection.run_sync
+
+    async def delay_inspection(connection, function, *args, **kwargs):
+        if connection.engine is engine and function is readiness.inspect_schema_integrity:
+            workers.append(asyncio.current_task())
+            await release.wait()
+        return await original(connection, function, *args, **kwargs)
+
+    monkeypatch.setattr(sqlalchemy_asyncio.AsyncConnection, "run_sync", delay_inspection)
+    now = 32.0
+    monkeypatch.setattr(readiness, "monotonic", lambda: now)
+
+    try:
+        pending = await client.get("/health/ready")
+        readiness_support.assert_public_response(pending, readiness_site["config"], "schema")
+        (worker,) = workers
+        assert worker is not None and not worker.done()
+        again = await client.get("/health/ready")
+        readiness_support.assert_public_response(again, readiness_site["config"], "schema")
+        assert workers == [worker]
+        now += 1.0
+    finally:
+        release.set()
+
+    async with asyncio.timeout(_SCHEDULING_WATCHDOG):
+        assert await asyncio.shield(worker) is True
+    ready = await client.get("/health/ready")
+    readiness_support.assert_public_response(ready, readiness_site["config"])
+    assert workers == [worker] and engine.pool.checkedout() == 0

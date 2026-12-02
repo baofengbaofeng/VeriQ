@@ -7,7 +7,6 @@ import pytest
 from sqlalchemy import select, update
 
 from veriq_server import delivery
-from veriq_server.handlers import auth
 from veriq_server.db import UserToken
 from veriq_server.delivery import ResetDispatcher
 from veriq_server.service import now
@@ -119,6 +118,8 @@ async def test_reset_email_cooldown_is_shared_between_dispatchers(site):
 @pytest.mark.parametrize("expired", [False, True])
 async def test_reset_expiry_uses_database_clock_not_api_clock(site, monkeypatch, expired):
     """签发与确认共用数据库 UTC；API 主机快慢一年均不改变令牌在数据库期限内外的实际接受结果。"""
+    from veriq_server import auth_drf
+
     client, db = site
     await setup(client)
     await login(client)
@@ -131,7 +132,7 @@ async def test_reset_expiry_uses_database_clock_not_api_clock(site, monkeypatch,
         async with db.sessions.begin() as session:
             await session.execute(update(UserToken).values(expires_at=now() - timedelta(seconds=1)))
     host_clock = now() + timedelta(days=-366 if expired else 366)
-    monkeypatch.setattr(auth, "now", lambda: host_clock)
+    monkeypatch.setattr(auth_drf, "now", lambda: host_clock)
     response = await client.post(
         "/api/v1/auth/password-reset/confirm",
         json={"token": token, "newPassword": "Changed password 123!"},

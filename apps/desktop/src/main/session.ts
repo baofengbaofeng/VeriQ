@@ -1,10 +1,11 @@
 import { diagnosticFetch } from "../../../runtime/src/diagnostics.ts";
 import type { Session } from "electron";
-import type { NativeAuthorization } from "./oauth";
+import { type NativeAuthorization, OAuthTransportUnavailable } from "./oauth";
 import { createHash } from "node:crypto";
 import type { PlatformComponents } from "@veriq/contracts";
 import type { CloudOperation } from "../shared/operations.generated";
 import { object, parseSchema, resolveOperation, type ResolvedOperation } from "./policy";
+import { isTransientGateway, isTransientNetworkError } from "./transport";
 
 type S = PlatformComponents["schemas"];
 /**
@@ -97,7 +98,7 @@ export class HostSession {
         try {
             token = await this.oauth.accessToken();
         } catch (error) {
-            if (!owner.aborted) this.invalidate();
+            if (!owner.aborted && !(error instanceof OAuthTransportUnavailable)) this.invalidate();
             throw error;
         }
         // 等待令牌期间切换工作区时取消尚未发出的创建请求，已发送的请求仍接收回执供原员工身份清理。
@@ -293,6 +294,39 @@ export class HostSession {
             this.workspace = { ...workspace, archived: true };
         }
         return data;
+    }
+
+    /**
+     * 只允许宿主把当前员工自己的待送达事件补传到固定控制端。后台故障由 outbox 重试。
+     */
+    async uploadAudit(userId: string, events: S["DesktopAuditEvent"][]): Promise<string[]> {
+        const lifetime = this.lifetime.signal;
+        if (!this.oauth || this.user?.user.id !== userId || this.retired) throw new Error("HOST_SESSION_CHANGED");
+        const token = await this.oauth.accessToken();
+        if (lifetime.aborted || this.user?.user.id !== userId) throw new Error("HOST_SESSION_CHANGED");
+        const response = await this.session.fetch(this.origin + "/api/v1/audit/desktop-events", {
+            method: "POST",
+            headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+            body: JSON.stringify(parseSchema("DesktopAuditBatch", { events })),
+            credentials: "omit",
+            redirect: "error",
+            signal: AbortSignal.any([lifetime, AbortSignal.timeout(5000)]),
+        });
+        if (!response.ok) {
+            await response.body?.cancel();
+            throw new Error("DESKTOP_AUDIT_UPLOAD_FAILED");
+        }
+        const body = JSON.parse(Buffer.from(await this.bytes(response, 16 * 1024)).toString("utf8"));
+        if (lifetime.aborted || this.user?.user.id !== userId) throw new Error("HOST_SESSION_CHANGED");
+        const result = parseSchema("DesktopAuditReceiptEnvelope", body).data.accepted;
+        const accepted = new Set(result);
+        if (
+            result.length !== events.length ||
+            accepted.size !== events.length ||
+            events.some(({ id }) => !accepted.has(id))
+        )
+            throw new Error("INVALID_DESKTOP_AUDIT_RECEIPT");
+        return result;
     }
 
     private findTable(params: IssuedTable["params"]): IssuedTable | undefined {
@@ -536,13 +570,17 @@ export class HostSession {
         const lifetime = this.lifetime.signal;
         this.pendingStreams.add(id);
         try {
-            const response = await this.response(resolved);
+            const response = await this.response(resolved, lifetime).catch((error: unknown) => {
+                if (lifetime.aborted) throw new Error("STREAM_SESSION_CHANGED");
+                if (isTransientNetworkError(error)) throw new Error("STREAM_TRANSPORT_UNAVAILABLE");
+                throw error;
+            });
             if (lifetime.aborted) {
-                await response.body?.cancel();
+                await response.body?.cancel().catch(() => undefined);
                 throw new Error("STREAM_SESSION_CHANGED");
             }
             if (!response.ok || !response.body) {
-                await response.body?.cancel();
+                await response.body?.cancel().catch(() => undefined);
                 if (lifetime.aborted) throw new Error("STREAM_SESSION_CHANGED");
                 // 流尚未打开时只凭有限 HTTP 状态更新授权，错误正文不进入渲染层，且旧会话拒绝不会撤销新会话。
                 const denied = {
@@ -552,6 +590,7 @@ export class HostSession {
                     410: "REPORT_EXPIRED",
                 } as Record<number, string>;
                 if (response.status === 401) this.invalidate();
+                if (isTransientGateway(response.status)) throw new Error("STREAM_TRANSPORT_UNAVAILABLE");
                 throw new Error(denied[response.status] ?? "STREAM_OPEN_FAILED");
             }
             this.streams.set(id, response.body.getReader());
@@ -564,14 +603,15 @@ export class HostSession {
     /**
      * 拉取只接受本会话创建的活动流标识，每个传输块都有明确上限；流结束后立即删除能力，注销或切换产生的旧标识不允许重新
      * 使用以继续读取旧空间报告。不存在的句柄不能触发新的网络请求。每次 IPC 拉取对应底层一次 read。
-     * 完成后删除句柄，重复读取得到不存在错误。单块超过一 MiB 时关闭整条流。返回的是序列化字节块，不是可操作的网络对象
-     * 。
+     * 当前会话中的网络读取结束时释放句柄，让页面沿已有游标重连；主动关闭或换代后的迟到读回仍拒绝。
+     * 单块超过一 MiB 时关闭整条流。返回的是序列化字节块。
      */
     async pullStream(id: string): Promise<{ done: boolean; bytes?: Uint8Array }> {
         const reader = this.streams.get(id);
         if (!reader) throw new Error("STREAM_NOT_FOUND");
-        const next = await reader.read();
-        if (next.done) {
+        const next = await reader.read().catch(() => undefined);
+        if (this.streams.get(id) !== reader) throw new Error("STREAM_NOT_FOUND");
+        if (!next || next.done) {
             this.streams.delete(id);
             return { done: true };
         }

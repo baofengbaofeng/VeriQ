@@ -72,6 +72,18 @@ test("missing provider is an explicit failure without opening a browser", async 
     assert.equal(opened, false);
 });
 
+test("sign-in keeps its existing guidance when OAuth discovery cannot connect", async () => {
+    const auth = new NativeOAuth(
+        "https://platform.example",
+        async () => {
+            throw new TypeError("fetch failed");
+        },
+        { read: async () => undefined, write: async () => {}, clear: async () => {} },
+        async () => assert.fail("browser opened"),
+    );
+    await assert.rejects(auth.login(), /OAUTH_AUTHORIZATION_FAILED/);
+});
+
 /**
  * 刷新授权终结时必须撤销当前窗口的用户、工作区和流，不能把保护库已清理而界面仍保留授权摘要当成正常在线。
  */

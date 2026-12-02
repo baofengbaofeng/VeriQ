@@ -1,22 +1,46 @@
 """让真实授权服务和测试数据库共同验证 MCP 工作区发现、令牌生命周期及 HTTP 错误语义。"""
 
+import asyncio
+from contextlib import asynccontextmanager
 from importlib import import_module
 import time
 from urllib.parse import urlsplit
 
 import httpx
+from sqlalchemy import select
+from tornado.netutil import bind_sockets
+from uvicorn import Config, Server
 
 import test_employee_oauth_http
 from test_workspace import client, new_member
+from veriq_server.db import AuditLog
 from veriq_server.settings import Settings
 
 oauth_fixture = test_employee_oauth_http.oauth_fixture
 
 
-async def test_workspace_discovery_uses_rest_memberships(oauth_deployment, site):
+@asynccontextmanager
+async def _serve_mcp(application, sockets):
+    """使用生产 ASGI 生命周期从真实回环地址提供同一 MCP SDK。"""
+    server = Server(Config(application, access_log=False, log_config=None))
+    task = asyncio.create_task(server.serve(sockets=sockets))
+    try:
+        async with asyncio.timeout(10):
+            while not server.started:
+                if task.done():
+                    await task
+                    raise RuntimeError("MCP test service failed to start")
+                await asyncio.sleep(0.01)
+        yield
+    finally:
+        server.should_exit = True
+        await task
+
+
+async def test_workspace_discovery_uses_rest_memberships(oauth_deployment, site, tmp_path):
     """从同一测试账号分别调用 REST 和 MCP，核对活动成员、归档和分页语义，并覆盖令牌拒绝。"""
     c, db = site
-    desktop_token, _ = await test_employee_oauth_http.authorize(c, oauth_deployment)
+    desktop_token, desktop_owner = await test_employee_oauth_http.authorize(c, oauth_deployment)
     ids = {}
     for key in ("alpha", "beta", "retired"):
         response = await c.post("/api/v1/workspaces", json={"key": key, "name": "Regression"})
@@ -28,7 +52,8 @@ async def test_workspace_discovery_uses_rest_memberships(oauth_deployment, site)
     rest = await c.get("/api/v1/workspaces", params={"archived": "false", "size": 1})
     rest_item = rest.json()["data"]["items"][0]
 
-    endpoint = "http://127.0.0.1:18891/mcp"
+    sockets = bind_sockets(0, "127.0.0.1")
+    endpoint = f"http://127.0.0.1:{sockets[0].getsockname()[1]}/mcp"
     oauth = oauth_deployment.configuration.model_dump()
     oauth.update(audience=endpoint, client_id="claude-fixture")
     settings = Settings(
@@ -37,6 +62,7 @@ async def test_workspace_discovery_uses_rest_memberships(oauth_deployment, site)
         master_key="a" * 64,
         signing_key="b" * 64,
         environment="development",
+        audit_spool_directory=str(tmp_path / "audit-spool"),
         mcp={"resource_url": endpoint, "oauth": oauth, "allowed_client_ids": ["codex-fixture"]},
     )
     app = import_module("veriq_server.mcp_api.http").create_mcp_app(settings, db)
@@ -45,8 +71,8 @@ async def test_workspace_discovery_uses_rest_memberships(oauth_deployment, site)
         "Accept": "application/json, text/event-stream",
         "Authorization": f"Bearer {token}",
     }
-    async with app.router.lifespan_context(app):
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app)) as mcp:
+    async with _serve_mcp(app, sockets):
+        async with httpx.AsyncClient(trust_env=False) as mcp:
 
             async def post(method, params=None, **override):
                 return await mcp.post(
@@ -58,6 +84,7 @@ async def test_workspace_discovery_uses_rest_memberships(oauth_deployment, site)
             unauthorized = await post("tools/list", Authorization=f"Bearer {desktop_token}")
             assert unauthorized.status_code == 401
             assert "resource_metadata=" in unauthorized.headers["www-authenticate"]
+            unauthorized_id = unauthorized.headers["x-request-id"]
             origin = urlsplit(endpoint)
             metadata_url = (
                 f"{origin.scheme}://{origin.netloc}/.well-known/oauth-protected-resource/mcp"
@@ -83,6 +110,18 @@ async def test_workspace_discovery_uses_rest_memberships(oauth_deployment, site)
             assert initial.json()["result"]["serverInfo"]["name"] == "VeriQ"
             listed = (await post("tools/list")).json()["result"]["tools"]
             assert sum(tool["name"] == "list_workspaces" for tool in listed) == 1
+            async with db.sessions() as session:
+                denied_event = await session.scalar(
+                    select(AuditLog).where(AuditLog.id == unauthorized_id)
+                )
+                discovery = await session.scalar(
+                    select(AuditLog).where(AuditLog.action == "mcp.200.call.list-tools")
+                )
+                assert (denied_event.actor_id, denied_event.action) == (
+                    None,
+                    "mcp.401.call.transport",
+                )
+                assert discovery.actor_id == desktop_owner["id"]
             args = {"archived": False, "size": 1}
             result = (
                 await post(
@@ -117,7 +156,8 @@ async def test_workspace_discovery_uses_rest_memberships(oauth_deployment, site)
                 {"name": "list_workspaces", "arguments": args},
                 Authorization=f"Bearer {member_token}",
             )
-            member_result = member_response.json()["result"]["structuredContent"]["data"]
+            member_content = member_response.json()["result"]["structuredContent"]
+            member_result = member_content["data"]
             async with client(c, "member@example.com") as member:
                 member_rest = (
                     await member.get("/api/v1/workspaces", params={"archived": "false", "size": 1})
@@ -125,6 +165,19 @@ async def test_workspace_discovery_uses_rest_memberships(oauth_deployment, site)
             assert member_result["total"] == member_rest["total"] == 1
             assert member_result["items"][0]["id"] == ids["alpha"]
             assert member_result["items"][0]["role"] == "VIEWER"
+            async with db.sessions() as session:
+                member_event = await session.scalar(
+                    select(AuditLog).where(AuditLog.id == member_content["requestId"])
+                )
+                failed_event = await session.scalar(
+                    select(AuditLog).where(AuditLog.id == invalid["structuredContent"]["requestId"])
+                )
+                assert (member_event.actor_id, member_event.workspace_id, member_event.action) == (
+                    member_id,
+                    None,
+                    "mcp.200.call.listworkspaces",
+                )
+                assert failed_event.action == "mcp.400.call.listworkspaces"
             tool_call = {"name": "list_workspaces", "arguments": args}
             outside = await post("tools/call", {**tool_call, "arguments": {**args, "page": 3}})
             assert outside.json()["result"]["structuredContent"]["data"] == {
@@ -144,8 +197,75 @@ async def test_workspace_discovery_uses_rest_memberships(oauth_deployment, site)
             )
             assert broken.status_code == 400
             assert broken.json()["error"]["code"] == -32700
+            unsupported = await post("resources/read", {"uri": "file:///private-marker"})
+            assert unsupported.status_code == 200
+            assert unsupported.json()["error"]["code"] == -32601
+            async with db.sessions() as session:
+                malformed = await session.scalar(
+                    select(AuditLog).where(AuditLog.id == broken.headers["x-request-id"])
+                )
+                assert (malformed.actor_id, malformed.action) == (
+                    desktop_owner["id"],
+                    "mcp.400.call.transport",
+                )
+                protocol = await session.scalar(
+                    select(AuditLog).where(AuditLog.id == unsupported.headers["x-request-id"])
+                )
+                assert (protocol.actor_id, protocol.action) == (
+                    desktop_owner["id"],
+                    "mcp.400.call.protocol",
+                )
+            scoped = []
+            for workspace_id in (ids["alpha"], ids["beta"]):
+                result = await post(
+                    "tools/call",
+                    {
+                        "name": "search_resources",
+                        "arguments": {"workspaceId": workspace_id, "q": "private-search-marker"},
+                    },
+                    Authorization=f"Bearer {member_token}",
+                )
+                scoped.append(result.json()["result"]["structuredContent"])
+            assert scoped[0]["data"]["total"] == 0
+            assert scoped[1]["error"]["code"] == "WORKSPACE_FORBIDDEN"
+            unknown = await post("tools/call", {"name": "private-tool-marker", "arguments": {}})
+            unknown = unknown.json()["result"]["structuredContent"]
+            assert unknown["error"]["code"] == "TOOL_NOT_FOUND"
             oauth_deployment.introspection_available = False
-            assert (await post("tools/call", tool_call)).status_code == 503
+            unavailable = await post("tools/call", tool_call)
+            assert unavailable.status_code == 503
             oauth_deployment.introspection_available = True
+            retried = await post("tools/call", tool_call)
+            retried = retried.json()["result"]["structuredContent"]
+            assert retried["data"]["total"] == 2
             oauth_deployment.inactive.add(token)
             assert (await post("tools/call", tool_call)).status_code == 401
+            async with db.sessions() as session:
+                checks = (
+                    (scoped[0]["requestId"], member_id, ids["alpha"], "mcp.200.call.listresources"),
+                    (scoped[1]["requestId"], member_id, None, "mcp.403.call.listresources"),
+                    (unknown["requestId"], desktop_owner["id"], None, "mcp.404.call.unknown"),
+                    (unavailable.headers["x-request-id"], None, None, "mcp.503.call.transport"),
+                    (
+                        retried["requestId"],
+                        desktop_owner["id"],
+                        None,
+                        "mcp.200.call.listworkspaces",
+                    ),
+                )
+                for identifier, actor_id, workspace_id, action in checks:
+                    event = await session.get(AuditLog, identifier)
+                    assert (event.actor_id, event.workspace_id, event.action, event.target_id) == (
+                        actor_id,
+                        workspace_id,
+                        action,
+                        None,
+                    )
+            owner_audit = await c.get(
+                f"/api/v1/workspaces/{ids['alpha']}/audit",
+                params={"source": "mcp", "q": "listresources"},
+            )
+            events = owner_audit.json()["data"]
+            assert events["total"] == 1
+            assert events["items"][0]["id"] == scoped[0]["requestId"]
+            assert "private-search-marker" not in owner_audit.text

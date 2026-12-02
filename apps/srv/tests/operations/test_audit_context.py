@@ -1,25 +1,21 @@
 """验证审计主体来自认证结果并保持请求、子任务和后台作用域隔离。"""
 
 import asyncio
-import json
 from contextlib import asynccontextmanager
 from datetime import UTC, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from tornado.httpclient import AsyncHTTPClient, HTTPRequest
-from tornado.testing import AsyncHTTPTestCase, gen_test
-from tornado.web import Application
 
 from veriq_server.audit_context import (
     audit_actor,
     audit_request,
+    authorized_audit_workspace,
     bind_authenticated_actor,
     use_audit_actor,
 )
-from veriq_server.handlers.base import API
-from veriq_server.service import digest, now
+from veriq_server.service import now
 
 USER = "70bc3123-115c-44ee-9fa2-20a07da4960c"
 OTHER = "fbfea13c-5070-488b-9d2b-3c34416ae24a"
@@ -85,74 +81,6 @@ def test_authentication_binding_respects_explicit_system_scope_and_normalizes_uu
     assert audit_actor() == "SYSTEM:UNATTRIBUTED"
 
 
-class _EmployeeProbe(API):
-    """用真实 Cookie 认证入口解析夹具中的会话，只把审计值投影为测试响应。"""
-
-    async def get(self):
-        before = audit_actor()
-        if self.get_query_argument("employee", "true") == "true":
-            await self.identity(self.db)
-        await asyncio.sleep(0.01)
-        self.respond({"before": before, "after": audit_actor()})
-
-
-class TestRequestAuditActor(AsyncHTTPTestCase):
-    def get_app(self):
-        async def find_session(statement):
-            params = statement.compile().params.values()
-            user_id = next(
-                (
-                    user_id
-                    for token, user_id in (("first", USER), ("second", OTHER))
-                    if digest(token) in params
-                ),
-                None,
-            )
-            row = (
-                None
-                if user_id is None
-                else (
-                    SimpleNamespace(id=user_id, system_admin=False),
-                    SimpleNamespace(last_active_at=now()),
-                )
-            )
-            result = Mock()
-            result.tuples.return_value.first.return_value = row
-            return result
-
-        session = SimpleNamespace(execute=find_session)
-        return Application(
-            [(r"/probe", _EmployeeProbe, {"config": None, "db": session, "action": "probe"})]
-        )
-
-    @gen_test
-    async def test_concurrent_requests_ignore_caller_supplied_actor(self):
-        client = AsyncHTTPClient()
-        requests = [
-            HTTPRequest(
-                self.get_url("/probe" + path),
-                headers={"Cookie": "veriq_session=" + token, "X-Audit-Actor": "SERVICE:" + SERVICE},
-            )
-            for token, path in (
-                ("first", ""),
-                ("second", ""),
-                ("invented", ""),
-                ("", "?employee=false"),
-            )
-        ]
-        with use_audit_actor("SYSTEM:CALLER"):
-            first, second, rejected, anonymous = await asyncio.gather(
-                *(client.fetch(request, raise_error=False) for request in requests)
-            )
-            assert audit_actor() == "SYSTEM:CALLER"
-        assert rejected.code == 401
-        assert [json.loads(response.body)["data"] for response in (first, second, anonymous)] == [
-            {"before": "SYSTEM:UNATTRIBUTED", "after": "USER:" + USER},
-            {"before": "SYSTEM:UNATTRIBUTED", "after": "USER:" + OTHER},
-            {"before": "SYSTEM:UNATTRIBUTED", "after": "SYSTEM:UNATTRIBUTED"},
-        ]
-
-
 async def test_runtime_and_service_bind_only_after_successful_authentication(monkeypatch):
     from veriq_server.db import ServiceAccount
     from veriq_server.service import Problem
@@ -166,7 +94,8 @@ async def test_runtime_and_service_bind_only_after_successful_authentication(mon
     token = SimpleNamespace(runtime_id=RUNTIME, id=OTHER, workspace_id=USER)
     runtime = SimpleNamespace(id=RUNTIME)
     runtime_service = RuntimeService(session)
-    monkeypatch.setattr(runtime_service, "bound", AsyncMock(return_value=(runtime, object())))
+    binding = SimpleNamespace(workspace_id=USER)
+    monkeypatch.setattr(runtime_service, "bound", AsyncMock(return_value=(runtime, binding)))
     monkeypatch.setattr(runtime_service, "require_owner_current", AsyncMock())
 
     with audit_request():
@@ -175,9 +104,11 @@ async def test_runtime_and_service_bind_only_after_successful_authentication(mon
             await runtime_service.require_device(authorization)
         assert error.value.status == 401
         assert audit_actor() == "SYSTEM:UNATTRIBUTED"
+        assert authorized_audit_workspace(USER) is None
         result.scalar_one_or_none.return_value = token
         await runtime_service.require_device(authorization)
         assert audit_actor() == "RUNTIME:" + RUNTIME
+        assert authorized_audit_workspace(USER) == USER
     assert audit_actor() == "SYSTEM:UNATTRIBUTED"
 
     result.scalar_one_or_none.return_value = SimpleNamespace(id=OTHER, service_account_id=SERVICE)
@@ -195,10 +126,13 @@ async def test_runtime_and_service_bind_only_after_successful_authentication(mon
     assert audit_actor() == "SYSTEM:UNATTRIBUTED"
 
 
-async def test_mcp_uses_resolved_employee_through_transaction_commit():
+@pytest.mark.parametrize("denied", [False, True])
+async def test_mcp_uses_resolved_employee_through_transaction_commit(denied):
+    from veriq_server.audit_context import bind_audit_workspace
     from veriq_server.auth.oauth import OAuthIdentity
     from veriq_server.mcp_api.catalog import Tool, ToolManifest
     from veriq_server.mcp_api.dispatcher import McpCaller, McpDispatchContext, dispatch_tool
+    from veriq_server.service import Problem
     from veriq_server.services.mcp_operations import BusinessOperation
 
     user = SimpleNamespace(id=USER, oauth_revoked_before=None)
@@ -207,6 +141,7 @@ async def test_mcp_uses_resolved_employee_through_transaction_commit():
     result.first.return_value = (user, employee_session, Mock())
     session = AsyncMock()
     session.execute.return_value = result
+    session.add = Mock()
     committed = []
 
     @asynccontextmanager
@@ -215,7 +150,9 @@ async def test_mcp_uses_resolved_employee_through_transaction_commit():
         committed.append(audit_actor())
 
     async def authorize(_session, _user, _args):
-        pass
+        bind_audit_workspace(OTHER)
+        if denied:
+            raise Problem(403, "FORBIDDEN", "Permission required")
 
     async def execute(_session, _caller, _args):
         return {"actor": audit_actor()}
@@ -239,7 +176,9 @@ async def test_mcp_uses_resolved_employee_through_transaction_commit():
         outputFields=["actor"],
     )
     db = SimpleNamespace(
-        sessions=SimpleNamespace(begin=transaction), record_session_activity=Mock()
+        sessions=SimpleNamespace(begin=transaction),
+        record_session_activity=Mock(),
+        pending_operation_audits=set(),
     )
     identity = OAuthIdentity(
         USER, "employee", "grant", 0, now() + timedelta(hours=1), "https://oauth.test"
@@ -250,14 +189,25 @@ async def test_mcp_uses_resolved_employee_through_transaction_commit():
     with use_audit_actor("SYSTEM:CALLER"):
         response = await dispatch_tool(
             "probe",
-            {"actor": "SERVICE:" + SERVICE},
+            {"actor": "SERVICE:" + SERVICE, "workspaceId": OTHER},
             McpCaller(identity, OTHER),
             context=context,
-            request_id="request",
+            request_id=RUNTIME,
         )
         assert audit_actor() == "SYSTEM:CALLER"
-    assert response == {"requestId": "request", "data": {"actor": "USER:" + USER}}
-    assert committed == ["USER:" + USER]
+    if denied:
+        assert response["error"]["code"] == "FORBIDDEN"
+    else:
+        assert response == {"requestId": RUNTIME, "data": {"actor": "USER:" + USER}}
+    assert committed == ["USER:" + USER] * (1 if denied else 2)
+    session.add.assert_called_once()
+    event = session.add.call_args.args[0]
+    assert (event.id, event.actor_id, event.workspace_id, event.action) == (
+        RUNTIME,
+        USER,
+        OTHER,
+        "mcp.403.call.validateresource" if denied else "mcp.200.call.validateresource",
+    )
 
 
 async def test_oauth_registration_keeps_actor_until_oauth_grant_commits():
@@ -298,7 +248,7 @@ async def test_oauth_registration_keeps_actor_until_oauth_grant_commits():
 
 
 async def test_shared_notification_delivery_uses_system_actor(monkeypatch):
-    from veriq_server.handlers import notification
+    from veriq_server import notification_watcher
 
     committed = []
 
@@ -307,9 +257,9 @@ async def test_shared_notification_delivery_uses_system_actor(monkeypatch):
         yield object()
         committed.append(audit_actor())
 
-    monkeypatch.setattr(notification, "deliver_due_notifications", AsyncMock())
+    monkeypatch.setattr(notification_watcher, "deliver_due_notifications", AsyncMock())
     db = SimpleNamespace(sessions=SimpleNamespace(begin=transaction))
-    watcher = notification.NotificationWatcher(db)
+    watcher = notification_watcher.NotificationWatcher(db)
     with use_audit_actor("USER:" + USER):
         await watcher._deliver()
         assert audit_actor() == "USER:" + USER

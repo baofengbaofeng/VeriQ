@@ -25,44 +25,45 @@ MAX_ATTEMPT_BYTES = 256 * 1024 * 1024
 CHUNK_BYTES = 1024 * 1024
 
 
+def upload_metadata(data: dict[str, Any], *, protected: bool) -> dict[str, Any]:
+    """仅允许受保护任务写入有界脱敏完成清单，同时校验通用文件限制。"""
+    if protected and (
+        data["kind"] != "MANIFEST"
+        or data["filename"] != "completion.json"
+        or data["contentType"] not in {"application/octet-stream", "application/json"}
+        or data["sensitivity"] != "REDACTED"
+        or data["sizeBytes"] > 65536
+    ):
+        raise Problem(
+            409, "DATASET_EVIDENCE_FORBIDDEN", "Protected test requires structured evidence"
+        )
+    if data["sizeBytes"] > MAX_FILE or validate_schema("FilePath", data["filename"]):
+        raise Problem(413, "UPLOAD_LIMIT", "Upload filename or size is outside limits")
+    return {key: value for key, value in data.items() if key not in {"leaseToken", "fencingToken"}}
+
+
 class ContentService:
-    """编排在线证据上传会话与按 digest 下载，所有操作绑定 Attempt 租约证明，ContentService 遵守本文件 Workspace/事务边界
+    """编排在线证据上传会话与按 digest 下载，所有操作绑定 Attempt 租约证明。
     。ContentService 必须坚持 Workspace
 
     归属与成员授权，嵌套资源引用不得跨空间隐式放行。
     """
 
     def __init__(self, session: AsyncSession, settings: Settings):
-        """注入会话与 Settings，用于租约校验与产物存储后端选择，ContentService.__init__ 遵守本文件 Workspace/事务边界。
-        __init__ 实现于 apps/srv/src/veriq_server/services/content.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
-        """
+        """注入用于核对租约和选择产物存储后端的当前事务及配置。"""
         self.session, self.settings = session, settings
 
     async def create_upload(
         self, attempt_id: str, proof: CredentialProofTransport, data: dict[str, Any]
     ) -> dict[str, Any]:
-        """在有效租约下创建上传会话与 PENDING publication，返回 uploadId，ContentService.create_upload 遵守本文件
-        Workspace/事务边界。
-        create_upload 实现于 apps/srv/src/veriq_server/services/content.py：请按该符号的输入校验、
-        错误码与调用方契约阅读，勿假设通用成功默认值。
-        """
+        """在有效租约下创建上传会话与 PENDING publication，返回 uploadId。"""
         attempt, job, _, _ = await LeaseService(self.session, self.settings).proof(
             attempt_id, proof
         )
         repo = ResourceRepository(self.session, WorkspaceScope(attempt.workspace_id))
-        if await protected_test(repo, job, attempt.snapshot_hash) and (
-            data["kind"] != "MANIFEST"
-            or data["filename"] != "completion.json"
-            or data["contentType"] not in {"application/octet-stream", "application/json"}
-            or data["sensitivity"] != "REDACTED"
-            or data["sizeBytes"] > 65536
-        ):
-            raise Problem(
-                409, "DATASET_EVIDENCE_FORBIDDEN", "Protected test requires structured evidence"
-            )
-        if data["sizeBytes"] > MAX_FILE or validate_schema("FilePath", data["filename"]):
-            raise Problem(413, "UPLOAD_LIMIT", "Upload filename or size is outside limits")
+        metadata = upload_metadata(
+            data, protected=await protected_test(repo, job, attempt.snapshot_hash)
+        )
         rows = (
             (
                 await self.session.execute(
@@ -72,7 +73,6 @@ class ContentService:
             .scalars()
             .all()
         )
-        metadata = {k: v for k, v in data.items() if k not in {"leaseToken", "fencingToken"}}
         existing = next((r for r in rows if r.metadata_json == metadata), None)
         if not existing:
             if (
@@ -112,10 +112,7 @@ class ContentService:
         external: bytes | None = None,
         staged: tuple[bytes, bool, str, str | None] | None = None,
     ) -> dict[str, Any]:
-        """按偏移写入分块并更新进度；偏移不连续或租约失效则拒绝，ContentService.chunk 遵守本文件 Workspace/事务边界。
-        chunk 实现于 apps/srv/src/veriq_server/services/content.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
-        """
+        """按偏移写入分块并更新进度；偏移不连续或租约失效则拒绝，ContentService.chunk 遵守本文件 Workspace/事务边界。"""
         attempt, _, _, _ = await LeaseService(self.session, self.settings).proof(attempt_id, proof)
         upload = await self.session.get(AttemptUpload, upload_id)
         if (
@@ -185,10 +182,7 @@ class ContentService:
     async def download(
         self, workspace_id: str, attempt_id: str, digest: str, proof: CredentialProofTransport
     ) -> bytes:
-        """按 Workspace 与 digest 读取已提交产物，供 Runtime 拉取钉死内容，ContentService.download 遵守本文件
-        Workspace/事务边界。
-        download 必须坚持 Workspace 归属与成员授权，嵌套资源引用不得跨空间隐式放行。
-        """
+        """按 Workspace 与 digest 读取已提交产物，供 Runtime 拉取钉死内容。"""
         attempt, job, _, _ = await LeaseService(self.session, self.settings).proof(
             attempt_id, proof, active=False
         )

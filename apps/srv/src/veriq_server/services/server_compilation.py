@@ -238,7 +238,9 @@ def _finish_job(
     job.server_compile_result = error
     audit(
         session,
-        "resource.server_compilation_finished",
+        "resource.server_compilation_finished"
+        if outcome == "PASSED"
+        else "resource.server_compilation_failed",
         job.created_by,
         job.id,
         workspace_id=job.workspace_id,

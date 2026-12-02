@@ -1,0 +1,57 @@
+"""核对操作员命令结果的稳定记录和恢复目标保护。"""
+
+from argparse import Namespace
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+
+from veriq_server import cli
+from veriq_server.audit_context import audit_actor
+from veriq_server.service import Problem
+
+
+async def test_cli_outcome_uses_registered_name_and_system_actor(monkeypatch):
+    settings = object()
+    close = AsyncMock()
+
+    async def work(args, remember):
+        assert audit_actor() == "SYSTEM:CLI_DOCTOR"
+        remember(settings)
+
+    connection = Mock(close=close)
+    database = Mock(return_value=connection)
+    record = AsyncMock()
+    journal = Mock()
+    monkeypatch.setattr(cli, "_run", work)
+    monkeypatch.setattr(cli, "Database", database)
+    monkeypatch.setattr(cli, "record_operation_audit", record)
+    monkeypatch.setattr(cli, "log", journal)
+    await cli.run(Namespace(command="doctor", ignored_secret="do-not-persist"))
+    database.assert_called_once_with(settings)
+    close.assert_awaited_once()
+    event = record.await_args.args[1]
+    assert (event.action, event.actor_id, event.workspace_id) == ("cli.200.run.doctor", None, None)
+    assert journal.call_args.kwargs["event_id"] == event.request_id
+    assert "do-not-persist" not in repr((journal.call_args, event))
+
+
+async def test_failed_restore_queues_audit_without_modifying_target(monkeypatch):
+    async def work(args, remember):
+        remember(object())
+        raise Problem(409, "RESTORE_REJECTED", "private data")
+
+    database = Mock()
+    journal = Mock()
+    defer = AsyncMock()
+    monkeypatch.setattr(cli, "_run", work)
+    monkeypatch.setattr(cli, "Database", database)
+    monkeypatch.setattr(cli, "log", journal)
+    monkeypatch.setattr(cli, "defer_operation_audit", defer)
+    with pytest.raises(Problem):
+        await cli.run(Namespace(command="restore"))
+    database.assert_not_called()
+    journal.assert_not_called()
+    event = defer.await_args.args[1]
+    assert event.action == "cli.409.run.restore"
+    assert event.actor_id is None and event.workspace_id is None
+    assert "private data" not in repr(event)

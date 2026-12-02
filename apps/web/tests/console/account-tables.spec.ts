@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
 import { test, acknowledgeOperation, editorScope } from "../editor-fixture";
+import { acknowledgeBrowserAudit } from "../support/browser-audit";
 import { chooseLanguage } from "../support/console-controls";
 import { installed } from "../support/install-console";
 
@@ -43,6 +44,7 @@ test("password editing stays inside a centered modal on both viewport sizes", as
         };
         await route.fulfill({ json: { code: "OK", data: response[pathname] ?? empty } });
     });
+    await acknowledgeBrowserAudit(page);
     await page.goto("/account");
     await page.getByRole("button", { name: "Change password", exact: true }).click();
     const current = page.locator('input[name="currentPassword"]');
@@ -292,13 +294,14 @@ test("account sessions can be searched, paginated and revoked individually", asy
         await expect(rows.first()).toContainText("This session");
         await expect(pager.getByRole("button", { name: "Next" })).toBeDisabled();
         await expect(rows.first().getByRole("button", { name: "Revoke session", exact: true })).toHaveCount(0);
-        await search.fill("Firefox / Windows");
-        const target = rows.filter({ hasText: "Firefox / Windows" });
+        const device = "Firefox 128.0 / Windows";
+        await search.fill(device);
+        const target = rows.filter({ hasText: device });
         await expect(target.locator("time")).toHaveCount(3);
         const revokeTarget = target.getByRole("button", { name: "Revoke session", exact: true });
         const revokeDialog = page.getByRole("dialog", { name: "Revoke session", exact: true });
         await revokeTarget.click();
-        await expect(revokeDialog).toContainText("Firefox / Windows");
+        await expect(revokeDialog).toContainText(device);
         await revokeDialog.getByRole("button", { name: "Cancel", exact: true }).click();
         await expect(revokeTarget).toBeFocused();
         expect((await other.request.get("/api/v1/auth/session")).status()).toBe(200);

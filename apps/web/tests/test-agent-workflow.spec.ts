@@ -85,6 +85,7 @@ test("Test Agent sends files, keeps manual titles, and applies a draft only afte
     page,
     baseURL,
 }) => {
+    test.setTimeout(180_000);
     const port = Number(process.env.VERIQ_TEST_MODEL_PORT ?? "18890");
     const { server, requests } = await startModel(port);
     try {
@@ -131,7 +132,12 @@ test("Test Agent sends files, keeps manual titles, and applies a draft only afte
             "requirements.md",
         );
         const send = page.getByRole("button", { name: "Send", exact: true });
+        const turnResponse = page.waitForResponse(
+            (response) => response.request().method() === "POST" && response.url().endsWith("/turns/stream"),
+        );
         await send.click();
+        const acceptedTurn = await turnResponse;
+        expect(acceptedTurn.status()).toBe(200);
         await expect(page.getByText("I received the requirements and image.")).toBeVisible();
         const uploaded = requests[0].messages[1].content;
         expect(uploaded).toEqual([
@@ -149,8 +155,8 @@ test("Test Agent sends files, keeps manual titles, and applies a draft only afte
         expect(requests[2].messages.at(-1)?.role).toBe("tool");
         const sessions = (await (await page.request.get(`${base}/agent/sessions`)).json()).data.items;
         const session = `${base}/agent/sessions/${sessions[0].id}`;
-        const autoTitle = page.getByRole("button", { name: /^Configure checkout dataset/ });
-        await expect(autoTitle).toBeVisible();
+        const conversation = page.getByRole("combobox", { name: "Choose a conversation", exact: true });
+        await expect(conversation).toHaveValue(/^Configure checkout dataset/);
 
         const preview = page.getByRole("region", { name: "Resource draft preview" });
         await expect(preview).toContainText("Checkout data");
@@ -192,7 +198,7 @@ test("Test Agent sends files, keeps manual titles, and applies a draft only afte
         await page.reload();
         await chooseWorkspace(page, workspaceId);
         await page.getByRole("button", { name: "Choose a conversation", exact: true }).click();
-        await page.getByRole("menuitemradio", { name: "Reviewed checkout", exact: true }).click();
+        await page.getByRole("option", { name: "Reviewed checkout", exact: true }).click();
         await expect(page.getByRole("list", { name: "Attachments", exact: true })).toContainText("requirements.md");
         await expect(page.getByRole("list", { name: "Tool activity" })).toContainText("Succeeded");
     } finally {

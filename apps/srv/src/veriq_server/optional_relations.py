@@ -1,4 +1,4 @@
-"""可选外键和活动唯一键使用零或一条有类型的关系。每行关联唯一来源和真实目标，具备完整审计列。
+"""可选引用和活动唯一键使用零或一条有类型的关系。每行关联唯一来源和真实目标，具备完整审计列。
 
 迁移安装的数据库触发器在修改来源的同一条语句中维护对应关系。
 """
@@ -21,7 +21,7 @@ from .schema_standard import schema_name, standard_table
 
 @dataclass(frozen=True)
 class Reference:
-    """真实外键两侧列顺序及级联规则，与工作区范围一并固定。"""
+    """关系两侧的列顺序及级联规则，与工作区范围一并固定。"""
 
     target: str
     source_columns: tuple[str, ...]
@@ -223,7 +223,7 @@ RELATIONS = (
 
 
 def register_relations(metadata: MetaData) -> None:
-    """在共享元数据中登记带真实父外键、目标外键和单值性的关系表。"""
+    """在共享元数据中登记带逻辑父引用、目标引用和单值性的关系表。"""
     for relation_spec in RELATIONS:
         source = metadata.tables[relation_spec.source]
         columns: list[Any] = [

@@ -7,6 +7,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, 
 import { Navigate } from "react-router-dom";
 import { api, ApiError, type ResetLink, type User, type UserListQuery } from "../api";
 import { Auth } from "../auth-context";
+import { copyForAudit, useUiAudit } from "../BrowserOperationAudit";
 import { Button, Field, Input } from "../components";
 import { ChoiceFilter } from "../features/workspaces/ChoiceFilter";
 import { tx, useAppLocale } from "../locale";
@@ -48,6 +49,7 @@ export function AdminUsers() {
  */
 function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Promise<void> }) {
     const action = useAction();
+    const recordAudit = useUiAudit();
     const { language } = useAppLocale();
     const [users, setUsers] = useState<User[] | null>(null);
     const [listing, setListing] = useState(true);
@@ -238,7 +240,7 @@ function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Pro
                             disabled={locked}
                             onClick={() =>
                                 void action.submit(async (complete) => {
-                                    await navigator.clipboard.writeText(link.url);
+                                    await copyForAudit(recordAudit, "copyPasswordResetLink", link.url);
                                     complete("Link copied.");
                                 })
                             }

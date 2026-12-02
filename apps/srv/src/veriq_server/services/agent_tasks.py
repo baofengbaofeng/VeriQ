@@ -1,9 +1,11 @@
 """后台跟踪器持久化私有任务，用短事务读取授权执行状态，等待期间不占用对话或模型调用预算。"""
 
+from __future__ import annotations
+
 import asyncio
 import logging
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, TYPE_CHECKING
 from uuid import uuid4
 
 from sqlalchemy import func, select
@@ -30,9 +32,13 @@ from .ai_endpoints import endpoint_allowed
 from .runs import RunService
 from .workspace import WorkspaceRepository
 
-_ACTIVE = ("QUEUED", "FOLLOWING", "ANALYZING")
-_MAX_PER_USER = 8
-_MAX_PER_WORKSPACE = 64
+if TYPE_CHECKING:
+    from ..control_orm import AgentTaskRow
+
+
+ACTIVE_TASK_STATES = ("QUEUED", "FOLLOWING", "ANALYZING")
+MAX_ACTIVE_TASKS_PER_USER = 8
+MAX_ACTIVE_TASKS_PER_WORKSPACE = 64
 _CHECK_DELAY = timedelta(seconds=3)
 _ANALYSIS_DEADLINE = timedelta(seconds=90)
 _ANALYSIS_SLOTS = 4
@@ -40,10 +46,17 @@ _log = logging.getLogger("veriq.agent_tasks")
 
 
 def task_dto(task: AgentTask, run: Run) -> dict[str, Any]:
-    """只向已授权的会话返回任务和运行标识；完成后的结论来自运行记录，跟踪失败时仅返回固定错误码。"""
-    result = {"id": task.id, "runId": run.id, "mode": task.mode, "state": task.state}
-    if task.state in {"ANALYZING", "COMPLETED"} and run.outcome:
-        result["outcome"] = run.outcome
+    """以业务标识导出任务和实际运行结果。"""
+    return task_representation(task.id, run.id, task, run.outcome)
+
+
+def task_representation(
+    task_id: str, run_id: str, task: AgentTask | AgentTaskRow, outcome: str | None
+) -> dict[str, Any]:
+    """跟踪失败只返回固定错误码，测试结论始终来自关联运行。"""
+    result = {"id": task_id, "runId": run_id, "mode": task.mode, "state": task.state}
+    if task.state in {"ANALYZING", "COMPLETED"} and outcome:
+        result["outcome"] = outcome
     if task.error_code:
         result["errorCode"] = task.error_code
     return result
@@ -63,7 +76,11 @@ async def list_tasks(
         select(AgentTask, Run)
         .join(Run, Run.id == AgentTask.run_id)
         .where(AgentTask.session_id == owned.id, Run.workspace_id == owned.workspace_id)
-        .order_by(AgentTask.state.in_(_ACTIVE).desc(), AgentTask.created_at.desc(), AgentTask.id)
+        .order_by(
+            AgentTask.state.in_(ACTIVE_TASK_STATES).desc(),
+            AgentTask.created_at.desc(),
+            AgentTask.id,
+        )
     )
     if run_id is not None:
         query = query.where(AgentTask.run_id == run_id.lower())
@@ -148,7 +165,7 @@ async def follow_run(
         select(AgentTask).where(
             AgentTask.session_id == owned.id,
             AgentTask.run_id == run.id,
-            AgentTask.state.in_(_ACTIVE),
+            AgentTask.state.in_(ACTIVE_TASK_STATES),
         )
     )
     if task:
@@ -162,11 +179,16 @@ async def follow_run(
             select(func.count())
             .select_from(AgentTask)
             .join(AgentSession)
-            .where(AgentTask.state.in_(_ACTIVE), AgentSession.workspace_id == owned.workspace_id)
+            .where(
+                AgentTask.state.in_(ACTIVE_TASK_STATES),
+                AgentSession.workspace_id == owned.workspace_id,
+            )
         )
         workspace_count = await s.scalar(active)
         user_count = await s.scalar(active.where(AgentSession.user_id == user.id))
-        if (workspace_count or 0) >= _MAX_PER_WORKSPACE or (user_count or 0) >= _MAX_PER_USER:
+        if (workspace_count or 0) >= MAX_ACTIVE_TASKS_PER_WORKSPACE or (
+            user_count or 0
+        ) >= MAX_ACTIVE_TASKS_PER_USER:
             raise Problem(429, "AGENT_TASK_LIMIT", "Too many active background tasks")
     observed = await database_time(s)
     task = AgentTask(
@@ -195,7 +217,7 @@ async def stop_task(s: AsyncSession, owned: AgentSession, task_id: str) -> dict[
     run = await s.get(Run, task.run_id) if task else None
     if task is None or run is None or run.workspace_id != owned.workspace_id:
         raise Problem(404, "AGENT_TASK_NOT_FOUND", "Background task not found")
-    if task.state in _ACTIVE:
+    if task.state in ACTIVE_TASK_STATES:
         task.state, task.next_check_at = "STOPPED", None
         await _seal_usage(s, task)
         audit(s, "agent.task_stopped", owned.user_id, task.id, workspace_id=owned.workspace_id)
@@ -216,7 +238,18 @@ async def _take_due(db: Database, analysis_slots: int) -> tuple[int, list[tuple[
         tasks = (await s.scalars(query)).all()
         claimed: list[tuple[str, datetime]] = []
         for task in tasks:
+            before = task.state
             deadline = await _refresh_task(s, task, observed, len(claimed) < analysis_slots)
+            if task.state != before:
+                owned = await s.get(AgentSession, task.session_id)
+                outcome = "failed" if task.error_code else task.state.lower()
+                audit(
+                    s,
+                    f"agent.task_worker_{outcome}",
+                    owned.user_id if owned else None,
+                    task.id,
+                    workspace_id=owned.workspace_id if owned else None,
+                )
             if deadline is not None:
                 claimed.append((task.id, deadline))
         return len(tasks), claimed

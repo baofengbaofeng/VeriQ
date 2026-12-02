@@ -215,6 +215,16 @@ async def _exercise(conn):
     )
 
 
+async def test_current_logical_references_preserve_optional_relationship_behavior(
+    migration_database,
+):
+    conn = migration_database
+    await _upgrade(conn, "0037_physical_schema")
+    await _seed(conn)
+    await _upgrade(conn, "head")
+    await _exercise(conn)
+
+
 async def test_migration_preserves_null_and_database_enforces_active_relations(
     migration_database, monkeypatch
 ):

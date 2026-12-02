@@ -28,6 +28,7 @@ from sqlalchemy.ext import asyncio as sqlalchemy_asyncio
 from veriq_server import db, rekey, settings
 from veriq_server.credentials import crypto, service as credential_service
 from veriq_server.services import ai
+from veriq_server.services.audit_spool import OperationAuditSpool
 
 _Site: TypeAlias = tuple[httpx.AsyncClient, db.Database]
 _EncryptedRow: TypeAlias = db.SecretVersion | db.AiProvider
@@ -604,7 +605,9 @@ def _capture_cli(child: subprocess.Popen[bytes]) -> tuple[bytes, bytes]:
     return bytes(stdout), bytes(stderr)
 
 
-def _run_cli(config: pathlib.Path, *arguments: str) -> subprocess.CompletedProcess[bytes]:
+def _run_cli(
+    config: pathlib.Path, *arguments: str, audit_status: int = 200
+) -> subprocess.CompletedProcess[bytes]:
     """
     以私有配置路径和命令参数启动独立的模块入口，通过最小子进程环境和审计钩子限制本地合成验证。
 
@@ -612,6 +615,8 @@ def _run_cli(config: pathlib.Path, *arguments: str) -> subprocess.CompletedProce
     超时或捕获失败时终止仍在运行的子进程。退出前等待子进程结束、关闭管道并移除临时守卫目录。
     """
     command = [sys.executable, "-B", "-m", "veriq_server", "--config", str(config), *arguments]
+    spool = OperationAuditSpool(_read_private_config(config))
+    previous = {pending.request_id for pending in spool.pending()}
     with tempfile.TemporaryDirectory(dir=config.parent) as directory:
         guard_directory = pathlib.Path(directory)
         # 由新解释器在模块入口前安装审计钩子，任何联网尝试立即退出，防止通用错误掩盖提前打开数据库连接。
@@ -642,12 +647,22 @@ def _run_cli(config: pathlib.Path, *arguments: str) -> subprocess.CompletedProce
         assert (guard_directory / "guard-ready").is_file()
         network_attempted = (guard_directory / "network-attempted").exists()
         assert result.returncode != 97 and not network_attempted, "CLI tried to open a connection"
+        records = [
+            pending.record() for pending in spool.pending() if pending.request_id not in previous
+        ]
+        (record,) = records
+        command_name = arguments[0]
+        assert record.action == f"cli.{audit_status}.run.{command_name}"
+        assert record.principal == "SYSTEM:CLI_" + command_name.upper().replace("-", "_")
+        assert record.actor_id is None and record.workspace_id is None
         return result
 
 
 def _synthetic_cli_config(directory: pathlib.Path) -> tuple[pathlib.Path, bytes]:
     """以独占创建和仅属主可读写的权限写入合成旧密钥配置，保留精确的输入字节以供后续检查原文件。"""
-    original = _settings("old-a", _OLD_A, {"old-b": _OLD_B})
+    original = _settings("old-a", _OLD_A, {"old-b": _OLD_B}).model_copy(
+        update={"audit_spool_directory": str(directory / "audit-spool")}
+    )
     source = directory / "source.json"
     raw = json.dumps(settings.operator_config_values(original.model_dump()), indent=2).encode()
     descriptor = os.open(source, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -726,7 +741,15 @@ def test_rotate_master_key_refuses_conflicts(
     existing_bytes = b"synthetic-existing-output\x00\n"
     if existing:
         output.write_bytes(existing_bytes)
-    result = _run_cli(source, "rotate-master-key", "--new-key-id", new_id, "--output", str(output))
+    result = _run_cli(
+        source,
+        "rotate-master-key",
+        "--new-key-id",
+        new_id,
+        "--output",
+        str(output),
+        audit_status=500 if existing else 400,
+    )
     _assert_generic_failure(result)
     _assert_source_unchanged(source, raw)
     if existing:
@@ -750,5 +773,5 @@ def test_rekey_requires_quiescence_and_bounded_limit(
     在禁止外连的独立解释器中核对停机声明和批次上下限，缺少声明或超出范围均须在打开数据库连接前拒绝。
     """
     source, raw = _synthetic_cli_config(rekey_private_path)
-    _assert_generic_failure(_run_cli(source, "rekey", *arguments))
+    _assert_generic_failure(_run_cli(source, "rekey", *arguments, audit_status=400))
     _assert_source_unchanged(source, raw)

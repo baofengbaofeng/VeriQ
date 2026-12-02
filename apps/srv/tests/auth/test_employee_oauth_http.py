@@ -23,7 +23,7 @@ from test_auth import setup, login
 from veriq_server.auth.oauth_settings import EmployeeOAuthSettings
 from veriq_server.db import OAuthGrant, User
 from veriq_server.db import Database
-from veriq_server.app import make_app
+from control_fixture import listen_control
 from veriq_server.settings import Settings
 from test_workspace import client, new_member, workspace
 
@@ -113,6 +113,29 @@ async def authorize(c, deployment):
     return deployment.issue(), user
 
 
+async def test_native_oauth_grant_uses_published_django_rows(oauth_deployment, site, monkeypatch):
+    """真实 OAuth 首次登记与授权重用在关闭 SQLAlchemy 登记时仍能访问原生账户。"""
+    from veriq_server import native_control
+
+    async def reject_old_store(*args, **kwargs):
+        raise AssertionError("Native OAuth grant entered the old persistence layer")
+
+    c, _ = site
+    token, employee = await authorize(c, oauth_deployment)
+    monkeypatch.setattr(native_control, "establish_employee", reject_old_store, raising=False)
+    headers = {"Authorization": "Bearer " + token}
+    first = await c.get("/api/v1/account", headers=headers)
+    assert first.status_code == 200, first.text
+    second = await c.get("/api/v1/auth/session", headers=headers)
+    assert second.status_code == 200, second.text
+    assert second.json()["data"]["user"]["id"] == employee["id"]
+    assert second.json()["data"]["csrfToken"] == "not-applicable"
+    logout = await c.post("/api/v1/auth/logout", headers=headers, json={})
+    assert logout.status_code == 200, logout.text
+    denied = await c.get("/api/v1/account", headers=headers)
+    assert denied.json()["code"] == "OAUTH_REAUTHENTICATION_REQUIRED"
+
+
 async def test_cookie_oauth_share_business_reads_writes_and_device_boundary(oauth_deployment, site):
     """核对 OAuth 和 Cookie 读取同一账号及业务资源，并验证员工凭据与设备接口之间的访问边界。"""
     c, _ = site
@@ -140,7 +163,7 @@ async def test_cookie_oauth_share_business_reads_writes_and_device_boundary(oaut
         assert page.status_code == 200 and page.json()["data"]["totalPages"] == 0
         closed = await native.delete(table)
         assert closed.status_code == 204 and "set-cookie" not in closed.headers
-        for suffix in ["/agent/settings", "/execution-plans", "/service-accounts"]:
+        for suffix in ["/agent/settings", "/execution-plans", "/service-accounts", "/runs"]:
             response = await native.get(path + suffix)
             assert response.status_code == 200, response.text
         for path, method, body in [
@@ -281,15 +304,15 @@ async def test_revocation_reaches_independent_application_and_database_pool(
             employee_oauth=oauth_deployment.configuration,
         )
         peer_db = Database(settings)
-        peer = make_app(settings, peer_db)
         sockets = bind_sockets(0, "127.0.0.1")
-        server = HTTPServer(peer)
         origin = f"http://127.0.0.1:{sockets[0].getsockname()[1]}"
-        server.add_sockets(sockets)
         try:
-            async with httpx.AsyncClient(
-                base_url=origin, headers={"Authorization": "Bearer " + token}
-            ) as native:
+            async with (
+                listen_control(settings, peer_db, sockets),
+                httpx.AsyncClient(
+                    base_url=origin, headers={"Authorization": "Bearer " + token}, trust_env=False
+                ) as native,
+            ):
                 assert (await native.get("/api/v1/account")).status_code == 200
                 assert (await c.post("/api/v1/account/sessions/revoke", json={})).status_code == 200
                 old = oauth_deployment.tokens[token]
@@ -303,10 +326,6 @@ async def test_revocation_reaches_independent_application_and_database_pool(
                         )
                     ).status_code == 401
         finally:
-            server.stop()
-            await server.close_all_connections()
-            await peer.settings["notification_watcher"].close()
-            await peer.settings["table_query_sweeper"].close()
             await peer_db.close()
 
 
@@ -372,9 +391,6 @@ async def test_native_host_and_installation_fixture_reach_real_resource_server(
         environment="development",
         employee_oauth=provider.settings,
     )
-    peer = make_app(settings, db)
-    server = HTTPServer(peer)
-    server.add_sockets(sockets)
     module = Path("apps/desktop/src/main/oauth.ts").resolve().as_uri()
     script = tmp_path / "native-oauth.mjs"
     script.write_text(
@@ -402,23 +418,21 @@ assert.equal(saved, undefined);
     )
     process = None
     try:
-        process = await asyncio.create_subprocess_exec(
-            "node",
-            "--import",
-            "tsx",
-            str(script),
-            origin,
-            cwd=Path("apps/desktop").resolve(),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=30)
-        assert process.returncode == 0, (stdout + stderr).decode()
+        async with listen_control(settings, db, sockets):
+            process = await asyncio.create_subprocess_exec(
+                "node",
+                "--import",
+                "tsx",
+                str(script),
+                origin,
+                cwd=Path("apps/desktop").resolve(),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=30)
+            assert process.returncode == 0, (stdout + stderr).decode()
     finally:
         if process is not None and process.returncode is None:
             process.kill()
             await process.wait()
-        server.stop()
-        await server.close_all_connections()
-        await peer.settings["notification_watcher"].close()
         await provider.close()

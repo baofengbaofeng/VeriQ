@@ -1,0 +1,378 @@
+{
+  "relations": {
+    "veriq_agent_default_providers": {
+      "veriq_agent_default_providers_ibfk_1": [[1, "default_provider_id", "veriq_ai_providers", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_agent_default_providers_ibfk_2": [[1, "source_row_id", "veriq_agent_settings", "id", "CASCADE", "NO ACTION", 1]]
+    },
+    "veriq_agent_form_receipts": {
+      "veriq_agent_form_receipts_ibfk_1": [[1, "turn_id", "veriq_agent_turns", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_agent_selected_providers": {
+      "veriq_agent_selected_providers_ibfk_1": [[1, "agent_provider_id", "veriq_ai_providers", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_agent_selected_providers_ibfk_2": [[1, "source_row_id", "veriq_agent_settings", "id", "CASCADE", "NO ACTION", 1]]
+    },
+    "veriq_agent_sessions": {
+      "veriq_agent_sessions_ibfk_1": [[1, "workspace_id", "veriq_workspaces", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_agent_sessions_ibfk_2": [[1, "user_id", "veriq_users", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_agent_settings": {
+      "veriq_agent_settings_ibfk_1": [[1, "workspace_id", "veriq_workspaces", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_agent_tasks": {
+      "veriq_agent_tasks_ibfk_1": [[1, "session_id", "veriq_agent_sessions", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_agent_tasks_ibfk_2": [[1, "run_id", "veriq_runs", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_agent_turn_providers": {
+      "veriq_agent_turn_providers_ibfk_1": [[1, "provider_id", "veriq_ai_providers", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_agent_turn_providers_ibfk_2": [[1, "source_row_id", "veriq_agent_turns", "id", "CASCADE", "NO ACTION", 1]]
+    },
+    "veriq_agent_turn_runs": {
+      "veriq_agent_turn_runs_ibfk_1": [[1, "related_run_id", "veriq_runs", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_agent_turn_runs_ibfk_2": [[1, "source_row_id", "veriq_agent_turns", "id", "CASCADE", "NO ACTION", 1]]
+    },
+    "veriq_agent_turns": {
+      "veriq_agent_turns_ibfk_1": [[1, "session_id", "veriq_agent_sessions", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_ai_generations": {
+      "veriq_ai_generations_ibfk_1": [[1, "workspace_id", "veriq_workspaces", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_ai_generations_ibfk_2": [[1, "provider_id", "veriq_ai_providers", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_ai_generations_ibfk_3": [[1, "actor_id", "veriq_users", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_ai_providers": {
+      "veriq_ai_providers_ibfk_1": [[1, "workspace_id", "veriq_workspaces", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_artifact_deletions": {
+      "veriq_artifact_deletions_ibfk_1": [[1, "workspace_id", "veriq_workspaces", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_artifact_publications": {
+      "veriq_artifact_publications_ibfk_1": [[1, "workspace_id", "veriq_workspaces", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_artifacts": {
+      "veriq_artifacts_ibfk_1": [[1, "workspace_id", "veriq_workspaces", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_attempt_events": {
+      "veriq_attempt_events_ibfk_1": [[1, "workspace_id", "veriq_attempts", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "attempt_id", "veriq_attempts", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_attempt_uploads": {
+      "veriq_attempt_uploads_ibfk_1": [[1, "workspace_id", "veriq_attempts", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "attempt_id", "veriq_attempts", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_attempts": {
+      "veriq_attempts_ibfk_1": [[1, "runtime_id", "veriq_runtime_bindings", "runtime_id", "NO ACTION", "NO ACTION", 1], [2, "workspace_id", "veriq_runtime_bindings", "workspace_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_attempts_ibfk_2": [[1, "workspace_id", "veriq_jobs", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "job_id", "veriq_jobs", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_attempts_ibfk_3": [[1, "workspace_id", "veriq_artifacts", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "manifest_hash", "veriq_artifacts", "sha256", "NO ACTION", "NO ACTION", 1]],
+      "veriq_attempts_ibfk_4": [[1, "workspace_id", "veriq_artifacts", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "snapshot_hash", "veriq_artifacts", "sha256", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_audit_workspaces": {
+      "veriq_audit_workspaces_ibfk_1": [[1, "workspace_id", "veriq_workspaces", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_audit_workspaces_ibfk_2": [[1, "source_row_id", "veriq_audit_logs", "id", "CASCADE", "NO ACTION", 1]]
+    },
+    "veriq_auth_adapter_versions": {
+      "veriq_auth_adapter_versions_ibfk_1": [[1, "workspace_id", "veriq_workspaces", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_bundle_exports": {
+      "veriq_bundle_exports_ibfk_1": [[1, "workspace_id", "veriq_workspaces", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_bundle_exports_ibfk_2": [[1, "actor_id", "veriq_users", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_bundles": {
+      "veriq_bundles_ibfk_1": [[1, "workspace_id", "veriq_workspaces", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_bundles_ibfk_2": [[1, "exported_by", "veriq_users", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_case_executions": {
+      "veriq_case_executions_ibfk_2": [[1, "workspace_id", "veriq_runs", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "run_id", "veriq_runs", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_case_executions_ibfk_3": [[1, "workspace_id", "veriq_artifacts", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "source_snapshot_hash", "veriq_artifacts", "sha256", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_case_published_sources": {
+      "veriq_case_published_sources_ibfk_1": [[1, "workspace_id", "veriq_resource_versions", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "published_case_version_id", "veriq_resource_versions", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_case_published_sources_ibfk_2": [[1, "source_row_id", "veriq_case_executions", "id", "CASCADE", "NO ACTION", 1]]
+    },
+    "veriq_claim_attempts": {
+      "veriq_claim_attempts_ibfk_1": [[1, "workspace_id", "veriq_attempts", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "attempt_id", "veriq_attempts", "business_id", "NO ACTION", "NO ACTION", 1], [3, "runtime_id", "veriq_attempts", "runtime_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_claim_attempts_ibfk_2": [[1, "source_row_id", "veriq_claim_receipts", "id", "CASCADE", "NO ACTION", 1]]
+    },
+    "veriq_claim_receipts": {
+      "veriq_claim_receipts_ibfk_1": [[1, "runtime_id", "veriq_runtime_bindings", "runtime_id", "NO ACTION", "NO ACTION", 1], [2, "workspace_id", "veriq_runtime_bindings", "workspace_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_enrollment_runtimes": {
+      "veriq_enrollment_runtimes_ibfk_1": [[1, "runtime_id", "veriq_runtimes", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_enrollment_runtimes_ibfk_2": [[1, "source_row_id", "veriq_runtime_enrollments", "id", "CASCADE", "NO ACTION", 1]]
+    },
+    "veriq_execution_plans": {
+      "veriq_execution_plans_ibfk_1": [[1, "workspace_id", "veriq_workspaces", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_execution_plans_ibfk_2": [[1, "initiator_user_id", "veriq_users", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_export_bundles": {
+      "veriq_export_bundles_ibfk_1": [[1, "bundle_id", "veriq_bundles", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_export_bundles_ibfk_2": [[1, "source_row_id", "veriq_bundle_exports", "id", "CASCADE", "NO ACTION", 1]]
+    },
+    "veriq_job_active_attempts": {
+      "veriq_job_active_attempts_ibfk_1": [[1, "workspace_id", "veriq_attempts", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "business_id", "veriq_attempts", "job_id", "NO ACTION", "NO ACTION", 1], [3, "active_attempt_id", "veriq_attempts", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_job_active_attempts_ibfk_2": [[1, "source_row_id", "veriq_jobs", "id", "CASCADE", "NO ACTION", 1]]
+    },
+    "veriq_job_maintenance_receipts": {
+      "veriq_job_maintenance_receipts_ibfk_1": [[1, "workspace_id", "veriq_maintenance_receipts", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "maintenance_id", "veriq_maintenance_receipts", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_job_maintenance_receipts_ibfk_2": [[1, "source_row_id", "veriq_jobs", "id", "CASCADE", "NO ACTION", 1]]
+    },
+    "veriq_job_origin_attempts": {
+      "veriq_job_origin_attempts_ibfk_1": [[1, "workspace_id", "veriq_attempts", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "origin_attempt_id", "veriq_attempts", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_job_origin_attempts_ibfk_2": [[1, "source_row_id", "veriq_jobs", "id", "CASCADE", "NO ACTION", 1]]
+    },
+    "veriq_job_request_tokens": {
+      "veriq_job_request_tokens_ibfk_1": [[1, "requester_service_token_id", "veriq_service_tokens", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_job_request_tokens_ibfk_2": [[1, "source_row_id", "veriq_jobs", "id", "CASCADE", "NO ACTION", 1]]
+    },
+    "veriq_job_server_compilations": {
+      "veriq_job_server_compilations_ibfk_1": [[1, "source_row_id", "veriq_jobs", "id", "CASCADE", "NO ACTION", 1]]
+    },
+    "veriq_job_test_subjects": {
+      "veriq_job_test_subjects_ibfk_1": [[1, "workspace_id", "veriq_case_executions", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "run_id", "veriq_case_executions", "run_id", "NO ACTION", "NO ACTION", 1], [3, "case_execution_id", "veriq_case_executions", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_job_test_subjects_ibfk_2": [[1, "workspace_id", "veriq_case_executions", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "case_execution_id", "veriq_case_executions", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_job_test_subjects_ibfk_3": [[1, "workspace_id", "veriq_runs", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "run_id", "veriq_runs", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_job_test_subjects_ibfk_4": [[1, "source_row_id", "veriq_jobs", "id", "CASCADE", "NO ACTION", 1]]
+    },
+    "veriq_job_validation_keys": {
+      "veriq_job_validation_keys_ibfk_1": [[1, "source_row_id", "veriq_jobs", "id", "CASCADE", "NO ACTION", 1]]
+    },
+    "veriq_jobs": {
+      "veriq_jobs_ibfk_1": [[1, "initiator_user_id", "veriq_users", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_jobs_ibfk_2": [[1, "workspace_id", "veriq_artifacts", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "manifest_hash", "veriq_artifacts", "sha256", "NO ACTION", "NO ACTION", 1]],
+      "veriq_jobs_ibfk_3": [[1, "workspace_id", "veriq_artifacts", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "snapshot_hash", "veriq_artifacts", "sha256", "NO ACTION", "NO ACTION", 1]],
+      "veriq_jobs_ibfk_4": [[1, "workspace_id", "veriq_workspaces", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_maintenance_receipts": {
+      "veriq_maintenance_receipts_ibfk_1": [[1, "workspace_id", "veriq_workspaces", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_mcp_operations": {
+      "veriq_mcp_operations_ibfk_1": [[1, "workspace_id", "veriq_workspaces", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_mcp_operations_ibfk_2": [[1, "employee_id", "veriq_users", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_notification_deliveries": {
+      "veriq_notification_deliveries_ibfk_1": [[1, "source_row_id", "veriq_notifications", "id", "CASCADE", "NO ACTION", 1]]
+    },
+    "veriq_notification_events": {
+      "veriq_notification_events_ibfk_1": [[1, "workspace_id", "veriq_workspaces", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_notification_inbox_states": {
+      "veriq_notification_inbox_states_ibfk_1": [[1, "user_id", "veriq_users", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_notification_reads": {
+      "veriq_notification_reads_ibfk_1": [[1, "source_row_id", "veriq_notification_deliveries", "source_row_id", "CASCADE", "NO ACTION", 1]],
+      "veriq_notification_reads_ibfk_2": [[1, "source_row_id", "veriq_notifications", "id", "CASCADE", "NO ACTION", 1]]
+    },
+    "veriq_notifications": {
+      "veriq_notifications_ibfk_1": [[1, "event_id", "veriq_notification_events", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_notifications_ibfk_2": [[1, "user_id", "veriq_users", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_oauth_grants": {
+      "veriq_oauth_grants_ibfk_1": [[1, "user_id", "veriq_users", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_offline_attempts": {
+      "veriq_offline_attempts_ibfk_1": [[1, "workspace_id", "veriq_offline_imports", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "import_id", "veriq_offline_imports", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_offline_attempts_ibfk_2": [[1, "case_execution_id", "veriq_case_executions", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_offline_import_keys": {
+      "veriq_offline_import_keys_ibfk_1": [[1, "workspace_id", "veriq_offline_imports", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "import_id", "veriq_offline_imports", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_offline_import_uploads": {
+      "veriq_offline_import_uploads_ibfk_1": [[1, "workspace_id", "veriq_workspaces", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_offline_import_uploads_ibfk_2": [[1, "bundle_id", "veriq_bundles", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_offline_import_uploads_ibfk_3": [[1, "actor_id", "veriq_users", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_offline_imports": {
+      "veriq_offline_imports_ibfk_1": [[1, "workspace_id", "veriq_workspaces", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_offline_imports_ibfk_2": [[1, "bundle_id", "veriq_bundles", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_offline_imports_ibfk_3": [[1, "actor_id", "veriq_users", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_offline_imports_ibfk_4": [[1, "run_id", "veriq_runs", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_publication_attempt_uploads": {
+      "veriq_publication_attempt_uploads_ibfk_1": [[1, "upload_id", "veriq_attempt_uploads", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_publication_attempt_uploads_ibfk_2": [[1, "source_row_id", "veriq_artifact_publications", "id", "CASCADE", "NO ACTION", 1]]
+    },
+    "veriq_publication_offline_uploads": {
+      "veriq_publication_offline_uploads_ibfk_1": [[1, "workspace_id", "veriq_offline_import_uploads", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "offline_upload_id", "veriq_offline_import_uploads", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_publication_offline_uploads_ibfk_2": [[1, "source_row_id", "veriq_artifact_publications", "id", "CASCADE", "NO ACTION", 1]]
+    },
+    "veriq_resource_dependencies": {
+      "veriq_resource_dependencies_ibfk_1": [[1, "workspace_id", "veriq_resource_versions", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "dependency_version_id", "veriq_resource_versions", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_resource_dependencies_ibfk_2": [[1, "workspace_id", "veriq_resource_versions", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "version_id", "veriq_resource_versions", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_resource_drafts": {
+      "veriq_resource_drafts_ibfk_1": [[1, "last_editor_user_id", "veriq_users", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_resource_drafts_ibfk_2": [[1, "workspace_id", "veriq_resources", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "resource_id", "veriq_resources", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_resource_leases": {
+      "veriq_resource_leases_ibfk_1": [[1, "pool_key", "veriq_capacity_pools", "key", "NO ACTION", "NO ACTION", 1]],
+      "veriq_resource_leases_ibfk_2": [[1, "workspace_id", "veriq_attempts", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "attempt_id", "veriq_attempts", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_resource_versions": {
+      "veriq_resource_versions_ibfk_1": [[1, "published_by", "veriq_users", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_resource_versions_ibfk_2": [[1, "workspace_id", "veriq_resources", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "resource_id", "veriq_resources", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_resources": {
+      "veriq_resources_ibfk_1": [[1, "workspace_id", "veriq_workspaces", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_run_plans": {
+      "veriq_run_plans_ibfk_1": [[1, "workspace_id", "veriq_execution_plans", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "plan_id", "veriq_execution_plans", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_run_plans_ibfk_2": [[1, "source_row_id", "veriq_runs", "id", "CASCADE", "NO ACTION", 1]]
+    },
+    "veriq_run_request_tokens": {
+      "veriq_run_request_tokens_ibfk_1": [[1, "requester_service_token_id", "veriq_service_tokens", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_run_request_tokens_ibfk_2": [[1, "source_row_id", "veriq_runs", "id", "CASCADE", "NO ACTION", 1]]
+    },
+    "veriq_runs": {
+      "veriq_runs_ibfk_1": [[1, "initiator_user_id", "veriq_users", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_runs_ibfk_2": [[1, "workspace_id", "veriq_artifacts", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "snapshot_hash", "veriq_artifacts", "sha256", "NO ACTION", "NO ACTION", 1]],
+      "veriq_runs_ibfk_3": [[1, "workspace_id", "veriq_workspaces", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_runtime_bindings": {
+      "veriq_runtime_bindings_ibfk_1": [[1, "runtime_id", "veriq_runtimes", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_runtime_bindings_ibfk_2": [[1, "workspace_id", "veriq_workspaces", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_runtime_grants": {
+      "veriq_runtime_grants_ibfk_1": [[1, "runtime_id", "veriq_runtime_bindings", "runtime_id", "NO ACTION", "NO ACTION", 1], [2, "workspace_id", "veriq_runtime_bindings", "workspace_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_runtime_grants_ibfk_2": [[1, "user_id", "veriq_users", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_runtime_service_owners": {
+      "veriq_runtime_service_owners_ibfk_1": [[1, "owner_service_account_id", "veriq_service_accounts", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_runtime_service_owners_ibfk_2": [[1, "source_row_id", "veriq_runtimes", "id", "CASCADE", "NO ACTION", 1]]
+    },
+    "veriq_runtime_tokens": {
+      "veriq_runtime_tokens_ibfk_1": [[1, "runtime_id", "veriq_runtime_bindings", "runtime_id", "NO ACTION", "NO ACTION", 1], [2, "workspace_id", "veriq_runtime_bindings", "workspace_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_runtime_user_owners": {
+      "veriq_runtime_user_owners_ibfk_1": [[1, "owner_user_id", "veriq_users", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_runtime_user_owners_ibfk_2": [[1, "source_row_id", "veriq_runtimes", "id", "CASCADE", "NO ACTION", 1]]
+    },
+    "veriq_secret_refs": {
+      "veriq_secret_refs_ibfk_1": [[1, "workspace_id", "veriq_workspaces", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_secret_versions": {
+      "veriq_secret_versions_ibfk_1": [[1, "workspace_id", "veriq_secret_refs", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "secret_ref", "veriq_secret_refs", "key", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_service_accounts": {
+      "veriq_service_accounts_ibfk_1": [[1, "workspace_id", "veriq_workspaces", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_service_accounts_ibfk_2": [[1, "initiator_user_id", "veriq_users", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_service_tokens": {
+      "veriq_service_tokens_ibfk_1": [[1, "service_account_id", "veriq_service_accounts", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_table_queries": {
+      "veriq_table_queries_ibfk_1": [[1, "user_id", "veriq_users", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_table_queries_ibfk_2": [[1, "workspace_id", "veriq_workspaces", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_table_query_rows": {
+      "veriq_table_query_rows_ibfk_1": [[1, "query_id", "veriq_table_queries", "business_id", "CASCADE", "NO ACTION", 1]]
+    },
+    "veriq_user_sessions": {
+      "veriq_user_sessions_ibfk_1": [[1, "user_id", "veriq_users", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_user_tokens": {
+      "veriq_user_tokens_ibfk_1": [[1, "user_id", "veriq_users", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_validation_receipts": {
+      "veriq_validation_receipts_ibfk_1": [[1, "workspace_id", "veriq_artifacts", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "compiled_bundle_sha256", "veriq_artifacts", "sha256", "NO ACTION", "NO ACTION", 1]],
+      "veriq_validation_receipts_ibfk_2": [[1, "workspace_id", "veriq_jobs", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "job_id", "veriq_jobs", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_validation_receipts_ibfk_3": [[1, "workspace_id", "veriq_resources", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "resource_id", "veriq_resources", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_validation_runtime_sources": {
+      "veriq_validation_runtime_sources_ibfk_1": [[1, "workspace_id", "veriq_attempts", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "job_id", "veriq_attempts", "job_id", "NO ACTION", "NO ACTION", 1], [3, "attempt_id", "veriq_attempts", "business_id", "NO ACTION", "NO ACTION", 1], [4, "runtime_id", "veriq_attempts", "runtime_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_validation_runtime_sources_ibfk_2": [[1, "source_row_id", "veriq_validation_receipts", "id", "CASCADE", "NO ACTION", 1]]
+    },
+    "veriq_validation_server_sources": {
+      "veriq_validation_server_sources_ibfk_1": [[1, "workspace_id", "veriq_job_server_compilations", "workspace_id", "NO ACTION", "NO ACTION", 1], [2, "job_id", "veriq_job_server_compilations", "business_id", "NO ACTION", "NO ACTION", 1], [3, "server_compilation_id", "veriq_job_server_compilations", "server_compilation_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_validation_server_sources_ibfk_2": [[1, "source_row_id", "veriq_validation_receipts", "id", "CASCADE", "NO ACTION", 1]]
+    },
+    "veriq_workspace_invites": {
+      "veriq_workspace_invites_ibfk_1": [[1, "workspace_id", "veriq_workspaces", "business_id", "NO ACTION", "NO ACTION", 1]]
+    },
+    "veriq_workspace_members": {
+      "veriq_workspace_members_ibfk_1": [[1, "workspace_id", "veriq_workspaces", "business_id", "NO ACTION", "NO ACTION", 1]],
+      "veriq_workspace_members_ibfk_2": [[1, "user_id", "veriq_users", "business_id", "NO ACTION", "NO ACTION", 1]]
+    }
+  },
+  "signatures": {
+    "veriq_agent_default_providers": "049c929650ec6e2de218460744d1373102d5dd710abaf924a4ae9034d4e15bd6",
+    "veriq_agent_form_receipts": "a686f93974d568b54ccbc4f155f89a0ba903bc4ea01cff0341b3d2c9e720eae9",
+    "veriq_agent_selected_providers": "f6e55e15a009210afb1eea42ceca13036264c63a5af9cd94e1618178204383e2",
+    "veriq_agent_sessions": "a9655ae8b41c5ef83c478c886b060445e13b3df9be7289dc2b529fb3e56e11db",
+    "veriq_agent_settings": "ecf6dece8757871331cbd93baf513f5d3591bbdf3521cd97c971fee9334ff51b",
+    "veriq_agent_tasks": "36736f44893f3a4aca461c7e1a33e648d7af2bbb65d09be2652a0135f8e5e502",
+    "veriq_agent_turn_providers": "b5bbe3b6fca2ab44cfde39d2378ad0714f734ab15c04bca03f921970f45ef848",
+    "veriq_agent_turn_runs": "1f084a373a9acfa4b8f8898a18e374b945866a0b3fbc4be2eb9134120c3d1fd3",
+    "veriq_agent_turns": "be9cfeda053d93d521e718c7d389e002d2b70df615a5ab6fa57abfc9a4af85ed",
+    "veriq_ai_generations": "77059a8116a3d5da49133e12f1e6c5ce4acd2e802f47c1621cfdcfc15f2cf869",
+    "veriq_ai_providers": "5d0af4368a49a7d700776f817ab17e10f01803d0de7a107248d32d3b088618b4",
+    "veriq_alembic_version": "df8bd1bd81c4e4b431fd43033d2add2f23fae44dfbba3f1f6a5babd496d7b812",
+    "veriq_artifact_deletions": "0fe403ac901081c4a9eb05b50c2879d7f8f668973e73ee1c9ae0e1a3714703c9",
+    "veriq_artifact_publications": "984416acb4ae695adcad537c87af3eda69e120398712d4e5f27a3e16334fed1f",
+    "veriq_artifacts": "910b3653df110e83f450298308e52b13e9dcea793425bd0e7b5dd1b068c29edc",
+    "veriq_attempt_events": "66a05fa84364815224eff6bbc515a2d3b1fec1915b4cb96d99d1b0e304542f84",
+    "veriq_attempt_uploads": "05801851313ba1edabb429f8238b2773b876cf9781f24b3f9d717ea8341e284c",
+    "veriq_attempts": "468c6057982121c760f5f481f688079b458b6fa163e7885cd8d33d1551d29880",
+    "veriq_audit_logs": "8cba7555c592ff5aa9a394903b09e3f82410176b75825e206026dabd8e1f0ab5",
+    "veriq_audit_workspaces": "10d6590aae8415de78860a3cf540d47f62b182766330f19e88e0e01602e2b0bf",
+    "veriq_auth_adapter_versions": "5695e743c03b092629d6cb44f3ad6c1a104260998e7f5766e78a027f3d39bfb0",
+    "veriq_bundle_exports": "6a925a6ca82f8225526ce45fb0bce327a24f4e6abc68957854738eb52c9b7865",
+    "veriq_bundles": "c4e44b4b2ec3096dc9aea38055ee58a15b40a0f1140a7c3e1f8c96af1a30ffc3",
+    "veriq_capacity_pools": "961bb81e625023d66779d831f7b5c37087e229aedb13d7fff3a20d6501254619",
+    "veriq_case_executions": "07c6eb9445afad527cd3f01b9282a54439ffaf953c20d740fe2cb1684f92b2ac",
+    "veriq_case_published_sources": "a122d26f139513e427a5e2f5664a568f62503cce31484eb8a863a602054e7699",
+    "veriq_claim_attempts": "79b1f2efd492ef6128d825ae24b660d3ee27d131cd912e2bda740df254ceab73",
+    "veriq_claim_receipts": "107d27d6ea5def80c69c467cb01b5f3df3d2be158d1871d711b3f39dc0e5fb6f",
+    "veriq_enrollment_runtimes": "28195709c1dfbb2bcdfbd089837909328c48ce5160592e99cef821884684fb20",
+    "veriq_execution_plans": "4b221de7af56ca951236dc9552b642d70d9a8c1c6f53cf1680e7b795c8e98f76",
+    "veriq_export_bundles": "24c0964fea6f8cb58ab437b92f91097a9b1472033d0498183fb56669e681ec19",
+    "veriq_installation": "53a8851200298153e9d27e55f4da98f635b23e63e70fbd906108f5cb892e52e3",
+    "veriq_job_active_attempts": "2af1d2a17aa9543773aac540e498fcd3ef6b218689ace5f26452e29a0db5cb2c",
+    "veriq_job_maintenance_receipts": "3760ac4db184556a75f2c7f4ffeeed1f1a65f5b974acc29e46a73b7e9f5630f3",
+    "veriq_job_origin_attempts": "fdb4a54389ea058a1a3f36b0e2216e282540f4fe1e390d02722aba3b61cd2bdb",
+    "veriq_job_request_tokens": "a4828454d96ccfa5743c6368e8e33b08fcbd45cb7b4507c8099e098af42c41f8",
+    "veriq_job_server_compilations": "a5b7f95e6f399531a512499f1aaae5ed2e962e935683a487bde22741aa9b41ab",
+    "veriq_job_test_subjects": "fcceab0933fef45611ebf6390221ab3b9b43b9335413ae43d176982c8ffff1f4",
+    "veriq_job_validation_keys": "793342ed58eeae800d2f45cb639f404212922bb88833f25bdf760231320b763c",
+    "veriq_jobs": "40e21feffb53f8f067ce5afc94b95544502d11afe4660e22efb6cd6a9e4dfbac",
+    "veriq_maintenance_receipts": "2411396c9231e0da46e5adcf273d2a49ff98c55c8e489a2cf8f15e3239a83ca9",
+    "veriq_mcp_operations": "7655386400eabd8d564b104d092834ac2de708cb973e95dd3358c78c7d3c8181",
+    "veriq_notification_deliveries": "9054ecaa0b874e08fa651bbeefa7988ce4b6914afb5feacc73304497823e3c37",
+    "veriq_notification_events": "5d59729b7dcb159f7de2bf322c51ecf65725167524682a5fb22bc1629595e9ef",
+    "veriq_notification_inbox_states": "2351fa23979a972b94ca41b59b48faddd171e5727c3a91b2635ffeac04c098d4",
+    "veriq_notification_reads": "67379d482c3ac70fcfd482354620d88b88a1d01801e9e2293f6bc2d31ea4fadd",
+    "veriq_notifications": "25326422b8f841fd3f5462693d1140dec92f29bf386708feba95978668b50235",
+    "veriq_oauth_grants": "ce7edff2d731b3ea6428431c5e713e4113439864260b406aaed78912b5f26539",
+    "veriq_offline_attempts": "8cac6b9f9f9bfa20fbdafe682016dc16c815ada5899be5dee2370b34c9069708",
+    "veriq_offline_import_keys": "00ad89ed63ca418b44a3207eebe70ba97268019a87218e1d1c6a83fde07ac85f",
+    "veriq_offline_import_uploads": "368381f546bf9e3d5d720c60a419a06cebb8d81ac1a9f1e06a3bbfde8475aaa7",
+    "veriq_offline_imports": "58ae20f03039db08210b7ec32704ea00fab979981efbd3cdb9809ca100c38a45",
+    "veriq_publication_attempt_uploads": "ac2ad758612a329c5c74d20e013afb056d7d1420dc4dc41050a8c3834bc8b64b",
+    "veriq_publication_offline_uploads": "a7ce85ac37478669f3d8f34dd7a9bb568e210a0bd89ec67e4106d4573de674be",
+    "veriq_resource_dependencies": "705416776abe4da0b110be9f38a7ac832f3f9ccedb3990ba0616c5fb7aaf3d2d",
+    "veriq_resource_drafts": "c8542f00adbcabd2277086509635d0dab50e49e842f8bb66421bb79bcefbc7fa",
+    "veriq_resource_leases": "8b52dc65fa5bdec316708d005e827c3037e5f4eca96b472340e1052846f5c572",
+    "veriq_resource_versions": "f8a2364e858760f443d8ec96e62bc01e2224ad10022fbfbf213ac785ae0a2499",
+    "veriq_resources": "b73d25d0e2f786e96450d6106d69845b7d76e8dd5de5ed2bf202322f5b64ea9f",
+    "veriq_run_plans": "092d62e60cbb0abda6577e94fd45263c22f6666d77b6067424981af57361231e",
+    "veriq_run_request_tokens": "00a8007faeb80daccb65bfb08a187c33f35cd4f06ad39444666cb5f73c50f104",
+    "veriq_runs": "95cd685af0d5ffec169dd5544717191a78ef2ad883a3313eff9919b708caa659",
+    "veriq_runtime_bindings": "7634bd700008955cef221487fc103f3a150cdd386673884a4404fdf8ddd1dfb4",
+    "veriq_runtime_enrollments": "04d4e5d517132fa4cdab9f04621a08993a21deaf25ad4f930904d373663b1bbf",
+    "veriq_runtime_grants": "aaf52f40d546ebd4604346c191a148d2d6190bc1abb9ccee6e3efa6252c2a98c",
+    "veriq_runtime_service_owners": "91212858d2aa566bea4d8e13c15ca0297430633a0f2b32f5e41e1a8563e7ab93",
+    "veriq_runtime_tokens": "42a60b69f324631818a340bab065dbc241d3721e8281e29493149b18bb076a43",
+    "veriq_runtime_user_owners": "0612acd1040bc4f000a3da3df8e5b22b184a13e8b13d2753b30cb34a0789e7c0",
+    "veriq_runtimes": "d5a81f4e6a568e06a6ea4707d69d738f1c51c0d7e31d52c56f02d775cea0640f",
+    "veriq_secret_refs": "4079332e43e3113cc608e7b9deed385258119af5cc7faf6555b7c82a140d1a17",
+    "veriq_secret_versions": "82e5e427d048963b5a55f63e1859bb5d86e0ae941f26b10fb87f98b80a234754",
+    "veriq_service_accounts": "5ec276808b4ebc0c657148840919aa271cd2a9e20e39ce9aeaf930cfc2ca3749",
+    "veriq_service_tokens": "607611a404f35992fd830f1d9c606ecac4b4f879b90672e99149ac1e7ca0ad98",
+    "veriq_table_queries": "25ce73fe7e42f9111b27277f20fbbb6e41246e115eb790f8551819c86d470a9b",
+    "veriq_table_query_rows": "5dcfb860eda671bb7f85962cb4f71d0ad559662c517363c57b4634a32d3233fe",
+    "veriq_user_sessions": "4165b3c9d36d6032e77f57661e5467aec511859e00c25c536896b8c4923a82fd",
+    "veriq_user_tokens": "600ec229a044e4f130b83f77f02d1368acc66c1306afd31e6bf59a8ebb45bcbf",
+    "veriq_users": "895b7a34f6c2eb9317c19025c63a66ca3223da970b6b87e3be12e0083f8570ce",
+    "veriq_validation_receipts": "df7451287a490adde38320c23d1a49b05dcbe7610250dac572033b71c41b6f91",
+    "veriq_validation_runtime_sources": "a1a0d83185feb1e6ced534622fe53b0aae5ac24455590384d218ca937cccd784",
+    "veriq_validation_server_sources": "e5eb1b5eb8a1262bda17a6398427ee683e556d39f4248ca19133a8bb89af1a64",
+    "veriq_workspace_invites": "45dec477d051a7b5d91b14aac042efee8fefec7150d5f558fdcced8e980cbfe3",
+    "veriq_workspace_members": "6d27b4fae6ae8528fe290812a8078c00a457e7efd095dc238d9936cac104b090",
+    "veriq_workspaces": "b1eb722616cb8785e460db2c162ce83fad827719a64737d66dd828be72ff08d1"
+  }
+}

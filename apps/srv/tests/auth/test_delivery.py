@@ -10,10 +10,9 @@ import httpx
 import pytest
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session
-from tornado.httpserver import HTTPServer
 from tornado.netutil import bind_sockets
 
-from veriq_server.app import make_app
+from control_fixture import listen_control
 from veriq_server.db import AuditLog, UserToken
 from veriq_server.delivery import ResetDispatcher
 from veriq_server.settings import Settings
@@ -83,13 +82,13 @@ async def test_local_smtp_delivery_and_private_failure(site, caplog, quit_reply)
         smtp_from="sender@example.com",
         smtp_security="none",
     )
-    application = make_app(config, db)
-    dispatcher = application.settings["reset_dispatcher"]
-    server = HTTPServer(application)
-    server.add_sockets(test_sockets)
-    try:
+    async with smtp_listener, listen_control(config, db, test_sockets) as application:
+        dispatcher = application.components["reset_dispatcher"]
         async with httpx.AsyncClient(
-            base_url=config.public_url, headers={"Origin": config.public_url}
+            base_url=config.public_url,
+            headers={"Origin": config.public_url},
+            trust_env=False,
+            timeout=30,
         ) as other:
             state = await other.get("/api/v1/setup")
             other.headers["X-CSRF-Token"] = state.json()["data"]["csrfToken"]
@@ -143,12 +142,6 @@ async def test_local_smtp_delivery_and_private_failure(site, caplog, quit_reply)
             assert "mail.delivery_failed" in caplog.text
             assert "SMTP-private-quit-marker" not in caplog.text
             assert "SMTP-secret-error-marker" not in caplog.text and token not in caplog.text
-    finally:
-        await dispatcher.close()
-        server.stop()
-        await server.close_all_connections()
-        smtp_listener.close()
-        await smtp_listener.wait_closed()
 
 
 async def test_delivered_link_survives_audit_commit_failure(site, caplog):

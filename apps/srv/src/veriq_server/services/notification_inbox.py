@@ -3,7 +3,6 @@
 睡眠或断线由传输层管理。本模块只在有界事务内访问数据库，返回稳定通知 DTO 或域错误，避免将业务正文送进 SSE。
 """
 
-import json
 from collections.abc import Iterable
 from datetime import datetime
 from typing import Any, cast
@@ -13,11 +12,11 @@ from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
-from tornado.web import create_signed_value, decode_signed_value
 
 from ..audit_context import audit_actor
 from ..audit_writes import audited_insert_rows
-from ..auth.authorization import Authorization, Permission, WorkspaceScope
+from ..auth.authorization import WorkspaceScope
+from ..auth.role_policy import permits_workspace_view
 from ..db import (
     AgentSession,
     AgentTurn,
@@ -29,6 +28,7 @@ from ..db import (
     WorkspaceInvite,
     WorkspaceMember,
 )
+from ..notification_protocol import issue_read_through, read_through_position
 from ..pagination import Page
 from ..service import Problem, lock_installation, stamp
 from ..settings import Settings
@@ -36,7 +36,6 @@ from .agent_form_receipts import record_form_receipt
 from .notification_events import invalidate_inbox, notification_time
 from .workspace import WorkspaceRepository, add_invited_member, require_open_invitation
 
-_READ_THROUGH = "veriq_inbox_read_through_v1"
 # 查询结果的内部行形状固定，左连接仅使邀请或对话信息为空，发给浏览器前由事件类型决定实际公开字段。
 InboxRow = tuple[
     Notification, NotificationEvent, Workspace, WorkspaceInvite | None, AgentSession | None, bool
@@ -49,11 +48,12 @@ def _membership(
     """数据库投影必须与单条报告授权共享角色允许列表，系统管理员与已失效成员均不能借用通知记录访问工作区。"""
     return (
         select(WorkspaceMember.user_id)
+        .join(Workspace, Workspace.id == WorkspaceMember.workspace_id)
         .where(
             WorkspaceMember.workspace_id == workspace_id,
             WorkspaceMember.user_id == user_id,
             WorkspaceMember.status == "ACTIVE",
-            WorkspaceMember.role.in_(Authorization.roles(Permission.VIEW)),
+            permits_workspace_view(Workspace.role_policy, WorkspaceMember.role),
         )
         .exists()
     )
@@ -224,30 +224,6 @@ class NotificationInbox:
         # SQLAlchemy 的类型系统无法从左连接推断外侧实体可空，显式声明两类事件实际返回的联合行形状。
         return cast(Select[InboxRow], query)
 
-    def _sign(self, name: str, sequence: int, unread: bool = False) -> str:
-        """签名水位绑定当前用户和既有投递位置，批量已读仅更新该范围，分页或搜索不能扩大标记范围或包含后来送达的通知。"""
-        payload = json.dumps([self.user.id, sequence, unread], separators=(",", ":"))
-        return create_signed_value(self.secret, name, payload, version=2).decode()
-
-    def _position(self, name: str, token: str, code: str, unread: bool = False) -> int:
-        """完整校验签名、账号、筛选和有限整数范围，布尔值虽然是 Python 整数子类型但不代表合法数据库位置。"""
-        if token and len(token) <= 4096:
-            raw = decode_signed_value(self.secret, name, token, max_age_days=1, min_version=2)
-            if raw:
-                try:
-                    owner, sequence, mode = json.loads(raw)
-                    if (
-                        owner == self.user.id
-                        and mode is unread
-                        and isinstance(sequence, int)
-                        and not isinstance(sequence, bool)
-                        and 0 <= sequence < 2**63
-                    ):
-                        return sequence
-                except (TypeError, ValueError):
-                    pass
-        raise Problem(400, code, "Notification position is invalid or expired")
-
     async def list(self, page: Page, unread: bool) -> dict[str, Any]:
         """用同一投递水位约束分页与未读查询，后续并发到达的通知不会被旧水位覆盖，其他节点的已读变更通过实时流刷新。"""
         current = await notification_time(self.session)
@@ -282,7 +258,7 @@ class NotificationInbox:
         return {
             **page.result([_dto(row, current) for row in rows], total),
             "unreadCount": count or 0,
-            "readThrough": self._sign(_READ_THROUGH, watermark),
+            "readThrough": issue_read_through(self.secret, self.user.id, watermark),
         }
 
     async def _get(self, notification_id: str) -> InboxRow:
@@ -330,7 +306,7 @@ class NotificationInbox:
 
     async def read_all(self, through: str) -> dict[str, Any]:
         """按服务器签发的位置范围单次更新现有可见消息，实现跨页全部已读，当前用户未见过的较新消息保留原状态。"""
-        position = self._position(_READ_THROUGH, through, "INVALID_READ_THROUGH")
+        position = read_through_position(self.secret, self.user.id, through)
         await lock_installation(self.session)
         event_scope = select(NotificationEvent.id).where(_visible(self.user))
         result = cast(

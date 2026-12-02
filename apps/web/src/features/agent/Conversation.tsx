@@ -1,10 +1,13 @@
+import { hasWorkspacePermission } from "../../workspace-access";
 import { useConversationHistory } from "./useConversationHistory";
 import { createPortal } from "react-dom";
 /**
  * 单条会话拥有自己的读写和报告取消边界。先显示服务器记录的轮次顺序，重新读取后以权威状态补齐正在处理的试验。
  */
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
+import { useDropzone } from "react-dropzone";
 import { EventSourceParserStream } from "eventsource-parser/stream";
 import { tx } from "../../locale";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -19,6 +22,7 @@ import { canExportWorkspaceTable } from "../../table-view";
 import { agentSubmission, clearAgentSubmission, pendingAgentConfirmationTarget } from "./retry";
 import { AgentError, agentOperationError, agentProblem } from "./feedback";
 import { useOperationFeedback } from "../../operation-feedback";
+import { copyForAudit, useUiAudit } from "../../BrowserOperationAudit";
 import { Proposal, ActionReceipt } from "./Proposal";
 import { CapabilityCard } from "./CapabilityCard";
 import { FormReceipts } from "./FormReceipts";
@@ -132,6 +136,7 @@ function Thread({
     ownerName = "",
     actionsHost,
 }: Omit<ConversationProps, "parentSignal"> & { signal: AbortSignal }) {
+    const recordAudit = useUiAudit();
     const [text, setText] = useState(initialMessage);
     const [delegationMode, setDelegationMode] = useState<AgentSchemas["AgentDelegationMode"]>("AUTO");
     const { showFailure } = useOperationFeedback();
@@ -144,11 +149,14 @@ function Thread({
     const mutation = useRef(false);
     const recovering = useRef<{ id: string; requestId: string }>();
     const messagesRef = useRef<HTMLDivElement>(null);
+    const historyGesture = useRef(false);
+    const historyRef = useRef<HTMLOListElement>(null);
+    const [historyOffset, setHistoryOffset] = useState(0);
+    const [focusedHistoryId, setFocusedHistoryId] = useState<string>();
     const autoScrolled = useRef(false);
     const requestedReply = useRef<HTMLDivElement>(null);
     const revealed = useRef<{ id: string; latest: string }>();
     const inputRef = useRef<HTMLTextAreaElement>(null);
-    const fileRef = useRef<HTMLInputElement>(null);
     const [updates, setUpdates] = useState(() => new Map<string, Turn>());
     const [streamText, setStreamText] = useState(() => new Map<string, string>());
     const [thinkingText, setThinkingText] = useState(() => new Map<string, string>());
@@ -191,9 +199,9 @@ function Thread({
     const session = current.data;
     const sessionId = session?.id;
     const editable = !workspace.archived && !!session && !session.archived;
-    const editor = ["OWNER", "ADMIN", "EDITOR"].includes(workspace.role);
+    const editor = hasWorkspacePermission(workspace, "edit");
     const plan = editable && editor && modelConfigured;
-    const execute = editable && workspace.role !== "VIEWER";
+    const execute = editable && hasWorkspacePermission(workspace, "execute");
     const focusedTurn = useQuery({
         queryKey: [...key, "focused-turn", focusTurnId],
         queryFn: ({ signal: qs }) =>
@@ -213,6 +221,34 @@ function Thread({
             : currentTurns,
         updates,
     );
+    // 单页仍按原 DOM 渲染。多页只挂载可见轮次，保留已聚焦轮次及通知定位使用的轮次。
+    const virtualHistory = turns.length > 100;
+    const historyWindow = useVirtualizer({
+        count: turns.length,
+        getScrollElement: () => messagesRef.current,
+        getItemKey: (index) => turns[index].id,
+        estimateSize: () => 320,
+        scrollMargin: historyOffset,
+        gap: 16,
+        overscan: 6,
+        anchorTo: "end",
+        rangeExtractor: (range) => {
+            const indexes = new Set(defaultRangeExtractor(range));
+            for (const turnId of [focusTurnId, focusedHistoryId]) {
+                if (!turnId) continue;
+                const index = turns.findIndex((turn) => turn.id === turnId);
+                if (index >= 0) indexes.add(index);
+            }
+            return [...indexes].sort((left, right) => left - right);
+        },
+    });
+    useLayoutEffect(() => {
+        const list = historyRef.current;
+        const scroll = messagesRef.current;
+        if (!list || !scroll) return;
+        const offset = list.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop;
+        setHistoryOffset(offset);
+    });
     const lastTurn = turns.at(-1);
     const lastTurnKey = lastTurn ? `${lastTurn.id}:${lastTurn.status}` : "";
     const targetReady =
@@ -251,6 +287,7 @@ function Thread({
         const messages = messagesRef.current;
         if (!sessionId || !lastTurnKey || !messages || !history.atLatest) return;
         if (focusTurnId && (revealed.current?.id !== focusTurnId || revealed.current.latest === lastTurnKey)) return;
+        historyGesture.current = false;
         messages.scrollTo({ top: messages.scrollHeight, behavior: autoScrolled.current ? "smooth" : "instant" });
         autoScrolled.current = true;
     }, [focusTurnId, lastTurnKey, sessionId, history.atLatest]);
@@ -288,7 +325,7 @@ function Thread({
     }, [operation, retryKey, reviewable, signal, supersededTarget]);
     const proposalType = latest?.proposal?.type;
     const allowed = (kind?: AgentSchemas["AgentProposal"]["type"]) =>
-        editable && canConfirmAgentAction(workspace.role, kind);
+        editable && canConfirmAgentAction(workspace, kind);
     const mayConfirmText = reviewable && !!proposalType && allowed(proposalType) && !!phrase?.(proposalType);
     const pendingTarget = pendingAgentConfirmationTarget(retryKey);
     const pendingType = pendingTarget ? turns.find((turn) => turn.id === pendingTarget)?.proposal?.type : undefined;
@@ -512,10 +549,19 @@ function Thread({
             showFailure(agentOperationError(failure));
         }
     }
+    const attachmentsPicker = useDropzone({
+        onDrop: (files) => {
+            addFiles(files);
+            attachmentsPicker.clearFiles();
+        },
+        disabled: busy,
+        noDrag: true,
+        useFsAccessApi: false,
+    });
 
     async function copyText(key: string, value: string) {
         try {
-            await navigator.clipboard.writeText(value);
+            await copyForAudit(recordAudit, "copyAgentReply", value, workspace.id);
             setCopiedKey(key);
             setTimeout(() => setCopiedKey(""), 1500);
         } catch {
@@ -533,7 +579,7 @@ function Thread({
         );
     }
 
-    const exportAllowed = canExportWorkspaceTable(workspace.role) && !signal.aborted;
+    const exportAllowed = canExportWorkspaceTable(workspace) && !signal.aborted;
     const messages = (
         <>
             <AgentError error={history.error ?? current.error} retry={() => void refresh()} />
@@ -547,8 +593,24 @@ function Thread({
                     <p role="alert">{tx("The requested Agent reply is no longer available.")}</p>
                 ))}
             {history.isSuccess && turns.length === 0 && <p className="vq-agent-centered">{tx("No messages yet.")}</p>}
-            <ol className="vq-agent-history" aria-label={tx("Conversation history")}>
-                {turns.map((turn) => {
+            <ol
+                ref={historyRef}
+                className="vq-agent-history"
+                aria-label={tx("Conversation history")}
+                data-virtual={virtualHistory || undefined}
+                style={virtualHistory ? { height: historyWindow.getTotalSize() } : undefined}
+                onBlur={(event) => {
+                    if (!event.relatedTarget || !event.currentTarget.contains(event.relatedTarget))
+                        setFocusedHistoryId(undefined);
+                }}
+            >
+                {(virtualHistory
+                    ? historyWindow
+                          .getVirtualItems()
+                          .map(({ index, start }) => ({ index, start: start - historyOffset }))
+                    : turns.map((_turn, index) => ({ index, start: undefined }))
+                ).map(({ index, start }) => {
+                    const turn = turns[index];
                     const inProgress = turn.status === "RUNNING";
                     const partial = inProgress ? streamText.get(turn.id) : undefined;
                     const thinking = (inProgress ? thinkingText.get(turn.id) : undefined) ?? turn.thinking;
@@ -558,7 +620,16 @@ function Thread({
                     const confirm =
                         reviewable && turn.id === latest?.id && !turn.receipt && allowed(turn.proposal?.type);
                     return (
-                        <li key={turn.id}>
+                        <li
+                            key={turn.id}
+                            ref={historyWindow.measureElement}
+                            data-index={index}
+                            data-last-turn={index === turns.length - 1 || undefined}
+                            aria-posinset={virtualHistory ? index + 1 : undefined}
+                            aria-setsize={virtualHistory ? turns.length : undefined}
+                            style={start === undefined ? undefined : { transform: `translateY(${start}px)` }}
+                            onFocus={() => setFocusedHistoryId(turn.id)}
+                        >
                             <div className="vq-agent-user">
                                 <div className="vq-agent-user-content">
                                     <span className="vq-agent-user-name">{ownerName}</span>
@@ -965,14 +1036,30 @@ function Thread({
             ) : (
                 <div className="vq-agent-conversation-actions">{toolbar}</div>
             )}
-            <div
+            <section
                 className="vq-agent-message-scroll"
+                aria-label={tx("Conversation history")}
                 ref={messagesRef}
-                onScroll={() => history.loadEarlier(messagesRef.current)}
+                onPointerDown={() => {
+                    historyGesture.current = true;
+                }}
+                onKeyDown={(event) => {
+                    if (event.key === "ArrowUp" || event.key === "PageUp" || event.key === "Home") {
+                        historyGesture.current = !history.loadEarlier(event.currentTarget);
+                    }
+                }}
+                onScroll={(event) => {
+                    if (historyGesture.current && history.loadEarlier(event.currentTarget))
+                        historyGesture.current = false;
+                }}
+                onWheel={(event) => {
+                    // 切页与自动滚动本身不读取早期页，最后一页不足一屏时也可用滚轮加载历史。
+                    historyGesture.current = event.deltaY < 0 && !history.loadEarlier(event.currentTarget);
+                }}
             >
                 {history.loadingEarlier && <p role="status">{tx("Loading VeriQ…")}</p>}
                 {messages}
-            </div>
+            </section>
             {execute && (plan || canRetryConfirmation || allowed(proposalType)) && (
                 <form className="vq-agent-composer" onSubmit={send}>
                     <textarea
@@ -1005,17 +1092,13 @@ function Thread({
                         {plan && (
                             <div className="vq-agent-composer-attachments">
                                 <input
-                                    ref={fileRef}
-                                    type="file"
-                                    aria-label={tx("Select attachments")}
-                                    multiple
-                                    hidden
-                                    accept={agentAttachmentAccept}
-                                    disabled={busy}
-                                    onChange={(event) => {
-                                        addFiles(Array.from(event.currentTarget.files ?? []));
-                                        event.currentTarget.value = "";
-                                    }}
+                                    {...attachmentsPicker.getInputProps({
+                                        "aria-label": tx("Select attachments"),
+                                        hidden: true,
+                                        style: { display: "none" },
+                                        accept: agentAttachmentAccept,
+                                        disabled: busy,
+                                    })}
                                 />
                                 <button
                                     type="button"
@@ -1023,7 +1106,7 @@ function Thread({
                                     disabled={busy}
                                     aria-label={tx("Add attachments")}
                                     aria-describedby={attachmentHelp}
-                                    onClick={() => fileRef.current?.click()}
+                                    onClick={attachmentsPicker.open}
                                 >
                                     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
                                         <path

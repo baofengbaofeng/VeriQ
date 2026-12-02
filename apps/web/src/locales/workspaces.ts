@@ -3,6 +3,29 @@
  * 端请求仍由原有授权接口独立处理。
  */
 export const workspacesMessages: Record<string, readonly [string, string]> = {
+    "Role permissions": ["角色权限", "Role permissions"],
+    "Manage role permissions": ["管理角色权限", "Manage role permissions"],
+    "Permissions for the selected role": ["所选角色的权限", "Permissions for the selected role"],
+    "View Workspace resources": ["查看工作区资源", "View Workspace resources"],
+    "Edit Workspace resources": ["编辑工作区资源", "Edit Workspace resources"],
+    "Execute Workspace runs": ["执行工作区作业", "Execute Workspace runs"],
+    "Download Workspace resources": ["下载工作区资源", "Download Workspace resources"],
+    "Publish Workspace resources": ["发布工作区资源", "Publish Workspace resources"],
+    "Manage environments": ["管理环境", "Manage environments"],
+    "Manage members": ["管理成员", "Manage members"],
+    "Manage Workspace settings": ["管理工作区设置", "Manage Workspace settings"],
+    "Perform owner operations": ["执行所有者操作", "Perform owner operations"],
+    "View operation audit": ["查看操作审计", "View operation audit"],
+    "View security audit events": ["查看安全审计事件", "View security audit events"],
+    "Permission relationships": ["权限关系", "Permission relationships"],
+    "Use role defaults": ["恢复角色默认权限", "Use role defaults"],
+    "Save permissions": ["保存权限", "Save permissions"],
+    "Role permissions saved.": ["角色权限已保存。", "Role permissions saved."],
+    "Role permissions changed. Reload the current policy before editing again.": [
+        "角色权限已变更。请重新加载当前策略后再编辑。",
+        "Role permissions changed. Reload the current policy before editing again.",
+    ],
+    "Reload current policy": ["重新加载当前策略", "Reload current policy"],
     "(Archived)": ["（已归档）", "(Archived)"],
     Key: ["标识", "Key"],
     "Workspace key guidance": [

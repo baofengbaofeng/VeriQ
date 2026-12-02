@@ -37,8 +37,8 @@ try {
     const cookies = await context.cookies();
     const session = cookies.find((cookie) => cookie.name === "veriq_session");
     assert.ok(session?.secure && session.httpOnly && session.sameSite === "Strict");
-    // 完整导航再刷新执行计划路径，使第二次加载真正经过生产 Tornado 而非单纯客户端导航；页面可见性同时证明入口、JS、CSS
-    // 和已认证 API 能在同一源配合运行。
+    // 完整导航再刷新执行计划路径，使第二次加载经过生产 Django ASGI。页面可见性同时证明入口、JS、CSS 和已认证 API
+    // 能在同一源配合运行。
     // 无 Workspace 时仍应显示计划页面的实际空状态。
     // 不创建计划、执行任务或调用外部服务。
     const darkMode = page.getByRole("button", { name: "Dark mode" });

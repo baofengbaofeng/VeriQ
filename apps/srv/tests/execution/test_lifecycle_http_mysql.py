@@ -457,6 +457,7 @@ async def test_lifecycle_validation_and_idempotent_payload_conflicts(site: Site)
     """实际维护处理器要求工作区、有限批量、合法阶段游标与有限幂等键，同键改变操作或任一请求参数都不能重用旧回执。
     负例之后再次重放原始请求确认回执没有被覆盖。
     """
+
     client, database, workspace_id = await initialized(site)
     account, token = await maintenance_token(client, workspace_id)
     del account, database

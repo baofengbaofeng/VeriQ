@@ -8,87 +8,94 @@ import re
 import subprocess
 import sys
 
-from tornado.httpclient import AsyncHTTPClient, HTTPRequest
-from tornado.testing import AsyncHTTPTestCase, gen_test
-from tornado.web import Application
+import httpx
+from tornado.netutil import bind_sockets
 
-from veriq_server.handlers.base import API
-from veriq_server.log import LogFormatter, NOTICE, log, request_log
+from control_fixture import listen_control
+from veriq_server.db import Database
+from veriq_server.log import LogFormatter, NOTICE, log
 from veriq_server.logging_context import child_span, current_trace, trace_headers, use_trace
+from veriq_server.settings import Settings
 
 
-class Probe(API):
-    """通过异步等待让并发请求交错记录日志，按查询参数触发含敏感消息的异常，供响应和诊断脱敏断言使用。"""
+async def test_request_lifecycle(monkeypatch, tmp_path):
+    """在真实 Django 回环入口交错完成两个请求并核对日志、响应头及异常脱敏。"""
+    sockets = bind_sockets(0, "127.0.0.1")
+    origin = f"http://127.0.0.1:{sockets[0].getsockname()[1]}"
+    settings = Settings(
+        database_url="mysql+asyncmy://synthetic:synthetic@127.0.0.1:1/veriq_test",
+        public_url=origin,
+        master_key="a" * 64,
+        signing_key="b" * 64,
+        environment="development",
+        audit_spool_directory=str(tmp_path / "audit-spool"),
+    )
+    db = Database(settings)
+    ready = asyncio.Barrier(2)
+    output = StringIO()
+    sink = logging.StreamHandler(output)
+    sink.setFormatter(LogFormatter())
+    logger = logging.getLogger("veriq")
+    previous = logger.level
+    logger.setLevel(NOTICE)
+    logger.addHandler(sink)
+    trace, span = "a" * 32, "b" * 16
+    try:
+        async with listen_control(settings, db, sockets):
+            from veriq_server.health_drf import Liveness
+            from veriq_server.native_control import native_state
 
-    async def get(self):
-        await asyncio.sleep(0.01)
-        log("_undef", "probe.running")
-        if self.get_query_argument("fail", None):
-            raise RuntimeError("private@example.test")
-        self.respond({})
+            liveness = Liveness.get
 
+            def probe(view, request):
+                response = liveness(view, request)
+                fail = "fail" in request.query_params
 
-class TestRequestLogging(AsyncHTTPTestCase):
-    def get_app(self):
-        return Application(
-            [(r"/probe", Probe, {"config": None, "db": None, "action": "probe"})],
-            log_function=request_log,
-        )
+                async def finish():
+                    await asyncio.wait_for(ready.wait(), timeout=10)
+                    log("_undef", "probe.running")
+                    if fail:
+                        raise RuntimeError("private@example.test")
 
-    @gen_test
-    async def test_request_lifecycle(self):
-        output = StringIO()
-        sink = logging.StreamHandler(output)
-        sink.setFormatter(LogFormatter())
-        logger = logging.getLogger("veriq")
-        previous = logger.level
-        logger.setLevel(NOTICE)
-        logger.addHandler(sink)
-        try:
-            client = AsyncHTTPClient()
-            trace, span = "a" * 32, "b" * 16
-            requests = [
-                HTTPRequest(
-                    self.get_url("/probe"),
-                    headers={
-                        "X-Trace-Id": trace.upper(),
-                        "X-Cspanid": span,
-                    },
-                ),
-                HTTPRequest(
-                    self.get_url("/probe?fail=private-input"),
-                    headers={
-                        "X-Trace-Id": "0" * 32,
-                        "X-Cspanid": "bad",
-                    },
-                ),
-            ]
-            ok, error = await asyncio.gather(
-                *(client.fetch(request, raise_error=False) for request in requests)
-            )
-        finally:
-            logger.removeHandler(sink)
-            logger.setLevel(previous)
-        assert ok.code == 200
-        assert error.code == 500
-        assert ok.headers["X-Trace-Id"] == trace
-        assert ok.headers["X-Cspanid"] == span
-        assert re.fullmatch("[0-9a-f]{32}", error.headers["X-Trace-Id"])
-        assert error.headers["X-Trace-Id"] != "0" * 32
-        lines = output.getvalue().splitlines()
-        for response in (ok, error):
-            local_trace = response.headers["X-Trace-Id"]
-            local_span = response.headers["X-Cspanid"]
-            request_id = response.headers["X-Request-Id"]
-            records = [line for line in lines if f"||traceid={local_trace}" in line]
-            assert sum("_com_request_in||" in line for line in records) == 1
-            assert sum("_com_request_out||" in line for line in records) == 1
-            assert sum("probe.running" in line for line in records) == 1
-            assert all(f"||spanid={local_span}" in line for line in records)
-            assert all(f"||request_id={request_id}" in line for line in records)
-            assert f"||errno={response.code}" in records[-1]
-        assert "private" not in output.getvalue()
-        assert current_trace() is None
+                native_state(request).after_commit = finish
+                return response
+
+            monkeypatch.setattr(Liveness, "get", probe)
+            async with httpx.AsyncClient(base_url=origin, trust_env=False, timeout=20) as client:
+                ok, error = await asyncio.gather(
+                    client.get(
+                        "/health/live", headers={"X-Trace-Id": trace.upper(), "X-Cspanid": span}
+                    ),
+                    client.get(
+                        "/health/live?fail=private-input",
+                        headers={"X-Trace-Id": "0" * 32, "X-Cspanid": "bad"},
+                    ),
+                )
+    finally:
+        logger.removeHandler(sink)
+        logger.setLevel(previous)
+        await db.close()
+    assert ok.status_code == 200
+    assert error.status_code == 500 and error.json()["code"] == "INTERNAL_ERROR"
+    assert "private" not in error.text
+    assert ok.headers["X-Trace-Id"] == trace
+    assert ok.headers["X-Cspanid"] == span
+    assert re.fullmatch("[0-9a-f]{32}", error.headers["X-Trace-Id"])
+    assert error.headers["X-Trace-Id"] != "0" * 32
+    lines = output.getvalue().splitlines()
+    for response in (ok, error):
+        local_trace = response.headers["X-Trace-Id"]
+        local_span = response.headers["X-Cspanid"]
+        request_id = response.headers["X-Request-Id"]
+        records = [line for line in lines if f"||traceid={local_trace}" in line]
+        assert sum("_com_request_in||" in line for line in records) == 1
+        assert sum("_com_request_out||" in line for line in records) == 1
+        assert sum("probe.running" in line for line in records) == 1
+        assert all(f"||spanid={local_span}" in line for line in records)
+        assert all(f"||request_id={request_id}" in line for line in records)
+        assert f"||errno={response.status_code}" in records[-1]
+    assert "private" not in output.getvalue()
+    assert current_trace() is None
 
 
 def test_trace_scope():

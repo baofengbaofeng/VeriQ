@@ -2,7 +2,10 @@ import { employeeAuthorization } from "./support/employee-authorization";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Session } from "electron";
+import { ApiError, installHostTransport } from "../../web/src/api.ts";
+import { CloudReportAdapter, type RunReport } from "../../web/src/features/reports/adapters.ts";
 import { HostHttpError, HostSession } from "../src/main/session.ts";
+import { openDesktopStream } from "../src/renderer/stream.ts";
 
 const workspaceId = "11111111-1111-4111-8111-111111111111";
 const runId = "22222222-2222-4222-8222-222222222222";
@@ -17,9 +20,12 @@ const operation = {
  * 释放，以确定覆盖并发请求与会话切换发生的准确先后顺序。
  */
 function fixture() {
-    const pending: ((response: Response) => void)[] = [];
+    const pending: ((response: Response | Error) => void)[] = [];
     const session = {
-        fetch: () => new Promise<Response>((resolve) => pending.push(resolve)),
+        fetch: () =>
+            new Promise<Response>((resolve, reject) => {
+                pending.push((result) => (result instanceof Error ? reject(result) : resolve(result)));
+            }),
         clearStorageData: async () => {},
     } as Pick<Session, "fetch" | "clearStorageData">;
     const host = new HostSession(session, "https://platform.example", undefined, employeeAuthorization());
@@ -71,6 +77,113 @@ test("a late stream response cannot survive session invalidation", async () => {
     );
     await rejected;
     assert.equal(cancelled, true);
+});
+
+test("a timed-out report stream retries failed connections with the same cursor until access is revoked", async () => {
+    const { host, pending } = fixture();
+    const path = `/workspaces/${workspaceId}/runs/${runId}/events/stream`;
+    const requests: { path: string; data: unknown }[] = [];
+    const states: string[] = [];
+    let source: ReadableStreamDefaultController<Uint8Array>;
+    let oldHandle: string | undefined;
+    const frame = (state: "RUNNING" | "FINISHED", cursor: string) => {
+        const gate = { passed: state === "FINISHED", reasons: [] };
+        const report: RunReport = {
+            run: {
+                id: runId,
+                workspaceId,
+                state,
+                source: "CONNECTED_LOCAL",
+                snapshotHash: "a".repeat(64),
+                createdAt: "2026-12-02T00:00:00Z",
+            },
+            cases: [],
+            gateAtExecution: gate,
+            gateNow: gate,
+            statistics: { caseCount: 0, firstPassCount: 0, retryPassCount: 0, infrastructureErrorCount: 0 },
+        };
+        return `event: report\nid: ${cursor}\ndata: ${JSON.stringify({ report })}\n\n`;
+    };
+    installHostTransport({
+        json: async () => assert.fail("unexpected JSON request"),
+        binary: async () => assert.fail("unexpected binary request"),
+        stream: async (target, data, signal) => {
+            requests.push({ path: target, data });
+            const sequence = requests.length;
+            const first = sequence === 1;
+            const response = openDesktopStream(
+                {
+                    streamOpen: async (request) => {
+                        const handle = await host.openStream(request);
+                        if (first) oldHandle = handle;
+                        return handle;
+                    },
+                    streamPull: (handle) => host.pullStream(handle),
+                    streamClose: (handle) => host.closeStream(handle),
+                },
+                { ...operation, data: data as { cursor?: string } },
+                signal,
+            );
+            await new Promise<void>((resolve) => setImmediate(resolve));
+            if (sequence === 2) {
+                pending.at(-1)!(new TypeError("Failed to fetch"));
+                return response;
+            }
+            if (sequence === 3) {
+                pending.at(-1)!(new Response("Gateway unavailable", { status: 503 }));
+                return response;
+            }
+            pending.at(-1)!(
+                first
+                    ? new Response(
+                          new ReadableStream<Uint8Array>({
+                              start(controller) {
+                                  source = controller;
+                                  controller.enqueue(new TextEncoder().encode(frame("RUNNING", "first")));
+                              },
+                          }),
+                      )
+                    : new Response(
+                          frame("FINISHED", "second") +
+                              'event: authorization\ndata: {"code":"WORKSPACE_FORBIDDEN"}\n\n',
+                      ),
+            );
+            return response;
+        },
+    });
+    const adapter = new CloudReportAdapter(workspaceId);
+    await assert.rejects(
+        adapter.subscribe(
+            runId,
+            ({ run }) => {
+                assert.equal(run.id, runId);
+                states.push(run.state);
+                if (run.state === "RUNNING") source.error(new DOMException("response expired", "TimeoutError"));
+            },
+            AbortSignal.timeout(12000),
+        ),
+        (error) => error instanceof ApiError && error.status === 403 && error.code === "WORKSPACE_FORBIDDEN",
+    );
+    assert.deepEqual(states, ["RUNNING", "FINISHED"]);
+    assert.deepEqual(requests, [
+        { path, data: {} },
+        { path, data: { cursor: "first" } },
+        { path, data: { cursor: "first" } },
+        { path, data: { cursor: "first" } },
+    ]);
+    assert.ok(oldHandle);
+    await assert.rejects(host.pullStream(oldHandle), /STREAM_NOT_FOUND/);
+});
+
+test("invalidating an in-flight stream read does not mark it reconnectable", async () => {
+    const { host, pending } = fixture();
+    const opened = host.openStream(operation);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    pending[0]!(new Response(new ReadableStream<Uint8Array>()));
+    const reading = host.pullStream(await opened);
+    const rejected = assert.rejects(reading, /STREAM_NOT_FOUND/);
+    host.invalidate();
+    await rejected;
 });
 
 test("a late JSON authentication failure cannot invalidate the newly signed-in workspace", async () => {

@@ -3,6 +3,7 @@ import { test } from "../editor-fixture";
  * 正常设置路由使用真实 Provider 控件与共享反馈层，浏览器拦截边界只控制本地响应，避免调用真实模型或写开发数据库。
  */
 import { expect, type Page, type Route } from "@playwright/test";
+import { acknowledgeBrowserAudit } from "../support/browser-audit";
 
 const userId = "2369cfe0-f0f9-42af-a745-bbda9fdbb5fd";
 const workspaceId = "c1298643-acdc-4316-8aaa-d6a731597b3b";
@@ -98,6 +99,7 @@ async function providerSettings(page: Page, edit = true, providers: (typeof prov
         };
         await route.fulfill({ json: { code: "OK", data: data[pathname] ?? items([]) } });
     });
+    await acknowledgeBrowserAudit(page);
     await page.goto(`/workspaces?tab=ai-providers&workspaceId=${workspaceId}`);
     if (edit) await page.getByRole("button", { name: "Edit · Synthetic provider", exact: true }).click();
     const trigger = page.getByRole("button", { name: "Test connection", exact: true });
@@ -108,7 +110,7 @@ async function providerSettings(page: Page, edit = true, providers: (typeof prov
 /**
  * 用两个实际筛选维度检查组合结果，并测量工具栏和新增图标布局；还原不改变操作者选定的每页条数。
  */
-test("provider directory groups filters and centers the create icon", async ({ page }) => {
+test("provider directory groups filters and aligns the labeled create action", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     const providers = [
         provider,
@@ -148,13 +150,16 @@ test("provider directory groups filters and centers the create icon", async ({ p
         sheet.boundingBox(),
     ]);
     if (!button || !icon || !title || !list) throw new Error("Expected visible Provider directory heading");
+    await expect(add).toHaveText("New provider");
     expect(button.height).toBe(34);
-    expect(button.width).toBe(34);
-    expect(button.x - (title.x + title.width)).toBe(8);
+    expect(button.width).toBeGreaterThan(button.height);
+    expect(button.x - (title.x + title.width)).toBeGreaterThanOrEqual(8);
+    expect(Math.abs(button.x + button.width - list.x - list.width)).toBeLessThanOrEqual(1);
     expect(Math.abs(button.y + button.height / 2 - title.y - title.height / 2)).toBeLessThanOrEqual(1);
     expect(button.y + button.height).toBeLessThan(list.y);
     await expect(add).toHaveCSS("background-color", "rgb(70, 95, 255)");
-    expect(Math.abs(button.x + button.width / 2 - icon.x - icon.width / 2)).toBeLessThanOrEqual(0.5);
+    expect(icon.x).toBeGreaterThan(button.x);
+    expect(icon.x + icon.width).toBeLessThan(button.x + button.width / 2);
     expect(Math.abs(button.y + button.height / 2 - icon.y - icon.height / 2)).toBeLessThanOrEqual(0.5);
 
     await size.click();

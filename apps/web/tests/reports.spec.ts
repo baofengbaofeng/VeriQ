@@ -1,5 +1,11 @@
 import { origin as testOrigin } from "./editor-fixture";
-import { chooseLanguage, chooseWorkspace, openWorkspaceMenu, workspacePicker } from "./support/console-controls";
+import {
+    chooseLanguage,
+    chooseWorkspace,
+    openWorkspaceMenu,
+    workspaceOption,
+    workspacePicker,
+} from "./support/console-controls";
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import type { PlatformComponents } from "@veriq/contracts";
@@ -80,25 +86,25 @@ async function reportSession(page: Page) {
 }
 
 test("reports discover URL workspace on a later genuine page and retain manual choice", async ({ page }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(240_000);
     const headers = await reportSession(page);
-    for (let index = 0; index < 26; index += 1) {
+    type WorkspacePage = PlatformComponents["schemas"]["WorkspaceDTOPageEnvelope"]["data"];
+    const readDirectory = async (pageNumber: number): Promise<WorkspacePage> => {
+        const response = await page.request.get("/api/v1/workspaces", { params: { page: pageNumber, size: 100 } });
+        expect(response.status()).toBe(200);
+        return (await response.json()).data;
+    };
+    const existing = await readDirectory(1);
+    for (let index = existing.total; index <= 100; index += 1) {
         const response = await page.request.post("/api/v1/workspaces", {
             headers,
             data: { key: `reports-page-${randomUUID()}`, name: `Report pagination ${index}` },
         });
         expect(response.status()).toBe(201);
     }
-    type WorkspacePage = PlatformComponents["schemas"]["WorkspaceDTOPageEnvelope"]["data"];
-    const firstResponse = await page.request.get("/api/v1/workspaces");
-    expect(firstResponse.status()).toBe(200);
-    const first: WorkspacePage = (await firstResponse.json()).data;
+    const first = await readDirectory(1);
     if (first.totalPages < 2 || !first.items.length) throw new Error("Expected genuine workspace pagination");
-    const secondResponse = await page.request.get("/api/v1/workspaces", {
-        params: { page: 2 },
-    });
-    expect(secondResponse.status()).toBe(200);
-    const second: WorkspacePage = (await secondResponse.json()).data;
+    const second = await readDirectory(2);
     const target = second.items[0];
     const fallback = first.items[0];
     if (!target || !fallback) throw new Error("Expected two populated workspace pages");
@@ -115,11 +121,11 @@ test("reports discover URL workspace on a later genuine page and retain manual c
     expect((await lookup).status()).toBe(404);
     await page.goto(`/reports?workspaceId=${target.id}`);
     await expect(selector).toHaveAttribute("data-workspace-id", fallback.id);
-    await openWorkspaceMenu(page);
-    await page
-        .getByRole("navigation", { name: "Select Workspace" })
-        .getByRole("button", { name: "Next", exact: true })
-        .click();
+    const menu = await openWorkspaceMenu(page);
+    const option = workspaceOption(page, target.id).and(menu.getByRole("option"));
+    await expect(option).toHaveCount(0);
+    await page.getByRole("button", { name: "Load more", exact: true }).click();
+    await option.click();
     await expect(selector).toHaveAttribute("data-workspace-id", target.id);
     await chooseWorkspace(page, fallback.id);
     await chooseLanguage(page, "en");
@@ -205,16 +211,21 @@ for (const initialResponse of ["stale report", "authentication error"]) {
         await page.route(path + "/report/cases?*", (route) =>
             route.fulfill(envelope({ items: report.cases, page: 1, size: 25, total: 1, totalPages: 1 })),
         );
-        let first = true;
+        let streamRequests = 0;
         let revoked = false;
         await page.route(`${path}/events/stream`, (route) => {
+            expect(route.request().postDataJSON()).toEqual({ projection: "header" });
+            streamRequests++;
+            if (streamRequests === 2) return route.abort("connectionreset");
+            if (streamRequests === 3)
+                return route.fulfill({ status: 503, contentType: "text/plain", body: "Gateway unavailable" });
             if (revoked)
                 return route.fulfill({
                     contentType: "text/event-stream",
                     body: 'event: authorization\ndata: {"code":"WORKSPACE_FORBIDDEN"}\n\n',
                 });
-            const body = first ? `event: header\ndata: ${JSON.stringify(header)}\n\n` : ": keepalive\n\n";
-            first = false;
+            const body =
+                streamRequests === 1 ? `event: header\ndata: ${JSON.stringify(header)}\n\n` : ": keepalive\n\n";
             return route.fulfill({ contentType: "text/event-stream", body });
         });
         await page.route(`${path}/attempts/${attemptId}/display`, (route) =>
@@ -263,6 +274,7 @@ for (const initialResponse of ["stale report", "authentication error"]) {
             () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
         );
         await expect(page.getByRole("heading", { name: "Passed · Connected local", exact: true })).toBeVisible();
+        await expect.poll(() => streamRequests).toBeGreaterThanOrEqual(3);
         await expect(terminal).toBeVisible();
         await expect(evidence).toBeVisible();
         revoked = true;

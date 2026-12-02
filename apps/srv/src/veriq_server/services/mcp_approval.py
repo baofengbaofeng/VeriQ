@@ -27,7 +27,7 @@ from .workspace import WorkspaceRepository
 
 _PENDING_TTL = timedelta(minutes=30)
 _RECEIPT_TTL = timedelta(days=7)
-_WAITING = {"PENDING_APPROVAL", "APPROVED"}
+AWAITING_APPROVAL = {"PENDING_APPROVAL", "APPROVED"}
 
 
 @dataclass(frozen=True)
@@ -61,23 +61,31 @@ def _binding_unavailable() -> Problem:
     )
 
 
-def _status(row: McpOperation, clock: datetime) -> str:
+def approval_status(
+    status: str, expires_at: datetime, applied_at: datetime | None, clock: datetime
+) -> str:
     """待定或已批准的请求以预览到期时间为准，已应用操作则从实际提交时间单独计算回执保留期。"""
-    if row.status == "APPLIED":
-        if row.applied_at is None or row.applied_at + _RECEIPT_TTL <= clock:
+    if status == "APPLIED":
+        if applied_at is None or applied_at + _RECEIPT_TTL <= clock:
             raise Problem(410, "OPERATION_EXPIRED", "Operation receipt has expired")
-    elif row.status in _WAITING and row.expires_at <= clock:
+    elif status in AWAITING_APPROVAL and expires_at <= clock:
         return "EXPIRED"
-    return row.status
+    return status
+
+
+def approval_view(
+    operation_id: str, expires_at: datetime, payload: JsonObject, status: str
+) -> JsonObject:
+    return {
+        "operationId": operation_id,
+        "action": payload["action"],
+        "status": status,
+        "expiresAt": stamp(expires_at),
+    }
 
 
 def _view(row: McpOperation, status: str) -> JsonObject:
-    result = {
-        "operationId": row.id,
-        "action": row.payload["action"],
-        "status": status,
-        "expiresAt": stamp(row.expires_at),
-    }
+    result = approval_view(row.id, row.expires_at, row.payload, status)
     if status == "APPLIED":
         result["receipt"] = row.receipt
     return result
@@ -99,13 +107,44 @@ def _safe_diff(changes: list[JsonObject]) -> list[JsonObject]:
     return result
 
 
-def _preview_view(row: McpOperation, status: str) -> JsonObject:
+def approval_preview_fields(payload: JsonObject) -> JsonObject:
     return {
-        **_view(row, status),
-        "summary": row.payload["summary"],
-        "diff": _safe_diff(row.payload["diff"]),
-        "referenceIds": row.payload["referenceIds"],
+        "summary": payload["summary"],
+        "diff": _safe_diff(payload["diff"]),
+        "referenceIds": payload["referenceIds"],
     }
+
+
+def _preview_view(row: McpOperation, status: str) -> JsonObject:
+    return {**_view(row, status), **approval_preview_fields(row.payload)}
+
+
+def require_approval_binding(
+    bindings: Mapping[str, ApprovalBinding],
+    tool_name: str,
+    operation_name: str,
+    contract_version: int,
+    args: JsonObject,
+) -> ApprovalBinding:
+    binding = bindings.get(tool_name)
+    if binding is None:
+        raise _binding_unavailable()
+    operation = binding.operation
+    if (
+        (operation.operation_id, operation.contract_version) != (operation_name, contract_version)
+        or operation.effect != "approval"
+        or not operation.mcp_eligible
+        or operation.approval is None
+        or not binding.accepts(args)
+    ):
+        raise _binding_unavailable()
+    return binding
+
+
+def decision_status(status: str, decision: str) -> str:
+    if status == "APPROVED" and decision != "APPROVE":
+        raise Problem(409, "OPERATION_ALREADY_DECIDED", "Operation was already approved")
+    return "APPROVED" if decision == "APPROVE" else "REJECTED"
 
 
 class ApprovalService:
@@ -121,22 +160,6 @@ class ApprovalService:
             await self.session.execute(text("SELECT UTC_TIMESTAMP(6)"))
         ).scalar_one()
         return observed
-
-    def _require_binding(self, row: McpOperation) -> ApprovalBinding:
-        binding = self.bindings.get(row.tool_name)
-        if binding is None:
-            raise _binding_unavailable()
-        operation = binding.operation
-        if (
-            (operation.operation_id, operation.contract_version)
-            != (row.operation_name, row.contract_version)
-            or operation.effect != "approval"
-            or not operation.mcp_eligible
-            or operation.approval is None
-            or not binding.accepts(row.payload["args"])
-        ):
-            raise _binding_unavailable()
-        return binding
 
     async def _load(
         self,
@@ -238,8 +261,18 @@ class ApprovalService:
         self, row: McpOperation, clock: datetime
     ) -> tuple[str, ApprovalBinding | None]:
         """以数据库时钟维护到期边界，局部清单缺少绑定时保留共享状态，永久下线的待办沿用原到期时间。"""
-        status = _status(row, clock)
-        binding = self._require_binding(row) if status in _WAITING else None
+        status = approval_status(row.status, row.expires_at, row.applied_at, clock)
+        binding = (
+            require_approval_binding(
+                self.bindings,
+                row.tool_name,
+                row.operation_name,
+                row.contract_version,
+                row.payload["args"],
+            )
+            if status in AWAITING_APPROVAL
+            else None
+        )
         row.status = status
         return status, binding
 
@@ -286,11 +319,10 @@ class ApprovalService:
         if binding is None:
             return _view(row, status)
         await binding.operation.authorize(self.session, actor, row.payload["args"])
-        if status == "APPROVED":
-            if decision != "APPROVE":
-                raise Problem(409, "OPERATION_ALREADY_DECIDED", "Operation was already approved")
+        next_status = decision_status(status, decision)
+        if next_status == status:
             return _view(row, status)
-        row.status = "APPROVED" if decision == "APPROVE" else "REJECTED"
+        row.status = next_status
         row.decided_at = clock
         audit(
             self.session,

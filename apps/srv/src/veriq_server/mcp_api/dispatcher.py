@@ -1,5 +1,6 @@
 """分派器以当前员工身份调用已发布工具，先验证入参，再于授权事务内校验输出投影和回执结构。"""
 
+from asyncio import CancelledError
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -10,13 +11,20 @@ from jsonschema import Draft202012Validator
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..audit_context import audit_request, bind_authenticated_actor
+from ..audit_context import (
+    audit_actor,
+    audit_request,
+    authorized_audit_workspace,
+    bind_authenticated_actor,
+)
 from ..auth.oauth import OAuthIdentity, resolve_employee
 from ..db import Database
 from ..log import log
+from ..operation_audit import mcp_operation_event
 from ..service import Problem, lock_installation, now
 from ..services.mcp_approval import ApprovalBinding, ApprovalService
 from ..services.mcp_operations import COMMIT_MCP_OPERATION, EmployeeCall, JsonObject
+from ..services.operation_audit import record_operation_audit
 from .approvals import APPROVAL_PREVIEW_SCHEMA, GET_MCP_OPERATION
 from .catalog import Tool
 
@@ -55,14 +63,49 @@ async def dispatch_tool(
     context: McpDispatchContext,
     request_id: str,
 ) -> JsonObject:
-    """普通查询使用只读快照，审批查询等可能保存状态的操作使用安装锁保护的写事务并复核员工身份。"""
+    """在分派和业务事务结束后追加 MCP 操作记录，关联原有结构化工具响应。"""
     tool = context.tools.get(name)
+    with audit_request():
+        bind_authenticated_actor("USER", caller.identity.user_id)
+        status = 500
+        try:
+            result, status = await _dispatch_tool(tool, args, caller, context, request_id)
+            return result
+        except CancelledError:
+            status = 499
+            raise
+        finally:
+            requested = args.get("workspaceId")
+            scope = authorized_audit_workspace(requested) if isinstance(requested, str) else None
+            await record_operation_audit(
+                context.db,
+                mcp_operation_event(
+                    request_id=request_id,
+                    actor=audit_actor(),
+                    operation=tool.operation.operation_id if tool else "unknown",
+                    workspace_id=scope,
+                    status=status,
+                ),
+            )
+
+
+async def _dispatch_tool(
+    tool: Tool | None,
+    args: JsonObject,
+    caller: McpCaller,
+    context: McpDispatchContext,
+    request_id: str,
+) -> tuple[JsonObject, int]:
+    """普通查询使用只读快照，审批查询等可能保存状态的操作使用安装锁保护的写事务并复核员工身份。"""
     if tool is None:
-        return _failure(request_id, "TOOL_NOT_FOUND", "Tool is not available")
+        return _failure(request_id, "TOOL_NOT_FOUND", "Tool is not available"), 404
     if not Draft202012Validator(tool.input_schema).is_valid(args):
-        return _failure(request_id, "INVALID_ARGUMENTS", "Arguments do not match the tool schema")
+        return (
+            _failure(request_id, "INVALID_ARGUMENTS", "Arguments do not match the tool schema"),
+            400,
+        )
     if tool.operation.effect == "async" and tool.operation.operation_id != "validateResource":
-        return _failure(request_id, "TOOL_NOT_AVAILABLE", "The operation is not available")
+        return _failure(request_id, "TOOL_NOT_AVAILABLE", "The operation is not available"), 409
     try:
         async with _tool_transaction(context.db, tool) as session:
             user, employee_session = await resolve_employee(
@@ -82,28 +125,30 @@ async def dispatch_tool(
                 ),
             )
         context.db.record_session_activity(employee_session.id, now())
-        return result
+        return result, 409 if "error" in result else 200
     except Problem as problem:
-        return _failure(
-            request_id,
-            problem.code,
-            problem.message,
-            problem.status == 429 or problem.status >= 500,
+        return (
+            _failure(
+                request_id,
+                problem.code,
+                problem.message,
+                problem.status == 429 or problem.status >= 500,
+            ),
+            problem.status,
         )
     except (SQLAlchemyError, KeyError, TypeError, ValueError):
-        log("_undef", "mcp.tool_failed", level=WARNING, tool=name)
-        return _failure(request_id, "UNAVAILABLE", "Tool result is unavailable", True)
+        log("_undef", "mcp.tool_failed", level=WARNING, tool=tool.manifest.name)
+        return _failure(request_id, "UNAVAILABLE", "Tool result is unavailable", True), 500
 
 
 @asynccontextmanager
 async def _tool_transaction(db: Database, tool: Tool) -> AsyncIterator[AsyncSession]:
-    """建立独立审计作用域，可能写入的工具先取得安装锁，已复核的员工身份一直保留到提交。"""
+    """可能写入的工具先取得安装锁，已复核的员工身份一直保留到提交。"""
     write = tool.operation.effect != "query" or tool.operation.operation_id == GET_MCP_OPERATION
-    with audit_request():
-        async with db.sessions.begin() if write else db.page_sessions() as session:
-            if write:
-                await lock_installation(session)
-            yield session
+    async with db.sessions.begin() if write else db.page_sessions() as session:
+        if write:
+            await lock_installation(session)
+        yield session
 
 
 def _project_response(tool: Tool, request_id: str, response: JsonObject) -> JsonObject:

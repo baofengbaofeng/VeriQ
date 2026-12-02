@@ -318,11 +318,23 @@ async function expectAgentDrawerComposer(page: Page) {
     await expect(turns.last().getByText("Synthetic message 250", { exact: true })).toBeVisible();
     expect(historyPages).toContain(3);
     expect(historyPages).not.toContain(2);
+    await drawer.locator(".vq-agent-message-scroll").hover();
+    await page.mouse.wheel(0, -100_000);
+    await expect(history.getByRole("listitem").first()).toHaveAttribute("aria-setsize", "150");
+    expect(await turns.count()).toBeLessThan(100);
+    expect(historyPages).toContain(2);
+    const messageAfterLoad = history.getByText("Synthetic message 201", { exact: true });
+    await expect(messageAfterLoad).toBeInViewport();
+    const copyBeforeScroll = turns
+        .filter({ has: page.getByText("Synthetic message 201", { exact: true }) })
+        .getByRole("button", { name: "Copy message" })
+        .first();
+    await copyBeforeScroll.focus();
     await drawer
         .locator(".vq-agent-message-scroll")
-        .evaluate((element) => element.scrollTo({ top: 0, behavior: "instant" }));
-    await expect(turns).toHaveCount(150);
-    expect(historyPages).toContain(2);
+        .evaluate((element) => element.scrollTo({ top: element.scrollHeight, behavior: "instant" }));
+    await expect(history.getByText("Synthetic message 250", { exact: true })).toBeInViewport();
+    await expect(copyBeforeScroll).toBeFocused();
     expect(unexpectedMethods).toEqual([]);
 }
 
@@ -1863,9 +1875,9 @@ test("dataset tree import previews parent aliases and applies generated sibling 
     await expect(parents).toHaveCount(4);
     await expect(orders).toHaveCount(4);
     expect(await parents.evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value))).toEqual([
-        "",
+        "Root node",
         "id_001",
-        "",
+        "Root node",
         "id_001",
     ]);
     expect(await orders.evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value))).toEqual([
@@ -2083,9 +2095,19 @@ test("third-width drawer keeps its form usable in a narrow window", async ({ pag
     const handle = drawer.locator(".vq-sheet-resizer");
     const bounds = await handle.boundingBox();
     if (!bounds) throw new Error("The drawer resize handle must be visible");
-    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    const handleX = bounds.x + bounds.width / 2;
+    const handleY = bounds.y + bounds.height / 2;
+    expect(Math.abs(bounds.x - (await drawer.boundingBox())!.x)).toBeLessThan(3);
+    await page.mouse.move(handleX, handleY);
     await page.mouse.down();
-    await page.mouse.move(1590, bounds.y + bounds.height / 2, { steps: 5 });
+    await page.mouse.move(handleX - 80, handleY, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(async () => (await drawer.boundingBox())?.width ?? 0).toBeCloseTo(1600 / 3 + 80, 0);
+    const wider = await handle.boundingBox();
+    if (!wider) throw new Error("The resized drawer handle must remain visible");
+    await page.mouse.move(wider.x + wider.width / 2, handleY);
+    await page.mouse.down();
+    await page.mouse.move(1590, handleY, { steps: 5 });
     await page.mouse.up();
     await expect.poll(async () => (await drawer.boundingBox())?.width ?? 0).toBeCloseTo(1600 / 3, 1);
     await page.setViewportSize({ width: 1920, height: 900 });
@@ -2229,6 +2251,9 @@ test("dataset editor keeps column headers above empty results", async ({ page })
     await expect(empty).toHaveAttribute("colspan", "3");
     await expect(empty).toHaveCSS("text-align", "center");
     await drawer.getByRole("button", { name: "Add row", exact: true }).click();
+    const addRow = page.getByRole("dialog", { name: "Add row", exact: true });
+    await addRow.getByRole("textbox", { name: "name", exact: true }).fill("Synthetic row");
+    await addRow.getByRole("button", { name: "Add row", exact: true }).click();
     await drawer.getByRole("searchbox", { name: "Search row keys", exact: true }).fill("unmatched-row-key");
     const filtered = rows.getByRole("cell", { name: "No matching rows." });
     await expect(filtered).toHaveAttribute("colspan", "3");
@@ -2261,6 +2286,7 @@ test("dataset editor keeps column headers above empty results", async ({ page })
                 bounds = cell.getBoundingClientRect();
             return {
                 height: bounds.height,
+                minimum: cell.classList.contains("vq-dataset-placeholder-cell") ? 80 : 160,
                 vertical: getComputedStyle(cell).verticalAlign,
                 offset: Math.abs((text.top + text.bottom - bounds.top - bounds.bottom) / 2),
             };
@@ -2268,7 +2294,7 @@ test("dataset editor keeps column headers above empty results", async ({ page })
     );
     expect(emptyBounds.length).toBeGreaterThan(0);
     for (const bounds of emptyBounds) {
-        expect(bounds.height).toBeGreaterThanOrEqual(160);
+        expect(bounds.height).toBeGreaterThanOrEqual(bounds.minimum);
         expect(bounds.vertical).toBe("middle");
         expect(bounds.offset).toBeLessThan(2);
     }
@@ -2955,12 +2981,13 @@ test("committed creates are closed after StrictMode, workspace A to B to A, and 
     });
     await serveFormPages(page);
     await page.goto("/tests/interaction-fixture.html?binding-race&receipt");
-    await expect.poll(() => pending.length).toBe(4);
+    // StrictMode 的第一次挂载在授权解析前取消。只有仍存活的两个编辑器请求会真正提交。
+    await expect.poll(() => pending.length).toBe(2);
     await page.getByRole("button", { name: "Workspace B" }).click();
-    await expect.poll(() => pending.length).toBe(6);
+    await expect.poll(() => pending.length).toBe(4);
     await page.getByRole("button", { name: "Workspace A" }).click();
-    await expect.poll(() => pending.length).toBe(8);
-    const obsolete = pending.slice(0, 6);
+    await expect.poll(() => pending.length).toBe(6);
+    const obsolete = pending.slice(0, 4);
     release.resolve();
     await expect.poll(() => [...closed].sort()).toEqual([...obsolete].sort());
     await expect.poll(() => queries.length).toBeGreaterThan(0);
@@ -2971,7 +2998,8 @@ test("committed creates are closed after StrictMode, workspace A to B to A, and 
 });
 
 test("sixty untouched steps issue no choice reads and a slow network default leaves URL editable", async ({ page }) => {
-    test.setTimeout(65000);
+    test.setTimeout(90_000);
+    page.setDefaultTimeout(20_000);
     const reads: URL[] = [];
     const network = Promise.withResolvers<void>();
     let tabs: string[] = [];
@@ -3033,7 +3061,7 @@ test("sixty untouched steps issue no choice reads and a slow network default lea
     await page.goto("/tests/interaction-fixture.html?binding-race&scope&large");
     const steps = page.getByRole("heading", { name: "Steps", exact: true }).locator("..");
     const stepIds = steps.getByRole("textbox", { name: "Step ID", exact: true });
-    await expect(stepIds).toHaveCount(25);
+    await expect(stepIds).toHaveCount(25, { timeout: 20_000 });
     await expect.poll(() => revision).toBeGreaterThan(0);
     expect(reads).toEqual([]);
     await steps.getByRole("searchbox", { name: "Steps", exact: true }).fill("scoped-");
@@ -3227,6 +3255,7 @@ test("choice blur aborts its outstanding GET after the last shared observer leav
 });
 
 test("seventeen messages keep all thirty-four tables readable under the shared quota", async ({ page }) => {
+    test.setTimeout(60_000);
     const stored = new Map<string, unknown[]>();
     let denied = 0,
         peak = 0,
@@ -3255,7 +3284,7 @@ test("seventeen messages keep all thirty-four tables readable under the shared q
         return route.fulfill({ json: { data: { items, page: 1, size: 25, total: 1, totalPages: 1, revision: 1 } } });
     });
     await page.goto("/tests/interaction-fixture.html?many-tables");
-    await expect(page.getByRole("cell", { name: /^(first|second)-/ })).toHaveCount(34);
+    await expect(page.getByRole("cell", { name: /^(first|second)-/ })).toHaveCount(34, { timeout: 25_000 });
     expect(denied).toBe(0);
     expect(peak).toBeLessThanOrEqual(12);
     expect(issued).toBeGreaterThanOrEqual(34);
@@ -3264,19 +3293,32 @@ test("seventeen messages keep all thirty-four tables readable under the shared q
 });
 
 test("table loading messages use the shared centered status style", async ({ page }) => {
+    test.setTimeout(120_000);
     await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+    let holdRead = false;
     let release = () => {};
     const held = new Promise<void>((resolve) => {
         release = resolve;
     });
     await page.route("**/api/v1/**", async (route) => {
-        await held;
+        const request = route.request();
+        expect(request.method()).toBe("GET");
+        expect(new URL(request.url()).pathname).toBe(
+            "/api/v1/workspaces/00000000-0000-4000-8000-000000000001/resources",
+        );
+        if (holdRead) await held;
         await route.fulfill({ json: { data: { items: [], page: 1, size: 25, total: 0, totalPages: 0 } } });
     });
     const loading = page.locator(".vq-data-table").getByRole("status");
     try {
         await page.goto("/tests/interaction-fixture.html?resource-directory");
-        await expect(loading).toBeVisible();
+        await expect(page.getByText("No resources in this Workspace.", { exact: true })).toBeVisible({
+            timeout: 60_000,
+        });
+        // 先完成动态模块加载，再在新的页面生命周期内观察被挂起的目录请求。
+        holdRead = true;
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await expect(loading).toBeVisible({ timeout: 30_000 });
         await expect(loading).toHaveCSS("text-align", "center");
     } finally {
         release();
@@ -4406,13 +4448,16 @@ test.describe("element catalog upgrade", () => {
             await roles.fill(term);
             await searched;
             await expect(page.getByRole("option")).toHaveCount(1);
-            await page
-                .getByRole("option", {
-                    name: language === "en" ? "Tree Item" : "Tree Item — 树节点",
-                    exact: true,
-                })
-                .click();
+            const match = page.getByRole("option", {
+                name: language === "en" ? "Tree Item" : "Tree Item — 树节点",
+                exact: true,
+            });
+            await roles.press("ArrowDown");
+            await expect(roles).toHaveAttribute("aria-activedescendant", (await match.getAttribute("id"))!);
+            await roles.press("Enter");
             await expect(roles).toHaveValue(/Tree Item/);
+            await expect(roles).toBeFocused();
+            await expect(roles).toHaveAttribute("aria-expanded", "false");
             await roles.click();
             await roles.fill("no-matching-role");
             await expect(

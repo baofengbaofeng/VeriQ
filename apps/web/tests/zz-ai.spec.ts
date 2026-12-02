@@ -594,9 +594,7 @@ async function aiEffectWorkspaces(page: Page, firstPage: Response, workspaceIds:
         }
         if (currentPage >= totalPages) throw new Error("Known AI Workspaces were absent from the complete list");
         if (pageNumber === 99) break;
-        const more = page
-            .getByRole("navigation", { name: "Select Workspace" })
-            .getByRole("button", { name: "Next", exact: true });
+        const more = page.getByRole("button", { name: "Load more", exact: true });
         await expect(more).toBeEnabled();
         const nextPage = page.waitForResponse((candidate) => {
             const url = new URL(candidate.url());
@@ -624,7 +622,8 @@ test("AI request inputs invalidate reviewed context and preserve manual scope", 
                 await aiEffectProvider(page, scope.headers, id, 23),
             ].sort((a, b) => a.id.localeCompare(b.id)),
         );
-    const listed = (await (await page.request.get("/api/v1/workspaces")).json()).data.items as {
+    const listed = (await (await page.request.get("/api/v1/workspaces", { params: { size: 100 } })).json()).data
+        .items as {
         id: string;
     }[];
     const firstWorkspaceId = aiEffectItem(listed).id;
@@ -634,7 +633,8 @@ test("AI request inputs invalidate reviewed context and preserve manual scope", 
         return (
             response.request().method() === "GET" &&
             url.pathname === "/api/v1/workspaces" &&
-            url.searchParams.get("page") === "1"
+            url.searchParams.get("page") === "1" &&
+            url.searchParams.get("size") === "100"
         );
     });
     await page.goto("/ai");

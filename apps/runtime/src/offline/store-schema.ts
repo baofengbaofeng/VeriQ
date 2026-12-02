@@ -8,7 +8,14 @@ import {
 } from "../sqlite-audit.ts";
 import { legacySqliteObjects, releasedSqliteObjects, sqliteDdlTokens } from "../sqlite-legacy-schema.ts";
 
-const schemaVersion = 3;
+const schemaVersion = 4;
+const runReferenceTables = [
+    "veriq_local_owner",
+    "veriq_local_events",
+    "veriq_local_stops",
+    "veriq_local_lifecycle",
+    "veriq_local_artifact_retirements",
+] as const;
 const currentMilliseconds = "CAST(unixepoch('now','subsec') * 1000 AS INTEGER)";
 const schema = [
     `CREATE TABLE veriq_local_runs (
@@ -24,26 +31,26 @@ const schema = [
     `CREATE TABLE veriq_local_owner (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         singleton INTEGER NOT NULL DEFAULT 1 CHECK(singleton=1),
-        run_id TEXT NOT NULL REFERENCES veriq_local_runs(run_id),
+        run_id TEXT NOT NULL,
         workspace_id TEXT NOT NULL, attempt_id TEXT NOT NULL, state TEXT NOT NULL,
         generation INTEGER NOT NULL DEFAULT 1, ${sqliteAuditColumns})`,
     `CREATE UNIQUE INDEX unq_veriq_local_owner_singleton ON veriq_local_owner(singleton)`,
     `CREATE INDEX idx_veriq_local_owner_run_id ON veriq_local_owner(run_id)`,
     `CREATE TABLE veriq_local_events (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        run_id TEXT NOT NULL REFERENCES veriq_local_runs(run_id), attempt_id TEXT NOT NULL,
+        run_id TEXT NOT NULL, attempt_id TEXT NOT NULL,
         sequence INTEGER NOT NULL DEFAULT 0, document TEXT NOT NULL, ${sqliteAuditColumns})`,
     `CREATE UNIQUE INDEX unq_veriq_local_events_attempt_sequence ON veriq_local_events(attempt_id,sequence)`,
     `CREATE INDEX idx_veriq_local_events_run_attempt_sequence ON veriq_local_events(run_id,attempt_id,sequence)`,
     `CREATE TABLE veriq_local_stops (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        attempt_id TEXT NOT NULL, run_id TEXT NOT NULL REFERENCES veriq_local_runs(run_id), receipt TEXT NOT NULL,
+        attempt_id TEXT NOT NULL, run_id TEXT NOT NULL, receipt TEXT NOT NULL,
         ${sqliteAuditColumns})`,
     `CREATE UNIQUE INDEX unq_veriq_local_stops_attempt_id ON veriq_local_stops(attempt_id)`,
     `CREATE INDEX idx_veriq_local_stops_run_id ON veriq_local_stops(run_id)`,
     `CREATE TABLE veriq_local_lifecycle (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        run_id TEXT NOT NULL REFERENCES veriq_local_runs(run_id),
+        run_id TEXT NOT NULL,
         first_observed INTEGER NOT NULL DEFAULT (${currentMilliseconds}),
         last_access INTEGER NOT NULL DEFAULT (${currentMilliseconds}),
         raw_retired INTEGER NOT NULL DEFAULT 0, metadata_retired INTEGER NOT NULL DEFAULT 0,
@@ -52,7 +59,7 @@ const schema = [
     `CREATE INDEX idx_veriq_local_lifecycle_checked ON veriq_local_lifecycle(last_checked,run_id)`,
     `CREATE TABLE veriq_local_artifact_retirements (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        run_id TEXT NOT NULL REFERENCES veriq_local_runs(run_id), attempt_id TEXT NOT NULL, path TEXT NOT NULL,
+        run_id TEXT NOT NULL, attempt_id TEXT NOT NULL, path TEXT NOT NULL,
         sha256 TEXT NOT NULL, size_bytes INTEGER NOT NULL DEFAULT 0, ${sqliteAuditColumns})`,
     `CREATE UNIQUE INDEX unq_veriq_local_artifact_retirements_run_attempt_path
         ON veriq_local_artifact_retirements(run_id,attempt_id,path)`,
@@ -140,6 +147,14 @@ const legacyTables = [
 
 const currentSchema = [...schema, ...legacyTables.map(({ table }) => sqliteAuditTrigger(table))];
 const expectedSql = new Set(currentSchema);
+// v3 和 v4 的唯一结构差异是这五张表的物理外键。
+const versionThreeSql = new Set(
+    currentSchema.map((sql) =>
+        runReferenceTables.some((table) => sql.startsWith(`CREATE TABLE ${table} (`))
+            ? sql.replace("run_id TEXT NOT NULL", "run_id TEXT NOT NULL REFERENCES veriq_local_runs(run_id)")
+            : sql,
+    ),
+);
 let releasedLocalSchema: ReturnType<typeof releasedSqliteObjects> | undefined;
 
 function requireLegacyLocalSchema(db: DatabaseSync) {
@@ -162,26 +177,68 @@ function requireLegacyLocalSchema(db: DatabaseSync) {
     return { copies: legacyTables.filter(({ table }) => tables.has(table)), hasGeneration };
 }
 
-function requireLocalSchema(db: DatabaseSync): void {
+function requireLocalSchema(db: DatabaseSync, expected = expectedSql): void {
     const entries = db
-        .prepare(`SELECT sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' LIMIT ${currentSchema.length + 1}`)
+        .prepare(`SELECT sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' LIMIT ${expected.size + 1}`)
         .all();
-    if (
-        entries.length !== currentSchema.length ||
-        entries.some(({ sql }) => typeof sql !== "string" || !expectedSql.has(sql))
-    )
+    if (entries.length !== expected.size || entries.some(({ sql }) => typeof sql !== "string" || !expected.has(sql)))
         throw new Error("LOCAL_STORE_SCHEMA_UNSUPPORTED");
 }
 
+function requireRunReferences(db: DatabaseSync): void {
+    for (const table of runReferenceTables) {
+        const workspaceMismatch = table === "veriq_local_owner" ? " OR related.workspace_id <> run.workspace_id" : "";
+        const invalid = db
+            .prepare(
+                `SELECT 1 FROM ${table} AS related
+                LEFT JOIN veriq_local_runs AS run ON related.run_id = run.run_id
+                WHERE run.id IS NULL${workspaceMismatch} LIMIT 1`,
+            )
+            .get();
+        if (invalid) throw new Error("LOCAL_STORE_REFERENCE_INVALID");
+    }
+}
+
 /**
- * 锁内重读版本，复制已存在的旧表。业务键及外键在新表上验证后，才删除旧表和提交版本。
+ * 只重建含外键的表，复制原始行号、审计列和仍有效的自增上界。
+ */
+function upgradeVersionThree(db: DatabaseSync): void {
+    requireLocalSchema(db, versionThreeSql);
+    requireRunReferences(db);
+    const sequence = db.prepare("SELECT seq FROM sqlite_sequence WHERE name=?");
+    sequence.setReadBigInts(true);
+    const restoreSequence = db.prepare("INSERT INTO sqlite_sequence(name,seq) VALUES(?,?)");
+    const removeSequence = db.prepare("DELETE FROM sqlite_sequence WHERE name=?");
+    const schemaForTable = db.prepare(
+        "SELECT type,sql FROM sqlite_schema WHERE tbl_name=? ORDER BY type='table' DESC, name",
+    );
+    for (const table of runReferenceTables) {
+        const last = sequence.get(table)?.seq;
+        const definitions = schemaForTable.all(table);
+        db.exec(`CREATE TEMP TABLE previous_run_references AS SELECT * FROM ${table}; DROP TABLE ${table}`);
+        for (const { type, sql } of definitions) {
+            if (typeof sql !== "string") throw new Error("LOCAL_STORE_SCHEMA_UNSUPPORTED");
+            db.exec(type === "table" ? sql.replace(" REFERENCES veriq_local_runs(run_id)", "") : sql);
+        }
+        db.exec(
+            `INSERT INTO ${table} SELECT * FROM temp.previous_run_references; DROP TABLE temp.previous_run_references`,
+        );
+        if (typeof last === "bigint") {
+            removeSequence.run(table);
+            restoreSequence.run(table, last);
+        }
+    }
+}
+
+/**
+ * 锁内重读版本，复制已存在的旧表，验证业务引用后提交版本。
  */
 export function upgradeLocalStore(db: DatabaseSync, nativeDirectory?: { validate(): void }): void {
     const versionQuery = db.prepare("PRAGMA user_version");
     const version = versionQuery.get()?.user_version;
     if (typeof version !== "number" || version < 0 || version > schemaVersion)
         throw new Error("LOCAL_STORE_VERSION_UNSUPPORTED");
-    db.exec("PRAGMA trusted_schema=OFF; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON");
+    db.exec("PRAGMA trusted_schema=OFF; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL");
     if (version === schemaVersion) {
         requireLocalSchema(db);
         return;
@@ -191,21 +248,25 @@ export function upgradeLocalStore(db: DatabaseSync, nativeDirectory?: { validate
     try {
         const current = versionQuery.get()?.user_version;
         if (current !== schemaVersion) {
-            if (current !== 0 && current !== 1 && current !== 2) throw new Error("LOCAL_STORE_VERSION_UNSUPPORTED");
-            const { copies, hasGeneration } = requireLegacyLocalSchema(db);
-            for (const { table } of copies) db.exec(`ALTER TABLE ${table} RENAME TO ${table}_legacy`);
-            db.exec(currentSchema.join(";\n"));
-            for (const { table, columns, target, values } of copies) {
-                let source = values ?? columns;
-                if (table === "veriq_local_owner" && !hasGeneration)
-                    source = "singleton,run_id,workspace_id,attempt_id,state,1";
-                db.prepare(
-                    `INSERT INTO ${table}(${target ?? columns},created_by,updated_by)
-                    SELECT ${source},?,? FROM ${table}_legacy`,
-                ).run(legacySqliteActor, legacySqliteActor);
+            if (current === 3) {
+                upgradeVersionThree(db);
+            } else {
+                if (current !== 0 && current !== 1 && current !== 2) throw new Error("LOCAL_STORE_VERSION_UNSUPPORTED");
+                const { copies, hasGeneration } = requireLegacyLocalSchema(db);
+                for (const { table } of copies) db.exec(`ALTER TABLE ${table} RENAME TO ${table}_legacy`);
+                db.exec(currentSchema.join(";\n"));
+                for (const { table, columns, target, values } of copies) {
+                    let source = values ?? columns;
+                    if (table === "veriq_local_owner" && !hasGeneration)
+                        source = "singleton,run_id,workspace_id,attempt_id,state,1";
+                    db.prepare(
+                        `INSERT INTO ${table}(${target ?? columns},created_by,updated_by)
+                        SELECT ${source},?,? FROM ${table}_legacy`,
+                    ).run(legacySqliteActor, legacySqliteActor);
+                }
+                requireRunReferences(db);
+                for (const { table } of copies.reverse()) db.exec(`DROP TABLE ${table}_legacy`);
             }
-            for (const { table } of copies.reverse()) db.exec(`DROP TABLE ${table}_legacy`);
-            if (db.prepare("PRAGMA foreign_key_check").get()) throw new Error("LOCAL_STORE_SCHEMA_UNSUPPORTED");
             db.exec(`PRAGMA user_version=${schemaVersion}`);
         }
         requireLocalSchema(db);

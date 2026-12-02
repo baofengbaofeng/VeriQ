@@ -3,10 +3,65 @@
  * 描述参与无障碍名称计算，关闭按钮与遮罩沿用 Radix 的焦点圈定和 Escape 语义。非全宽档位可通过左缘拖拽手柄调整宽度。
  */
 
-import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { Group, Panel, Separator, usePanelRef } from "react-resizable-panels";
 import { tx, useAppLocale } from "../locale";
+import { useUiAudit } from "../BrowserOperationAudit";
 import icons from "../admin-icons.svg?no-inline";
+
+function SheetResizer({ content, onResize }: { content: HTMLDivElement; onResize: (width: number) => void }) {
+    const panel = usePanelRef();
+    const dragged = useRef(false);
+    const [initialWidth, setInitialWidth] = useState<number>();
+    const resizeHandle = useCallback((element: HTMLDivElement | null) => {
+        if (element) element.tabIndex = -1;
+    }, []);
+    useLayoutEffect(() => {
+        function alignTrack() {
+            if (dragged.current) return;
+            const width = content.getBoundingClientRect().width;
+            setInitialWidth(width);
+            panel.current?.resize(width);
+        }
+        alignTrack();
+        const observer = new ResizeObserver(alignTrack);
+        observer.observe(content);
+        return () => observer.disconnect();
+    }, [content, panel]);
+    if (initialWidth === undefined) return null;
+    return (
+        <Group
+            className="vq-sheet-resize-track"
+            orientation="horizontal"
+            resizeTargetMinimumSize={{ fine: 6, coarse: 6 }}
+            disableCursor
+            aria-hidden="true"
+        >
+            <Panel />
+            <Separator
+                className="vq-sheet-resizer"
+                elementRef={resizeHandle}
+                disableDoubleClick
+                onPointerDown={(event) => {
+                    if (event.isPrimary && event.button === 0) dragged.current = true;
+                }}
+            />
+            <Panel
+                panelRef={panel}
+                defaultSize={initialWidth}
+                groupResizeBehavior="preserve-pixel-size"
+                minSize="33.333333333%"
+                onResize={({ inPixels }, _id, previous) => {
+                    if (!previous || !dragged.current) return;
+                    const clamped = Math.min(inPixels, window.innerWidth * 0.8);
+                    onResize(clamped);
+                    if (clamped < inPixels) panel.current?.resize(clamped);
+                }}
+            />
+        </Group>
+    );
+}
 
 /**
  * 调用方提供初始宽度与无障碍标题，右侧抽屉负责切换全宽或三分之一宽度，并在关闭时清除本次的宽度调整。
@@ -38,11 +93,11 @@ export function Sheet({
 }) {
     useAppLocale();
     const wasOpen = useRef(false);
+    const recordAudit = useUiAudit();
     const opener = useRef<HTMLElement | null>(null);
-    const contentRef = useRef<HTMLDivElement | null>(null);
+    const [content, setContent] = useState<HTMLDivElement | null>(null);
     const [sizeOverride, setSizeOverride] = useState<"third" | "full">();
     const [width, setWidth] = useState<number | null>(null);
-    const drag = useRef<{ startX: number; startWidth: number } | null>(null);
     const currentSize = sizeOverride ?? size;
     const fullWidth = currentSize === "full";
     const canResize = resizable && !fullWidth;
@@ -54,29 +109,11 @@ export function Sheet({
         }
         // 关闭时仅清除本次宽度调整，调用方再次打开时仍按最适合该表单或编辑器的宽度显示，并归还原入口焦点。
         if (!open && wasOpen.current) {
-            drag.current = null;
             setWidth(null);
             setSizeOverride(undefined);
         }
         wasOpen.current = open;
     }, [open]);
-
-    const onResizeStart = (event: PointerEvent<HTMLDivElement>) => {
-        const rect = contentRef.current?.getBoundingClientRect();
-        if (!rect || !event.isPrimary || event.button !== 0) return;
-        drag.current = { startX: event.clientX, startWidth: rect.width };
-        event.currentTarget.setPointerCapture(event.pointerId);
-    };
-    const onResizeMove = (event: PointerEvent<HTMLDivElement>) => {
-        if (!drag.current || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
-        setWidth(drag.current.startWidth + (drag.current.startX - event.clientX));
-    };
-    const onResizeEnd = (event: PointerEvent<HTMLDivElement>) => {
-        drag.current = null;
-        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-            event.currentTarget.releasePointerCapture(event.pointerId);
-        }
-    };
 
     // 宽度范围由样式结合当前视口计算，窗口缩小时已拖动的抽屉仍留在视口内，切换档位继续清除这次调整。
     const draggedWidth =
@@ -87,7 +124,13 @@ export function Sheet({
             <DialogPrimitive.Portal>
                 <DialogPrimitive.Overlay className="vq-sheet-overlay" />
                 <DialogPrimitive.Content
-                    ref={contentRef}
+                    ref={setContent}
+                    onEscapeKeyDown={(event) => {
+                        if (event.isTrusted) recordAudit("dismissSheet");
+                    }}
+                    onPointerDownOutside={(event) => {
+                        if (event.detail.originalEvent.isTrusted) recordAudit("dismissSheet");
+                    }}
                     className={currentSize === "default" ? "vq-sheet" : `vq-sheet vq-sheet-${currentSize}`}
                     style={{ width: draggedWidth }}
                     onCloseAutoFocus={(event) => {
@@ -103,19 +146,7 @@ export function Sheet({
                         onAfterClose?.();
                     }}
                 >
-                    {canResize && (
-                        <div
-                            className="vq-sheet-resizer"
-                            aria-hidden="true"
-                            onPointerDown={onResizeStart}
-                            onPointerMove={onResizeMove}
-                            onPointerUp={onResizeEnd}
-                            onPointerCancel={onResizeEnd}
-                            onLostPointerCapture={() => {
-                                drag.current = null;
-                            }}
-                        />
-                    )}
+                    {canResize && content && <SheetResizer key={currentSize} content={content} onResize={setWidth} />}
                     <div className="vq-sheet-header">
                         <div className="vq-sheet-heading">
                             <DialogPrimitive.Title className="vq-sheet-title">{title}</DialogPrimitive.Title>
@@ -125,7 +156,6 @@ export function Sheet({
                                 aria-label={sizeLabel}
                                 title={sizeLabel}
                                 onClick={() => {
-                                    drag.current = null;
                                     setWidth(null);
                                     setSizeOverride(fullWidth ? "third" : "full");
                                 }}
@@ -136,7 +166,13 @@ export function Sheet({
                             </button>
                             {headerAction}
                         </div>
-                        <DialogPrimitive.Close className="vq-sheet-close" aria-label={tx("Close")}>
+                        <DialogPrimitive.Close
+                            className="vq-sheet-close"
+                            aria-label={tx("Close")}
+                            onClick={(event) => {
+                                if (event.isTrusted) recordAudit("dismissSheet");
+                            }}
+                        >
                             ×
                         </DialogPrimitive.Close>
                     </div>

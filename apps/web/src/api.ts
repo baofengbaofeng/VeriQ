@@ -377,7 +377,10 @@ export async function streamRequest(path: string, data: unknown, signal: AbortSi
         body: JSON.stringify(data),
     });
     if (!response.ok) {
-        const body = await response.json();
+        const body = await response.json().catch((error: unknown) => {
+            if (![502, 503, 504].includes(response.status)) throw error;
+            return { code: "STREAM_TRANSPORT_UNAVAILABLE", message: "Stream temporarily unavailable", requestId: "" };
+        });
         signal.throwIfAborted();
         if (response.status === 401) expireSession(owner, body.code, signal);
         throw new ApiError(body.code, body.message, response.status, body.requestId);
@@ -385,6 +388,20 @@ export async function streamRequest(path: string, data: unknown, signal: AbortSi
     signal.throwIfAborted();
     streamOwners.set(response, { owner, signal });
     return response;
+}
+
+// 重连等待随订阅取消而结束，清理定时器及当前订阅的监听器。
+export function waitForStreamRetry(milliseconds: number, signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return Promise.resolve();
+    return new Promise((resolve) => {
+        function finish() {
+            clearTimeout(timer);
+            signal.removeEventListener("abort", finish);
+            resolve();
+        }
+        const timer = setTimeout(finish, milliseconds);
+        signal.addEventListener("abort", finish, { once: true });
+    });
 }
 
 /**

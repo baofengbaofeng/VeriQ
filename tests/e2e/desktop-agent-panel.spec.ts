@@ -252,9 +252,12 @@ test("the native agent forms keep the private conversation and draft mounted", a
     await page.goto("https://desktop-component.invalid/");
     await page.getByRole("button", { name: /^(Test Agent|测试 Agent)$/ }).click();
     await page.getByRole("button", { name: "Choose a conversation" }).click();
-    await page.getByRole("menuitemradio", { name: /Inline fixture conversation/ }).click();
+    await page.getByRole("listbox").getByRole("option", { name: "Inline fixture conversation", exact: true }).click();
     const draft = page.getByRole("textbox", { name: /^(Message|消息)$/ });
     await draft.fill("Keep this unsent draft.");
+    const attachmentInput = page.getByLabel("Select attachments", { exact: true });
+    await expect(attachmentInput).toHaveCount(1);
+    await expect(attachmentInput).toBeHidden();
     const labels = [
         "Configure execution environments",
         "Edit test fixtures",
@@ -264,7 +267,7 @@ test("the native agent forms keep the private conversation and draft mounted", a
         "Review this device’s retention settings",
         ...management.map(({ label }) => label),
     ];
-    const tasks = page.getByRole("region", { name: "Background tasks" });
+    const tasks = page.getByRole("button", { name: "Background tasks", exact: true });
     for (const [index, label] of labels.entries()) {
         const source = page.getByRole("button", { name: label, exact: true });
         const feature = management[index - 6];
@@ -296,6 +299,14 @@ test("the native agent forms keep the private conversation and draft mounted", a
         await expect(form).toBeVisible();
         await expect(draft).toHaveValue("Keep this unsent draft.");
         await expect(tasks).toBeVisible();
+        if (index === 0) {
+            await tasks.click();
+            const taskList = page.getByRole("region", { name: "Background tasks", exact: true });
+            await expect(taskList.getByText(/Following run/)).toBeVisible();
+            await taskList.getByRole("button", { name: "Close background tasks", exact: true }).click();
+            await expect(form).toBeVisible();
+            await expect(draft).toHaveValue("Keep this unsent draft.");
+        }
         if (index < 3) {
             const kind = ["ENVIRONMENT", "FIXTURE", "DATASET"][index];
             await expect

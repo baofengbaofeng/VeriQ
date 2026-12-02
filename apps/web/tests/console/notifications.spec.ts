@@ -339,9 +339,11 @@ test("an Agent notification opens and acknowledges the exact reply on an older p
     await page.route(
         (url) => url.pathname === sessionPath + "/turns",
         (route) => {
-            requestedPages.push(new URL(route.request().url()).searchParams.get("page") ?? "");
+            const search = new URL(route.request().url()).searchParams;
+            const pageNumber = Number(search.get("page"));
+            requestedPages.push(String(pageNumber));
             return route.fulfill({
-                json: { data: { items: [latest], size: 25, page: 1, total: 26, totalPages: 2 } },
+                json: { data: { items: [latest], size: 100, page: pageNumber, total: 101, totalPages: 2 } },
             });
         },
     );
@@ -369,7 +371,7 @@ test("an Agent notification opens and acknowledges the exact reply on an older p
     const drawer = page.getByRole("dialog", { name: "Test Agent", exact: true });
     const target = drawer.locator("[tabindex='-1']").filter({ hasText: "Exact earlier reply" });
     await expect(target).toBeFocused();
-    expect(new Set(requestedPages)).toEqual(new Set(["1"]));
+    expect(new Set(requestedPages)).toEqual(new Set(["1", "2"]));
     await target.evaluate(
         (node) =>
             new Promise<void>((resolve) => {

@@ -1,10 +1,13 @@
-"""纯配置测试，不连接 MySQL，也不执行迁移或清理。"""
+"""在连接前验证测试库配置和清理授权。"""
 
+from contextlib import asynccontextmanager
 import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
-from database_safety import assert_isolated_database
+from database_safety import assert_isolated_database, reset_isolated_tables
 
 
 @pytest.mark.parametrize("host", ["localhost", "127.0.0.1", "::1"])
@@ -27,3 +30,17 @@ def test_development_database_is_rejected_before_connection(tmp_path, host):
 def test_non_test_database_is_rejected(tmp_path):
     with pytest.raises(RuntimeError, match="dedicated veriq_test"):
         assert_isolated_database("mysql+asyncmy://test@localhost/production", home=tmp_path)
+
+
+async def test_unknown_table_blocks_the_entire_reset():
+    result = SimpleNamespace(scalars=lambda: ["veriq_users", "unexpected_table"])
+    connection = SimpleNamespace(execute=AsyncMock(return_value=result))
+
+    @asynccontextmanager
+    async def begin():
+        yield connection
+
+    engine = SimpleNamespace(url="mysql+asyncmy://test@reset-test.invalid/veriq_test", begin=begin)
+    with pytest.raises(RuntimeError, match="unrecognized tables"):
+        await reset_isolated_tables(SimpleNamespace(engine=engine))
+    assert [str(call.args[0]) for call in connection.execute.await_args_list] == ["SHOW TABLES"]

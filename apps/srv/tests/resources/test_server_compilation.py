@@ -34,7 +34,7 @@ from veriq_server.recovery import require_quiescent
 from veriq_server.service import Problem, initialize, lock_installation, now
 from veriq_server.services.jobs import database_time
 from veriq_server.services.resource import ResourceService
-from veriq_server.services import server_compilation
+from veriq_server.services import resource as resource_service, server_compilation
 from veriq_server.services.server_compilation import _claim, _finalize, verify_compiled_output
 from veriq_server.settings import Settings
 
@@ -502,7 +502,7 @@ async def test_server_compile_loop_recovers_from_disconnected_database(tmp_path,
 
 
 async def test_compiler_observation_reports_queue_without_exposing_jobs_or_workspaces(
-    queued_validation, site, caplog
+    queued_validation, site, caplog, monkeypatch
 ):
     """全局配额占满时，队列深度与最早等待仍可观测，公开 readiness 只携带本进程布尔能力。"""
     db, actor, settings, scope, _, first = queued_validation
@@ -511,9 +511,10 @@ async def test_compiler_observation_reports_queue_without_exposing_jobs_or_works
     assert admitted is not None and admitted.job_id == first["id"]
     async with db.sessions.begin() as session:
         await lock_installation(session)
-        _, waiting = await _enqueue(session, actor, settings, scope, "waiting")
-        row = await session.get(Job, waiting["id"])
-        row.created_at = await database_time(session) - timedelta(seconds=65)
+        waiting_since = await database_time(session) - timedelta(seconds=65)
+        with monkeypatch.context() as clock:
+            clock.setattr(resource_service, "now", lambda: waiting_since)
+            _, waiting = await _enqueue(session, actor, settings, scope, "waiting")
 
     client, _ = site
     assert "compiler" not in (await client.get("/health/ready")).json()["data"]["checks"]

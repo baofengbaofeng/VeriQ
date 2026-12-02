@@ -18,7 +18,7 @@ from xml.etree.ElementTree import fromstring, SubElement, tostring
 
 import pytest
 
-from veriq_server.handlers.trigger import sanitized_junit
+from veriq_server.services.ci_report import sanitized_junit
 
 from scripts.veriq_ci import Client, _publish_junit
 
@@ -217,8 +217,9 @@ def test_ci_absolute_deadline_covers_terminal_download_and_trigger_retries(tmp_p
     run_id = str(uuid4())
     report = _ci_report(run_id, "PASSED")
     stopped = threading.Event()
-    requests = []
     trigger_keys = []
+    trigger_times = []
+    cancellation_times = []
 
     class Handler(BaseHTTPRequestHandler):
         """本地协议服务按指定场景延迟多个成功响应或持续发送小块正文，精确暴露总时间与单次空闲超时的区别；
@@ -258,11 +259,12 @@ def test_ci_absolute_deadline_covers_terminal_download_and_trigger_retries(tmp_p
             取消使用独立即时响应，因此测量不会被测试服务自身的取消延迟混淆。
             """
             self.rfile.read(int(self.headers.get("Content-Length", "0")))
-            requests.append(self.path)
             if self.path.endswith("/cancel"):
+                cancellation_times.append(time.monotonic())
                 self.respond({})
                 return
             trigger_keys.append(self.headers.get("Idempotency-Key"))
+            trigger_times.append(time.monotonic())
             if scenario == "retry" and len(trigger_keys) == 1:
                 stopped.wait(0.65)
                 self.respond({}, 503)
@@ -277,7 +279,6 @@ def test_ci_absolute_deadline_covers_terminal_download_and_trigger_retries(tmp_p
             """终态、摘要和 JUnit 都返回语义一致的真实协议形状，使失败只来自截止时间控制而不是无效响应；
             慢下载每隔极短间隔继续产生字节，因此仅设置套接字读取超时无法让这一场景及时结束。
             """
-            requests.append(self.path)
             if self.path.endswith("/junit"):
                 self.respond(
                     sanitized_junit(report),
@@ -298,10 +299,9 @@ def test_ci_absolute_deadline_covers_terminal_download_and_trigger_retries(tmp_p
     worker = threading.Thread(target=server.serve_forever, daemon=True)
     worker.start()
     try:
-        started = time.monotonic()
         process = subprocess.run(
             [
-                "python",
+                sys.executable,
                 "scripts/veriq_ci.py",
                 "--server",
                 f"http://127.0.0.1:{server.server_port}",
@@ -322,19 +322,22 @@ def test_ci_absolute_deadline_covers_terminal_download_and_trigger_retries(tmp_p
             timeout=10,
             check=False,
         )
-        elapsed = time.monotonic() - started
+        finished_at = time.monotonic()
         assert process.returncode == (0 if scenario == "fast" else 2), (
             process.stdout + process.stderr
         )
+        assert trigger_times
+        expects_cancellation = scenario in {"cumulative", "trickle", "status-trickle", "report-trickle"}
+        assert len(cancellation_times) == int(expects_cancellation)
+        # 以触发到取消之间的实际 HTTP 请求计量业务阶段。子进程启动和取消结算仍受外层上限约束。
+        deadline_observed_at = cancellation_times[0] if expects_cancellation else finished_at
+        elapsed = deadline_observed_at - trigger_times[0]
         assert elapsed < 2, (scenario, elapsed, process.stdout, process.stderr)
         if scenario != "fast":
             assert "gate passed" not in process.stdout
             assert not (tmp_path / "deadline.xml").exists()
-        if scenario in {"cumulative", "trickle", "status-trickle", "report-trickle"}:
-            assert any(path.endswith("/cancel") for path in requests)
         if scenario == "retry":
             assert trigger_keys == ["same-deadline-key", "same-deadline-key"]
-            assert not any(path.endswith("/cancel") for path in requests)
     finally:
         stopped.set()
         server.shutdown()

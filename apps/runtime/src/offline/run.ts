@@ -488,9 +488,8 @@ async function attempt(
         if (controller.signal.aborted || store.cancelled(runId)) throw new Error("USER_CANCELLED");
         startIssued = true;
         /**
-         * 持久取消由其他 SQLite 连接写入而不会派发当前 AbortSignal，因此在实际启动准入之前武装相同一百毫秒观察；
-         * 启动仍在等待 Chrome 或 READY 时也走首次停止操作，读取异常同样关闭准入，f
-         * inally 清除后才允许关闭数据库。
+         * 持久取消由另一条 SQLite 连接写入，当前 AbortSignal 不会收到通知。原生启动前开始每 100 毫秒读取一次取消状态。
+         * 等待 Chrome 或 READY 时同样执行首次停止操作，读取失败也会关闭准入。finally 清除定时器后才关闭数据库。
          */
         if (source)
             cancellationObserver = setInterval(() => {

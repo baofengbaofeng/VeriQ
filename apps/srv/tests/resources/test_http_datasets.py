@@ -6,10 +6,10 @@ import errno
 import hashlib
 import hmac
 import json
-import os
 import ssl
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
+from tempfile import NamedTemporaryFile
 
 import httpx
 import pytest
@@ -747,8 +747,8 @@ async def test_repeated_mapping_pointers_respect_total_mapped_byte_budget():
     assert failed.value.code == "DATASET_RESPONSE_LIMIT"
 
 
-async def test_tls_fixture_receives_signed_wire_target_and_checks_real_server_name():
-    """通过回环 TLS 套接字捕获实际请求行、头及签名；测试证书只存匿名内存描述符，不创建密钥文件。"""
+async def test_tls_fixture_receives_signed_wire_target_and_checks_real_server_name(tmp_path):
+    """通过回环 TLS 捕获实际请求行、头及签名，临时自签证书和私钥由 SSL 上下文读取后立即删除。"""
 
     key = ec.generate_private_key(ec.SECP256R1())
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "upstream.example")])
@@ -768,8 +768,8 @@ async def test_tls_fixture_receives_signed_wire_target_and_checks_real_server_na
         .public_bytes(serialization.Encoding.PEM)
     )
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    with os.fdopen(os.memfd_create("dataset-test-certificate"), "wb") as memory:
-        memory.write(
+    with NamedTemporaryFile(dir=tmp_path, delete_on_close=False) as certificate:
+        certificate.write(
             cert
             + key.private_bytes(
                 serialization.Encoding.PEM,
@@ -777,8 +777,8 @@ async def test_tls_fixture_receives_signed_wire_target_and_checks_real_server_na
                 serialization.NoEncryption(),
             )
         )
-        memory.flush()
-        tls.load_cert_chain(f"/proc/self/fd/{memory.fileno()}")
+        certificate.flush()
+        tls.load_cert_chain(certificate.name)
     verified = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     verified.load_verify_locations(cadata=cert.decode())
     names = []

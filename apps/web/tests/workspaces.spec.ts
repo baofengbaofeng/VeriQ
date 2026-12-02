@@ -383,7 +383,7 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     await page.getByRole("link", { name: "Workspace settings", exact: true }).click();
     await expect(page.getByRole("article")).toContainText("Browser Alpha");
     const menu = await openWorkspaceMenu(page);
-    await expect(menu.getByRole("menuitemradio", { name: /Browser Alpha/ })).toBeChecked();
-    await expect(menu.getByRole("menuitemradio", { name: /Browser Beta/ })).toHaveCount(0);
+    await expect(menu.getByRole("option", { name: /Browser Alpha/ })).toHaveAttribute("aria-selected", "true");
+    await expect(menu.getByRole("option", { name: /Browser Beta/ })).toHaveCount(0);
     await viewerContext.close();
 });

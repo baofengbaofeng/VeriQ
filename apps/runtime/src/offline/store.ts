@@ -109,12 +109,20 @@ export class LocalStore {
      * 公开方法 active 返回当前占用中的 Ownership：若无活跃离线执行则得到 undefined（active/LOCAL_OWNERSHIP_LOST）。
      */
     active(): Ownership | undefined {
-        return this.db
+        const ownership = this.db
             .prepare(
-                "SELECT workspace_id AS workspaceId, run_id AS runId, attempt_id AS attemptId, state, generation FRO" +
-                    "M veriq_local_owner WHERE singleton=1",
+                `SELECT owner.workspace_id AS workspaceId, owner.run_id AS runId, owner.attempt_id AS attemptId,
+                    owner.state, owner.generation, run.id IS NOT NULL AS valid
+                FROM veriq_local_owner AS owner
+                LEFT JOIN veriq_local_runs AS run ON run.run_id=owner.run_id AND run.workspace_id=owner.workspace_id
+                WHERE owner.singleton=1`,
             )
-            .get() as Ownership | undefined;
+            .get() as (Ownership & { valid: number }) | undefined;
+        if (!ownership) return;
+        const { valid, ...owner } = ownership;
+        // 无效的占用仍会阻止启动或接管，避免把损坏的数据库误判为空闲。
+        if (valid !== 1) throw new Error("LOCAL_STORE_REFERENCE_INVALID");
+        return owner;
     }
     /**
      * 凭据迁移持有真实 SQLite 写事务期间必须没有任何持久执行占用，包含未知停止、准备与恢复状态；
@@ -227,6 +235,7 @@ export class LocalStore {
      */
     claimRecovery(observed: Ownership): Ownership | undefined {
         return this.transaction(() => {
+            if (this.active()?.workspaceId !== observed.workspaceId) return;
             const state = isPreSpawnState(observed.state, "OFFLINE") ? "RECOVERING_UNSPAWNED" : "RECOVERING";
             const changed = this.db
                 .prepare(
@@ -404,7 +413,7 @@ export class LocalStore {
             if (owner.runId !== result.localRunId || !["STOPPED", "QUARANTINED"].includes(owner.state))
                 throw new Error("LOCAL_OWNERSHIP_LOST");
             const state = owner.state === "STOPPED" ? "FINISHED" : "QUARANTINED";
-            this.touch(result.localRunId);
+            this.touch(result.workspaceId, result.localRunId);
             this.db
                 .prepare("UPDATE veriq_local_runs SET result=?,state=?,updated_by=? WHERE run_id=?")
                 .run(JSON.stringify(result), state, storeActor, result.localRunId);
@@ -426,7 +435,7 @@ export class LocalStore {
         const row = this.authorize(workspaceId, runId);
         if (row.state === "RETIRED") throw new Error("LOCAL_RUN_RETIRED");
         if (!row.result) throw new Error("LOCAL_RUN_UNFINISHED");
-        this.touch(runId);
+        this.touch(workspaceId, runId);
         return JSON.parse(String(row.result)) as OfflineResultV1;
     }
     /**
@@ -552,15 +561,17 @@ export class LocalStore {
      * 访问时间只由当前宿主实际读取记录时更新，历史首次观察绝不反推文件 mtime 或导入时间；已退休标志保持单调，
      * 不因一次查询、重复上传或重启重新授予已删除原始证据的可用性。
      */
-    private touch(runId: string): void {
+    private touch(workspaceId: string, runId: string): void {
         const now = Date.now();
-        this.db
+        const changed = this.db
             .prepare(
                 `INSERT INTO veriq_local_lifecycle(run_id,first_observed,last_access,created_by,updated_by)
-                VALUES(?,?,?,?,?) ON CONFLICT(run_id) DO UPDATE SET
+                SELECT run_id,?,?,?,? FROM veriq_local_runs WHERE run_id=? AND workspace_id=?
+                ON CONFLICT(run_id) DO UPDATE SET
                     last_access=MAX(last_access,excluded.last_access),updated_by=excluded.updated_by`,
             )
-            .run(runId, now, now, storeActor, storeActor);
+            .run(now, now, storeActor, storeActor, runId, workspaceId);
+        if (changed.changes !== 1) throw new Error("LOCAL_RUN_NOT_FOUND");
     }
     /**
      * 原始证据退休事实按 Run 保存于同一 SQLite 中，报告与读取都查询这个有界布尔投影；未知旧记录继续认为尚未退休，

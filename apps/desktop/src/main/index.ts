@@ -1,5 +1,6 @@
 import { scopedLocalCommand } from "./local-selection";
 import { RecordingDrafts } from "./recording-drafts";
+import { AuditOutbox, auditAction, type AuditScope } from "./operation-audit";
 import { LocalTableUploads } from "./local-table-upload";
 import { tableUploadChannel } from "../shared/table-transfer";
 import { LocalTableClient } from "./local-table-client";
@@ -690,6 +691,39 @@ async function artifact(input: unknown) {
 function installBridge() {
     const tables = new LocalTableClient(join(directory, "local-table-worker.js"));
     let drafts: RecordingDrafts | undefined;
+    let auditOutbox: AuditOutbox | undefined;
+    let auditUploading = false;
+    let nextAuditUpload = 0;
+    let auditClosed = false;
+    const ownAuditScope = (): AuditScope | undefined => {
+        const user = host?.user;
+        if (user && Date.parse(user.expiresAt) > Date.now()) return { origin: host.origin, userId: user.user.id };
+    };
+    const openAudit = () => (auditOutbox ??= new AuditOutbox(join(profile, "operation-audit.sqlite")));
+    const flushAudit = async () => {
+        const scope = ownAuditScope();
+        if (!scope || auditClosed || auditUploading || Date.now() < nextAuditUpload) return;
+        const selectedHost = host;
+        auditUploading = true;
+        try {
+            const pending = openAudit().pending(scope);
+            if (!pending.length) return;
+            const accepted = await selectedHost.uploadAudit(scope.userId, pending);
+            if (!auditClosed) openAudit().confirm(scope, accepted);
+        } catch (error) {
+            nextAuditUpload = Date.now() + 30_000;
+            logger.warning("desktop.audit_upload_pending", { code: diagnosticCode(error, "AUDIT_UPLOAD_PENDING") });
+        } finally {
+            auditUploading = false;
+        }
+    };
+    const auditTimer = setInterval(() => void flushAudit(), 30_000);
+    auditTimer.unref();
+    app.once("will-quit", () => {
+        auditClosed = true;
+        clearInterval(auditTimer);
+        auditOutbox?.close();
+    });
     const uploads = new LocalTableUploads();
     let tableScopeRevision = 0;
     function clearTableScope() {
@@ -714,16 +748,12 @@ function installBridge() {
         }
     });
     const handle = async (
+        senderWindow: BrowserWindow,
         event: Pick<IpcMainInvokeEvent, "sender" | "senderFrame">,
         operation: unknown,
         input: unknown,
         readRows?: (length: unknown) => Promise<Uint8Array>,
     ) => {
-        if (!window || !event.senderFrame) throw new Error("IPC_SENDER_DENIED");
-        authorizeSender(
-            { id: event.sender.id, frame: event.senderFrame, url: event.senderFrame.url },
-            { id: window.webContents.id, frame: window.webContents.mainFrame },
-        );
         switch (operation) {
             case "recordingPreview":
             case "recordingCapture": {
@@ -739,7 +769,7 @@ function installBridge() {
                 );
             }
             case "recordingOpen":
-                return openRecording(input, window);
+                return openRecording(input, senderWindow);
             case "recordingAnnotationAction":
             case "recordingMode":
             case "recordingBounds":
@@ -900,8 +930,16 @@ function installBridge() {
                 assertCurrentScope();
                 return result;
             }
-            case "local":
+            case "local": {
+                const raw = object(input);
+                if (raw.operation === "operationAuditPage") {
+                    const scope = ownAuditScope();
+                    if (!scope) throw new Error("AUTHENTICATION_REQUIRED");
+                    object(input, ["operation", "query"]);
+                    return openAudit().page(scope, object(raw.query ?? {}));
+                }
                 return scopedLocalCommand(input, local, clearTableScope);
+            }
             case "streamOpen":
                 resolveOperation(input, host.workspace?.id);
                 return host.openStream(input as CloudOperation);
@@ -918,7 +956,7 @@ function installBridge() {
                 const resolved = resolveOperation(input, host.workspace?.id);
                 if (object(input).operation !== "getCIJUnit" || resolved.kind !== "binary")
                     throw new Error("IPC_OPERATION_DENIED");
-                const destination = await dialog.showSaveDialog(window, { defaultPath: "veriq-junit.xml" });
+                const destination = await dialog.showSaveDialog(senderWindow, { defaultPath: "veriq-junit.xml" });
                 if (!destination.canceled && destination.filePath) {
                     const bytes = await host.download(input as CloudOperation);
                     await writeFile(destination.filePath, bytes, { mode: 0o600 });
@@ -933,7 +971,7 @@ function installBridge() {
             case "lifecycle": {
                 const value = object(input, ["action"]);
                 if (value.action === "hide") {
-                    tray ? window.hide() : window.minimize();
+                    tray ? senderWindow.hide() : senderWindow.minimize();
                     return;
                 }
                 if (value.action === "quit") {
@@ -950,16 +988,65 @@ function installBridge() {
                 throw new Error("IPC_OPERATION_DENIED");
         }
     };
+    const handleAudited = async (
+        event: Parameters<typeof handle>[1],
+        operation: unknown,
+        input: unknown,
+        readRows?: (length: unknown) => Promise<Uint8Array>,
+    ) => {
+        const senderWindow = window;
+        if (!senderWindow || !event.senderFrame) throw new Error("IPC_SENDER_DENIED");
+        authorizeSender(
+            { id: event.sender.id, frame: event.senderFrame, url: event.senderFrame.url },
+            { id: senderWindow.webContents.id, frame: senderWindow.webContents.mainFrame },
+        );
+        const scope = ownAuditScope();
+        const action = auditAction(operation, input);
+        let auditId: string | undefined;
+        if (action && !auditClosed) {
+            try {
+                auditId = openAudit().begin(scope, action);
+            } catch (error) {
+                logger.error("desktop.audit_write_failed", { code: diagnosticCode(error, "AUDIT_WRITE_FAILED") });
+            }
+        }
+        const settle = (outcome: "success" | "failure" | "denied" | "aborted") => {
+            if (!auditId || auditClosed) return;
+            try {
+                openAudit().finish(auditId, outcome);
+                void flushAudit();
+            } catch (error) {
+                logger.error("desktop.audit_write_failed", { code: diagnosticCode(error, "AUDIT_WRITE_FAILED") });
+            }
+        };
+        try {
+            const result = await handle(senderWindow, event, operation, input, readRows);
+            settle("success");
+            return result;
+        } catch (error) {
+            const code = error instanceof Error ? error.message : "";
+            settle(
+                code === "HOST_SESSION_CHANGED"
+                    ? "aborted"
+                    : ["WORKSPACE_SCOPE_MISMATCH", "RECORDING_SCOPE_REQUIRED", "AUTHENTICATION_REQUIRED"].includes(code)
+                      ? "denied"
+                      : "failure",
+            );
+            throw error;
+        }
+    };
     ipcMain.on(tableUploadChannel, (event, input: unknown) => {
         const [port] = event.ports;
         if (event.ports.length !== 1 || !port) {
             for (const extra of event.ports) extra.close();
             return;
         }
-        void withDiagnosticContext(() => uploads.accept(port, (read) => handle(event, "localTable", input, read)));
+        void withDiagnosticContext(() =>
+            uploads.accept(port, (read) => handleAudited(event, "localTable", input, read)),
+        );
     });
     ipcMain.handle("veriq:desktop", (event, operation: unknown, input: unknown) =>
-        withDiagnosticContext(() => handle(event, operation, input)),
+        withDiagnosticContext(() => handleAudited(event, operation, input)),
     );
 }
 

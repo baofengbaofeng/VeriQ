@@ -13,6 +13,8 @@ from veriq_server import migrate
 
 _LEGACY = "0036_session_versions"
 _PHYSICAL = "0037_physical_schema"
+_OPTIONAL = "0038_optional_relations"
+_POLICY = "0039_workspace_role_policy"
 _EMPLOYEE = "00000000-0000-0000-0000-000000000001"
 _SOURCE_WORKSPACE = "00000000-0000-0000-0000-000000000002"
 _OTHER_WORKSPACE = "00000000-0000-0000-0000-000000000003"
@@ -80,6 +82,72 @@ async def _seed_legacy_draft(connection):
         time=_HISTORICAL_TIME,
     )
     await connection.commit()
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+async def test_workspace_role_policy_upgrade_preserves_data_and_checks_shape(
+    migration_database, interrupted
+):
+    from veriq_server.db import Base
+    from veriq_server.schema_inspection import inspect_mysql_schema
+
+    connection = migration_database
+    await _change_revision(connection, _OPTIONAL)
+    await _execute(
+        connection,
+        "INSERT INTO veriq_workspaces (business_id, `key`, name, updated_at, updated_by) "
+        "VALUES (:workspace, 'policy', 'Existing', :updated, 'SYSTEM:HISTORY')",
+        workspace=_SOURCE_WORKSPACE,
+        updated=_HISTORICAL_TIME,
+    )
+    await connection.commit()
+    if interrupted:
+        # MySQL 可在物理 ALTER 提交后、Alembic 记录前中断。
+        await _execute(
+            connection,
+            "ALTER TABLE veriq_workspaces ADD COLUMN role_policy JSON NOT NULL DEFAULT (JSON_OBJECT())",
+        )
+        await _execute(
+            connection,
+            "INSERT INTO veriq_workspaces (business_id, `key`, role_policy) "
+            "VALUES (:workspace, 'existing-policy', JSON_OBJECT('version', 2, 'roles', JSON_OBJECT()))",
+            workspace=_OTHER_WORKSPACE,
+        )
+        await connection.commit()
+    await _change_revision(connection, _POLICY)
+    assert (
+        await _execute(connection, "SELECT version_num FROM veriq_alembic_version")
+    ).scalar_one() == _POLICY
+    assert (
+        await _execute(
+            connection,
+            "SELECT name, updated_at, updated_by, "
+            "JSON_UNQUOTE(JSON_EXTRACT(role_policy, '$.version')), "
+            "JSON_CONTAINS(role_policy, JSON_QUOTE('manage_role_policy'), '$.roles.OWNER') "
+            "FROM veriq_workspaces WHERE business_id=:workspace",
+            workspace=_SOURCE_WORKSPACE,
+        )
+    ).one() == ("Existing", _HISTORICAL_TIME, "SYSTEM:HISTORY", "1", 1)
+    if interrupted:
+        assert (
+            await _execute(
+                connection,
+                "SELECT JSON_UNQUOTE(JSON_EXTRACT(role_policy, '$.version')) "
+                "FROM veriq_workspaces WHERE business_id=:workspace",
+                workspace=_OTHER_WORKSPACE,
+            )
+        ).scalar_one() == "2"
+    await _change_revision(connection, "head")
+    scopes = set(Base.metadata.tables) | {"veriq_alembic_version"}
+    assert not await connection.run_sync(lambda sync: inspect_mysql_schema(sync, scopes))
+
+    await _execute(
+        connection, "ALTER TABLE veriq_workspaces MODIFY role_policy JSON NULL DEFAULT NULL"
+    )
+    assert any(
+        issue.table == "veriq_workspaces" and issue.column == "physical_definition"
+        for issue in await connection.run_sync(lambda sync: inspect_mysql_schema(sync, scopes))
+    )
 
 
 async def test_legacy_upgrade_preserves_history_and_scoped_foreign_keys(migration_database):

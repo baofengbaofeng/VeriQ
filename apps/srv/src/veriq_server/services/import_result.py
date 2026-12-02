@@ -448,7 +448,7 @@ class ImportService:
 
     @staticmethod
     def receipt(row: OfflineImport, duplicate: bool) -> dict[str, Any]:
-        """将 OfflineImport 转为导入回执 DTO，duplicate 标记是否重放，ImportService.receipt 遵守本文件边界。receipt
+        """将 OfflineImport 转为导入回执 DTO，duplicate 标记是否重放。receipt
         处理导入或离线回传时需保持幂等键与来源标识，
 
         重复提交不得制造双份业务副作用。
@@ -465,8 +465,7 @@ class ImportService:
     async def validate_facts(
         self, scope: WorkspaceScope, result: dict[str, Any], checked: dict[str, Any]
     ) -> list[dict[str, Any]]:
-        """核对导入事实与清单一致性，防止篡改步骤或产物引用，ImportService.validate_facts
-        遵守本文件边界。validate_facts 处理导入或离线回传时需保持幂等键与来源标识，
+        """核对导入事实与清单一致性，防止篡改步骤或产物引用。validate_facts 处理导入或离线回传时需保持幂等键与来源标识，
 
         重复提交不得制造双份业务副作用。
         """

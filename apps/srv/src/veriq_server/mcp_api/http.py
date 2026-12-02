@@ -18,21 +18,24 @@ from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
-from starlette.types import Receive, Scope, Send
+from starlette.types import Message, Receive, Scope, Send
 
+from ..audit_context import audit_actor, audit_request, bind_authenticated_actor
 from ..auth.oauth import OAuthVerifier, establish_employee
 from ..db import Database
 from ..log import log
 from ..logging_context import inbound_trace, use_trace
+from ..operation_audit import mcp_operation_event
 from ..service import Problem
 from ..services.mcp_operations import JsonObject
+from ..services.operation_audit import record_operation_audit
 from ..settings import Settings
 from .configuration import approval_bindings, configured_tools
 from .dispatcher import McpCaller, McpDispatchContext, dispatch_tool
 
 _OAUTH_RESOURCE_DISCOVERY = "/.well-known/oauth-protected-resource/mcp"
 
-type _ListToolsHandler = Callable[[], Awaitable[list[types.Tool]]]
+type _ListToolsHandler = Callable[[types.ListToolsRequest], Awaitable[types.ListToolsResult]]
 type _CallToolHandler = Callable[[str, JsonObject], Awaitable[types.CallToolResult]]
 
 
@@ -40,7 +43,7 @@ class _ToolRegistration(Protocol):
     """锁定版 SDK 的两个工具装饰器注册后原样返回回调，此处仅声明本服务实际使用的异步签名。"""
 
     def list_tools(self) -> Callable[[_ListToolsHandler], _ListToolsHandler]:
-        """以无需协议请求参数的回调提供已校验目录，由 SDK 将返回的工具定义转换成列表响应。"""
+        """提供已校验目录，并用请求对象区分真正的客户端发现与 SDK 刷新目录。"""
         ...
 
     def call_tool(self, *, validate_input: bool) -> Callable[[_CallToolHandler], _CallToolHandler]:
@@ -61,10 +64,28 @@ def create_mcp_app(settings: Settings, db: Database) -> Starlette:
     selected_caller: ContextVar[McpCaller] = ContextVar("veriq_mcp_caller")
     server: Server = Server("VeriQ")
 
+    async def audit_protocol(operation: str, status: int, actor_id: str | None = None) -> str:
+        """以固定协议操作名登记发现与工具分派前的拒绝，排除入站头和原始参数。"""
+        request_id = str(uuid4())
+        with use_trace(inbound_trace({}, request_id)), audit_request():
+            if actor_id is not None:
+                bind_authenticated_actor("USER", actor_id)
+            await record_operation_audit(
+                db,
+                mcp_operation_event(
+                    request_id=request_id,
+                    actor=audit_actor(),
+                    operation=operation,
+                    status=status,
+                    workspace_id=None,
+                ),
+            )
+        return request_id
+
     @cast(_ToolRegistration, server).list_tools()
-    async def list_tools() -> list[types.Tool]:
+    async def list_tools(request: types.ListToolsRequest) -> types.ListToolsResult:
         """从同一份已验证目录生成工具定义，并由业务副作用类型确定只读提示，避免发现结果与分派约束分离。"""
-        return [
+        results = [
             types.Tool(
                 name=name,
                 description=tool.manifest.description,
@@ -74,6 +95,10 @@ def create_mcp_app(settings: Settings, db: Database) -> Starlette:
             )
             for name, tool in tools.items()
         ]
+        # SDK 使用具体请求类型识别回调，内部刷新目录时仍传入 None。
+        if request is not None:
+            await audit_protocol("list-tools", 200, selected_caller.get().identity.user_id)
+        return types.ListToolsResult(tools=results)
 
     @cast(_ToolRegistration, server).call_tool(validate_input=False)
     async def call_tool(name: str, arguments: JsonObject) -> types.CallToolResult:
@@ -118,12 +143,21 @@ def create_mcp_app(settings: Settings, db: Database) -> Starlette:
         async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
             """先校验 Host、Origin 和员工授权再交给 SDK，完成本次请求后清除上下文中的员工身份。"""
             request = Request(scope, receive)
+
+            async def reject(
+                status: int, code: str, extra_headers: dict[str, str] | None = None
+            ) -> None:
+                request_id = await audit_protocol("transport", status)
+                await JSONResponse(
+                    {"error": code},
+                    status_code=status,
+                    headers={**(extra_headers or {}), "X-Request-Id": request_id},
+                )(scope, receive, send)
+
             if request.headers.get("host") != domain.netloc or (
                 (observed := request.headers.get("origin")) is not None and observed != origin
             ):
-                await JSONResponse({"error": "INVALID_ORIGIN"}, status_code=403)(
-                    scope, receive, send
-                )
+                await reject(403, "INVALID_ORIGIN")
                 return
             try:
                 values = request.headers.getlist("authorization")
@@ -137,16 +171,55 @@ def create_mcp_app(settings: Settings, db: Database) -> Starlette:
                     if problem.status == 401
                     else {}
                 )
-                await JSONResponse(
-                    {"error": problem.code}, status_code=problem.status, headers=headers
-                )(scope, receive, send)
+                await reject(problem.status, problem.code, headers)
                 return
             except SQLAlchemyError:
-                await JSONResponse({"error": "UNAVAILABLE"}, status_code=503)(scope, receive, send)
+                await reject(503, "UNAVAILABLE")
                 return
+
+            start_message: Message | None = None
+
+            async def with_audit(message: Message, operation: str, status: int) -> Message:
+                request_id = await audit_protocol(operation, status, identity.user_id)
+                return {
+                    **message,
+                    "headers": [
+                        *message.get("headers", ()),
+                        (b"x-request-id", request_id.encode("ascii")),
+                    ],
+                }
+
+            async def observed_send(message: Message) -> None:
+                nonlocal start_message
+                if message["type"] == "http.response.start":
+                    if message["status"] >= 400:
+                        message = await with_audit(message, "transport", message["status"])
+                    elif any(
+                        key.lower() == b"content-type" and value.startswith(b"application/json")
+                        for key, value in message.get("headers", ())
+                    ):
+                        start_message = message
+                        return
+                if message["type"] == "http.response.body" and start_message is not None:
+                    body = message.get("body", b"")
+                    if len(body) <= 128 * 1024 and not message.get("more_body", False):
+                        try:
+                            result = json.loads(body)
+                        except (ValueError, RecursionError):
+                            result = None
+                        if (
+                            isinstance(result, dict)
+                            and result.get("jsonrpc") == "2.0"
+                            and isinstance(result.get("error"), dict)
+                        ):
+                            start_message = await with_audit(start_message, "protocol", 400)
+                    await send(start_message)
+                    start_message = None
+                await send(message)
+
             token = selected_caller.set(McpCaller(identity, session_id))
             try:
-                await manager.handle_request(scope, receive, send)
+                await manager.handle_request(scope, receive, observed_send)
             finally:
                 selected_caller.reset(token)
 

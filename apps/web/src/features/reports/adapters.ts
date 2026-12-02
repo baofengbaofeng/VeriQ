@@ -6,8 +6,26 @@ import { pageQueryString, type CollectionQuery } from "../../page-query";
 
 import { validateSchema, type BrowserSsoResultV1, type PlatformComponents } from "@veriq/contracts";
 import { EventSourceParserStream } from "eventsource-parser/stream";
-import { request, streamRequest, streamAuthorizationError, binaryRequest } from "../../api";
+import {
+    ApiError,
+    request,
+    streamRequest,
+    streamAuthorizationError,
+    binaryRequest,
+    waitForStreamRetry,
+} from "../../api";
+import { getWorkspaceAudit } from "../../generated/control-client";
 type S = PlatformComponents["schemas"];
+
+// 只有暂时的传输故障可重连，业务拒绝与协议错误由当前视图处理。
+function reportStreamUnavailable(error: unknown): boolean {
+    return (
+        error instanceof TypeError ||
+        (error instanceof DOMException && ["NetworkError", "TimeoutError"].includes(error.name)) ||
+        (error instanceof ApiError && [502, 503, 504].includes(error.status)) ||
+        (error instanceof Error && error.message === "STREAM_TRANSPORT_UNAVAILABLE")
+    );
+}
 /**
  * RunReportDTO：某次 Run 的汇总门禁、用例结果与当前 Attempt 指针，供报告头与列表共用。门禁字段区分执行时与当前。
  * subscribe 推送的也是此类型；workspaceId 必须与适配器作用域一致。
@@ -132,7 +150,7 @@ export class CloudReportAdapter implements ReportAdapter {
             signal,
         );
     audit = (options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/audit">, signal?: AbortSignal) =>
-        request<S["ReportAuditDTO"]>(this.base() + "/audit" + pageQueryString(options), "GET", undefined, signal);
+        getWorkspaceAudit(encodeURIComponent(this.workspaceId), { page: 1, size: 25, ...options }, { signal });
     async download(attemptId: string, artifactId: string, signal?: AbortSignal) {
         const response = await binaryRequest(this.base() + `/attempts/${attemptId}/artifacts/${artifactId}`, signal);
         if (!response.ok) throw new Error((await response.json()).message);
@@ -144,49 +162,48 @@ export class CloudReportAdapter implements ReportAdapter {
         this.stream(id, signal, true, (data) => receive(JSON.parse(data) as ReportHeader));
     private async stream(runId: string, signal: AbortSignal, header: boolean, receive: (data: string) => void) {
         let cursor: string | undefined;
+        let wait = 1000;
+        const recoverTransport = (error: unknown) => {
+            if (!signal.aborted && !reportStreamUnavailable(error)) throw error;
+            return undefined;
+        };
         while (!signal.aborted) {
             const response = await streamRequest(
                 this.base() + `/runs/${runId}/events/stream`,
                 header ? { projection: "header" } : cursor ? { cursor } : {},
                 signal,
-            );
-            if (!response.body) throw new Error("Report stream is unavailable.");
-            const reader = response.body
-                .pipeThrough(new TextDecoderStream())
-                .pipeThrough(
-                    new EventSourceParserStream({
-                        maxBufferSize: 32 * 1024 * 1024,
-                        onError: "terminate",
-                    }),
-                )
-                .getReader();
-            try {
-                while (!signal.aborted) {
-                    const { done, value } = await reader.read();
-                    if (done) break;
-                    if (value.event === "authorization")
-                        throw streamAuthorizationError(response, JSON.parse(value.data));
-                    if (value.event === (header ? "header" : "report")) {
-                        receive(value.data);
-                        cursor = value.id;
+            ).catch(recoverTransport);
+            if (response) {
+                if (!response.body) throw new Error("Report stream is unavailable.");
+                const reader = response.body
+                    .pipeThrough(new TextDecoderStream())
+                    .pipeThrough(
+                        new EventSourceParserStream({
+                            maxBufferSize: 32 * 1024 * 1024,
+                            onError: "terminate",
+                        }),
+                    )
+                    .getReader();
+                try {
+                    while (!signal.aborted) {
+                        const next = await reader.read().catch(recoverTransport);
+                        if (!next || next.done || signal.aborted) break;
+                        const { value } = next;
+                        if (value.event === "authorization")
+                            throw streamAuthorizationError(response, JSON.parse(value.data));
+                        if (value.event === (header ? "header" : "report")) {
+                            receive(value.data);
+                            cursor = value.id;
+                            wait = 1000;
+                        }
                     }
+                } finally {
+                    await reader.cancel().catch(() => undefined);
+                    reader.releaseLock();
                 }
-            } finally {
-                await reader.cancel();
-                reader.releaseLock();
             }
-            if (!signal.aborted)
-                await new Promise<void>((resolve, reject) => {
-                    const abort = () => {
-                        clearTimeout(timer);
-                        reject(signal.reason);
-                    };
-                    const timer = setTimeout(() => {
-                        signal.removeEventListener("abort", abort);
-                        resolve();
-                    }, 1000);
-                    signal.addEventListener("abort", abort, { once: true });
-                });
+            await waitForStreamRetry(wait, signal);
+            wait = Math.min(wait * 2, 15000);
         }
     }
 }

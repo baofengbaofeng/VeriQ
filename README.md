@@ -32,7 +32,7 @@ macOS 双架构已有部分专项证据，涵盖官方资产处理、生产依�
 
 [系统架构与首版范围](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E9%A1%B9%E7%9B%AE%E8%83%8C%E6%99%AF%E4%B8%8E%E7%B3%BB%E7%BB%9F%E6%9E%B6%E6%9E%84/%E9%A1%B9%E7%9B%AE%E8%83%8C%E6%99%AF%E4%B8%8E%E9%A6%96%E7%89%88%E6%9E%B6%E6%9E%84%E6%80%BB%E8%A7%88.md)
 
-- **控制服务**由 Tornado 提供 API、身份与工作区授权、队列和报告。生产部署将构建好的 React 管理台随 Python wheel 同源分发。MySQL 保存平台状态和持久化任务队列。首版多节点部署要求通过共享制品存储交付外部制品。浏览器测试交由独立运行时执行，控制 API 无需安装 Node.js 或测试浏览器。
+- **控制服务**由 Django ASGI 和 Uvicorn 启动，公共 HTTP 操作由 DRF 接收。常规持久化使用 Django ORM，跨域作业处理复用共享事务。Python wheel 同源分发构建后的 React 管理台。MySQL 保存平台状态和持久化队列，多节点使用共享制品存储，浏览器任务由独立 Runtime 执行。
 - **编译 Worker**从共享 MySQL 领取资产校验作业，使用批准的引擎和独立 Node 工具链生成发布收据。
 - **执行运行时**在云端或用户设备上通过独立 Agent 领取 TEST 和 CLEANUP 作业、维持租约并回传结果。Runner 使用固定的 Node.js 与 Playwright 工具链直接访问被测系统。平台失联后，按租约停止执行并清理。
 - **桌面工作台**使用 Electron 与 React，提供登录、设备绑定、执行进度、报告与诊断。界面通过受限 IPC 与宿主交互，测试引擎独立于 Electron 内置的 Node.js 和 Chromium。[桌面工作台指南](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E5%BC%80%E5%8F%91%E4%BD%BF%E7%94%A8%E4%B8%8E%E6%8E%A5%E5%85%A5%E6%8C%87%E5%8D%97/%E6%A1%8C%E9%9D%A2%E5%B7%A5%E4%BD%9C%E5%8F%B0%E5%AE%89%E8%A3%85%E4%B8%8E%E4%BD%BF%E7%94%A8%E6%8C%87%E5%8D%97.md)
@@ -44,7 +44,7 @@ macOS 双架构已有部分专项证据，涵盖官方资产处理、生产依�
 
 | 层次 | 技术 | 选型依据 |
 | --- | --- | --- |
-| 控制服务 | Python 3.12、Tornado 6.6.1、SQLAlchemy 2、Alembic、asyncmy | 使用异步 HTTP 和数据库访问处理接口、执行事件与维护请求，复用成熟的事务和迁移工具。 |
+| 控制服务 | Python 3.12、Django 5.2、DRF、django-filter、mysqlclient、Uvicorn、SQLAlchemy 2、Alembic、asyncmy | Django 接收全部公共 HTTP 操作。工作区使用 DRF 嵌套路由并以 drf-spectacular 核对契约。Alembic 管理数据库迁移，asyncmy 服务共享领域事务。 |
 | 平台数据库 | MySQL 8.4 LTS | 使用 InnoDB 事务与并发控制保存成员授权、不可变版本、租约及执行状态。 |
 | 网页管理台 | React 18、TypeScript、Vite 6、Tailwind CSS 3、React Router 7.18.5、TanStack Query、Radix、CVA | 使用固定版本的前端工具链，复用请求缓存、可访问控件和样式变体，支撑开发热更新及同源静态发布。 |
 | 浏览器执行 | 独立 Node.js 24、Playwright 1.65.0、共享编译器与 Runner SDK | 云端和本地使用同一套编译与执行协议。固定浏览器工具链便于复现测试并保存 Trace。 |

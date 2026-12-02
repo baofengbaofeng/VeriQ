@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 import { Button } from "./components/Button";
 import { Select, SelectItem } from "./components/Select";
 import { tx, useAppLocale } from "./locale";
+import { hasWorkspacePermission, type WorkspaceAccess } from "./workspace-access";
 
 type PaginationView = { page: number; pageCount: number; setPage: (page: number) => void };
 
@@ -33,8 +34,8 @@ const standardPageSizes = [5, 10, 20, 25, 50, 100];
 /**
  * 工作区表格导出遵循服务端下载角色范围。调用方还需使用当前工作区的授权数据，并在失权时丢弃旧列表。
  */
-export function canExportWorkspaceTable(role: string | null | undefined) {
-    return role === "OWNER" || role === "ADMIN" || role === "EDITOR" || role === "EXECUTOR";
+export function canExportWorkspaceTable(workspace: WorkspaceAccess | string | null | undefined) {
+    return hasWorkspacePermission(workspace, "download");
 }
 
 /**

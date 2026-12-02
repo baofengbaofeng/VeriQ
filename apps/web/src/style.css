@@ -678,14 +678,21 @@ a {
     min-width: 0;
 }
 
-.vq-sheet-resizer {
-    position: absolute;
-    left: 0;
+.vq-sheet-resize-track {
+    position: absolute !important;
+    inset-inline-end: -1px;
     top: 0;
     bottom: 0;
-    width: 6px;
-    cursor: col-resize;
     z-index: 2;
+    width: 100vw !important;
+    pointer-events: none;
+}
+
+.vq-sheet-resizer {
+    width: 6px;
+    margin-inline-end: -6px;
+    cursor: col-resize;
+    pointer-events: auto;
     touch-action: none;
 }
 

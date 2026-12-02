@@ -560,6 +560,7 @@ test("workspace settings tabs isolate member management and provider configurati
         "Members",
         "Authentication and credentials",
         "AI providers",
+        "Role permissions",
     ]);
     const basic = tabs.getByRole("tab", { name: "Basic information" });
     const members = tabs.getByRole("tab", { name: "Members" });
@@ -586,6 +587,9 @@ test("workspace settings tabs isolate member management and provider configurati
     const requests: string[] = [];
     page.on("request", (r) => requests.push(new URL(r.url()).pathname));
     await members.press("End");
+    const permissions = tabs.getByRole("tab", { name: "Role permissions" });
+    await expect(permissions).toBeFocused();
+    await permissions.press("ArrowLeft");
     await expect(ai).toBeFocused();
     await ai.press("Space");
     const panel = page.getByRole("tabpanel", { name: "AI providers" });

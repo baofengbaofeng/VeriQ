@@ -12,6 +12,7 @@ import { AgentPage } from "./features/agent/AgentPage";
 import { AiPage } from "./features/ai/AiPage";
 import { McpOperationReviewPage, mcpOperationReviewPath } from "./features/mcp/McpOperationReviewPage";
 import { ReportPage } from "./features/reports/ReportPage";
+import { OperationAuditPage } from "./features/reports/OperationAudit";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, useLocation, Link, Navigate, Outlet, Route, Routes } from "react-router-dom";
@@ -41,6 +42,7 @@ import { AppShell, PageBreadcrumb } from "./layout";
 import { InboxProvider } from "./features/notifications/InboxProvider";
 import { NotificationsPage } from "./features/notifications/NotificationsPage";
 import { useOperationFeedback } from "./operation-feedback";
+import { BrowserOperationAudit } from "./BrowserOperationAudit";
 import "./menu-focus";
 import "./style.css";
 import "./admin.css";
@@ -177,18 +179,21 @@ function App() {
             <Route
                 element={
                     <WorkspaceProvider key={user?.id ?? "anonymous"}>
-                        <WorkspaceDirectory>
-                            <InboxProvider>
-                                <AppShell onLogout={() => void logout()}>
-                                    <Outlet />
-                                </AppShell>
-                            </InboxProvider>
-                        </WorkspaceDirectory>
+                        <BrowserOperationAudit accountId={user?.id}>
+                            <WorkspaceDirectory>
+                                <InboxProvider>
+                                    <AppShell onLogout={() => void logout()}>
+                                        <Outlet />
+                                    </AppShell>
+                                </InboxProvider>
+                            </WorkspaceDirectory>
+                        </BrowserOperationAudit>
                     </WorkspaceProvider>
                 }
             >
                 <Route path="/account" element={<Account />} />
                 <Route path="/admin/users" element={<AdminUsers />} />
+                <Route path="/admin/audit" element={<OperationAuditPage system />} />
                 <Route path="/workspaces" element={<WorkspacePage />} />
                 <Route path="/runtimes" element={<RuntimePage />} />
                 <Route path="/resources/element-catalogs" element={<ResourcePage fixedKind="ELEMENT_CATALOG" />} />
@@ -211,6 +216,7 @@ function App() {
                 <Route path="/agent" element={<AgentPage />} />
                 <Route path="/ai" element={<AiPage />} />
                 <Route path="/reports" element={<ReportPage />} />
+                <Route path="/reports/audit" element={<OperationAuditPage />} />
                 <Route path={mcpOperationReviewPath} element={<McpOperationReviewPage />} />
                 <Route path="/notifications" element={<NotificationsPage />} />
                 <Route path="/execution-plans" element={<ExecutionPlansPage />} />

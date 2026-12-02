@@ -117,11 +117,13 @@ async def test_published_selection_exports_secret_free_archive(
     ).json()["data"]["token"]
     async with httpx.AsyncClient(
         base_url=str(c.base_url),
-        headers={"Origin": str(c.base_url).rstrip("/"), "Authorization": "Bearer " + token},
+        headers={"Origin": str(c.base_url).rstrip("/")},
+        trust_env=False,
     ) as service:
-        service.headers["X-CSRF-Token"] = (await service.get("/api/v1/setup")).json()["data"][
-            "csrfToken"
-        ]
+        bootstrap = await service.get("/api/v1/setup")
+        assert bootstrap.status_code == 200, bootstrap.text
+        service.headers["X-CSRF-Token"] = bootstrap.json()["data"]["csrfToken"]
+        service.headers["Authorization"] = "Bearer " + token
         assert (await service.get(f"/api/v1/workspaces/{ws}/bundles")).status_code == 401
         assert (
             await service.post(

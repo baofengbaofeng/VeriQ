@@ -1,9 +1,8 @@
-import { openWorkspaceMenu, workspaceOption, workspacePicker } from "./support/console-controls";
+import { chooseWorkspace } from "./support/console-controls";
 import { acknowledgeOperation, editorScope } from "./editor-fixture";
 import { installed } from "./support/install-console";
 import { randomUUID } from "node:crypto";
 import { test, expect, type Page } from "@playwright/test";
-import type { PlatformComponents } from "@veriq/contracts";
 import { execFile, spawn } from "node:child_process";
 import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -62,59 +61,12 @@ async function attachDoctorChecks(directory: string, origin: string) {
 }
 
 /**
- * 从真实分页响应读取页码并通过页面按钮加载已知空间，重复项或耗尽列表时均在启动命令行前明确失败。
+ * 通过真实工作区搜索选择测试空间，再从该空间验证设备操作。
  */
 async function selectRuntimeWorkspace(page: Page, workspaceId: string) {
-    const firstPage = page.waitForResponse((response) => {
-        const url = new URL(response.url());
-        return (
-            response.request().method() === "GET" &&
-            url.pathname === "/api/v1/workspaces" &&
-            url.searchParams.get("page") === "1"
-        );
-    });
     await page.goto("/runtimes");
     await expect(page.getByRole("heading", { name: "Runtimes", exact: true })).toBeVisible();
-    const picker = workspacePicker(page);
-    await openWorkspaceMenu(page);
-    const target = workspaceOption(page, workspaceId);
-    const seenIds = new Set<string>();
-
-    let response = await firstPage;
-    for (let pageNumber = 0; pageNumber < 100; pageNumber++) {
-        expect(response.status()).toBe(200);
-        const body: PlatformComponents["schemas"]["WorkspaceDTOPageEnvelope"] = await response.json();
-        const { items, page: currentPage, totalPages } = body.data;
-        const last = items.at(-1);
-        if (!last) throw new Error("Workspace pages must contain new options");
-        for (const item of items) {
-            expect(seenIds.has(item.id), "Workspace pages must not repeat IDs").toBe(false);
-            seenIds.add(item.id);
-        }
-        await expect(workspaceOption(page, last.id)).toBeVisible();
-        if ((await target.count()) === 1) {
-            await target.click();
-            await expect(picker).toHaveAttribute("data-workspace-id", workspaceId);
-            return;
-        }
-        if (currentPage >= totalPages) throw new Error("Known Runtime Workspace was absent from the complete list");
-        if (pageNumber === 99) break;
-        const more = page
-            .getByRole("navigation", { name: "Select Workspace" })
-            .getByRole("button", { name: "Next", exact: true });
-        await expect(more).toBeEnabled();
-        const nextPage = page.waitForResponse((candidate) => {
-            const url = new URL(candidate.url());
-            return (
-                candidate.request().method() === "GET" &&
-                url.pathname === "/api/v1/workspaces" &&
-                url.searchParams.get("page") === String(currentPage + 1)
-            );
-        });
-        await more.click();
-        response = await nextPage;
-    }
-    throw new Error("Known Runtime Workspace was not loaded within 100 pages");
+    await chooseWorkspace(page, workspaceId);
 }
 
 /**
