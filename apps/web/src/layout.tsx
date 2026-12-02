@@ -74,7 +74,10 @@ const execution: MenuGroup = {
 const administration: MenuGroup = {
     icon: "admin",
     label: "系统管理",
-    items: [{ path: "/admin/users", label: "Users" }],
+    items: [
+        { path: "/admin/users", label: "Users" },
+        { path: "/admin/audit", label: "Operation audit" },
+    ],
 };
 
 /**
@@ -86,6 +89,7 @@ const breadcrumbRoutes = new Map<string, readonly BreadcrumbItem[]>([
     ["/workspaces", [{ label: "Workspace settings" }]],
     ["/agent", [{ label: "Test Agent" }]],
     ["/reports", [{ label: "Reports" }]],
+    ["/reports/audit", [{ label: "Reports", to: "/reports" }, { label: "Operation audit" }]],
     ["/notifications", [{ label: "Notifications" }]],
     ["/invitations/accept", [{ label: "Accept Workspace invitation" }]],
     ["/login", [{ label: "Sign in to VeriQ" }]],

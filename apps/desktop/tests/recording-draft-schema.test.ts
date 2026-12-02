@@ -40,6 +40,7 @@ test("recording tables use generated physical IDs, named indexes and database au
     new RecordingDrafts(file).close();
     using db = new DatabaseSync(file);
     for (const table of tables) {
+        assert.deepEqual(db.prepare(`PRAGMA foreign_key_list(${table})`).all(), [], table);
         const columns = db.prepare(`PRAGMA table_info(${table})`).all();
         const primary = columns.filter((column) => column.pk);
         assert.deepEqual(

@@ -697,7 +697,7 @@ async def test_legacy_published_dataset_revalidation_uses_frozen_original(
     )
     approved = Path(config["approved_engine_inventory_path"])
     previous = approved.read_bytes() if approved.exists() else None
-    profile = Path(tempfile.mkdtemp(prefix="vq5-", dir="/tmp"))
+    profile = Path(tempfile.mkdtemp(prefix="vq5-", dir="/tmp")).resolve(strict=True)
     try:
         approved.write_bytes((release / "inventory.json").read_bytes())
         generated_url = case_path + f"/versions/{version['id']}/compiled-source"
@@ -1511,6 +1511,7 @@ async def test_http_dataset_rechecks_access_before_delivery(dataset_deployment, 
             job = await session.get(Job, jid)
             run = await session.get(Run, job.run_id)
             run.plan_id = plan
+            run.plan_revision = run.plan_sequence = 1
             run.requester_service_token_id = job.requester_service_token_id = token_id
         mode = "empty"
         assert (await fetch()).status_code == 422 and len(calls) == 5
@@ -1692,6 +1693,58 @@ def approved_http_revalidation_inventory(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.setattr(
         Settings, "__init__", partialmethod(_settings_with_inventory, path, Settings.__init__)
     )
+
+
+@pytest.mark.usefixtures("approved_http_revalidation_inventory")
+async def test_native_run_reuses_frozen_revalidation_and_retries_failed_generation(
+    site, historical_http_case
+):
+    """关闭旧入队后，原发布源、任务幂等代次和线上引用仍可在隔离数据库核对。"""
+    from test_publish import completed, queue
+
+    c, db = site
+    workspace_id, device, environment_id, resource = historical_http_case
+    preview, validation = await queue(c, resource)
+    receipt, _ = await completed(db, validation["id"], connected=False)
+    published = await c.post(
+        resource + "/publish",
+        json={"revision": preview["revision"], "validationReceiptId": receipt},
+    )
+    assert published.status_code == 201, published.text
+    selection = {
+        "caseVersionIds": [published.json()["data"]["id"]],
+        "environmentVersionId": environment_id,
+        "roleKeys": ["reader"],
+        "browsers": ["chromium"],
+        "runtimeIds": [device["runnerId"]],
+    }
+
+    async def submit():
+        response = await c.post(
+            f"/api/v1/workspaces/{workspace_id}/runs",
+            json=selection,
+            headers={"Idempotency-Key": str(uuid4())},
+        )
+        assert response.status_code == 202, response.text
+        run_id = response.json()["data"]["id"]
+        async with db.sessions() as session:
+            job = await session.scalar(select(Job).where(Job.run_id == run_id))
+            return job.required_capabilities["validationJobId"]
+
+    first = await submit()
+    assert await submit() == first
+    async with db.sessions.begin() as session:
+        frozen = await session.get(Job, validation["id"])
+        replacement = await session.get(Job, first)
+        assert replacement.snapshot_hash == frozen.snapshot_hash
+        assert replacement.required_capabilities["revalidationGeneration"] == 0
+        replacement.state, replacement.outcome = "FINISHED", "ERROR"
+    next_id = await submit()
+    assert next_id != first and await submit() == next_id
+    async with db.sessions() as session:
+        next_generation = await session.get(Job, next_id)
+        assert next_generation.required_capabilities["revalidationGeneration"] == 1
+        assert next_generation.required_capabilities["publishedValidationJobId"] == validation["id"]
 
 
 @pytest.mark.usefixtures("approved_http_revalidation_inventory")

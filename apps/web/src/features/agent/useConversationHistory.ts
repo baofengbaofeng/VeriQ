@@ -1,7 +1,7 @@
 /**
  * 消息先定位后端最新页，只有用户向上滚动时读取更早的页，保持历史正文和排序由服务端负责。
  */
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { useCollectionPage } from "../../collection-page";
 import type { Page } from "../../page-query";
@@ -14,7 +14,6 @@ export function useConversationHistory(options: Options) {
     const [earliest, setEarliest] = useState<number>();
     const saved = useRef<TurnPage>();
     if (current.data) saved.current = current.data;
-    const anchor = useRef<{ element: HTMLElement; height: number; top: number }>();
     const totalPages = current.data?.totalPages;
     useEffect(() => {
         if (totalPages !== undefined && current.params.page !== Math.max(1, totalPages))
@@ -43,12 +42,6 @@ export function useConversationHistory(options: Options) {
             ]),
         ).values(),
     ];
-    useLayoutEffect(() => {
-        if (loadingEarlier || !anchor.current) return;
-        const { element, height, top } = anchor.current;
-        anchor.current = undefined;
-        element.scrollTop = top + element.scrollHeight - height;
-    });
     return {
         ...current,
         data: data && { ...data, items },
@@ -61,17 +54,9 @@ export function useConversationHistory(options: Options) {
         },
         loadEarlier: (element: HTMLElement | null) => {
             const first = earliest ?? current.params.page;
-            if (
-                !element ||
-                element.scrollTop > 16 ||
-                first <= 1 ||
-                current.isFetching ||
-                loadingEarlier ||
-                anchor.current
-            )
-                return;
-            anchor.current = { element, height: element.scrollHeight, top: element.scrollTop };
+            if (!element || element.scrollTop > 16 || first <= 1 || current.isFetching || loadingEarlier) return false;
             setEarliest(first - 1);
+            return true;
         },
     };
 }

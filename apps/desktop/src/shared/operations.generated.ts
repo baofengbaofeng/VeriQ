@@ -555,6 +555,19 @@ export type CloudOperation =
           data: S["GenerationReview"];
       }
     | {
+          operation: "getWorkspaceRolePolicy";
+          params: {
+              workspaceId: string;
+          };
+      }
+    | {
+          operation: "putWorkspaceRolePolicy";
+          params: {
+              workspaceId: string;
+          };
+          data: S["WorkspaceRolePolicyWrite"];
+      }
+    | {
           operation: "getWorkspaceAudit";
           params: {
               workspaceId: string;
@@ -643,6 +656,14 @@ export type CloudOperation =
           params: {
               sessionId: string;
           };
+      }
+    | {
+          operation: "getSystemAudit";
+          query?: Record<string, string | number | boolean>;
+      }
+    | {
+          operation: "submitUiAudit";
+          data: S["UiAuditBatch"];
       }
     | {
           operation: "listGlobalUsers";

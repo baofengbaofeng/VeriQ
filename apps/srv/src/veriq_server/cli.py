@@ -1,4 +1,4 @@
-"""操作员 CLI：初始化配置与安装密钥、迁移、诊断、创建管理员或启动 Tornado 控制服务，失败信息刻意不回显敏感输入。
+"""操作员 CLI：初始化配置与安装密钥、迁移、诊断、创建管理员或启动 Django ASGI 控制服务。
 
 `init` 以 0600 独占写配置与 installation-secret，并登记密钥摘要；重复 init 保留已有主密钥环字节。issuer
 子命令仅输出公钥元数据；create-admin 消费安装密钥后删除密钥文件。
@@ -15,14 +15,23 @@ import secrets
 import signal
 import sys
 import tempfile
+from collections.abc import Callable
+from uuid import uuid4
 
 from pydantic import ValidationError
+from sqlalchemy.exc import SQLAlchemyError
 from .audit_context import use_audit_actor
 from .db import Database
 from .log import configure_logging, log
 from .logging_context import new_trace, use_trace
 from .migrate import migrate
+from .operation_audit import cli_operation_event
 from .service import Problem, digest, initialize, lock_installation
+from .services.operation_audit import (
+    defer_operation_audit,
+    record_operation_audit,
+    replaying_operation_audits,
+)
 from .settings import Settings, load_settings, resolve_settings_values, operator_config_values
 
 
@@ -55,15 +64,60 @@ def secure_write(path: Path, content: str, *, replace: bool = False) -> None:
 
 async def run(args: argparse.Namespace) -> None:
     """在独立操作员作用域运行命令，避免后台维护被归因为此前请求的员工。"""
+    settings: Settings | None = None
+
+    def remember_settings(config: Settings) -> None:
+        nonlocal settings
+        settings = config
+
+    command = args.command
+    event_id = str(uuid4())
+    status = 499
     with use_audit_actor("SYSTEM:CLI_" + args.command.upper().replace("-", "_")):
-        await _run(args)
+        try:
+            await _run(args, remember_settings)
+            status = 200
+        except Problem as problem:
+            status = problem.status
+            raise
+        except (ValidationError, ValueError):
+            status = 400
+            raise
+        except Exception:
+            status = 500
+            raise
+        finally:
+            event = cli_operation_event(event_id, command, status)
+            offline_key_command = command == "rotate-master-key" or (
+                command == "rekey" and status == 400
+            )
+            defer_audit = offline_key_command or (
+                status != 200 and command in {"init", "migrate", "restore"}
+            )
+            if settings is None or not defer_audit:
+                log(
+                    "_undef",
+                    "audit.cli_outcome",
+                    event_id=event_id,
+                    operation=command,
+                    status=status,
+                )
+            # 离线密钥操作及要求保持目标原状的失败，只写本机审计队列，由服务恢复后补传。
+            if settings is not None and defer_audit:
+                await defer_operation_audit(settings, event)
+            elif settings is not None:
+                try:
+                    db = Database(settings)
+                    try:
+                        await record_operation_audit(db, event)
+                    finally:
+                        await db.close()
+                except (SQLAlchemyError, OSError) as error:
+                    log("_undef", "audit.cli_write_failed", error_type=type(error).__name__)
 
 
-async def _run(args: argparse.Namespace) -> None:
-    """按子命令执行 issuer、init、migrate、doctor、create-admin 或 serve，并统一管理数据库生命周期。run 实现于
-
-    apps/srv/src/veriq_server/cli.py：请按该符号的输入校验、错误码与调用方契约阅读，勿假设通用成功默认值。
-    """
+async def _run(args: argparse.Namespace, remember_settings: Callable[[Settings], None]) -> None:
+    """按子命令执行 issuer、init、migrate、doctor、create-admin 或 serve，并统一管理数据库生命周期。"""
     overrides = {
         field: getattr(args, field, None) for field in ("public_url", "host", "port", "environment")
     }
@@ -100,6 +154,7 @@ async def _run(args: argparse.Namespace) -> None:
                 Issuer.initialize(issuer_path)
             values["bundle_issuer_path"] = str(issuer_path.resolve())
         settings = Settings.model_validate(values)
+        remember_settings(settings)
         persisted = operator_config_values(settings.model_dump())
         if not existed:
             secure_write(args.config, json.dumps(persisted, indent=2) + "\n")
@@ -138,6 +193,7 @@ async def _run(args: argparse.Namespace) -> None:
         )
         return
     settings = load_settings(args.config, overrides)
+    remember_settings(settings)
     if args.command == "migrate":
         await migrate(settings)
         print("VeriQ database migration complete.")
@@ -172,7 +228,8 @@ async def _run(args: argparse.Namespace) -> None:
                     log_config=None,
                 )
             )
-            await mcp_server.serve()
+            async with replaying_operation_audits(db):
+                await mcp_server.serve()
             if not mcp_server.started:
                 raise ValueError("MCP failed to start")
             return
@@ -229,7 +286,7 @@ async def _run(args: argparse.Namespace) -> None:
                 )
             )
         elif args.command == "doctor":
-            from .handlers.static import load_published_site
+            from .published_site import load_published_site
             from .readiness import ReadinessMonitor
 
             monitor = ReadinessMonitor(settings, db, load_published_site(settings))
@@ -275,7 +332,7 @@ async def _run(args: argparse.Namespace) -> None:
         else:
             from .services.server_compilation import embedded_compilers
 
-            async with embedded_compilers(db, settings):
+            async with embedded_compilers(db, settings), replaying_operation_audits(db):
                 await _serve_web(db, settings)
     finally:
         await db.close()
@@ -283,44 +340,37 @@ async def _run(args: argparse.Namespace) -> None:
 
 async def _serve_web(db: Database, settings: Settings) -> None:
     """运行控制面监听器，结束时先回收请求和后台组件，再由调用者关闭本地 Worker 和数据库。"""
-    from tornado.httpserver import HTTPServer
-
-    from .app import make_app
-    from .handlers.base import MAX_HTTP_BODY_BYTES
+    from .control_asgi import control_server, make_asgi_app
     from .services.agent_tasks import serve_agent_tasks
 
-    application = make_app(settings, db)
-    server = HTTPServer(application, max_body_size=MAX_HTTP_BODY_BYTES)
+    application = make_asgi_app(settings, db)
+    server = control_server(application, settings.host, settings.port)
     agent_worker = asyncio.create_task(serve_agent_tasks(db, settings))
+    transport = asyncio.create_task(server.serve())
     stop = asyncio.Event()
     shutdown = asyncio.create_task(stop.wait())
     try:
-        server.listen(settings.port, address=settings.host)
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGINT, signal.SIGTERM):
             loop.add_signal_handler(sig, stop.set)
-        log("_undef", "server.listening", port=settings.port)
         completed, _ = await asyncio.wait(
-            (shutdown, agent_worker), return_when=asyncio.FIRST_COMPLETED
+            (shutdown, agent_worker, transport), return_when=asyncio.FIRST_COMPLETED
         )
         if agent_worker in completed:
             agent_worker.result()
+        if transport in completed:
+            transport.result()
+            if not server.started:
+                raise RuntimeError("Django control listener did not start")
     finally:
+        server.should_exit = True
         agent_worker.cancel()
         shutdown.cancel()
         await asyncio.gather(agent_worker, shutdown, return_exceptions=True)
-        server.stop()
-        await server.close_all_connections()
         try:
-            try:
-                await application.settings["table_query_sweeper"].close()
-            finally:
-                await application.settings["notification_watcher"].close()
+            await asyncio.gather(transport, return_exceptions=True)
         finally:
-            try:
-                await application.settings["reset_dispatcher"].close()
-            finally:
-                await application.settings["readiness_monitor"].close()
+            await application.close()
 
 
 def _run_command(args: argparse.Namespace) -> None:
@@ -330,11 +380,7 @@ def _run_command(args: argparse.Namespace) -> None:
 
 
 def main() -> None:
-    """解析 veriq_server 子命令并运行异步入口；敏感校验失败时只打印固定短错误信息不回显输入，main
-    的失败路径返回稳定错误。main 实现于
-
-    apps/srv/src/veriq_server/cli.py：请按该符号的输入校验、错误码与调用方契约阅读，勿假设通用成功默认值。
-    """
+    """解析 veriq_server 子命令并运行异步入口；敏感校验失败时只打印固定短错误信息不回显输入。"""
     parser = argparse.ArgumentParser(prog="veriq", description="VeriQ control service")
     parser.add_argument("--config", type=Path, default=Path("veriq.json"))
     parser.add_argument("--public-url")

@@ -1,3 +1,4 @@
+import { hasWorkspacePermission } from "../../workspace-access";
 import { pageQueryString, type Page } from "../../page-query";
 import { useCollectionPage, useSelectedOptions, CollectionControls } from "../../collection-page";
 /**
@@ -51,7 +52,7 @@ export function ExecutionPlansPage({ capability }: { capability?: WorkspaceCapab
     if (!user) return <Navigate to="/login" />;
     if (capability) {
         if (capability !== "CI_PLAN_TOKENS" || !workspace || !signal) return null;
-        if (workspace.archived || !["OWNER", "ADMIN"].includes(workspace.role)) return null;
+        if (workspace.archived || !hasWorkspacePermission(workspace, "manage_workspace")) return null;
         return <PlanTokenForm key={user.id + selected} workspaceId={workspace.id} signal={signal} />;
     }
     return (
@@ -229,11 +230,11 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
             ),
         [controller, workspaceSignal],
     );
-    const canEdit = !workspace.archived && ["OWNER", "ADMIN", "EDITOR"].includes(workspace.role);
-    const canExecute = !workspace.archived && workspace.role !== "VIEWER";
+    const canEdit = !workspace.archived && hasWorkspacePermission(workspace, "edit");
+    const canExecute = !workspace.archived && hasWorkspacePermission(workspace, "execute");
     const [tab, setTab] = useState<"plans" | "accounts" | "tokens">("plans");
     const [planOpen, setPlanOpen] = useState(false);
-    const canManageAccounts = !workspace.archived && ["OWNER", "ADMIN"].includes(workspace.role);
+    const canManageAccounts = !workspace.archived && hasWorkspacePermission(workspace, "manage_workspace");
     const [editing, setEditing] = useState<Plan | null>(null),
         [name, setName] = useState(""),
         [suite, setSuite] = useState(""),
@@ -381,7 +382,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                             view={planView}
                             searchLabel={tx("Search execution plans")}
                             busy={busy || plans.isFetching || plans.isError}
-                            exportAllowed={canExportWorkspaceTable(workspace.role)}
+                            exportAllowed={canExportWorkspaceTable(workspace)}
                             exportColumns={[
                                 { label: tx("Plan name"), value: ({ name }) => name },
                                 {

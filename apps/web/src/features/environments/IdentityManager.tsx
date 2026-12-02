@@ -1,3 +1,4 @@
+import { hasWorkspacePermission } from "../../workspace-access";
 import { useCollectionPage, useSelectedOptions, CollectionControls } from "../../collection-page";
 /**
  * 工作区认证与凭证面板展示固定版本；允许写入时提供创建和轮换，密钥通过适配器提交，查询缓存只保留版本摘要。
@@ -391,7 +392,7 @@ const identityTabs = [
  */
 export function WorkspaceIdentityManager({ workspace, signal }: { workspace: Workspace; signal?: AbortSignal }) {
     const adapter = useMemo(() => new CloudIdentityAdapter(workspace.id), [workspace.id]);
-    if (!["OWNER", "ADMIN"].includes(workspace.role)) {
+    if (!hasWorkspacePermission(workspace, "manage_environment")) {
         return <p>{tx("Only Workspace owners and administrators can manage credentials.")}</p>;
     }
     return (

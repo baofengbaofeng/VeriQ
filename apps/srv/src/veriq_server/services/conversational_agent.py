@@ -4,7 +4,6 @@ import asyncio
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
-from datetime import timedelta
 from functools import cache
 from hashlib import sha256
 from typing import Any
@@ -37,10 +36,12 @@ from .agent_resource_drafts import RESOURCE_ACTION, prepare_resource_draft
 from .agent_resource_lifecycle import RESOURCE_LIFECYCLE_ACTIONS, prepare_resource_lifecycle
 from .agent_run_operations import RUN_ACTIONS, format_run_report, prepare_run_operation
 from .agent_sessions import (
+    AGENT_STREAM_TIMEOUT_SECONDS,
     CONFIRMATION_SOURCE,
     AgentSessionService,
     receipt_dto,
     turn_dto,
+    turn_has_expired,
     update_automatic_title,
 )
 from .agent_tools import (
@@ -97,8 +98,6 @@ REPORT_TERMS = (
     "报告",
 )
 _MAX_REASONING_SUMMARY_LENGTH = 4000
-_STREAM_TIMEOUT_SECONDS = 300
-_TURN_SETTLEMENT_GRACE_SECONDS = 60
 EXPECTED_RESULTS = re.compile(r"\bexpected\s+(?:test\s+)?results?\b|预期结果")
 PLANNING_REQUEST = re.compile(
     r"^(?:please\s+)?(?:plan|propose|draft|design|write|create|refine|rename|revise|update)\b"
@@ -138,6 +137,11 @@ CONFIRM = {
     "确认执行": RUN,
     "确认运行": RUN,
 }
+
+
+def confirmation_actions(text: str) -> set[str] | None:
+    """以同一规则识别确定性确认和需要模型的提示。"""
+    return CONFIRM.get(text.strip().casefold().rstrip(".!。！"))
 
 
 def _asks_for_report(text: str) -> bool:
@@ -286,15 +290,12 @@ class ConversationalAgent(AgentSessionService):
         if pending is None:
             return None
         observed_at = await database_time(s)
-        grace = timedelta(seconds=_TURN_SETTLEMENT_GRACE_SECONDS)
-        if observed_at - pending.created_at <= grace:
+        if not turn_has_expired(pending.created_at, observed_at):
             return pending
         usage = await s.get(AiGeneration, pending.attempt_id) if pending.attempt_id else None
         # 流式预算以总输出上界记录在账本，读取历史时按相同的网络时限和结算余量检查，避免将活跃工具调用提前封存。
         if usage and "outputTokenBound" in usage.data:
-            if observed_at - pending.created_at <= grace + timedelta(
-                seconds=_STREAM_TIMEOUT_SECONDS
-            ):
+            if not turn_has_expired(pending.created_at, observed_at, streaming=True):
                 return pending
         pending.status, pending.error_code = "FAILED", "AGENT_CALL_EXPIRED"
         if usage:
@@ -376,7 +377,7 @@ class ConversationalAgent(AgentSessionService):
         self, scope: WorkspaceScope, session_id: str, req: dict[str, Any]
     ) -> dict[str, Any]:
         """短事务先处理请求重放和无模型确认，否则持久化调用身份与预算，再在锁外调用指定供应商一次。"""
-        actions = CONFIRM.get(req["text"].strip().casefold().rstrip(".!。！"))
+        actions = confirmation_actions(req["text"])
         target = req.get("expectedProposalId")
         target = target.lower() if target else None
         permission = Permission.VIEW if actions else Permission.EDIT
@@ -514,7 +515,7 @@ class ConversationalAgent(AgentSessionService):
         emit("start", turn_dto) 暴露轮次标识，再边生成边回调 emit("delta", ...) 透传增量，最终仍经 _finish 校验并落库，
         返回权威 turn_dto。模型调用超时放宽到 300s，允许长输出逐块到达。
         """
-        actions = CONFIRM.get(req["text"].strip().casefold().rstrip(".!。！"))
+        actions = confirmation_actions(req["text"])
         if actions or req.get("expectedProposalId"):
             return await self.submit(scope, session_id, req)
         max_rounds = 4
@@ -713,7 +714,7 @@ class ConversationalAgent(AgentSessionService):
                     authorize_round=authorize_round,
                     input_token_budget=total_bound,
                 ),
-                timeout=_STREAM_TIMEOUT_SECONDS,
+                timeout=AGENT_STREAM_TIMEOUT_SECONDS,
             )
         except (
             TimeoutError,

@@ -401,6 +401,15 @@ async def test_run_queries_use_authoritative_results(oauth_deployment, site):
                 rest_base + f"/{latest}/report/cases", params={"outcome": "FAILED", "size": 1}
             )
             rest_header = await member.get(rest_base + f"/{latest}/report/header")
+            display = await member.get(rest_base + f"/{latest}/attempts/{attempt_id}/display")
+            assert display.status_code == 200, display.text
+            selected = display.json()["data"]
+            assert selected["metadataStatus"] == "AVAILABLE"
+            assert [step["id"] for step in selected["display"]["steps"]] == ["step-0", "step-1"]
+            foreign_display = await member.get(
+                rest_base + f"/{first}/attempts/{attempt_id}/display"
+            )
+            assert foreign_display.status_code == 404
         found = await call("get_run", **report_args)
         assert found["data"]["outcome"] == "FAILED"
         assert found["data"]["runId"] == latest

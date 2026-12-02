@@ -4,7 +4,6 @@ import asyncio
 import hashlib
 import json
 import shutil
-import ssl
 from datetime import datetime, timedelta, timezone
 from ipaddress import ip_address
 from pathlib import Path
@@ -15,11 +14,10 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 from sqlalchemy import select, text, update
-from tornado.httpserver import HTTPServer
 from tornado.netutil import bind_sockets
 
 from veriq_server import __version__, readiness
-from veriq_server.app import make_app
+from control_fixture import listen_control
 from veriq_server.db import User, UserSession, UserToken
 from veriq_server.service import digest, now
 from veriq_server.settings import Settings
@@ -79,6 +77,39 @@ async def test_setup_guard_and_session_security(site):
     token = c.headers.pop("X-CSRF-Token")
     assert (await c.post("/api/v1/auth/logout", json={})).status_code == 403
     c.headers["X-CSRF-Token"] = token
+    assert (await c.post("/api/v1/auth/logout", json={})).status_code == 200
+    assert (await c.get("/api/v1/auth/session")).status_code == 401
+
+
+async def test_native_setup_and_auth_use_published_transactions(site):
+    """通过真实安装、会话和重置入口验证授权及 Cookie 契约。"""
+    from urllib.parse import parse_qs, urlsplit
+
+    c, _ = site
+    assert (await c.get("/api/v1/setup")).json()["data"]["initialized"] is False
+    assert (await c.get("/api/v1/auth/oauth/config")).status_code == 503
+    assert (await setup(c)).status_code == 201
+    assert (await login(c, password="invalid")).json()["code"] == "INVALID_CREDENTIALS"
+    signed_in = await login(c)
+    assert signed_in.status_code == 200, signed_in.text
+    account = (await c.get("/api/v1/auth/session")).json()["data"]["user"]
+    assert account["email"] == "admin@example.com"
+    assert (
+        await c.post("/api/v1/auth/password-reset", json={"email": "absent@example.com"})
+    ).status_code == 200
+    reset = await c.post(f"/api/v1/admin/users/{account['id']}/reset-link", json={})
+    assert reset.status_code == 200, reset.text
+    token = parse_qs(urlsplit(reset.json()["data"]["url"]).fragment)["token"][0]
+    password = "Replacement password 123!"
+    confirmation = {"token": token, "newPassword": password}
+    assert (
+        await c.post("/api/v1/auth/password-reset/confirm", json=confirmation)
+    ).status_code == 200
+    assert (await c.get("/api/v1/auth/session")).status_code == 401
+    assert (await c.post("/api/v1/auth/password-reset/confirm", json=confirmation)).json()[
+        "code"
+    ] == "INVALID_RESET_TOKEN"
+    assert (await login(c, password=password)).status_code == 200
     assert (await c.post("/api/v1/auth/logout", json={})).status_code == 200
     assert (await c.get("/api/v1/auth/session")).status_code == 401
 
@@ -296,7 +327,9 @@ async def test_reset_and_admin_revoke_invalidate_another_browser(site):
         assert (await other.get("/api/v1/auth/session")).status_code == 401
 
 
-async def test_production_cookie_and_database_shape(site, static_package, tmp_path):
+async def test_production_cookie_and_database_shape(
+    site, static_package, tmp_path, site_environment
+):
     """生产 Cookie 检查继续使用真实数据库并提供有效包内静态库存，同时验证已有会话与深链接在同一应用协作；
     顶层健康别名遵守标准 DTO，而历史探针和数据库结构断言保持原有兼容。
 
@@ -321,18 +354,20 @@ async def test_production_cookie_and_database_shape(site, static_package, tmp_pa
         signing_key="b" * 64,
         artifact_directory=str(artifacts),
     )
-    server = HTTPServer(make_app(config, db))
     test_sockets = bind_sockets(0, "127.0.0.1")
     test_origin = f"http://127.0.0.1:{test_sockets[0].getsockname()[1]}"
-    server.add_sockets(test_sockets)
-    try:
+    async with listen_control(config, db, test_sockets):
         async with httpx.AsyncClient(
-            base_url=test_origin, headers={"Origin": config.public_url}
+            base_url=test_origin, headers={"Origin": config.public_url}, trust_env=False
         ) as other:
             state = await other.get("/api/v1/setup")
             assert "Secure" in state.headers["set-cookie"]
-            ready = await other.get("/health/ready")
-            assert ready.status_code == 200
+            async with asyncio.timeout(15):
+                while (ready := await other.get("/health/ready")).status_code != 200:
+                    assert ready.status_code == 503, ready.json()
+                    pending = ready.json()["data"]["checks"]
+                    assert {name for name, passed in pending.items() if not passed} == {"schema"}
+                    await asyncio.sleep(0.15)
             validate_api("HealthDTOEnvelope", ready.json())
             assert ready.json()["data"] == {
                 "status": "ok",
@@ -385,11 +420,9 @@ async def test_production_cookie_and_database_shape(site, static_package, tmp_pa
                 flag in response.headers["set-cookie"]
                 for flag in ["Secure", "HttpOnly", "SameSite=Strict"]
             )
-    finally:
-        server.stop()
-        await server.close_all_connections()
     async with db.sessions() as s:
-        assert str((await s.execute(text("SELECT VERSION()"))).scalar()).startswith("8.4.13")
+        version = str((await s.execute(text("SELECT VERSION()"))).scalar()).split("-", 1)[0]
+        assert version == site_environment.get("expected_mysql_version", "8.4.13")
         assert (await s.execute(text("SELECT @@session.time_zone"))).scalar() == "+00:00"
         assert (
             await s.execute(text("SELECT @@transaction_isolation"))
@@ -399,16 +432,15 @@ async def test_production_cookie_and_database_shape(site, static_package, tmp_pa
         assert (
             await s.execute(text("SELECT version_num FROM veriq_alembic_version"))
         ).scalar() == heads[0]
-        assert (
+        artifact_columns = (
             await s.execute(
                 text(
-                    (
-                        "SELECT IS_NULLABLE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND "
-                        "TABLE_NAME='veriq_artifacts' AND COLUMN_NAME='content'"
-                    )
+                    "SELECT COLUMN_NAME,IS_NULLABLE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND "
+                    "TABLE_NAME='veriq_artifacts' AND COLUMN_NAME IN ('content','has_content')"
                 )
             )
-        ).scalar() == "YES"
+        ).all()
+        assert dict(artifact_columns) == {"content": "NO", "has_content": "NO"}
         assert (
             await s.execute(
                 text(
@@ -423,21 +455,23 @@ async def test_production_cookie_and_database_shape(site, static_package, tmp_pa
             await s.execute(
                 text(
                     (
-                        "SELECT TABLE_NAME,COLUMN_NAME,DATETIME_PRECISION,COLLATION_NAME FROM "
+                        "SELECT COLUMN_NAME,DATA_TYPE,DATETIME_PRECISION,COLLATION_NAME FROM "
                         "information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE()"
                     )
                 )
             )
         ).all()
-        for table, column, precision, collation in columns:
-            if column in {"id", "user_id"} and table != "veriq_installation":
+        for column, kind, precision, collation in columns:
+            if column == "id":
+                assert kind == "bigint"
+            if column in {"business_id", "user_id"}:
                 assert collation == "ascii_bin"
             if column in {"created_at", "expires_at"}:
                 assert precision == 6
 
 
 async def test_production_https_browser_uses_built_frontend(site, static_package, tmp_path):
-    """实际 Vite 前端通过生产 HTTPS Tornado 完成浏览器登录与计划页刷新，不运行开发代理或替代鉴权；
+    """实际 Vite 前端通过生产 HTTPS Django 完成浏览器登录与计划页刷新，不运行开发代理或替代鉴权；
     测试库存只在临时包目录生成，正式打包脚本和干净 wheel 安装仍由后续发行任务负责。
 
     现有 site fixture 负责专用数据库清理、迁移和初始化密钥。setup 创建真实管理员，浏览器随后通过正常登录获取会话。生产
@@ -448,7 +482,7 @@ async def test_production_https_browser_uses_built_frontend(site, static_package
     两个身份元数据后写入，排除自引用哈希。commit 与 buildId 明确为测试身份。
     此测试不证明正式 CI 的源版本真实性。证书使用已有 cryptography 生成临时 EC 密钥。SAN 只允许当前回环 IP，
     不创建外部域名凭证。有效期限定一小时，私钥仅写在 pytest 临时目录。
-    私钥权限限制为当前用户可读写。TLS 由 Tornado HTTPServer 直接终结。不需要额外反向代理、Vite 进程或 Node 服务。
+    私钥权限限制为当前用户可读写。TLS 由 Uvicorn 直接终结。不需要额外反向代理、Vite 进程或 Node 服务。
     监听使用随机端口，防止与 5173 开发源冲突。public_url 使用实际
     HTTPS 监听源。浏览器因而必须按真实规则保存 Secure Cookie。Browser 驱动是测试子进程，控制服务本身仍是 Python。
     子进程连接同一 HTTPS 应用，负责可见表单和页面断言。不使用固定 sleep、
@@ -523,13 +557,11 @@ async def test_production_https_browser_uses_built_frontend(site, static_package
         )
     )
     key_path.chmod(0o600)
-    # 私钥写盘后设置最小文件权限，再交给标准 SSLContext 和 Tornado 使用；证书与监听都只存在于此次隔离测试，
+    # 私钥写盘后设置最小文件权限，再交给监听器的 TLS 配置；证书与监听都只存在于此次隔离测试，
     # 不注册任何系统 CA 或修改用户浏览器的全局信任配置。SAN 绑定回环地址，避免域名解析依赖。不关闭
     # TLS 校验相关的产品配置项。
-    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    tls.load_cert_chain(cert_path, key_path)
     # 在构造生产配置前先绑定随机套接字，保证 public_url 与浏览器访问的实际源完全一致；这让表单请求的 Origin
-    # 由浏览器自然产生，不需要在测试里重写或伪造成功登录头。服务沿用唯一 make_app 工厂。原有 API、
+    # 由浏览器自然产生，不需要在测试里重写或伪造成功登录头。服务沿用生产 ASGI 工厂。原有 API、
     # 静态适配和应用控制插槽都在同一实例内。
     sockets = bind_sockets(0, "127.0.0.1")
     origin = f"https://127.0.0.1:{sockets[0].getsockname()[1]}"
@@ -539,9 +571,7 @@ async def test_production_https_browser_uses_built_frontend(site, static_package
         master_key="a" * 64,
         signing_key="b" * 64,
     )
-    server = HTTPServer(make_app(config, db), ssl_options=tls)
-    server.add_sockets(sockets)
-    try:
+    async with listen_control(config, db, sockets, tls_files=(cert_path, key_path)):
         # Node 仅运行 Playwright 测试驱动，收到的唯一命令参数是本地 HTTPS 源；服务端已经由 Python 在当前事件循环运行，
         # 等待子进程期间继续处理真实页面与 API 请求。stdout 与 stderr
         # 合并捕获以便定位断言失败。不传递 test-env 内容、会话或密钥到命令行。
@@ -562,6 +592,3 @@ async def test_production_https_browser_uses_built_frontend(site, static_package
         # 测试不会因只看到登录成功而忽略后续刷新或安全门禁错误。标准输出中的固定英文成功句不是单独的通过依据。
         # returncode 检查覆盖浏览器启动失败与脚本异常。
         assert process.returncode == 0, output.decode()
-    finally:
-        server.stop()
-        await server.close_all_connections()

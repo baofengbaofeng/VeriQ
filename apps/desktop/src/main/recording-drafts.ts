@@ -1,7 +1,7 @@
-import { constants, closeSync, fchmodSync, fstatSync, lstatSync, openSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { validateSchema } from "@veriq/contracts";
 import { object } from "./policy";
+import { openPrivateSqlite } from "./private-sqlite";
 import { localPageQuery } from "../../../runtime/src/offline/page-query.ts";
 import { recordingDraft, parseRecordingDraft } from "../shared/recording-draft";
 
@@ -155,27 +155,7 @@ function recordingActor(owner: string): string {
 export class RecordingDrafts {
     private readonly db: DatabaseSync;
     constructor(file: string) {
-        if (file !== ":memory:") {
-            for (const suffix of ["", "-journal", "-shm", "-wal"]) {
-                const stat = lstatSync(file + suffix, { throwIfNoEntry: false });
-                if (stat && (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1))
-                    throw new Error("UNSAFE_LOCAL_STORE");
-            }
-            const descriptor = openSync(
-                file,
-                constants.O_CREAT | constants.O_RDWR | (constants.O_NOFOLLOW ?? 0),
-                0o600,
-            );
-            try {
-                const stat = fstatSync(descriptor);
-                if (!stat.isFile() || stat.nlink !== 1 || (process.getuid && stat.uid !== process.getuid()))
-                    throw new Error("UNSAFE_LOCAL_STORE");
-                if (process.platform !== "win32") fchmodSync(descriptor, 0o600);
-            } finally {
-                closeSync(descriptor);
-            }
-        }
-        this.db = new DatabaseSync(file, { timeout: 3000 });
+        this.db = openPrivateSqlite(file);
         try {
             this.db.function("fold", { deterministic: true }, (value) => String(value ?? "").toLowerCase());
             upgradeRecordingSchema(this.db);

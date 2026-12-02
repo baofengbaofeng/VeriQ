@@ -7,7 +7,7 @@ from urllib.parse import quote
 from uuid import uuid4
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import inspect, select
 from test_auth import setup, login
 from test_workspace import workspace
 from test_lease_mysql import queued_browser_jobs, device, claim_body, auth
@@ -238,7 +238,12 @@ async def test_r4_first_pass_uses_attempt_number_not_uuid_order(site):
         first = await session.get(Attempt, claim["attemptId"])
         first.phase, first.outcome = "FINISHED", "FAILED"
         first.finished_at = now()
-        values = {column.name: getattr(first, column.name) for column in Attempt.__table__.columns}
+        mapper = inspect(Attempt)
+        values = {
+            item.key: getattr(first, item.key)
+            for item in mapper.column_attrs
+            if item.columns[0].name != "id"
+        }
         values.update(id="00000000-0000-4000-8000-000000000001", attempt_no=2, outcome="PASSED")
         assert values["id"] < first.id
         session.add(Attempt(**values))

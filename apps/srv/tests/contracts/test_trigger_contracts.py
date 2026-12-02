@@ -95,7 +95,8 @@ def test_history_queries_and_ai_authentication_match_implemented_routes():
         for parameter in paths[workspace + "/audit"]["get"]["parameters"]
         if parameter["in"] == "query"
     }
-    assert audit_query == {"page", "size", "q"}
+    audit_filters = {"page", "size", "q", "actorId", "source", "outcome", "from", "to"}
+    assert audit_query == audit_filters
     history_query = {
         parameter["name"]
         for parameter in paths[workspace + "/attempts/{attemptId}/history"]["get"]["parameters"]
@@ -105,7 +106,10 @@ def test_history_queries_and_ai_authentication_match_implemented_routes():
     for path, operations in paths.items():
         if path.endswith("/audit") or ("/attempts/" in path and path.endswith("/history")):
             queries = {p["name"] for p in operations["get"]["parameters"] if p["in"] == "query"}
-            assert queries == ({"page", "size", "q"} if path.endswith("/audit") else {"after"})
+            if path == "/api/v1/admin/audit":
+                assert queries == audit_filters | {"workspaceId"}
+            else:
+                assert queries == (audit_filters if path.endswith("/audit") else {"after"})
         if "/ai/" in path:
             for method, operation in operations.items():
                 if isinstance(operation, dict) and "operationId" in operation:
@@ -130,7 +134,7 @@ def test_safe_junit_preserves_nonpassing_gate_for_all_terminal_outcomes(outcome)
     """所有非通过终态都必须生成标准 JUnit 可识别的失败节点，即便用例本身看似成功或整体被跳过也不能得到零失败；
     额外放入的原始业务字段不得流入 XML，确保安全投影只输出允许的事实。
     """
-    from veriq_server.handlers.trigger import sanitized_junit
+    from veriq_server.services.ci_report import sanitized_junit
 
     report = {
         "run": {"id": str(uuid4()), "outcome": outcome},

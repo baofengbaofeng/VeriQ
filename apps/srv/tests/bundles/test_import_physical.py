@@ -1,12 +1,14 @@
 """用真实浏览器、离线驱动和数据库串起导出与回传，覆盖套件矩阵、草稿及中断恢复，并核对在线执行记录。"""
 
 import asyncio
+from contextlib import suppress
 from hashlib import sha256
 import io
 import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import sys
 import tempfile
 import time
@@ -27,7 +29,7 @@ from test_lease_mysql import auth, claim_body, device
 from test_agent_mysql import server_compile_once
 from veriq_server.bundles.issuer import Issuer
 from veriq_server.db import Attempt, CaseExecution, Job, OfflineAttempt, ValidationReceipt
-from veriq_server.handlers.base import MAX_HTTP_BODY_BYTES
+from veriq_server.control_limits import MAX_HTTP_BODY_BYTES
 
 
 async def _online_authority(db, attempt_id, published_receipts):
@@ -38,19 +40,19 @@ async def _online_authority(db, attempt_id, published_receipts):
             .mappings()
             .all()
         )
-        assert [row["id"] for row in attempts] == [attempt_id]
+        assert [row["business_id"] for row in attempts] == [attempt_id]
         jobs = (
             (
                 await session.execute(
                     select(*Job.__table__.columns)
-                    .where(Job.server_compilation_id.is_not(None))
+                    .where(Job.has_server_compilation_id.is_(True))
                     .order_by(Job.id)
                 )
             )
             .mappings()
             .all()
         )
-        assert {row["id"] for row in jobs} == set(published_receipts)
+        assert {row["business_id"] for row in jobs} == set(published_receipts)
         assert all(row["state"] == "FINISHED" and row["outcome"] == "PASSED" for row in jobs)
         receipts = (
             (
@@ -61,12 +63,14 @@ async def _online_authority(db, attempt_id, published_receipts):
             .mappings()
             .all()
         )
-        assert {row["job_id"]: row["id"] for row in receipts} == published_receipts
-        compilation_ids = {row["id"]: row["server_compilation_id"] for row in jobs}
+        assert {row["job_id"]: row["business_id"] for row in receipts} == published_receipts
+        compilation_ids = {row["business_id"]: row["server_compilation_id"] for row in jobs}
         assert all(
             row["server_compilation_id"] == compilation_ids[row["job_id"]]
-            and row["runtime_id"] is None
-            and row["attempt_id"] is None
+            and row["has_runtime_id"] is False
+            and row["runtime_id"] == ""
+            and row["has_attempt_id"] is False
+            and row["attempt_id"] == ""
             for row in receipts
         )
         records = [dict(row) for row in [*attempts, *jobs, *receipts]]
@@ -159,7 +163,7 @@ async def test_actual_offline_browser_result_uploads_to_enrolled_mysql_import(
     )
     approved = Path(config["approved_engine_inventory_path"])
     previous = approved.read_bytes() if approved.exists() else None
-    profile = Path(tempfile.mkdtemp(prefix="vq15-compose-", dir="/tmp"))
+    profile = Path(tempfile.mkdtemp(prefix="vq15-compose-", dir="/tmp")).resolve(strict=True)
     replacement = None
     try:
         approved.write_bytes((release / "inventory.json").read_bytes())
@@ -393,17 +397,30 @@ async def test_actual_offline_browser_result_uploads_to_enrolled_mysql_import(
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
+            completion = asyncio.create_task(process.communicate())
+            # 矩阵执行会重复启动受控浏览器；回传阶段为每个变体上传两次制品以验证幂等。
+            timeout = {"prepare": 120, "upload": 420}.get(phase, 300)
             try:
                 if kill_when_blocked:
-                    await asyncio.wait_for(blocked.wait(), 60)
+                    await asyncio.wait_for(blocked.wait(), timeout)
                     process.kill()
-                    await process.communicate()
+                    await completion
                     return
-                stdout, stderr = await asyncio.wait_for(process.communicate(), 120)
-            except BaseException:
+                stdout, stderr = await asyncio.wait_for(asyncio.shield(completion), timeout)
+            except BaseException as error:
                 if process.returncode is None:
-                    process.terminate()
-                    await process.communicate()
+                    with suppress(ProcessLookupError):
+                        process.terminate()
+                    try:
+                        await asyncio.wait_for(asyncio.shield(completion), 5)
+                    except TimeoutError:
+                        with suppress(ProcessLookupError):
+                            process.kill()
+                await completion
+                if isinstance(error, TimeoutError):
+                    raise TimeoutError(
+                        f"Offline host phase {phase} exceeded {timeout} seconds"
+                    ) from error
                 raise
             assert process.returncode == 0, stderr.decode()
             assert not stdout, "Driver must not print credentials or raw evidence"
@@ -470,6 +487,18 @@ async def test_actual_offline_browser_result_uploads_to_enrolled_mysql_import(
         )
         replacement = HTTPServer(control.request_callback, max_body_size=MAX_HTTP_BODY_BYTES)
         replacement.listen(c.base_url.port, "127.0.0.1")
+        if scenario == "recovery_download" and sys.platform == "darwin":
+            # 宿主硬崩溃缺少原生停止证明时，下载仅保留在私有工作目录。
+            attempt = local["attempts"][0]
+            downloads = profile / "offline" / "work" / attempt["attemptId"] / "downloads"
+            (retained,) = downloads.glob("*.bin")
+            assert stat.S_IMODE(retained.lstat().st_mode) == 0o600
+            assert retained.read_bytes() == download_bytes
+            assert (await c.get("/api/v1/setup")).status_code == 200
+            await host("upload")
+            assert not (profile / "import-receipt.json").exists()
+            assert await _online_authority(db, attempt_id, published_receipts) == before
+            return
         await host("upload")
         receipt = json.loads((profile / "import-receipt.json").read_text())
         report_response = await c.get(base + f"/runs/{receipt['runId']}/report")

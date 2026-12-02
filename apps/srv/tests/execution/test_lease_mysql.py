@@ -1,17 +1,15 @@
 import asyncio
-from datetime import timedelta
 from hashlib import sha256
 from uuid import uuid4
 
 import httpx
 import pytest
 from sqlalchemy import select, text
-from tornado.httpserver import HTTPServer
 from tornado.netutil import bind_sockets
 
 from test_auth import setup, login
 from test_workspace import workspace
-from veriq_server.app import make_app
+from control_fixture import listen_control
 from veriq_server.auth.authorization import WorkspaceScope
 from veriq_server.contracts import canonical_bytes
 from veriq_server.db import (
@@ -22,6 +20,7 @@ from veriq_server.db import (
     CapacityPool,
     CaseExecution,
     Database,
+    ExecutionPlan,
     Job,
     ResourceLease,
     Run,
@@ -213,14 +212,31 @@ async def test_claim_recovery_rotates_fence_and_activation_cannot_be_repeated_as
 
     old = await c.post(endpoint + "/activate", json=proof(first), headers=auth(d))
     assert old.status_code == 409 and old.json()["code"] == "STALE_FENCE"
+    async with db.sessions.begin() as session:
+        attempt = await session.get(Attempt, first["attemptId"])
+        snapshot = await session.get(Artifact, (ws, attempt.snapshot_hash))
+        original = snapshot.content
+        snapshot.content = b"corrupt test snapshot"
+    invalid = await c.post(endpoint + "/activate", json=proof(recovered), headers=auth(d))
+    assert invalid.status_code == 409 and invalid.json()["code"] == "INVALID_ARTIFACT"
+    async with db.sessions.begin() as session:
+        attempt = await session.get(Attempt, first["attemptId"])
+        assert attempt.activated_at is None and attempt.phase == "LEASED"
+        snapshot = await session.get(Artifact, (ws, attempt.snapshot_hash))
+        snapshot.content = original
     assert (
         await c.post(endpoint + "/activate", json=proof(recovered), headers=auth(d))
     ).status_code == 200
+    duplicate = await c.post(endpoint + "/activate", json=proof(recovered), headers=auth(d))
+    assert duplicate.status_code == 409 and duplicate.json()["code"] == "ATTEMPT_ALREADY_ACTIVATED"
     repeated = await c.post("/api/v1/runtime/jobs/claim", json=data, headers=auth(d))
     assert repeated.status_code == 409 and repeated.json()["code"] == "ATTEMPT_ALREADY_ACTIVATED"
     async with db.sessions.begin() as session:
         a = (await session.execute(select(Attempt))).scalar_one()
         assert a.capacity_state == "HELD"
+        assert a.execution_provenance["runtimeId"] == d["runnerId"]
+        assert a.execution_provenance["requesterAuthorized"] is True
+        assert a.execution_provenance["credentialDeliveryRequired"] is False
         await session.execute(
             text("UPDATE veriq_attempts SET lease_expires_at=UTC_TIMESTAMP(6)-INTERVAL 1 SECOND")
         )
@@ -495,11 +511,10 @@ async def test_admin_audit_release_preserves_lost_outcome_and_requires_workspace
         await c.post("/api/v1/runtime/jobs/claim", json=claim_body(d), headers=auth(d))
     ).json()["data"]
     async with db.sessions.begin() as session:
-        await session.execute(
-            text(
-                "UPDATE veriq_attempts SET phase='FINISHED', outcome='ERROR', capacity_state='QUARANTINED'"
-            )
-        )
+        attempt = await session.get(Attempt, claim["attemptId"])
+        attempt.phase = "FINISHED"
+        attempt.outcome = "ERROR"
+        attempt.capacity_state = "QUARANTINED"
     path = f"/api/v1/workspaces/{ws}/attempts/{claim['attemptId']}/reconcile"
     data = {"processStopped": True, "reason": "Operator inspected stopped process tree"}
     await new_member(c, ws, role="EXECUTOR")
@@ -508,6 +523,8 @@ async def test_admin_audit_release_preserves_lost_outcome_and_requires_workspace
         assert denied.status_code == 403, denied.text
     released = await c.post(path, json=data)
     assert released.status_code == 200, released.text
+    repeated = await c.post(path, json=data)
+    assert repeated.status_code == 200, repeated.text
     async with db.sessions() as session:
         attempt = await session.get(Attempt, claim["attemptId"])
         assert attempt.capacity_state == "RELEASED" and attempt.outcome == "ERROR"
@@ -530,17 +547,31 @@ async def test_page_cleanup_authority_requires_explicit_cancel_and_live_lease(si
     endpoint = f"/api/v1/runtime/attempts/{claim['attemptId']}"
     async with db.sessions() as session:
         run_id = (await session.scalars(select(Run.id))).one()
+    payload = {**proof, "progress": {"phase": "RUNNING"}}
+    cross_workspace = await workspace(c, key="no-attempt-access")
+    cross_runtime = await device(c, cross_workspace)
+    denied = await c.post(endpoint + "/heartbeat", json=payload, headers=auth(cross_runtime))
+    assert denied.status_code == 403 and denied.json()["code"] == "ATTEMPT_FORBIDDEN"
+    stale = await c.post(
+        endpoint + "/heartbeat",
+        json={**payload, "fencingToken": proof["fencingToken"] + 1},
+        headers=auth(runtime),
+    )
+    assert stale.status_code == 409 and stale.json()["code"] == "STALE_FENCE"
+    early = await c.post(endpoint + "/heartbeat", json=payload, headers=auth(runtime))
+    assert early.status_code == 409 and early.json()["code"] == "INVALID_PHASE"
     assert (
         await c.post(endpoint + "/activate", json=proof, headers=auth(runtime))
     ).status_code == 200
 
     async def heartbeat():
-        response = await c.post(
-            endpoint + "/heartbeat",
-            json={**proof, "progress": {"phase": "RUNNING"}},
-            headers=auth(runtime),
-        )
+        response = await c.post(endpoint + "/heartbeat", json=payload, headers=auth(runtime))
         assert response.status_code == 200, response.text
+        async with db.sessions() as session:
+            audit_row = await session.get(AuditLog, response.headers["X-Request-Id"])
+            assert audit_row is not None
+            assert audit_row.action == "http.device.200.post.heartbeat"
+            assert (audit_row.actor_id, audit_row.workspace_id) == (runtime["runnerId"], ws)
         return response.json()["data"]
 
     active = await heartbeat()
@@ -549,6 +580,7 @@ async def test_page_cleanup_authority_requires_explicit_cancel_and_live_lease(si
         f"/api/v1/workspaces/{ws}/runs/{run_id}/cancel", json={"reason": "Stop this Run"}
     )
     assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json()["data"]["state"] == "CANCEL_REQUESTED"
     explicit = await heartbeat()
     assert explicit["cancelRequested"] is True
     assert explicit["pageCleanupAllowed"] is True
@@ -556,8 +588,13 @@ async def test_page_cleanup_authority_requires_explicit_cancel_and_live_lease(si
 
     # 人工制造 Run 预算刚耗尽而尝试记录仍留有租约的时序，禁止把原来的用户取消当成执行授权。
     async with db.sessions.begin() as session:
-        run = await session.get(Run, run_id)
-        run.created_at = now() - timedelta(minutes=31)
+        await session.execute(
+            text(
+                "UPDATE veriq_runs SET created_at=UTC_TIMESTAMP(6)-INTERVAL 31 MINUTE "
+                "WHERE workspace_id=:workspace AND business_id=:run"
+            ),
+            {"workspace": ws, "run": run_id},
+        )
     expired = await heartbeat()
     assert expired["cancelRequested"] is True and "pageCleanupAllowed" not in expired
 
@@ -620,6 +657,215 @@ async def test_current_requester_revocation_blocks_content_while_device_owner_re
         ).status_code == 204
 
 
+async def test_native_execution_token_revocation_stops_device_renewal(site, tmp_path):
+    """在另一个 Django 节点复查原发起人撤权，当前设备仍能正常查询自身。"""
+    from test_trigger import service_token
+
+    c, db = site
+    await setup(c)
+    await login(c)
+    ws = await workspace(c)
+    credential = await device(c, ws)
+    runtime_id = credential["runnerId"]
+    shared = await c.put(
+        f"/api/v1/workspaces/{ws}/runtimes/{runtime_id}/grants",
+        json={"workspaceId": ws, "userIds": [], "sharedWithWorkspace": True},
+    )
+    assert shared.status_code == 200, shared.text
+    [job_id] = await queued_browser_jobs(c, db, ws, 1)
+    plan_id = str(uuid4())
+    async with db.sessions.begin() as session:
+        job = await session.get(Job, job_id)
+        session.add(
+            ExecutionPlan(
+                id=plan_id,
+                workspace_id=ws,
+                name="Heartbeat scoped test",
+                revision=1,
+                selection={"runtimeIds": [runtime_id]},
+                created_by=job.created_by,
+                created_at=now(),
+            )
+        )
+    account, token = await service_token(c, ws, {"id": plan_id}, operations=["trigger"])
+    async with db.sessions.begin() as session:
+        job = await session.get(Job, job_id)
+        run = await session.get(Run, job.run_id)
+        run.plan_id, run.plan_revision, run.plan_sequence = plan_id, 1, 1
+        run.requester_service_token_id = job.requester_service_token_id = token["id"]
+
+    claimed = await c.post(
+        "/api/v1/runtime/jobs/claim", json=claim_body(credential), headers=auth(credential)
+    )
+    assert claimed.status_code == 200, claimed.text
+    lease = claimed.json()["data"]
+    path = f"/api/v1/runtime/attempts/{lease['attemptId']}"
+    proof = {key: lease[key] for key in ("leaseToken", "fencingToken")}
+    active = await c.post(path + "/activate", json=proof, headers=auth(credential))
+    assert active.status_code == 200, active.text
+    payload = {**proof, "progress": {"phase": "RUNNING"}}
+    settings = Settings(
+        database_url=db.engine.url.render_as_string(hide_password=False),
+        public_url=str(c.base_url).rstrip("/"),
+        master_key="a" * 64,
+        signing_key="b" * 64,
+        environment="development",
+        audit_spool_directory=str(tmp_path / "heartbeat-peer-audit"),
+    )
+    peer_db = Database(settings)
+    sockets = bind_sockets(0, "127.0.0.1")
+    peer_origin = f"http://127.0.0.1:{sockets[0].getsockname()[1]}"
+    try:
+        async with (
+            listen_control(settings, peer_db, sockets),
+            httpx.AsyncClient(base_url=peer_origin, headers=auth(credential)) as peer,
+        ):
+            renewed = await peer.post(path + "/heartbeat", json=payload)
+            assert renewed.status_code == 200 and not renewed.json()["data"]["cancelRequested"]
+            revoked = await c.post(
+                f"/api/v1/workspaces/{ws}/service-accounts/{account}/tokens/{token['id']}/revoke",
+                json={},
+            )
+            assert revoked.status_code == 200, revoked.text
+            assert (await peer.get("/api/v1/runtime/self")).status_code == 200
+            stopped = await peer.post(path + "/heartbeat", json=payload)
+            assert stopped.status_code == 200, stopped.text
+            result = stopped.json()["data"]
+            assert result["cancelRequested"] and "pageCleanupAllowed" not in result
+            assert result["leaseExpiresAt"] == renewed.json()["data"]["leaseExpiresAt"]
+            denied = await peer.post(path + "/activate", json=proof)
+            assert denied.status_code == 401 and denied.json()["code"] == "SERVICE_TOKEN_INVALID"
+    finally:
+        await peer_db.close()
+
+
+async def test_native_device_credential_resolution_checks_current_attempt(site):
+    """在真实激活租约下解密冻结的合成凭据，覆盖围栏、投递批准和版本撤销。"""
+
+    c, db = site
+    await setup(c)
+    await login(c)
+    ws = await workspace(c)
+    workspace_path = f"/api/v1/workspaces/{ws}"
+    credential = await device(c, ws)
+    runtime_id = credential["runnerId"]
+    runtime_path = f"{workspace_path}/runtimes/{runtime_id}"
+    assert (
+        await c.put(
+            runtime_path + "/grants",
+            json={
+                "workspaceId": ws,
+                "userIds": [],
+                "sharedWithWorkspace": True,
+            },
+        )
+    ).status_code == 200
+    assert (
+        await c.put(
+            runtime_path + "/trust",
+            json={"trustStatus": "MANAGED", "allowCredentialDelivery": False},
+        )
+    ).status_code == 200
+    value = {"token": "synthetic-native-resolution-fixture"}
+    issued = await c.post(
+        workspace_path + "/credentials",
+        json={
+            "secretRef": "fixture_secret",
+            "value": value,
+            "allowedIdentityIds": ["reader"],
+        },
+    )
+    assert issued.status_code == 201, issued.text
+    target = {key: issued.json()["data"][key] for key in ("secretRef", "versionId")}
+    adapter = await c.post(
+        workspace_path + "/auth-adapters",
+        json={
+            "configuration": {
+                "kind": "HTTP_BEARER",
+                "identityPath": "/me",
+                "identityPointer": "/id",
+            },
+        },
+    )
+    assert adapter.status_code == 201, adapter.text
+    role = {
+        "roleKey": "reader",
+        "authAdapterVersionId": adapter.json()["data"]["versionId"],
+        "secretRef": target["secretRef"],
+        "secretVersionId": target["versionId"],
+        "allowedIdentityIds": ["reader"],
+    }
+    [job_id] = await queued_browser_jobs(c, db, ws, 1)
+    async with db.sessions.begin() as session:
+        await lock_installation(session)
+        repo = ResourceRepository(session, WorkspaceScope(ws))
+        job = await session.get(Job, job_id)
+        job.snapshot_hash = await repo.store(
+            canonical_bytes(
+                {
+                    "roleKey": "reader",
+                    "environment": {"roles": [role]},
+                    "secretVersions": [target],
+                }
+            )
+        )
+    claimed = await c.post(
+        "/api/v1/runtime/jobs/claim", json=claim_body(credential), headers=auth(credential)
+    )
+    assert claimed.status_code == 200, claimed.text
+    lease = claimed.json()["data"]
+    attempt_path = f"/api/v1/runtime/attempts/{lease['attemptId']}"
+    path = attempt_path + "/credentials/resolve"
+    proof = {key: lease[key] for key in ("leaseToken", "fencingToken")}
+    headers = {
+        **auth(credential),
+        "X-VeriQ-Lease-Token": proof["leaseToken"],
+        "X-VeriQ-Fencing-Token": str(proof["fencingToken"]),
+    }
+    missing = await c.post(path, json=target)
+    assert missing.status_code == 403 and missing.json()["code"] == "ATTEMPT_PROOF_REQUIRED"
+    malformed = await c.post(path, json=target, headers={**headers, "X-VeriQ-Fencing-Token": "-1"})
+    assert malformed.status_code == 400 and malformed.json()["code"] == "INVALID_ATTEMPT_PROOF"
+    stale = await c.post(
+        path,
+        json=target,
+        headers={
+            **headers,
+            "X-VeriQ-Fencing-Token": str(proof["fencingToken"] + 1),
+        },
+    )
+    assert stale.status_code == 409 and stale.json()["code"] == "STALE_FENCE"
+    inactive = await c.post(path, json=target, headers=headers)
+    assert inactive.status_code == 409 and inactive.json()["code"] == "ACTIVATION_REQUIRED"
+    assert (
+        await c.post(attempt_path + "/activate", json=proof, headers=auth(credential))
+    ).status_code == 200
+    no_grant = await c.post(path, json=target, headers=headers)
+    assert no_grant.status_code == 403 and no_grant.json()["code"] == "CREDENTIAL_GRANT_DENIED"
+    assert (
+        await c.put(runtime_path + "/credential-delivery", json={"allowCredentialDelivery": True})
+    ).status_code == 200
+    unassigned = await c.post(path, json={**target, "versionId": str(uuid4())}, headers=headers)
+    assert unassigned.status_code == 403 and unassigned.json()["code"] == "CREDENTIAL_NOT_ASSIGNED"
+    empty = await c.post(path, json={**target, "secretRef": ""}, headers=headers)
+    assert empty.status_code == 403 and empty.json()["code"] == "CREDENTIAL_NOT_ASSIGNED"
+    resolved = await c.post(
+        path, json=target, headers={**headers, "Origin": "https://other.example"}
+    )
+    assert resolved.status_code == 200 and resolved.headers["Cache-Control"] == "no-store"
+    assert resolved.json()["data"] == {**target, "value": value}
+    async with db.sessions() as session:
+        event = await session.get(AuditLog, resolved.headers["X-Request-Id"])
+        assert event.action == "http.device.200.post.credential-resolve"
+        assert (event.actor_id, event.workspace_id, event.target_id) == (runtime_id, ws, None)
+    revoke = (
+        f"{workspace_path}/credentials/{target['secretRef']}/versions/{target['versionId']}/revoke"
+    )
+    assert (await c.post(revoke, json={})).status_code == 200
+    rejected = await c.post(path, json=target, headers=headers)
+    assert rejected.status_code == 409 and rejected.json()["code"] == "CREDENTIAL_REVOKED"
+
+
 async def test_unknown_process_revokes_live_authority_and_stop_aggregates_run(site):
 
     c, db = site
@@ -640,6 +886,12 @@ async def test_unknown_process_revokes_live_authority_and_stop_aggregates_run(si
         "cleanupStatus": "PENDING",
         "stoppedAt": "2026-11-11T12:00:00Z",
     }
+    stale = await c.post(
+        base + "/reconcile",
+        json={**facts, "fencingToken": claim["fencingToken"] + 1},
+        headers=auth(d),
+    )
+    assert stale.status_code == 409 and stale.json()["code"] == "STALE_FENCE"
     assert (await c.post(base + "/reconcile", json=facts, headers=auth(d))).status_code == 200
     heartbeat = await c.post(
         base + "/heartbeat", json={**proof, "progress": {"phase": "RUNNING"}}, headers=auth(d)
@@ -659,6 +911,9 @@ async def test_unknown_process_revokes_live_authority_and_stop_aggregates_run(si
         attempt = (await session.execute(select(Attempt))).scalar_one()
         event = await session.get(AuditLog, late.json()["data"]["auditId"])
         assert event.action == "attempt.stop_unknown_after_release"
+        operation = await session.get(AuditLog, late.headers["X-Request-Id"])
+        assert operation.action == "http.device.200.post.reconcile"
+        assert (operation.actor_id, operation.workspace_id) == (d["runnerId"], ws)
         assert attempt.facts["stopConfirmation"] == {**facts, "processStopped": True}
         assert set(await session.scalars(select(ResourceLease.state))) == {"RELEASED"}
         assert set(await session.scalars(select(CapacityPool.used))) == {0}
@@ -666,27 +921,22 @@ async def test_unknown_process_revokes_live_authority_and_stop_aggregates_run(si
 
 
 async def reconcile_on_peer(c, db, path, facts, headers):
-    """通过独立的应用实例和数据库连接池提交迟到的停止回执，以验证状态转换跨节点遵循同一份容量账本。"""
+    """用独立 Django ASGI 和数据库连接池验证跨节点的同一领取和停止账本。"""
     settings = Settings(
         database_url=db.engine.url.render_as_string(hide_password=False),
         public_url=str(c.base_url).rstrip("/"),
         master_key="a" * 64,
         signing_key="b" * 64,
         environment="development",
+        audit_spool_directory=str(db.operation_audit_spool.directory / "peer"),
     )
     peer_db = Database(settings)
-    peer_app = make_app(settings, peer_db)
     sockets = bind_sockets(0, "127.0.0.1")
-    server = HTTPServer(peer_app)
-    server.add_sockets(sockets)
     try:
-        peer_url = f"http://127.0.0.1:{sockets[0].getsockname()[1]}"
-        return await c.post(peer_url + path, json=facts, headers=headers)
+        async with listen_control(settings, peer_db, sockets):
+            peer_url = f"http://127.0.0.1:{sockets[0].getsockname()[1]}"
+            return await c.post(peer_url + path, json=facts, headers=headers)
     finally:
-        server.stop()
-        await server.close_all_connections()
-        await peer_app.settings["notification_watcher"].close()
-        await peer_app.settings["table_query_sweeper"].close()
         await peer_db.close()
 
 
@@ -912,12 +1162,19 @@ async def test_reaper_isolates_inconsistent_claim_without_rolling_back_other_exp
             json={"purpose": "MAINTENANCE", "operations": ["expired-leases/reap"]},
         )
     ).json()["data"]["token"]
-    reaped = await c.post(
-        "/internal/v1/maintenance/expired-leases/reap",
-        json={"workspaceId": ws, "limit": 10},
-        headers={"Authorization": "Bearer " + token, "Idempotency-Key": str(uuid4())},
-    )
+    maintenance = "/internal/v1/maintenance/expired-leases/reap"
+    args = {"workspaceId": ws, "limit": 10}
+    headers = {"Authorization": "Bearer " + token, "Idempotency-Key": str(uuid4())}
+    reaped = await c.post(maintenance, json=args, headers=headers)
     assert reaped.status_code == 200 and reaped.json()["data"]["processedCount"] == 2
+    repeated = await reconcile_on_peer(c, db, maintenance, args, headers)
+    assert repeated.status_code == 200 and repeated.json()["data"] == reaped.json()["data"]
+    conflict = await c.post(maintenance, json={**args, "limit": 5}, headers=headers)
+    assert conflict.status_code == 409 and conflict.json()["code"] == "IDEMPOTENCY_CONFLICT"
+    async with db.sessions() as session:
+        event = await session.get(AuditLog, repeated.headers["X-Request-Id"])
+        assert event.action == "http.service.200.post.expired-leases/reap"
+        assert (event.actor_id, event.workspace_id) == (account["id"], ws)
     async with db.sessions() as session:
         bad = await session.get(Attempt, first["attemptId"])
         good = await session.get(Attempt, second["attemptId"])

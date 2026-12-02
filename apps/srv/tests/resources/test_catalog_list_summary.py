@@ -1,18 +1,16 @@
-"""在显式指定的临时 MySQL 库验证元素目录聚合；不使用会重置开发库的 site 夹具。"""
+"""在迁移后的独立 MySQL 上验证元素目录聚合与生产 HTTP 请求。"""
 
-import os
 from datetime import datetime, timedelta
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import update
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy import select, update
 
 from veriq_server.auth.authorization import WorkspaceScope
 from veriq_server.db import (
-    Base,
     User,
     Workspace,
+    WorkspaceMember,
     Resource,
     ResourceDraft,
     ResourceVersion,
@@ -23,30 +21,10 @@ from veriq_server.repositories.resource import ResourceRepository
 from veriq_server.service import stamp
 from veriq_server.services.resource_queries import ResourceFilters, list_resources
 from veriq_server.validation import validate_api
+from test_auth import login, setup
 
 
-@pytest.fixture
-async def catalog_session():
-    url = os.environ.get("VERIQ_CATALOG_SUMMARY_TEST_DATABASE_URL")
-    if not url:
-        pytest.skip("Explicit disposable catalog-summary database required")
-    engine = create_async_engine(url, hide_parameters=True, connect_args={"charset": "utf8mb4"})
-    assert (engine.url.database or "").startswith("veriq_catalog_summary_")
-    tables = [
-        model.__table__
-        for model in (User, Workspace, Resource, ResourceDraft, ResourceVersion, ResourceDependency)
-    ]
-    try:
-        async with engine.begin() as connection:
-            await connection.run_sync(lambda sync: Base.metadata.create_all(sync, tables=tables))
-        async with async_sessionmaker(engine, expire_on_commit=False)() as session:
-            yield session
-    finally:
-        await engine.dispose()
-
-
-async def test_catalog_summaries_are_saved_scoped_distinct_and_paginated(catalog_session):
-    session = catalog_session
+async def _seed_catalog_versions(session):
     owner, editor, workspace, outside = [str(uuid4()) for _ in range(4)]
     catalog, empty, foreign_catalog, first, second, foreign_case = [str(uuid4()) for _ in range(6)]
     saved_at = datetime(2026, 12, 1, 2, 30)
@@ -155,43 +133,119 @@ async def test_catalog_summaries_are_saved_scoped_distinct_and_paginated(catalog
             )
         )
     await session.commit()
-    repo = ResourceRepository(session, WorkspaceScope(workspace))
-    summaries = await repo.catalog_summaries([catalog, empty, foreign_catalog, first])
-    assert set(summaries) == {catalog, empty}
-    assert summaries[catalog] == {
+    return (
+        owner,
+        editor,
+        workspace,
+        outside,
+        catalog,
+        empty,
+        foreign_catalog,
+        first,
+        document,
+        saved_at,
+    )
+
+
+async def test_catalog_summaries_are_saved_scoped_distinct_and_paginated(site):
+    _, db = site
+    async with db.sessions() as session:
+        owner, editor, workspace, _, catalog, empty, foreign_catalog, first, document, saved_at = (
+            await _seed_catalog_versions(session)
+        )
+        repo = ResourceRepository(session, WorkspaceScope(workspace))
+        summaries = await repo.catalog_summaries([catalog, empty, foreign_catalog, first])
+        assert set(summaries) == {catalog, empty}
+        assert summaries[catalog] == {
+            "elementCount": 2,
+            "referenceCount": 2,
+            "lastSavedAt": stamp(saved_at),
+            "lastModifiedBy": {"id": editor, "displayName": "Editor"},
+        }
+        assert summaries[empty]["elementCount"] == summaries[empty]["referenceCount"] == 0
+        filters = ResourceFilters(kinds=("ELEMENT_CATALOG",))
+        page = await list_resources(
+            session, repo, workspace, Page(page=2, size=1), filters, catalog_summary=True
+        )
+        assert (page["total"], page["totalPages"], len(page["items"])) == (2, 2, 1)
+        assert (
+            page["items"][0]["id"] == empty
+            and page["items"][0]["catalogSummary"]["elementCount"] == 0
+        )
+        assert not validate_api("ResourceDTO", page["items"][0])
+        filtered = await list_resources(
+            session, repo, workspace, Page(q="alpha"), filters, catalog_summary=True
+        )
+        assert filtered["total"] == 1 and filtered["items"][0]["id"] == catalog
+        beyond = await list_resources(
+            session, repo, workspace, Page(page=9, size=1), filters, catalog_summary=True
+        )
+        assert beyond["items"] == [] and beyond["total"] == 2
+        document["document"]["elements"].append({"key": "extra"})
+        await session.execute(
+            update(ResourceDraft)
+            .where(ResourceDraft.resource_id == catalog)
+            .values(
+                document_json=document, updated_by=owner, updated_at=saved_at + timedelta(minutes=1)
+            )
+        )
+        await session.commit()
+        changed = (await repo.catalog_summaries([catalog]))[catalog]
+        assert changed["elementCount"] == 3 and changed["referenceCount"] == 2
+        assert changed["lastModifiedBy"] == {"id": owner, "displayName": "Owner"}
+        assert changed["lastSavedAt"] == stamp(saved_at + timedelta(minutes=1))
+
+
+async def test_native_catalog_page_keeps_legacy_scoped_counts_and_never_reads_a_draft(
+    site, monkeypatch
+):
+    pytest.importorskip("MySQLdb")
+    from veriq_server.control_orm import ResourceDraftRow
+
+    browser, db = site
+    assert (await setup(browser)).status_code == 201
+    assert (await login(browser)).status_code == 200
+    async with db.sessions() as session:
+        actor_id = await session.scalar(select(User.id))
+        _, editor, workspace, outside, catalog, empty, _, _, _, saved_at = (
+            await _seed_catalog_versions(session)
+        )
+        session.add(
+            WorkspaceMember(workspace_id=workspace, user_id=actor_id, role="OWNER", status="ACTIVE")
+        )
+        await session.commit()
+
+    def reject_materialized_draft(*_args, **_kwargs):
+        raise AssertionError("Catalog page materialized a document")
+
+    monkeypatch.setattr(ResourceDraftRow, "from_db", classmethod(reject_materialized_draft))
+    endpoint = f"/api/v1/workspaces/{workspace}/resources"
+    catalog_filter = {"kind": "ELEMENT_CATALOG", "size": 1}
+    first = await browser.get(endpoint, params={**catalog_filter, "q": "aLpHa"})
+    assert first.status_code == 200, first.text
+    data = first.json()["data"]
+    assert (data["total"], data["items"][0]["id"]) == (1, catalog)
+    assert data["items"][0]["catalogSummary"] == {
         "elementCount": 2,
         "referenceCount": 2,
         "lastSavedAt": stamp(saved_at),
         "lastModifiedBy": {"id": editor, "displayName": "Editor"},
     }
-    assert summaries[empty]["elementCount"] == summaries[empty]["referenceCount"] == 0
-    filters = ResourceFilters(kinds=("ELEMENT_CATALOG",))
-    page = await list_resources(
-        session, repo, workspace, Page(page=2, size=1), filters, catalog_summary=True
-    )
-    assert (page["total"], page["totalPages"], len(page["items"])) == (2, 2, 1)
-    assert (
-        page["items"][0]["id"] == empty and page["items"][0]["catalogSummary"]["elementCount"] == 0
-    )
-    assert not validate_api("ResourceDTO", page["items"][0])
-    filtered = await list_resources(
-        session, repo, workspace, Page(q="alpha"), filters, catalog_summary=True
-    )
-    assert filtered["total"] == 1 and filtered["items"][0]["id"] == catalog
-    beyond = await list_resources(
-        session, repo, workspace, Page(page=9, size=1), filters, catalog_summary=True
-    )
-    assert beyond["items"] == [] and beyond["total"] == 2
-    document["document"]["elements"].append({"key": "extra"})
-    await session.execute(
-        update(ResourceDraft)
-        .where(ResourceDraft.resource_id == catalog)
-        .values(
-            document_json=document, updated_by=owner, updated_at=saved_at + timedelta(minutes=1)
+    second = (await browser.get(endpoint, params={**catalog_filter, "page": 2})).json()["data"]
+    assert (second["total"], second["items"][0]["id"]) == (2, empty)
+    assert second["items"][0]["catalogSummary"]["referenceCount"] == 0
+    for term in ("_", "%", "/"):
+        page = (await browser.get(endpoint, params={**catalog_filter, "q": term})).json()["data"]
+        assert page["total"] == 0
+    filters = {"status": "ARCHIVED", "excludeKind": "DATASET,ELEMENT_CATALOG"}
+    archived = (await browser.get(endpoint, params=filters)).json()["data"]
+    assert [item["key"] for item in archived["items"]] == ["case-two"]
+    exact = (
+        await browser.get(
+            endpoint, params={**catalog_filter, "key": "beta", "excludeStatus": "PUBLISHED"}
         )
-    )
-    await session.commit()
-    changed = (await repo.catalog_summaries([catalog]))[catalog]
-    assert changed["elementCount"] == 3 and changed["referenceCount"] == 2
-    assert changed["lastModifiedBy"] == {"id": owner, "displayName": "Owner"}
-    assert changed["lastSavedAt"] == stamp(saved_at + timedelta(minutes=1))
+    ).json()["data"]
+    assert (exact["total"], exact["items"][0]["id"]) == (1, empty)
+    assert (
+        await browser.get(endpoint.replace(workspace, outside), params=catalog_filter)
+    ).status_code == 403

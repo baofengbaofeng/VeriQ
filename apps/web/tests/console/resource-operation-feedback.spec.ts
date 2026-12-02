@@ -166,9 +166,11 @@ test("resource settings report rename, archive, and restore after writes", async
     ] as const) {
         await editor.getByRole("button", { name: label, exact: true }).click();
         const confirmation = page.getByRole("dialog", { name: label, exact: true });
-        const changed = nextWrite();
-        await confirmation.getByRole("button", { name: "Confirm", exact: true }).click();
-        expect((await (await changed).json()).data).toMatchObject({ status, name: renamed });
+        const [changed] = await Promise.all([
+            nextWrite(),
+            confirmation.getByRole("button", { name: label, exact: true }).click(),
+        ]);
+        expect((await changed.json()).data).toMatchObject({ status, name: renamed });
         await acknowledgeOperation(page, message);
         const nameInput = editor.getByRole("textbox", { name: "Name", exact: true });
         if (status === "ARCHIVED") await expect(nameInput).toBeDisabled();
@@ -365,6 +367,9 @@ test("filtered dataset row edits retain their original draft positions", async (
     await filterRows("row_26");
     await expect(label).toHaveValue("Original 26");
     await editor.getByRole("button", { name: "Remove row", exact: true }).click();
+    const removal = page.getByRole("dialog", { name: "Remove row", exact: true });
+    await expect(removal.getByText("row_26", { exact: true })).toBeVisible();
+    await removal.getByRole("button", { name: "Remove row", exact: true }).click();
     await expect(editor.getByText("No matching rows.", { exact: true })).toBeVisible();
     const saved = page.waitForResponse(
         (response) => response.url().endsWith(`${base}/${id}/draft`) && response.request().method() === "PUT",

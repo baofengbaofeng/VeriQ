@@ -95,7 +95,8 @@ async def test_copy_dataset_is_independent(site, legacy):
     content, changed = (legacy_content, v2) if legacy else (v2, legacy_content)
     route, source_path, body = await _copy_fixture(site, content)
     source = body["sourceWorkspaceId"]
-    index = await client.get(route, params={"sourceWorkspaceId": source})
+
+    index = await client.get(route, params={"sourceWorkspaceId": source, "q": "ORIGINAL"})
     assert index.status_code == 200
     assert index.json()["data"] == {
         "items": [
@@ -122,6 +123,16 @@ async def test_copy_dataset_is_independent(site, legacy):
     assert resource["id"] != source_path.rsplit("/", 1)[1] and resource["status"] == "DRAFT"
     next_version, _, _ = await publish(client, db, source_path)
     assert next_version["content"] == changed
+    page_two = await client.get(
+        route, params={"sourceWorkspaceId": source, "q": "ORIGINAL", "page": 2, "size": 1}
+    )
+    page_data = page_two.json()["data"]
+    assert (page_data["total"], page_data["totalPages"]) == (2, 2)
+    assert page_data["items"][0]["versionId"] == next_version["id"]
+    async with db.sessions() as session:
+        observed = await session.get(AuditLog, page_two.headers["X-Request-Id"])
+        assert observed.action == "http.cookie.200.get.dataset-copies"
+        assert observed.workspace_id == route.split("/")[4] != source
     base = route.rsplit("/", 1)[0]
     draft = (await client.get(f"{base}/{resource['id']}/draft")).json()["data"]
     assert draft["content"] == content and draft["revision"] == 1

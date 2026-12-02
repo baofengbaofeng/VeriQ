@@ -108,6 +108,10 @@ test("shows dataset format, saved size, time and pending publication", async ({ 
     // 编辑器新行仅在保存成功后进入摘要，时间元素保留服务提供的 UTC 时间供调用方读取和比较。
     await flat.getByRole("link", { name: "Details for Flat dataset (flat)" }).click();
     await page.getByRole("main").getByRole("button", { name: "Add row" }).click();
+    const adding = page.getByRole("dialog", { name: "Add row", exact: true });
+    await adding.getByRole("textbox", { name: "name", exact: true }).fill("Additional dataset row");
+    await adding.getByRole("button", { name: "Add row", exact: true }).click();
+    await expect(adding).toBeHidden();
     const saved = await saveDraft(page);
     await closeResourceEditor(page);
     await expect(flat.getByRole("cell", { name: "1 field · 2 rows", exact: true })).toBeVisible();

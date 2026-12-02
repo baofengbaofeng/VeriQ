@@ -19,7 +19,6 @@ import test_workspace
 from veriq_server import db as models
 from veriq_server import service
 from veriq_server import validation
-from veriq_server.handlers import operations
 
 Site = tuple[httpx.AsyncClient, models.Database]
 
@@ -366,7 +365,9 @@ async def seed_storage_metrics(
 
 
 # 八组指标共用不等量数据和筛选反例，单个事务明确列出持久化关系以防独立初始化掩盖工作区串扰。
-async def test_metrics_exact_eight_groups_and_unequal_workspace_counterexamples(site: Site) -> None:
+async def test_metrics_exact_eight_groups_and_unequal_workspace_counterexamples(
+    site: Site,
+) -> None:
     """两工作区使用不同队列、租约、事件、存储和账单数值，逐组比较字面预期并放入完成、到期、禁用绑定等筛选反例。
     预期不调用生产聚合函数，也不从返回结果复制业务数值。
     """
@@ -472,28 +473,28 @@ async def test_metrics_empty_workspace_defaults_and_zero_groups(site: Site) -> N
 async def test_metrics_timeout_standard_503_and_actual_handler_deadline(
     site: Site, monkeypatch: pytest.MonkeyPatch, actual_deadline: bool
 ) -> None:
-    """查询直接超时及受事件阻塞超过真实十秒预算均返回标准不可用错误，身份和工作区授权仍走真实数据库查询。
-    不缩短生产预算，不用睡眠同步，也不返回部分或零值成功数据。
-    """
+    """聚合测试依赖的即时超时及 MySQL 请求超过真实十秒预算均返回结构化不可用错误。"""
+    from django.db import connections
+    from veriq_server import operations_drf
+
     client, database, workspace_id = await lifecycle.initialized(site)
     del database
-    entered, cancelled, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    entered, cancelled = asyncio.Event(), asyncio.Event()
+    loop = asyncio.get_running_loop()
 
-    async def unavailable(session: sa_asyncio.AsyncSession, target: str) -> dict[str, Any]:
-        """只替换聚合查询这个依赖边界，进入前授权已经完成；实际定时例等待事件并记录取消以证明处理器确实中断等待。
-        直接超时例单独覆盖标准异常映射。
-        """
-        assert session.is_active and target == workspace_id
-        entered.set()
+    def unavailable(alias: str, target: str) -> dict[str, Any]:
+        assert target == workspace_id
+        loop.call_soon_threadsafe(entered.set)
         if not actual_deadline:
             raise TimeoutError("Synthetic metrics dependency timeout")
         try:
-            await release.wait()
+            with connections[alias].cursor() as cursor:
+                cursor.execute("SELECT id FROM veriq_installation WHERE SLEEP(60) = 0")
         finally:
-            cancelled.set()
-        pytest.fail("Blocked metrics unexpectedly resumed")
+            loop.call_soon_threadsafe(cancelled.set)
+        pytest.fail("Blocked MySQL SELECT unexpectedly completed")
 
-    monkeypatch.setattr(operations, "workspace_metrics", unavailable)
+    monkeypatch.setattr(operations_drf, "workspace_metrics", unavailable)
     started = time.monotonic()
     request = asyncio.create_task(client.get(route(workspace_id), timeout=15))
     try:
@@ -510,7 +511,6 @@ async def test_metrics_timeout_standard_503_and_actual_handler_deadline(
         else:
             assert elapsed < 3
     finally:
-        release.set()
         if not request.done():
             request.cancel()
         await asyncio.gather(request, return_exceptions=True)

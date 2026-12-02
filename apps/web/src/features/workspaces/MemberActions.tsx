@@ -1,3 +1,4 @@
+import { hasWorkspacePermission } from "../../workspace-access";
 import { useCollectionPage } from "../../collection-page";
 /**
  * 工作区成员管理使用已授权的成员记录，用户选择的角色与成员状态同时提交，涉及所有者的变更由服务器再次核验。
@@ -30,7 +31,12 @@ export function MemberActions({ ws, member, refresh }: Management & { member: Ac
     const action = useAction();
     const roleId = useId();
     const statusId = useId();
-    if (ws.archived || (ws.role !== "OWNER" && (ws.role !== "ADMIN" || member.role === "OWNER"))) return null;
+    if (
+        ws.archived ||
+        !hasWorkspacePermission(ws, "manage_members") ||
+        (member.role === "OWNER" && !hasWorkspacePermission(ws, "ownership"))
+    )
+        return null;
     return (
         <div className="vq-workspace-member-actions">
             <Dialog.Root
@@ -92,7 +98,7 @@ export function MemberActions({ ws, member, refresh }: Management & { member: Ac
                                     }}
                                 >
                                     {roles
-                                        .filter((value) => value !== "OWNER" || ws.role === "OWNER")
+                                        .filter((value) => value !== "OWNER" || hasWorkspacePermission(ws, "ownership"))
                                         .map((value) => (
                                             <SelectItem
                                                 key={value}
@@ -184,13 +190,13 @@ export function MemberRoster({ ws, refresh }: Management) {
             api.members(ws.id, pageParam, signal ? AbortSignal.any([signal, request]) : request),
     });
     const view = { ...members.view, rows: members.isSuccess ? members.data.items : [] };
-    const manage = !ws.archived && (ws.role === "OWNER" || ws.role === "ADMIN");
+    const manage = !ws.archived && hasWorkspacePermission(ws, "manage_members");
     return (
         <DataTable
             label={tx("Members")}
             searchLabel={tx("Search users")}
             view={view}
-            exportAllowed={canExportWorkspaceTable(ws.role)}
+            exportAllowed={canExportWorkspaceTable(ws)}
             busy={!members.isSuccess || members.isFetching}
             exportColumns={[
                 { label: tx("Email"), value: (row) => row.email },

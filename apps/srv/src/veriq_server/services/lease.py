@@ -20,10 +20,9 @@ from ..db import (
     CaseExecution,
     ServiceToken,
 )
-from ..contracts import asset_source_hash
 from ..datasets.bindings import authorize_dataset
 from ..datasets.policy import DatasetBinding
-from .connected_datasets import frozen_object, checksum
+from .connected_datasets import FrozenDatasetCase, assigned_http_dataset, frozen_object
 from ..auth.authorization import WorkspaceScope
 from ..repositories.resource import ResourceRepository
 from ..service import Problem, digest, stamp
@@ -102,39 +101,28 @@ class LeaseService:
         ):
             raise denied
         repo = ResourceRepository(self.session, WorkspaceScope(job.workspace_id))
-        # 数据矩阵已经在准入时冻结；实时读取只查询具名来源，不能利用行版本替代查询所需的明确别名关联。
         subject = await frozen_object(repo, attempt.snapshot_hash)
-        case = await self.session.get(CaseExecution, job.case_execution_id)
-        if (
-            not case
-            or case.workspace_id != job.workspace_id
-            or case.run_id != job.run_id
-            or subject.get("schemaVersion") != "2.0"
-            or case.id != subject.get("caseExecutionId")
-            or case.case_version_id != subject.get("caseVersionId")
-            or subject.get("runId") != job.run_id
-            or subject.get("workspaceId") != job.workspace_id
-            or vid not in subject.get("datasetBindings", {}).values()
-        ):
-            raise denied
-        # 测试主体必须与原始 CASE 声明同一组命名来源，套件其它成员或已知版本号不能充当当前任务的授权依据。
-        source = await frozen_object(repo, case.source_snapshot_hash)
-        versions = {asset["versionId"]: asset for asset in source["assets"]}
-        owner = versions.get(case.case_version_id, {})
-        asset = versions.get(vid, {})
-        if (
-            asset_source_hash(source) != subject.get("assetSourceHash")
-            or source.get("workspaceId") != job.workspace_id
-            or owner.get("kind") != "CASE"
-            or case.case_version_id not in source.get("entryCaseVersionIds", [])
-            or owner["document"].get("datasetBindings") != subject["datasetBindings"]
-            or asset.get("kind") != "DATASET"
-            or asset["document"].get("source", {}).get("kind") != "HTTP"
-            or checksum({"kind": "DATASET", "document": asset["document"]}) != asset["sha256"]
-            or subject.get("environmentVersionId")
-            != job.required_capabilities.get("environmentVersionId")
-        ):
-            raise denied
+        row = await self.session.get(CaseExecution, job.case_execution_id)
+        case = (
+            FrozenDatasetCase(
+                row.id, row.workspace_id, row.run_id, row.case_version_id, row.source_snapshot_hash
+            )
+            if row is not None
+            else None
+        )
+
+        async def load_source(digest: str) -> dict[str, Any]:
+            return await frozen_object(repo, digest)
+
+        document = await assigned_http_dataset(
+            job.workspace_id,
+            job.run_id,
+            job.required_capabilities.get("environmentVersionId"),
+            vid,
+            case,
+            subject,
+            load_source,
+        )
         # 服务令牌先由租约证明校验计划、本次运行和设备派发权，再以账号自身检查出站连接的显式名单。
         actor = job.created_by
         if job.requester_service_token_id:
@@ -148,7 +136,7 @@ class LeaseService:
             job.workspace_id,
             actor,
             subject["environmentVersionId"],
-            asset["document"],
+            document,
             resolve=resolve,
             service_account=bool(job.requester_service_token_id),
         )

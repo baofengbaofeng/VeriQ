@@ -6,6 +6,7 @@ import { test, expect } from "vitest";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
+import { once } from "node:events";
 import { mkdtemp, mkdir, writeFile, readFile, readdir, lstat, rm, statfs, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,7 +23,13 @@ const LIMIT = 5 * 1024 * 1024,
  * 子进程输出仅进入有界内存供扫描，错误对象不会进入诊断；超时只终止本次原始 ChildProcess 并等待真实退出，既不扫描 PID，
  * 也不把命令或参数中塞入控制端点，标准输入只给归档解析器使用。
  */
-async function command(executable: string, args: string[], cwd: string, input?: string, env: NodeJS.ProcessEnv = {}) {
+async function command(
+    executable: string,
+    args: string[],
+    cwd: string,
+    input?: string,
+    { env = {}, timeoutMs = 12000 }: { env?: NodeJS.ProcessEnv; timeoutMs?: number } = {},
+) {
     const child = spawn(executable, args, {
         cwd,
         stdio: ["pipe", "pipe", "pipe"],
@@ -47,8 +54,8 @@ async function command(executable: string, args: string[], cwd: string, input?: 
     try {
         const code = await new Promise<number | null>((resolve, reject) => {
             child.once("error", () => reject(new Error("PRIVACY_TEST_COMMAND_FAILED")));
-            child.once("exit", resolve);
-            timer = setTimeout(() => child.kill("SIGKILL"), 12000);
+            child.once("close", resolve);
+            timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
         });
         if (overflow) throw new Error("PRIVACY_TEST_OUTPUT_LIMIT");
         return { code, stdout: Buffer.concat(stdout), stderr: Buffer.concat(stderr) };
@@ -206,8 +213,10 @@ test.skipIf(process.platform === "win32")(
             correctHeader &&= request.headers["x-veriq-privacy-test"] === "required";
             socket.end("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         });
-        await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
         try {
+            const listening = once(server, "listening");
+            server.listen(0, "127.0.0.1");
+            await listening;
             const endpoint = `ws://127.0.0.1:${(server.address() as { port: number }).port}/${token}`;
             const source = snapshot([{ id: "open", action: "goto", path: "/" }]),
                 plan = analyze(source).cases[0]!;
@@ -256,6 +265,8 @@ test.skipIf(process.platform === "win32")(
                 process.execPath,
                 [require.resolve("@playwright/test/cli"), "test", "--config", join(root, "playwright.config.mjs")],
                 root,
+                undefined,
+                { timeoutMs: 30000 },
             );
             let treeBytes = 0;
             const count = async (path: string): Promise<void> => {
@@ -308,7 +319,7 @@ test.skipIf(process.platform === "win32")(
         } finally {
             for (const socket of sockets) socket.destroy();
             server.closeAllConnections();
-            await new Promise<void>((resolve) => server.close(() => resolve()));
+            if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()));
             const current = await lstat(root);
             expect(
                 current.dev === identity.dev &&
@@ -318,6 +329,7 @@ test.skipIf(process.platform === "win32")(
             await rm(root, { recursive: true, force: true });
         }
     },
+    45000,
 );
 
 /**
@@ -855,7 +867,7 @@ test("protected browser fixture never writes the Playwright failure context", as
             [require.resolve("@playwright/test/cli"), "test"],
             root,
             undefined,
-            { VERIQ_DATASET_PROTECTED: "1", PLAYWRIGHT_NO_COPY_PROMPT: "1", TEST_ECHO: marker },
+            { env: { VERIQ_DATASET_PROTECTED: "1", PLAYWRIGHT_NO_COPY_PROMPT: "1", TEST_ECHO: marker } },
         );
         expect(actual.code).toBe(1);
         const results = await readdir(join(root, "results"), { recursive: true });

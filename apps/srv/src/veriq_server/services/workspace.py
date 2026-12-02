@@ -9,7 +9,9 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..audit_context import bind_audit_workspace
 from ..auth.authorization import Actor, Authorization, Permission, WorkspaceScope
+from ..auth.role_policy import RolePolicy, permits_workspace_view
 from ..db import User, Workspace, WorkspaceMember, WorkspaceInvite
 from ..pagination import Page
 from ..service import Problem, audit, stamp
@@ -33,6 +35,7 @@ async def list_workspaces(
         .where(
             WorkspaceMember.user_id == user.id,
             WorkspaceMember.status == "ACTIVE",
+            permits_workspace_view(Workspace.role_policy, WorkspaceMember.role),
         )
     )
     if roles:
@@ -59,13 +62,11 @@ class WorkspaceRepository:
     def __init__(self, session: AsyncSession, scope: WorkspaceScope):
         """保存会话与作用域，后续查询一律携带 workspace_id 谓词，WorkspaceRepository.__init__ 遵守本文件
         Workspace/事务边界。
-        __init__ 必须坚持 Workspace 归属与成员授权，嵌套资源引用不得跨空间隐式放行。
         """
         self.session, self.scope = session, scope
 
     async def get(self) -> Workspace:
         """加载当前 scope 的 Workspace 行，供授权与成员流程复用，WorkspaceRepository.get 遵守本文件 Workspace/事务边界。
-        get 必须坚持 Workspace 归属与成员授权，嵌套资源引用不得跨空间隐式放行。
         """
         workspace = await self.session.get(Workspace, self.scope.workspace_id)
         if workspace is None:
@@ -75,26 +76,35 @@ class WorkspaceRepository:
     async def member(self, user_id: str) -> WorkspaceMember | None:
         """返回指定用户在本 Workspace 的成员行，不存在则为 None，WorkspaceRepository.member 遵守本文件 Workspace/事务边
         界。
-        member 必须坚持 Workspace 归属与成员授权，嵌套资源引用不得跨空间隐式放行。
         """
         return await self.session.get(WorkspaceMember, (self.scope.workspace_id, user_id))
 
     async def authorize(
         self, user: User, permission: Permission = Permission.VIEW, *, write: bool = False
     ) -> tuple[Workspace, Actor]:
-        """校验活跃成员后按 Permission 要求角色，失败抛出 WORKSPACE_FORBIDDEN，WorkspaceRepository.authorize 遵守本文件
-        Workspace/事务边界。
-        authorize 必须坚持 Workspace 归属与成员授权，嵌套资源引用不得跨空间隐式放行。
+        """校验活跃成员后按 Permission 要求角色，失败抛出 WORKSPACE_FORBIDDEN。
         """
-        member = await self.member(user.id)
-        actor = Actor(
-            user.id,
-            self.scope.workspace_id,
-            member.role if member else "",
-            bool(member and member.status == "ACTIVE" and not user.disabled),
-        )
+        if user.disabled:
+            raise Problem(403, "WORKSPACE_FORBIDDEN", "Workspace permission required")
+        membership = (
+            await self.session.execute(
+                select(Workspace, WorkspaceMember.role)
+                .join(WorkspaceMember, WorkspaceMember.workspace_id == Workspace.id)
+                .where(
+                    Workspace.id == self.scope.workspace_id,
+                    WorkspaceMember.user_id == user.id,
+                    WorkspaceMember.status == "ACTIVE",
+                )
+                .execution_options(populate_existing=True)
+            )
+        ).one_or_none()
+        if membership is None:
+            raise Problem(403, "WORKSPACE_FORBIDDEN", "Workspace permission required")
+        workspace, role = membership
+        bind_audit_workspace(workspace.id)
+        grants = RolePolicy.load(workspace.role_policy).grants(role)
+        actor = Actor(user.id, self.scope.workspace_id, role, permissions=grants)
         Authorization.require(actor, self.scope, permission)
-        workspace = await self.get()
         if write and workspace.archived:
             raise Problem(409, "WORKSPACE_ARCHIVED", "Workspace is archived")
         return workspace, actor
@@ -102,7 +112,6 @@ class WorkspaceRepository:
     async def invite(self, invitation_id: str) -> WorkspaceInvite:
         """按邀请 ID 读取本 Workspace 邀请，供接受或吊销流程使用，WorkspaceRepository.invite 遵守本文件 Workspace/事务边
         界。
-        invite 必须坚持 Workspace 归属与成员授权，嵌套资源引用不得跨空间隐式放行。
         """
         invite = (
             await self.session.execute(
@@ -119,7 +128,6 @@ class WorkspaceRepository:
     async def protect_owner(self, user_id: str) -> None:
         """阻止移除或降级最后一位 OWNER，避免 Workspace 失去所有权锚点，WorkspaceRepository.protect_owner 遵守本文件
         Workspace/事务边界。
-        protect_owner 必须坚持 Workspace 归属与成员授权，嵌套资源引用不得跨空间隐式放行。
         """
         member = await self.member(user_id)
         if not member or member.role != "OWNER" or member.status != "ACTIVE":
@@ -189,8 +197,7 @@ async def add_invited_member(
 
 
 async def protect_user_disable(session: AsyncSession, user_id: str) -> None:
-    """禁用用户前检查是否为任何 Workspace 最后 Owner，是则拒绝以免租户悬空，protect_user_disable 遵守本文件
-    Workspace/事务边界。protect_user_disable 必须坚持
+    """禁用用户前检查是否为任何 Workspace 最后 Owner，是则拒绝以免租户悬空。protect_user_disable 必须坚持
 
     Workspace 归属与成员授权，嵌套资源引用不得跨空间隐式放行。调用方须持有安装护栏，并与 Workspace 变更共用这把锁。
     """
@@ -215,23 +222,21 @@ async def protect_user_disable(session: AsyncSession, user_id: str) -> None:
 
 def workspace_dto(workspace: Workspace, role: str) -> dict[str, Any]:
     """导出 Workspace 公共字段并附带调用方在该租户的角色信息，workspace_dto 遵守本文件
-    Workspace/事务边界。workspace_dto 必须坚持 Workspace 归属与成员授权，
-
-    嵌套资源引用不得跨空间隐式放行。
+    Workspace/事务边界。
     """
     return {
         "id": workspace.id,
         "key": workspace.key,
         "name": workspace.name,
         "role": role,
+        "permissions": sorted(RolePolicy.load(workspace.role_policy).grants(role)),
         "archived": workspace.archived,
         "createdAt": stamp(workspace.created_at),
     }
 
 
 def member_dto(member: WorkspaceMember, user: User) -> dict[str, Any]:
-    """组合成员角色状态与用户公开资料，供成员列表 API 返回，member_dto 遵守本文件 Workspace/事务边界。member_dto
-    必须坚持 Workspace 归属与成员授权，嵌套资源引用不得跨空间隐式放行。
+    """组合成员角色状态与用户公开资料，供成员列表 API 返回，member_dto 遵守本文件 Workspace/事务边界。
     """
     return {
         "userId": user.id,
@@ -245,9 +250,6 @@ def member_dto(member: WorkspaceMember, user: User) -> dict[str, Any]:
 
 def invitation_dto(invite: WorkspaceInvite, observed_at: datetime) -> dict[str, Any]:
     """导出邀请元数据且不含 token 明文，包含角色与过期相关字段，invitation_dto 遵守本文件 Workspace/事务边界。
-    invitation_dto 必须坚持 Workspace 归属与成员授权，
-
-    嵌套资源引用不得跨空间隐式放行。
     """
     if invite.revoked:
         status = "REVOKED"

@@ -3,6 +3,7 @@
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -19,7 +20,8 @@ from .agent_capabilities import workspace_form_card
 from .agent_form_receipts import list_form_receipts
 from .workspace import WorkspaceRepository
 
-_DEFAULT_TITLE = "New conversation"
+DEFAULT_SESSION_TITLE = "New conversation"
+AGENT_STREAM_TIMEOUT_SECONDS = 300
 _TITLE_FIRST_SENTENCE = re.compile(r"[\r\n。！？!?]+|\.\s+")
 _TITLE_SMALL_TALK = re.compile(
     r"(?:hi|hello|hey|thanks?(?: you)?|great|sure|ok(?:ay)?|please continue|continue|"
@@ -41,7 +43,7 @@ def update_automatic_title(row: AgentSession, text: str) -> None:
         if (
             not any(character.isalpha() for character in candidate)
             or _TITLE_SMALL_TALK.fullmatch(candidate)
-            or (row.title != _DEFAULT_TITLE and _TITLE_FOLLOW_UP.match(candidate))
+            or (row.title != DEFAULT_SESSION_TITLE and _TITLE_FOLLOW_UP.match(candidate))
             or any(marker in candidate for marker in ("[REDACTED]", "[WITHHELD_REFERENCE]"))
         ):
             continue
@@ -80,31 +82,53 @@ def turn_dto(row: AgentTurn) -> dict[str, Any]:
     创建时的供应商修订属于轮次固定信息，不能取当前设置替换。已验证的相关运行与本轮确认产生的回执作用不同：前者可用于
     回答对话内的问题，后者证明某次确认确实改变了计划或创建了运行。
     """
-    optional = {
-        "reply": row.reply,
-        "errorCode": row.error_code,
-        "providerId": row.provider_id,
-        "providerRevision": row.provider_revision,
-        "relatedRunId": row.related_run_id,
-        "proposal": row.proposal,
-        "receipt": receipt_dto(row.receipt),
-        "thinking": row.reasoning_summary,
-        "steps": row.steps,
-        "attachments": row.attachments,
-        "delegationMode": (
-            row.delegation_mode
-            if row.proposal
-            and row.proposal.get("type") in {"RUN_ONCE", "TRIGGER_PLAN", "RERUN_RUN"}
-            else None
-        ),
-    }
+    return turn_payload(
+        row.id,
+        row.text,
+        row.status,
+        row.created_at,
+        proposal=row.proposal,
+        receipt=row.receipt,
+        delegation_mode=row.delegation_mode,
+        reply=row.reply,
+        errorCode=row.error_code,
+        providerId=row.provider_id,
+        providerRevision=row.provider_revision,
+        relatedRunId=row.related_run_id,
+        thinking=row.reasoning_summary,
+        steps=row.steps,
+        attachments=row.attachments,
+    )
+
+
+def turn_payload(
+    identifier: str,
+    text: str,
+    status: str,
+    created_at: datetime,
+    *,
+    proposal: dict[str, Any] | None,
+    receipt: dict[str, Any] | None,
+    delegation_mode: str | None,
+    **optional: Any,
+) -> dict[str, Any]:
+    """在共享公开投影中移除重放来源，只为执行提议附带委托方式。"""
+    optional.update(proposal=proposal, receipt=receipt_dto(receipt))
+    if proposal and proposal.get("type") in {"RUN_ONCE", "TRIGGER_PLAN", "RERUN_RUN"}:
+        optional["delegationMode"] = delegation_mode
     return {
-        "id": row.id,
-        "text": row.text,
-        "status": row.status,
-        "createdAt": stamp(row.created_at),
+        "id": identifier,
+        "text": text,
+        "status": status,
+        "createdAt": stamp(created_at),
         **{key: value for key, value in optional.items() if value is not None},
     }
+
+
+def turn_has_expired(started: datetime, observed: datetime, *, streaming: bool = False) -> bool:
+    """非流式尝试保留一分钟结算余量，流式尝试再计入实际供应商超时。"""
+    seconds = 60 + (AGENT_STREAM_TIMEOUT_SECONDS if streaming else 0)
+    return observed - started > timedelta(seconds=seconds)
 
 
 class AgentSessionService:
@@ -230,7 +254,7 @@ class AgentSessionService:
             id=str(uuid4()),
             workspace_id=scope.workspace_id,
             user_id=user.id,
-            title=title.strip() if title is not None else _DEFAULT_TITLE,
+            title=title.strip() if title is not None else DEFAULT_SESSION_TITLE,
             title_locked=title is not None,
             created_at=now(),
             archived=False,

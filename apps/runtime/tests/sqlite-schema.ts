@@ -12,6 +12,7 @@ export function assertAuditedSqliteTables(db: DatabaseSync, expected: string[]):
     for (const { name, sql } of tables) {
         const table = String(name);
         assert.match(String(sql), /\bid INTEGER PRIMARY KEY AUTOINCREMENT\b/, table);
+        assert.deepEqual(db.prepare(`PRAGMA foreign_key_list(${table})`).all(), [], table);
         const columns = db.prepare(`PRAGMA table_info(${table})`).all();
         assert.deepEqual(
             columns.filter(({ pk }) => pk !== 0).map(({ name }) => name),

@@ -1,26 +1,24 @@
 /**
  * 用户审阅的提议类型决定所需工作区角色，文字确认再按服务端支持的固定短语收窄可选择的操作范围。
  */
-import type { Workspace } from "../../api";
+import { hasWorkspacePermission, type WorkspaceAccess, type WorkspacePermission } from "../../workspace-access";
 import type { AgentSchemas } from "./adapters";
 
 type Action = AgentSchemas["AgentProposal"]["type"];
-const edit = ["OWNER", "ADMIN", "EDITOR"];
-const execute = ["OWNER", "ADMIN", "EDITOR", "EXECUTOR"];
-const roles: Record<Action, readonly string[]> = {
-    SAVE_PLAN: edit,
-    SAVE_RESOURCE_DRAFT: edit,
-    SAVE_RESOURCE_DRAFTS: edit,
-    VALIDATE_RESOURCE: edit,
-    PUBLISH_RESOURCE: ["OWNER", "ADMIN"],
-    RUN_ONCE: execute,
-    TRIGGER_PLAN: execute,
-    CANCEL_RUN: execute,
-    RERUN_RUN: execute,
+const required: Record<Action, WorkspacePermission> = {
+    SAVE_PLAN: "edit",
+    SAVE_RESOURCE_DRAFT: "edit",
+    SAVE_RESOURCE_DRAFTS: "edit",
+    VALIDATE_RESOURCE: "edit",
+    PUBLISH_RESOURCE: "publish",
+    RUN_ONCE: "execute",
+    TRIGGER_PLAN: "execute",
+    CANCEL_RUN: "execute",
+    RERUN_RUN: "execute",
 };
 
-export function canConfirmAgentAction(role: Workspace["role"], action?: Action) {
-    return !!action && roles[action]?.includes(role);
+export function canConfirmAgentAction(workspace: WorkspaceAccess | string, action?: Action) {
+    return !!action && Object.hasOwn(required, action) && hasWorkspacePermission(workspace, required[action]);
 }
 
 const anyAction = () => true;

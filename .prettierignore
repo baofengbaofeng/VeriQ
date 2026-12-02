@@ -1,3 +1,6 @@
 # 生成契约由 scripts/generate.ts 用 limitGeneratedWidth 统一排版，格式由生成检查逐字校验，不交 Prettier 重排。
 packages/contracts/src/api.generated.ts
 packages/contracts/src/types.generated.ts
+
+# 历史迁移快照按 Python 迁移定义冻结，保持签出时的字节和独立结构校验。
+apps/srv/src/veriq_server/migrations/schema_*.json

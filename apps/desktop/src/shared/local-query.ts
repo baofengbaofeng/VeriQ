@@ -35,6 +35,7 @@ export type ResourceRead =
     | { collection: "scope" };
 export type LocalRead =
     | ({ operation: "readResource"; workspaceId: string; bundleId: string } & ResourceRead)
+    | { operation: "operationAuditPage"; query?: PageQuery | undefined }
     | { operation: "bundlePage"; workspaceId: string; query?: PageQuery & { debug?: boolean } }
     | { operation: "historyPage"; workspaceId: string; query?: HistoryQuery | undefined }
     | { operation: "runPage" | "auditPage"; workspaceId: string; query?: PageQuery | undefined }

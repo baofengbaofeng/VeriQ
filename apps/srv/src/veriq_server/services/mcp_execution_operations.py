@@ -17,7 +17,7 @@ from .agent_selection import current_selection
 from .agent_context import safe_plan
 from .ai import sanitize
 from .execution_plan import ExecutionPlanService, TriggerService
-from .mcp_operations import ApprovalPreview, EmployeeCall, JsonObject, StaleApproval
+from .mcp_operations import ApprovalAccess, ApprovalPreview, EmployeeCall, JsonObject, StaleApproval
 from .publish import validation_receipt
 from .runs import RunService, selected_axes, validated_run_receipt
 from .runtime import RuntimeService
@@ -27,10 +27,16 @@ from .workspace import WorkspaceRepository
 _MANAGE = {"CREATE_PLAN", "UPDATE_PLAN", "ARCHIVE_PLAN"}
 
 
+def execution_access(args: JsonObject) -> ApprovalAccess:
+    permission = Permission.EDIT if args["action"] in _MANAGE else Permission.EXECUTE
+    return ApprovalAccess(permission=permission)
+
+
 async def authorize_execution(session: AsyncSession, user: User, args: JsonObject) -> None:
     scope = WorkspaceScope(args["workspaceId"])
-    permission = Permission.EDIT if args["action"] in _MANAGE else Permission.EXECUTE
-    await WorkspaceRepository(session, scope).authorize(user, permission, write=True)
+    await WorkspaceRepository(session, scope).authorize(
+        user, execution_access(args).permission, write=True
+    )
 
 
 def _validate_request(name: str, data: JsonObject) -> None:

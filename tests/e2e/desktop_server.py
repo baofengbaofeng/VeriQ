@@ -18,7 +18,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from tornado.httpserver import HTTPServer
 
-from veriq_server.app import make_app
+from veriq_server.control_asgi import control_server, make_asgi_app
 from veriq_server.db import Base, Database
 from veriq_server.migrate import migrate
 from veriq_server.service import provision_setup_secret
@@ -183,9 +183,40 @@ async def main():
         await migrate(settings)
         await provision_setup_secret(db, "browser-operator-secret")
     oauth.start(db, settings.public_url)
-    app = make_app(settings, db)
-    server = HTTPServer(app, max_body_size=3 * 1024 * 1024)
-    server.listen(api_port, "127.0.0.1")
+    app = make_asgi_app(settings, db)
+    control_lock = asyncio.Lock()
+    control = None
+
+    async def start_control():
+        nonlocal control
+        async with control_lock:
+            if control is not None:
+                return
+            listener = control_server(app, "127.0.0.1", api_port)
+            task = asyncio.create_task(listener.serve())
+            try:
+                async with asyncio.timeout(10):
+                    while not listener.started:
+                        if task.done():
+                            await task
+                            raise RuntimeError("Desktop acceptance control service did not start")
+                        await asyncio.sleep(0.01)
+            except BaseException:
+                listener.should_exit = True
+                await asyncio.gather(task, return_exceptions=True)
+                raise
+            control = listener, task
+
+    async def stop_control():
+        nonlocal control
+        async with control_lock:
+            if control is not None:
+                listener, task = control
+                control = None
+                listener.should_exit = True
+                await task
+
+    await start_control()
     business_release = asyncio.Event()
     business_release.set()
     business_waiting = 0
@@ -252,32 +283,31 @@ async def main():
         """断网阶段只停止控制平台监听并关闭它已建立的连接，独立业务站点继续保持可达；这样离线执行需要真实签名缓存和业务
         访问，不能因所有网络都关闭而把环境错误当作业务结果。
         """
-        server.stop()
-        await server.close_all_connections()
+        await stop_control()
         print("Control platform stopped", flush=True)
 
-    def online():
+    async def online():
         """恢复阶段重新监听相同控制 Origin 并复用原应用与数据库连接，保留设备身份、导入回执和安装加密材料；
         这个操作不重新初始化数据库，因此回传幂等验证仍针对同一次原始执行。
         """
-        server.listen(api_port, "127.0.0.1")
+        await start_control()
         print("Control platform restored", flush=True)
 
     loop.add_signal_handler(signal.SIGUSR1, lambda: asyncio.create_task(offline()))
-    loop.add_signal_handler(signal.SIGUSR2, online)
+    loop.add_signal_handler(signal.SIGUSR2, lambda: asyncio.create_task(online()))
     loop.add_signal_handler(signal.SIGTERM, ended.set)
     print("Desktop acceptance services ready", flush=True)
     try:
         await ended.wait()
     finally:
         business_release.set()
-        server.stop()
+        await stop_control()
         business.stop()
-        await server.close_all_connections()
         await business.close_all_connections()
         if compiler:
             await compiler
         await oauth.close()
+        await app.close()
         await db.close()
 
 

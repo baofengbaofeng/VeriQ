@@ -4,7 +4,8 @@ import asyncio
 from hashlib import sha256
 from logging import ERROR
 from datetime import timedelta
-from typing import Any, cast
+from collections.abc import Sequence
+from typing import Any
 from uuid import uuid4
 
 from sqlalchemy import (
@@ -24,7 +25,6 @@ from sqlalchemy import (
 )
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.engine import CursorResult
 from sqlalchemy.sql.elements import ColumnElement
 
 from ..audit_writes import audited_insert_select
@@ -40,9 +40,10 @@ from .workspace import WorkspaceRepository
 
 # 业务正文仍独立限制十MiB；传输为UUID、位置和JSON包装留空间，不能缩小既有草稿可查询范围。
 TABLE_QUERY_BYTES = 64 * 1024 * 1024
+TABLE_QUERY_BODY_LIMIT = TABLE_QUERY_BYTES + 4096
 TABLE_QUERY_TTL = timedelta(minutes=30)
-_PACKED_DATASET = "DATASET_ROWS_PACKED"
-_DRAFT_DATASET = "DATASET_DRAFT_ROWS"
+PACKED_DATASET = "DATASET_ROWS_PACKED"
+DRAFT_DATASET = "DATASET_DRAFT_ROWS"
 TABLE_QUERY_KINDS = {
     "DATASET_FIELDS",
     "DATASET_ROWS",
@@ -88,7 +89,9 @@ def _search_value(kind: str, value: Any) -> str:
         ) from None
 
 
-def _prepare(kind: str, rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+def prepare_temporary_rows(
+    kind: str, rows: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], int]:
     """只接纳有界可移植 JSON 和互不重复的稳定行标识，失败不会替换既有工作副本的部分内容。"""
     if kind not in TABLE_QUERY_KINDS or not isinstance(rows, list) or len(rows) > 500000:
         raise Problem(400, "INVALID_REQUEST", "Invalid temporary table kind or rows")
@@ -156,11 +159,31 @@ def _prepare(kind: str, rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]
     return prepared, size
 
 
-def _storage(kind: str, rows: list[dict[str, Any]], size: int) -> tuple[str, list[dict[str, Any]]]:
+def prepare_http_sample(
+    binding: str,
+    sample: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], int]:
+    """登记预览字段名和不可逆范围指纹，不保存服务返回值。"""
+    prepared = [{"row_id": "binding", "position": 0, "value": binding, "search_text": ""}]
+    for index, row in enumerate(sample):
+        prepared.append(
+            {
+                "row_id": str(index),
+                "position": index + 1,
+                "value": row,
+                "search_text": "\n".join(row["fields"]).lower(),
+            }
+        )
+    return prepared, len(canonical_bytes(prepared))
+
+
+def pack_dataset_rows(
+    kind: str, rows: list[dict[str, Any]], size: int
+) -> tuple[str, list[dict[str, Any]]]:
     """中等字节量的大数据集一次写入快照，保留已校验的 ID、原值和搜索投影，避免逐条建索引阻塞首屏。"""
     if kind != "DATASET_ROWS" or len(rows) < 4096 or size > 16 * 1024 * 1024:
         return kind, rows
-    return _PACKED_DATASET, [
+    return PACKED_DATASET, [
         {
             "row_id": "rows",
             "position": 0,
@@ -170,27 +193,31 @@ def _storage(kind: str, rows: list[dict[str, Any]], size: int) -> tuple[str, lis
     ]
 
 
+async def _delete_query_rows(session: AsyncSession, identifiers: Sequence[str]) -> None:
+    """调用者已锁定上下文，在同一事务中删除其记录。"""
+    await session.execute(delete(TableQueryRow).where(TableQueryRow.query_id.in_(identifiers)))
+
+
 async def cleanup_table_queries(session: AsyncSession, *, owner: str | None = None) -> int:
-    """每批最多删除一百个已过期上下文，行由外键级联回收，多服务节点可安全重复执行此清理。"""
+    """每批在上下文锁内删除到期记录和上下文，跳过其他事务正在续期或删除的记录。"""
     cutoff = now()
     query = select(TableQuery.id).where(TableQuery.expires_at <= cutoff)
     if owner is not None:
         query = query.where(TableQuery.user_id == owner)
     identifiers = list(
         (
-            await session.scalars(query.order_by(TableQuery.expires_at, TableQuery.id).limit(100))
+            await session.scalars(
+                query.order_by(TableQuery.expires_at, TableQuery.id)
+                .limit(100)
+                .with_for_update(skip_locked=True)
+            )
         ).all()
     )
     if not identifiers:
         return 0
-    # 候选选择与删除之间可能有查询续期；写入谓词重新核对截止时间，不能仅凭旧快照中的标识删除。
-    result = await session.execute(
-        delete(TableQuery).where(
-            TableQuery.id.in_(identifiers),
-            TableQuery.expires_at <= cutoff,
-        )
-    )
-    return max(0, cast(CursorResult[Any], result).rowcount)
+    await _delete_query_rows(session, identifiers)
+    await session.execute(delete(TableQuery).where(TableQuery.id.in_(identifiers)))
+    return len(identifiers)
 
 
 class TableQueryService:
@@ -206,7 +233,7 @@ class TableQueryService:
         """
         await WorkspaceRepository(self.session, self.scope).authorize(self.user)
 
-    async def _context(self, identifier: str) -> TableQuery:
+    async def _context(self, identifier: str, *, renew: bool = True) -> TableQuery:
         """同一私有上下文的读写共用数据库行锁，计数与取页期间内容不能被其他服务节点替换或删除。"""
         await self._authorize()
         context = await self.session.scalar(
@@ -222,7 +249,8 @@ class TableQueryService:
             raise Problem(404, "TABLE_QUERY_NOT_FOUND", "Temporary table is unavailable")
         if context.expires_at <= now():
             raise Problem(410, "TABLE_QUERY_EXPIRED", "Temporary table has expired")
-        context.expires_at = now() + TABLE_QUERY_TTL
+        if renew:
+            context.expires_at = now() + TABLE_QUERY_TTL
         return context
 
     @staticmethod
@@ -258,7 +286,7 @@ class TableQueryService:
     async def create(self, kind: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
         """创建私有临时查询并记录初始版本，不创建资源、不保存草稿，也不触发任何发布或运行操作。"""
         await self._authorize()
-        prepared, size = _prepare(kind, rows)
+        prepared, size = prepare_temporary_rows(kind, rows)
         return await self._register(kind, prepared, size)
 
     async def create_from_draft(self, resource_id: str, revision: int) -> dict[str, Any]:
@@ -306,7 +334,7 @@ class TableQueryService:
             id=str(uuid4()),
             user_id=self.user.id,
             workspace_id=self.scope.workspace_id,
-            kind=_DRAFT_DATASET,
+            kind=DRAFT_DATASET,
             revision=1,
             byte_count=size,
             expires_at=now() + TABLE_QUERY_TTL,
@@ -331,17 +359,8 @@ class TableQueryService:
     async def register_sample(self, binding: str, sample: list[dict[str, Any]]) -> dict[str, Any]:
         """样本仅登记首次出站返回的前十行字段名，另存不可逆的范围摘要以区分资源、草稿和预览参数。"""
         await self._authorize()
-        prepared = [{"row_id": "binding", "position": 0, "value": binding, "search_text": ""}]
-        for index, row in enumerate(sample):
-            prepared.append(
-                {
-                    "row_id": str(index),
-                    "position": index + 1,
-                    "value": row,
-                    "search_text": "\n".join(row["fields"]).lower(),
-                }
-            )
-        return await self._register("HTTP_SAMPLE", prepared, len(canonical_bytes(prepared)))
+        prepared, size = prepare_http_sample(binding, sample)
+        return await self._register("HTTP_SAMPLE", prepared, size)
 
     async def _register(
         self, kind: str, prepared: list[dict[str, Any]], size: int
@@ -351,7 +370,7 @@ class TableQueryService:
             raise Problem(413, "BODY_TOO_LARGE", "Temporary table exceeds its size limit")
         await cleanup_table_queries(self.session, owner=self.user.id)
         await self._quota(size)
-        kind, prepared = _storage(kind, prepared, size)
+        kind, prepared = pack_dataset_rows(kind, prepared, size)
         context = TableQuery(
             id=str(uuid4()),
             user_id=self.user.id,
@@ -382,8 +401,8 @@ class TableQueryService:
         context = await self._context(identifier)
         if revision != context.revision:
             raise Problem(409, "STALE_TABLE_QUERY", "Temporary table revision changed")
-        if context.kind in {_PACKED_DATASET, _DRAFT_DATASET}:
-            saved_rows = context.kind == _DRAFT_DATASET
+        if context.kind in {PACKED_DATASET, DRAFT_DATASET}:
+            saved_rows = context.kind == DRAFT_DATASET
             if sample_binding is not None:
                 raise Problem(404, "TABLE_QUERY_NOT_FOUND", "Temporary sample is unavailable")
             if field is not None or index is not None or exact is not None:
@@ -509,13 +528,11 @@ class TableQueryService:
         context = await self._context(identifier)
         if context.revision != revision:
             raise Problem(409, "STALE_TABLE_QUERY", "Temporary table revision changed")
-        kind = "DATASET_ROWS" if context.kind in {_PACKED_DATASET, _DRAFT_DATASET} else context.kind
-        prepared, size = _prepare(kind, rows)
+        kind = "DATASET_ROWS" if context.kind in {PACKED_DATASET, DRAFT_DATASET} else context.kind
+        prepared, size = prepare_temporary_rows(kind, rows)
         await self._quota(size, replacing=context.id)
-        kind, prepared = _storage(kind, prepared, size)
-        await self.session.execute(
-            delete(TableQueryRow).where(TableQueryRow.query_id == context.id)
-        )
+        kind, prepared = pack_dataset_rows(kind, prepared, size)
+        await _delete_query_rows(self.session, [context.id])
         await self._store(context.id, prepared)
         context.kind = kind
         context.byte_count, context.revision = size, context.revision + 1
@@ -523,7 +540,8 @@ class TableQueryService:
 
     async def close(self, identifier: str) -> None:
         """主动关闭先核验归属再删除工作副本及其记录，资源草稿和已发布版本不会随临时会话关闭而改变。"""
-        context = await self._context(identifier)
+        context = await self._context(identifier, renew=False)
+        await _delete_query_rows(self.session, [context.id])
         await self.session.delete(context)
 
 
@@ -531,21 +549,29 @@ class TableQuerySweeper:
     """应用启动后持续回收已过期的临时上下文，关闭先停止调度再等待当前批次，避免后台任务使用已关闭的数据库连接池。"""
 
     def __init__(self, db: "Database"):
-        """每个节点可以独立运行同一批次清理，数据库外键和删除条件保证重复执行不会改变永久业务数据。"""
-        from tornado.ioloop import PeriodicCallback
-
+        """各节点对到期上下文竞争行锁，各自回收取得的批次。"""
         self.db = db
-        self.callback = PeriodicCallback(self._tick, 60000)
-        self.running: "asyncio.Task[None] | None" = None
+        self._stop = asyncio.Event()
+        self._scheduler: asyncio.Task[None] | None = None
+
+    def is_running(self) -> bool:
+        return self._scheduler is not None and not self._scheduler.done()
 
     def start(self) -> None:
         """启动或复用当前节点的定时回收器，查询到期本身仍由每次请求即时核验，不依赖定时器精度。"""
-        if not self.callback.is_running():
-            self.callback.start()
+        if not self.is_running():
+            self._stop.clear()
+            self._scheduler = asyncio.create_task(self._schedule())
+
+    async def _schedule(self) -> None:
+        while not self._stop.is_set():
+            try:
+                await asyncio.wait_for(self._stop.wait(), timeout=60)
+            except TimeoutError:
+                await self._tick()
 
     async def _tick(self) -> None:
         """单次只回收一百个已到期的临时上下文，数据库暂时不可用时仅记录异常类型，下一轮继续重试。"""
-        self.running = asyncio.current_task()
         try:
             async with self.db.sessions.begin() as session:
                 await cleanup_table_queries(session)
@@ -553,11 +579,9 @@ class TableQuerySweeper:
             log(
                 "_undef", "table_query.cleanup_failed", level=ERROR, error_type=type(error).__name__
             )
-        finally:
-            self.running = None
 
     async def close(self) -> None:
         """停止调度后等待已经开始的批次结束，确保数据库连接池可由现有应用关闭流程安全释放。"""
-        self.callback.stop()
-        if self.running is not None:
-            await self.running
+        self._stop.set()
+        if self._scheduler is not None:
+            await self._scheduler

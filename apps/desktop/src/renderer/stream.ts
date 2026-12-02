@@ -1,5 +1,6 @@
 import type { DesktopBridge } from "../shared/bridge";
 import type { CloudOperation } from "../shared/operations.generated";
+import { desktopErrorCode } from "../shared/desktop-errors";
 
 /**
  * 将宿主报告句柄投影为按消费速度拉取的标准响应。取消只关闭当前句柄，报告运行本身仍由服务端管理。
@@ -10,7 +11,10 @@ export async function openDesktopStream(
     signal: AbortSignal,
 ): Promise<Response> {
     signal.throwIfAborted();
-    const id = await bridge.streamOpen(operation);
+    const id = await bridge.streamOpen(operation).catch((error: unknown) => {
+        if (desktopErrorCode(error) === "STREAM_TRANSPORT_UNAVAILABLE") throw new Error("STREAM_TRANSPORT_UNAVAILABLE");
+        throw error;
+    });
     let closed = false;
     const close = () => {
         if (closed) return;

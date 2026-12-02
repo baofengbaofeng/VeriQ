@@ -2,12 +2,12 @@ import asyncio
 import json
 from uuid import uuid4
 
+from django.db.backends.utils import CursorWrapper
 import httpx
 from test_auth import setup, login
 from test_workspace import workspace
 from test_lease_mysql import queued_browser_jobs, device, claim_body, auth
-from sqlalchemy import event as sql_event
-from veriq_server.db import Job, WorkspaceMember
+from veriq_server.db import AuditLog, Job, WorkspaceMember
 from veriq_server.service import lock_installation
 from test_completion_mysql import upload
 
@@ -32,7 +32,8 @@ async def event(lines):
     return await asyncio.wait_for(read(), 10)
 
 
-async def test_sse_replays_once_and_closes_after_membership_revocation(site):
+async def test_sse_replays_once_and_closes_after_membership_revocation(site, monkeypatch):
+
     c, db = site
     await setup(c)
     await login(c)
@@ -72,7 +73,7 @@ async def test_sse_replays_once_and_closes_after_membership_revocation(site):
     async with db.sessions() as session:
         run_id = (await session.get(Job, jobs[0])).run_id
     path = f"/api/v1/workspaces/{ws}/runs/{run_id}/events/stream"
-    from veriq_server.handlers.report import encode_cursor
+    from veriq_server.services.report_stream import encode_cursor
 
     actor = (await c.get("/api/v1/account")).json()["data"]["id"]
     maximum = encode_cursor(
@@ -103,6 +104,16 @@ async def test_sse_replays_once_and_closes_after_membership_revocation(site):
                 for k in ("gateNow", "gateAtExecution", "statistics")
             )
             cursor = first["id"]
+            disconnected_id = response.headers["X-Request-Id"]
+        async with asyncio.timeout(5):
+            while True:
+                async with db.sessions() as session:
+                    disconnected = await session.get(AuditLog, disconnected_id)
+                if disconnected:
+                    assert disconnected.action == "http.cookie.499.post.report-stream"
+                    assert disconnected.workspace_id == ws
+                    break
+                await asyncio.sleep(0.05)
         async with raw.stream("POST", path, json={"cursor": cursor}) as response:
             lines = response.aiter_lines()
             replay = await event(lines)
@@ -112,16 +123,15 @@ async def test_sse_replays_once_and_closes_after_membership_revocation(site):
             async with db.sessions.begin() as writer:
                 await lock_installation(writer)
 
-                def capture(*, statement, **_context):
-                    statements.append(statement.lower())
+                original = CursorWrapper.execute
 
-                sql_event.listen(
-                    db.engine.sync_engine, "before_cursor_execute", capture, named=True
-                )
-                try:
+                def capture(wrapper, statement, params=None):
+                    statements.append(statement.lower())
+                    return original(wrapper, statement, params)
+
+                with monkeypatch.context() as patch:
+                    patch.setattr(CursorWrapper, "execute", capture)
                     assert await asyncio.wait_for(anext(lines), 5) == ": keepalive"
-                finally:
-                    sql_event.remove(db.engine.sync_engine, "before_cursor_execute", capture)
             assert statements
             assert not any("for update" in sql or "lease_token_hash" in sql for sql in statements)
             await upload(c, credential, claim, b"report-only evidence", "trace.zip", "TRACE")

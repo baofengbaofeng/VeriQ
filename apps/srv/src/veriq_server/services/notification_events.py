@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..audit_context import audit_actor
 from ..audit_writes import audited_insert_select
-from ..auth.authorization import Authorization, Permission
+from ..auth.role_policy import permits_workspace_view
 from ..db import (
     AgentSession,
     AgentTurn,
@@ -23,6 +23,7 @@ from ..db import (
     NotificationInboxState,
     Run,
     User,
+    Workspace,
     WorkspaceInvite,
     WorkspaceMember,
 )
@@ -183,10 +184,11 @@ async def record_run_transition(
         people = (
             select(WorkspaceMember.user_id)
             .join(User, User.id == WorkspaceMember.user_id)
+            .join(Workspace, Workspace.id == WorkspaceMember.workspace_id)
             .where(
                 WorkspaceMember.workspace_id == run.workspace_id,
                 WorkspaceMember.status == "ACTIVE",
-                WorkspaceMember.role.in_(Authorization.roles(Permission.VIEW)),
+                permits_workspace_view(Workspace.role_policy, WorkspaceMember.role),
                 User.disabled.is_(False),
             )
         )

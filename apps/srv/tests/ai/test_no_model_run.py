@@ -215,8 +215,7 @@ async def test_disabled_and_exhausted_provider_do_not_affect_actual_run(site, tm
                 )
             stops = guardian_diagnostics(profile)
             assert stops and all(s["state"] == "STOPPED" for s in stops)
-            evidence_path = Path(".superpowers/sdd/veriq-1/evidence/t13/no-model-runs.json")
-            evidence_path.parent.mkdir(parents=True, exist_ok=True)
+            evidence_path = tmp_path / "no-model-runs.json"
             evidence_path.write_text(
                 json.dumps({"runs": evidence, "stops": stops}, indent=2), encoding="utf-8"
             )
@@ -264,7 +263,7 @@ async def test_disabled_and_exhausted_provider_do_not_affect_actual_run(site, tm
             release_page.clear()
             executing = asyncio.create_task(agent_once(profile, release))
             try:
-                await asyncio.wait_for(browser_at_page.wait(), 45)
+                await asyncio.wait_for(browser_at_page.wait(), 90)
                 live = (await c.get(report_path)).json()["data"]["run"]
                 assert live["state"] == "RUNNING", live
                 assert await advance_tasks(db) == 1

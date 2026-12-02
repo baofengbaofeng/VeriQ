@@ -6,28 +6,35 @@ import asyncio
 import os
 from pathlib import Path
 import secrets
+from functools import cache
 from hashlib import sha256
 from time import monotonic
 from collections.abc import Callable
 from typing import Any
 
 from alembic.config import Config
-from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from .logging_context import new_trace, use_trace
-from .db import Base, Database, Installation
+from .db import Database, Installation
 from .file_volume import check_volume
+from .migrations.logical_references_0040 import current_schema_shapes
 from .outbound import s3_operation
 from .service import Problem
-from .handlers.static import PublishedSite, load_published_site
+from .published_site import PublishedSite, load_published_site
 from .settings import Settings
-from .schema_inspection import inspect_mysql_schema
+from .schema_integrity import inspect_schema_integrity
 from .services.local_compiler import compiler_checks
 
+_DATABASE_SECONDS = 1
+_SCHEMA_WAIT_SECONDS = 2.75
+_STRUCTURE_SCAN_SECONDS = 10
+_RESPONSE_SECONDS = 3
 
+
+@cache
 def packaged_heads() -> tuple[str, ...]:
     """从安装包旁的迁移目录读取精确版本头而非硬编码迁移文件名，备份恢复和就绪检查共享同一版本权威，
     遇到多头时由调用方明确拒绝兼容。
@@ -94,9 +101,13 @@ class ReadinessMonitor:
         发布安装而静默接受。
         """
         self.settings, self.db, self.site = settings, db, site
+        self._heads = packaged_heads()
+        self._schema_tables = set(current_schema_shapes()[0])
         self._flight: asyncio.Task[dict[str, bool]] | None = None
         self._workers: dict[str, asyncio.Task[bool]] = {}
         self._database_worker: asyncio.Task[dict[str, bool]] | None = None
+        self._schema_worker: asyncio.Task[bool] | None = None
+        self._schema_result: tuple[float, bool] | None = None
         self._result: dict[str, bool] | None = None
         self._completed = 0.0
         self._closed = False
@@ -117,20 +128,21 @@ class ReadinessMonitor:
 
     async def _database(self) -> dict[str, bool]:
         result = {"database": False, "mysqlVersion": False, "schema": False}
+        started = asyncio.get_running_loop().time()
         try:
-            async with asyncio.timeout(1):
+            async with asyncio.timeout_at(started + _DATABASE_SECONDS) as deadline:
                 async with self.db.engine.connect() as connection:
-                    await connection.execute(text("SELECT 1"))
-                    result["database"] = True
                     version = str((await connection.execute(text("SELECT VERSION()"))).scalar_one())
+                    result["database"] = True
                     result["mysqlVersion"] = (
                         version.startswith("8.4.") and "mariadb" not in version.lower()
                     )
-                    heads = packaged_heads()
-                    current = await connection.run_sync(
-                        lambda conn: MigrationContext.configure(
-                            conn, opts={"version_table": "veriq_alembic_version"}
-                        ).get_current_heads()
+                    # 连通性及版本共用一秒预算，迁移和结构检查共享响应剩余时间。
+                    deadline.reschedule(started + _SCHEMA_WAIT_SECONDS)
+                    current = tuple(
+                        await connection.scalars(
+                            text("SELECT version_num FROM veriq_alembic_version")
+                        )
                     )
                     installed = (
                         await connection.execute(
@@ -138,19 +150,35 @@ class ReadinessMonitor:
                         )
                     ).first()
                     self._file_volume_id = installed[0] if installed else None
-                    schema_candidate = (
-                        len(heads) == 1 and set(heads) == set(current) and installed is not None
-                    )
-                    if schema_candidate:
-                        violations = await connection.run_sync(
-                            lambda sync: inspect_mysql_schema(
-                                sync, set(Base.metadata.tables) | {"veriq_alembic_version"}
-                            )
-                        )
-                        result["schema"] = not violations
+                if len(self._heads) == 1 and current == self._heads and installed is not None:
+                    result["schema"] = await self._structure()
         except (SQLAlchemyError, TimeoutError, OSError, ValueError):
             pass
         return result
+
+    async def _structure(self) -> bool:
+        """复用刚完成的核验或同一在途任务，当前 HTTP 的期限不取消完整结构扫描。"""
+        if self._schema_result is not None:
+            completed, verified = self._schema_result
+            if monotonic() - completed < 1:
+                return verified
+        if self._schema_worker is None or self._schema_worker.done():
+            self._schema_worker = asyncio.create_task(self._scan_structure())
+        return await asyncio.shield(self._schema_worker)
+
+    async def _scan_structure(self) -> bool:
+        try:
+            async with asyncio.timeout(_STRUCTURE_SCAN_SECONDS):
+                async with self.db.engine.connect() as connection:
+                    violations = await connection.run_sync(
+                        inspect_schema_integrity, self._schema_tables
+                    )
+        except (SQLAlchemyError, TimeoutError, OSError, ValueError):
+            verified = False
+        else:
+            verified = not violations
+        self._schema_result = (monotonic(), verified)
+        return verified
 
     def _static(self) -> bool:
         if self.settings.environment == "development":
@@ -236,6 +264,7 @@ class ReadinessMonitor:
 
     async def _check(self) -> dict[str, bool]:
         defaults = {"database": False, "mysqlVersion": False, "schema": False}
+        deadline = asyncio.get_running_loop().time() + _RESPONSE_SECONDS
         if self._database_worker is None or self._database_worker.done():
             if self._database_worker is not None:
                 self._database_worker.result()
@@ -248,7 +277,7 @@ class ReadinessMonitor:
         tasks: set[asyncio.Task[Any]] = {static_task, storage_task}
         if database_task:
             tasks.add(database_task)
-        done, pending = await asyncio.wait(tasks, timeout=3)
+        done, pending = await asyncio.wait(tasks, timeout=_RESPONSE_SECONDS)
         database = database_task.result() if database_task in done else defaults
         static = static_task.result() if static_task in done else False
         storage = storage_task.result() if storage_task in done else False
@@ -262,12 +291,21 @@ class ReadinessMonitor:
                     return False
                 return True
 
-            storage = await self._blocking("file-volume", verify_mount)
+            try:
+                async with asyncio.timeout_at(deadline):
+                    storage = await self._blocking("file-volume", verify_mount)
+            except TimeoutError:
+                storage = False
         for task in pending:
             if task is not database_task:
                 task.cancel()
         self._result = {**database, "static": static, "storage": storage}
-        self._completed = monotonic()
+        # 重用结构结果时，外层缓存不得续延该证据的有效期。
+        self._completed = (
+            self._schema_result[0]
+            if database["schema"] and self._schema_result is not None
+            else monotonic()
+        )
         return self._result
 
     async def close(self) -> None:
@@ -279,4 +317,7 @@ class ReadinessMonitor:
             await asyncio.gather(self._flight, return_exceptions=True)
         if self._database_worker:
             await asyncio.gather(self._database_worker, return_exceptions=True)
+        if self._schema_worker:
+            self._schema_worker.cancel()
+            await asyncio.gather(self._schema_worker, return_exceptions=True)
         await asyncio.gather(*self._workers.values(), return_exceptions=True)

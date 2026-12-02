@@ -27,9 +27,7 @@ class EncryptedValue:
 
 class Keyring:
     """工作区凭据 AES-GCM 钥匙串：用 purpose 与引用路径构造 AAD，支持活跃密钥与历史密钥解密；purpose 进入 AAD，
-    防止跨用途密文被误解密。Keyring 必须坚持 Workspace 归属与成员授权，
-
-    嵌套资源引用不得跨空间隐式放行。Keyring 触及凭证材料：管理面不得回传明文，日志与审计只能保留摘要或引用标识。
+    防止跨用途密文被误解密。Keyring 触及凭证材料：管理面不得回传明文，日志与审计只能保留摘要或引用标识。
     """
 
     def __init__(

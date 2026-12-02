@@ -22,10 +22,7 @@ from .contracts import (
 
 @lru_cache
 def api_document() -> dict[str, Any]:
-    """惰性加载 OpenAPI 文档：优先读取源码树 platform.yaml，否则使用 wheel 内 _openapi.json。
-    api_document 实现于 apps/srv/src/veriq_server/validation.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
-    """
+    """惰性加载 OpenAPI 文档：优先读取源码树 platform.yaml，否则使用 wheel 内 _openapi.json。"""
     source = Path(__file__).resolve().parents[4] / "packages/contracts/openapi/platform.yaml"
     return cast(
         dict[str, Any],
@@ -73,13 +70,10 @@ def _schema_registry() -> Registry[Any]:
 @lru_cache(maxsize=None)
 def _component_validator(name: str) -> Draft202012Validator:
     """组件名由服务端路由指定，同一进程复用相同组件的校验器，部署新契约后随进程重启重新构建。"""
-    return cast(
-        Draft202012Validator,
-        _FastValidator(
-            {"$ref": "https://veriq.local/openapi/platform.yaml#/components/schemas/" + name},
-            registry=_schema_registry(),
-            format_checker=FormatChecker(),
-        ),
+    return _FastValidator(
+        {"$ref": "https://veriq.local/openapi/platform.yaml#/components/schemas/" + name},
+        registry=_schema_registry(),
+        format_checker=FormatChecker(),
     )
 
 

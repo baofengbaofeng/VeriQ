@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { NativeOAuth, type OAuthStore } from "../../src/main/oauth.ts";
 
 /**
  * 回环授权服务实际接收 PKCE 兑换、签发 RSA ID token 并轮换刷新令牌，测试只替换系统浏览器启动及保护库存储。
  */
-export async function startOAuthIssuer(mode: "normal" | "state" | "nonce" = "normal") {
+export async function startOAuthIssuer(
+    mode: "normal" | "state" | "nonce" = "normal",
+    control?: (request: IncomingMessage, response: ServerResponse, path: URL) => Promise<boolean>,
+) {
     const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
     let origin = "";
     let saved: Awaited<ReturnType<OAuthStore["read"]>>;
@@ -16,6 +19,7 @@ export async function startOAuthIssuer(mode: "normal" | "state" | "nonce" = "nor
     const server = createServer(async (req, res) => {
         const url = new URL(req.url!, origin);
         res.setHeader("Content-Type", "application/json");
+        if (await control?.(req, res, url)) return;
         if (url.pathname === "/api/v1/auth/session" || url.pathname === "/api/v1/account") {
             assert.equal(req.headers.authorization, "Bearer access-refreshed");
             assert.equal(req.headers.cookie, undefined);

@@ -23,6 +23,9 @@ async def test_version_options_direct_page_and_selected_content(site):
     """选项页只返回版本摘要，第三页可直接读取，当前所选版本的正文通过精确标识单独获取。"""
     client, db = site
     workspace = await _workspace(client)
+    foreign = await client.post("/api/v1/workspaces", json={"key": "lookup-other", "name": "Other"})
+    assert foreign.status_code == 201
+    foreign_workspace = foreign.json()["data"]["id"]
     resource_id = str(uuid4())
     content = {
         "kind": "DATASET",
@@ -80,6 +83,7 @@ async def test_version_options_direct_page_and_selected_content(site):
         async with db.sessions.begin() as writer:
             version = await writer.get(ResourceVersion, identifier)
             version.document_json = large
+
     base = f"/api/v1/workspaces/{workspace}/resource-version-options"
     response = await client.get(base, params={"page": 3, "size": 10, "kind": "DATASET"})
     assert response.status_code == 200, response.text
@@ -109,6 +113,12 @@ async def test_version_options_direct_page_and_selected_content(site):
     selected = await client.get(base + "/" + ids[-1])
     assert selected.status_code == 200, selected.text
     assert selected.json()["data"]["content"] == content
+    uppercase = f"/api/v1/workspaces/{workspace.upper()}/resource-version-options/{ids[-1].upper()}"
+    assert (await client.get(uppercase)).json()["data"] == selected.json()["data"]
+    crossed = await client.get(
+        f"/api/v1/workspaces/{foreign_workspace}/resource-version-options/{ids[-1]}"
+    )
+    assert crossed.status_code == 404 and crossed.json()["code"] == "VERSION_NOT_FOUND"
     found = (await client.get(base, params={"q": ids[-1]})).json()["data"]
     assert found["total"] == 1 and found["items"][0]["id"] == ids[-1]
     assert (await client.get(base, params={"kind": "CASE"})).json()["data"]["total"] == 0
@@ -347,6 +357,8 @@ async def test_runtime_status_filter_precedes_count_and_direct_page(site):
     assert data["total"] == 6 and data["totalPages"] == 3
     assert [item["id"] for item in data["items"]] == [str(UUID(int=31)), str(UUID(int=32))]
     assert all(item["status"] == "ONLINE" for item in data["items"])
+    detail = await client.get(path + "/" + data["items"][0]["id"])
+    assert detail.status_code == 200 and detail.json()["data"] == data["items"][0]
     assert (await client.get(path, params={"excludeStatus": "ONLINE"})).json()["data"][
         "total"
     ] == 26
@@ -355,3 +367,111 @@ async def test_runtime_status_filter_precedes_count_and_direct_page(site):
         [("excludeStatus", "REVOKED"), ("excludeStatus", "ONLINE")],
     ):
         assert (await client.get(path, params=params)).status_code == 400
+
+
+async def test_runtime_directory_mutations_preserve_owner_consent_and_revoke(site):
+    from veriq_server.db import Runtime, RuntimeBinding
+
+    client, db = site
+    workspace = await _workspace(client)
+    identifier = str(uuid4())
+    async with db.sessions.begin() as session:
+        owner = await session.scalar(select(User))
+        session.add(
+            Runtime(
+                id=identifier,
+                owner_user_id=owner.id,
+                name="Native directory mutation",
+                location="CONNECTED_LOCAL",
+                trust_status="USER_REGISTERED",
+                capabilities={
+                    "engineVersion": "0.1.0",
+                    "os": "linux",
+                    "arch": "x64",
+                    "browsers": [],
+                },
+                created_at=now(),
+            )
+        )
+        await session.flush()
+        session.add(RuntimeBinding(runtime_id=identifier, workspace_id=workspace, active=True))
+    route = f"/api/v1/workspaces/{workspace}/runtimes/{identifier}"
+    trust = {"trustStatus": "MANAGED", "allowCredentialDelivery": False}
+    refusal = await client.put(route + "/trust", json=trust)
+    assert refusal.status_code == 403 and refusal.json()["code"] == "OWNER_CONSENT_REQUIRED"
+    granted = await client.put(
+        route + "/grants",
+        json={"workspaceId": workspace, "userIds": [owner.id], "sharedWithWorkspace": True},
+    )
+    assert granted.status_code == 200, granted.text
+    assert granted.json()["data"]["sharedWithUserIds"] == [owner.id]
+    approved = await client.put(route + "/trust", json=trust)
+    assert approved.status_code == 200, approved.text
+    delivery = await client.put(
+        route + "/credential-delivery", json={"allowCredentialDelivery": True}
+    )
+    assert delivery.status_code == 200 and delivery.json()["data"]["allowCredentialDelivery"]
+    revoked = await client.post(route + "/revoke", json={})
+    assert revoked.status_code == 200 and revoked.json()["data"]["status"] == "REVOKED"
+    assert not revoked.json()["data"]["allowCredentialDelivery"]
+    retried = await client.post(route + "/revoke", json={})
+    assert retried.json()["data"] == revoked.json()["data"]
+    refused_delivery = await client.put(
+        route + "/credential-delivery", json={"allowCredentialDelivery": True}
+    )
+    assert refused_delivery.status_code == 401
+    assert (await client.get(route)).json()["data"] == revoked.json()["data"]
+
+
+async def test_native_bundle_metadata_preserves_retention_history(site):
+    """历史目录仍可查询已过期包，直接详情必须先验证归属再拒绝过期归档。"""
+    from veriq_server.db import Artifact, Bundle
+
+    client, db = site
+    workspace = await _workspace(client)
+    foreign = await client.post("/api/v1/workspaces", json={"key": "foreign", "name": "Foreign"})
+    assert foreign.status_code == 201, foreign.text
+    other = foreign.json()["data"]["id"]
+    identifier = str(uuid4())
+    archive_hash = "a" * 64
+    async with db.sessions.begin() as session:
+        user = await session.scalar(select(User))
+        session.add(
+            Artifact(
+                workspace_id=workspace,
+                sha256=archive_hash,
+                content=b"abc",
+                size_bytes=3,
+                media_type="application/zip",
+                storage_backend="INLINE",
+            )
+        )
+        session.add(
+            Bundle(
+                id=identifier,
+                workspace_id=workspace,
+                exported_by=user.id,
+                manifest_hash="b" * 64,
+                archive_hash=archive_hash,
+                snapshot_hash="c" * 64,
+                signature=b"test",
+                contains_draft=False,
+                validation_status="VALIDATED",
+                created_at=now(),
+            )
+        )
+    path = f"/api/v1/workspaces/{workspace}/bundles"
+    detail = await client.get(f"{path}/{identifier}")
+    assert detail.status_code == 200, detail.text
+    data = detail.json()["data"]
+    assert data["manifestSha256"] == "b" * 64
+    listed = await client.get(path, params={"q": "valid"})
+    assert listed.status_code == 200 and listed.json()["data"]["items"] == [data]
+    async with db.sessions.begin() as session:
+        archive = await session.get(Artifact, (workspace, archive_hash))
+        archive.expired_at = now()
+    expired = await client.get(f"{path}/{identifier}")
+    assert (expired.status_code, expired.json()["code"]) == (410, "BUNDLE_EXPIRED")
+    crossed = await client.get(f"/api/v1/workspaces/{other}/bundles/{identifier}")
+    assert (crossed.status_code, crossed.json()["code"]) == (404, "BUNDLE_NOT_FOUND")
+    assert (await client.get(path)).json()["data"]["items"] == [data]

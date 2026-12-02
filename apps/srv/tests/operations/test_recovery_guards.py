@@ -26,7 +26,8 @@ from botocore.stub import Stubber
 
 import veriq_server
 from veriq_server import db, readiness, recovery, settings, snapshot_io
-from veriq_server.handlers import static
+from veriq_server import published_site as static
+from veriq_server.services.audit_spool import OperationAuditSpool
 
 _DSN = "mysql+asyncmy://synthetic-recovery:synthetic-recovery-password@db.invalid/veriq_synthetic"
 _BUCKET = "synthetic-recovery-target"
@@ -846,26 +847,31 @@ def _run_restore_cli(case: _RecoveryCase, *, database_attempted: bool) -> None:
 
     子解释器仅接收允许的环境变量，静态资源仍由产品检查，哨兵只阻止调用外部数据库驱动或网络。
     """
-    command = [
-        sys.executable,
-        "-B",
-        "-m",
-        "veriq_server",
-        "--config",
-        str(case.configuration),
-        "restore",
-        "--source",
-        str(case.source),
-        "--expected-manifest-sha256",
-        case.digest,
-        "--services-stopped",
-        "--allow-restore",
-        "--confirm-empty-target",
-    ]
     root = case.source.parent
     with tempfile.TemporaryDirectory(dir=root) as directory:
         guard = pathlib.Path(directory)
         snapshot_io.private_file(guard / "sitecustomize.py", _CHILD_GUARD.encode())
+        target = case.target.model_copy(
+            update={"audit_spool_directory": str(guard / "audit-spool")}
+        )
+        case = dataclasses.replace(case, target=target, configuration=guard / "restore.json")
+        snapshot_io.private_file(case.configuration, _config_bytes(target))
+        command = [
+            sys.executable,
+            "-B",
+            "-m",
+            "veriq_server",
+            "--config",
+            str(case.configuration),
+            "restore",
+            "--source",
+            str(case.source),
+            "--expected-manifest-sha256",
+            case.digest,
+            "--services-stopped",
+            "--allow-restore",
+            "--confirm-empty-target",
+        ]
         environment = {
             "PYTHONPATH": directory,
             "PYTHONNOUSERSITE": "1",
@@ -898,6 +904,9 @@ def _run_restore_cli(case: _RecoveryCase, *, database_attempted: bool) -> None:
         )
         if (status, stdout, stderr) != expected:
             raise AssertionError("Recovery CLI returned an unexpected exit status or receipt")
+        spool = OperationAuditSpool(target)
+        actions = [pending.record().action for pending in spool.pending()]
+        assert actions == ([] if database_attempted else ["cli.400.run.restore"])
 
 
 def test_real_cli_refuses_occupied_target_before_connecting(

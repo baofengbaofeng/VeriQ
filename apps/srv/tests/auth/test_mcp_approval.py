@@ -3,9 +3,11 @@
 import asyncio
 from dataclasses import replace
 from datetime import timedelta
+from importlib.util import find_spec
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import func, select
 
 from test_auth import login, setup
 import test_employee_oauth_http
@@ -15,13 +17,14 @@ from test_workspace import client, new_member, workspace
 from veriq_server import app
 from veriq_server.auth.authorization import Permission, WorkspaceScope
 from veriq_server.auth.oauth import OAuthIdentity
-from veriq_server.db import McpOperation, User, Workspace, WorkspaceMember
+from veriq_server.db import AuditLog, McpOperation, User, Workspace, WorkspaceMember
 from veriq_server.mcp_api import dispatcher, http
 from veriq_server.mcp_api.approvals import APPROVAL_PREVIEW_SCHEMA, approval_operations
 from veriq_server.mcp_api.catalog import load_catalog, manifest_entries
 from veriq_server.service import Problem, now
 from veriq_server.services.mcp_approval import ApprovalBinding, ApprovalService
 from veriq_server.services.mcp_operations import (
+    ApprovalAccess,
     ApprovalPolicy,
     ApprovalPreview,
     BusinessOperation,
@@ -95,6 +98,7 @@ def _binding():
             approval=ApprovalPolicy(
                 preview=_preview,
                 is_current=_current,
+                access=lambda args: ApprovalAccess(permission=Permission.EDIT),
                 receipt_schema={
                     "type": "object",
                     "properties": {"targetId": {"type": "string"}},
@@ -315,7 +319,9 @@ def _review_binding(monkeypatch):
 
 
 @pytest.mark.usefixtures("review_binding")
-async def test_web_review_uses_cookie_csrf_and_preserves_business_state(approval_setup, site):
+async def test_web_review_uses_cookie_csrf_and_preserves_business_state(
+    approval_setup, site, monkeypatch
+):
     """从浏览器核对审阅摘要、工作区权限和 CSRF 检查，并验证批准及过期均不会直接写入业务状态。"""
     db, _, ws = approval_setup
     web, _ = site
@@ -332,11 +338,30 @@ async def test_web_review_uses_cookie_csrf_and_preserves_business_state(approval
     assert not {"args", "receipt", "grantKey"} & details.keys()
     rejected = await web.get(endpoint, headers={"Authorization": "Bearer test"})
     assert rejected.status_code == 401
+    assert rejected.json()["code"] == "WEB_SESSION_REQUIRED"
     await new_member(web, ws, role="EDITOR")
     async with client(web, "member@example.com") as another:
         outsider = await another.get(endpoint)
         assert outsider.status_code == 404
     submitted = {"decision": "APPROVE", "payloadHash": details["payloadHash"]}
+    rejected_csrf = await web.post(
+        endpoint + "/decision",
+        json=submitted,
+        headers={
+            "Authorization": "Bearer test",
+            "Origin": "https://not-origin.example",
+            "X-CSRF-Token": "bad",
+        },
+    )
+    assert rejected_csrf.status_code == 403
+    assert rejected_csrf.json()["code"] == "CSRF_FORBIDDEN"
+    rejected_bearer = await web.post(
+        endpoint + "/decision",
+        json=submitted,
+        headers={"Authorization": "Bearer test", "Origin": "https://not-origin.example"},
+    )
+    assert rejected_bearer.status_code == 401
+    assert rejected_bearer.json()["code"] == "WEB_SESSION_REQUIRED"
     invalid_csrf = await web.post(
         endpoint + "/decision",
         json=submitted,
@@ -345,15 +370,50 @@ async def test_web_review_uses_cookie_csrf_and_preserves_business_state(approval
         },
     )
     assert invalid_csrf.status_code == 403
+    wrong_origin = await web.post(
+        endpoint + "/decision", json=submitted, headers={"Origin": "https://not-origin.example"}
+    )
+    assert wrong_origin.status_code == 403 and wrong_origin.json()["code"] == "ORIGIN_FORBIDDEN"
     wrong_workspace = await workspace(web, "wrong-review")
     unrelated = await web.get(endpoint.replace(ws, wrong_workspace))
     assert unrelated.status_code == 404
     stale_hash = await web.post(endpoint + "/decision", json={**submitted, "payloadHash": "0" * 64})
     assert stale_hash.status_code == 409
     assert (await web.get(endpoint)).json()["data"]["status"] == "PENDING_APPROVAL"
+    if find_spec("MySQLdb") is not None:
+        from veriq_server import mcp_review_drf
+
+        def fail_domain_audit(*args, **kwargs):
+            raise RuntimeError("Synthetic approval audit write failure")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(mcp_review_drf, "record_workspace_audit", fail_domain_audit)
+            failed = await web.post(endpoint + "/decision", json=submitted)
+            assert failed.status_code == 500
+        async with db.sessions() as session:
+            unchanged = await session.get(McpOperation, preview["operationId"])
+            assert unchanged.status == "PENDING_APPROVAL" and unchanged.decided_at is None
     approved = await web.post(endpoint + "/decision", json=submitted)
     assert approved.status_code == 200, approved.text
     assert approved.json()["data"]["status"] == "APPROVED"
+    repeated = await web.post(endpoint + "/decision", json=submitted)
+    assert repeated.json()["data"] == approved.json()["data"]
+    conflict = await web.post(endpoint + "/decision", json={**submitted, "decision": "REJECT"})
+    assert conflict.status_code == 409 and conflict.json()["code"] == "OPERATION_ALREADY_DECIDED"
+    async with db.sessions() as session:
+        assert (
+            await session.scalar(
+                select(func.count())
+                .select_from(AuditLog)
+                .where(
+                    AuditLog.action == "mcp.operation_approved",
+                    AuditLog.workspace_id == ws,
+                    AuditLog.target_id == preview["operationId"],
+                    AuditLog.actor_id == approval_setup[1].user.id,
+                )
+            )
+            == 1
+        )
     assert (await web.get(f"/api/v1/workspaces/{ws}")).json()["data"]["name"] != "Updated"
 
     pending = await _prepare(approval_setup, binding, str(uuid4()))

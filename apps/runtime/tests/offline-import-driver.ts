@@ -10,6 +10,7 @@ import { DeviceStore } from "../src/enrollment.ts";
 import { TrustStore, type IssuerTrust } from "../src/offline/trust.ts";
 import { SecretStore } from "../src/credentials/store.ts";
 import { downloadBundle } from "../src/offline/download.ts";
+import { createDarwinSource } from "../src/execution/darwin-source.ts";
 import { verifyBundle } from "../src/offline/verify.ts";
 import { runOffline, recoverOffline } from "../src/offline/run.ts";
 import { uploadOffline } from "../src/offline/upload.ts";
@@ -31,6 +32,7 @@ const trust = new TrustStore(join(profile, "trust"));
 const secrets = new SecretStore(join(profile, "secrets"));
 const root = join(profile, "offline");
 const installed = join(profile, "installed");
+const quarantineRecovery = process.platform === "darwin" && input.scenario === "recovery_download";
 if (phase === "prepare") {
     await trust.bind(input.issuer, config.server, input.issuer.keys[0]!.fingerprint);
     await secrets.set(
@@ -52,6 +54,8 @@ if (phase === "prepare") {
     });
 } else if (phase === "execute" || phase === "execute_prefix" || phase === "recover") {
     await assert.rejects(fetch(config.server + "/api/v1/setup", { signal: AbortSignal.timeout(2000) }));
+    const darwinSource =
+        process.platform === "darwin" ? await createDarwinSource({ temporaryDirectory: profile }) : undefined;
     if (phase === "execute_prefix") {
         const original = LocalStore.prototype.stopped;
         LocalStore.prototype.stopped = function (runId, receipt, owner) {
@@ -62,10 +66,15 @@ if (phase === "prepare") {
     }
     let result: OfflineResultV1;
     if (phase === "recover") {
-        await recoverOffline(root);
+        const stop = await recoverOffline(root, darwinSource && { darwinSource });
         const store = await LocalStore.open(root);
         try {
             result = store.result(config.workspaceId, String(store.history(config.workspaceId)[0]!.id));
+            if (quarantineRecovery) {
+                assert.equal(stop?.reason, "PROCESS_STOP_UNCONFIRMED");
+                assert.equal(store.active()?.state, "QUARANTINED");
+                assert.equal(store.active()?.attemptId, result.attempts[0]?.attemptId);
+            }
         } finally {
             store.close();
         }
@@ -80,6 +89,7 @@ if (phase === "prepare") {
                 browserExecutable: chromiumForTest(),
                 deviceId: config.runnerId,
                 debug: input.scenario === "draft_suite",
+                ...(darwinSource ? { darwinSource } : {}),
                 ...(["draft_suite", "matrix"].includes(input.scenario ?? "") ? { browsers: ["firefox" as const] } : {}),
             },
         );
@@ -88,7 +98,9 @@ if (phase === "prepare") {
         phase === "recover" ? "INCOMPLETE" : phase === "execute_prefix" ? "CANCELLED" : "PASSED",
         JSON.stringify(result.attempts.map((a) => ({ outcome: a.outcome, failure: a.failureCode }))),
     );
-    assert.equal(result.attempts[0]!.processStopped, true);
+    const attempt = result.attempts[0]!,
+        quarantined = phase === "recover" && quarantineRecovery;
+    assert.equal(attempt.processStopped, !quarantined);
     if (["draft_suite", "matrix"].includes(input.scenario ?? "")) {
         assert.equal(result.attempts.length, phase === "execute_prefix" ? 1 : 2);
         for (const attempt of result.attempts) {
@@ -96,24 +108,27 @@ if (phase === "prepare") {
             assert.equal(attempt.execution?.browser, "chromium");
         }
     }
-    const trace = result.attempts[0]!.artifacts.find((a) => a.kind === (phase === "recover" ? "DOWNLOAD" : "TRACE"));
-    assert(trace?.artifactId);
     const reports = new LocalReports(root, (workspace) => workspace === config.workspaceId);
-    const bytes = await reports.readRaw(
-        config.workspaceId,
-        result.localRunId,
-        result.attempts[0]!.attemptId,
-        trace.artifactId,
-    );
-    assert.equal(createHash("sha256").update(bytes).digest("hex"), trace.sha256);
     const snapshot = await reports.snapshot(config.workspaceId, result.localRunId);
     assert.equal(snapshot.reports[0]!.run.outcome, result.outcome);
     assert.equal(snapshot.reports[0]!.gateNow.passed, false);
+    if (quarantined) {
+        assert.equal(attempt.processStopScope, undefined);
+        assert.equal(attempt.failureCode, "LOCAL_RECOVERY");
+        assert.deepEqual(snapshot.artifacts[attempt.attemptId], []);
+    } else {
+        const trace = attempt.artifacts.find((a) => a.kind === (phase === "recover" ? "DOWNLOAD" : "TRACE"));
+        assert(trace?.artifactId);
+        const bytes = await reports.readRaw(config.workspaceId, result.localRunId, attempt.attemptId, trace.artifactId);
+        assert.equal(createHash("sha256").update(bytes).digest("hex"), trace.sha256);
+    }
     await writeFile(join(profile, "local-result.json"), JSON.stringify(result), { mode: 0o600 });
 } else if (phase === "upload") {
     const result = JSON.parse(await readFile(join(profile, "local-result.json"), "utf8")) as OfflineResultV1;
     const originalFetch = globalThis.fetch;
+    let requests = 0;
     globalThis.fetch = async (...args) => {
+        requests++;
         const response = await originalFetch(...args);
         if (!response.ok) {
             const body = (await response.clone().json()) as {
@@ -123,10 +138,15 @@ if (phase === "prepare") {
         }
         return response;
     };
-    const first = await uploadOffline(root, result.localRunId, config);
-    const second = await uploadOffline(root, result.localRunId, config);
-    assert.equal(first.runId, second.runId);
-    assert.equal(second.duplicate, true);
-    assert.equal(second.officialGatePassed, false);
-    await writeFile(join(profile, "import-receipt.json"), JSON.stringify(first), { mode: 0o600 });
+    if (quarantineRecovery) {
+        await assert.rejects(uploadOffline(root, result.localRunId, config), { message: "LOCAL_RUN_UNFINISHED" });
+        assert.equal(requests, 0);
+    } else {
+        const first = await uploadOffline(root, result.localRunId, config);
+        const second = await uploadOffline(root, result.localRunId, config);
+        assert.equal(first.runId, second.runId);
+        assert.equal(second.duplicate, true);
+        assert.equal(second.officialGatePassed, false);
+        await writeFile(join(profile, "import-receipt.json"), JSON.stringify(first), { mode: 0o600 });
+    }
 } else throw new Error("INVALID_INTEGRATION_PHASE");

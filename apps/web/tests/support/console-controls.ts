@@ -7,14 +7,14 @@ import { expect, type Page } from "@playwright/test";
  * 语言切换也会翻译工作区选择器的无障碍名称，横幅内始终只有这一处当前登录身份的成员空间目录。
  */
 export function workspacePicker(page: Page) {
-    return page.getByRole("banner", { includeHidden: true }).locator("button.vq-workspace-picker");
+    return page.getByRole("banner", { includeHidden: true }).getByRole("combobox", { includeHidden: true });
 }
 
 /**
- * 目录项在 Radix 的可见浮层内具有真实成员标识，因此不同工作区使用相同显示名时仍能选中目标。
+ * 目录项具有真实成员标识，因此不同工作区使用相同显示名时仍能选中目标。
  */
 export function workspaceOption(page: Page, id: string) {
-    return page.getByRole("menuitemradio").and(page.locator(`[data-workspace-id="${id}"]`));
+    return page.getByRole("option").and(page.locator(`[data-workspace-id="${id}"]`));
 }
 
 /**
@@ -25,23 +25,23 @@ export async function openWorkspaceMenu(page: Page) {
     if (await more.isVisible()) await more.click();
     const trigger = workspacePicker(page);
     if ((await trigger.getAttribute("aria-expanded")) !== "true") await trigger.click();
-    const menu = page.getByRole("menu").and(page.locator(".vq-workspace-menu"));
-    await expect(menu).toBeVisible();
-    return menu;
+    const list = page.getByRole("banner").getByRole("listbox", { name: /^(Select Workspace|选择工作区)$/ });
+    await expect(list).toBeVisible();
+    return list;
 }
 
 /**
- * 通过真实菜单逐页寻找已知成员空间，点击实际选项；只接受新增的记录或最后一页，不轮询隐藏控件。
+ * 已知成员空间未出现在当前目录页时，按服务器返回的工作区键在真实菜单中查找，再选中对应标识。
  */
 export async function chooseWorkspace(page: Page, id: string) {
     const menu = await openWorkspaceMenu(page);
-    const options = menu.getByRole("menuitemradio");
+    const options = menu.getByRole("option");
     await expect(options.first()).toBeVisible();
     const target = workspaceOption(page, id);
     if (!(await target.count())) {
         const detail = await page.request.get("/api/v1/workspaces/" + encodeURIComponent(id));
         expect(detail.status()).toBe(200);
-        await menu.getByRole("searchbox").fill((await detail.json()).data.key);
+        await workspacePicker(page).fill((await detail.json()).data.key);
         await expect(target).toBeVisible();
     }
     await target.click();
@@ -73,12 +73,12 @@ export async function signOut(page: Page) {
 }
 
 /**
- * 菜单中的语言原名不随当前选定语言改变，切换后仍可从同一用户入口验证实际的界面语言和表单状态。
+ * 通过个人菜单的键盘路径切换语言，使用两个语言选项各自的原名。
  */
 export async function chooseLanguage(page: Page, language: "en" | "zh") {
-    await profileButton(page).click();
-    await page.getByRole("menuitem", { name: /^(Language|语言)/ }).click();
-    await page.getByRole("menuitemradio", { name: language === "zh" ? "中文" : "English" }).click();
+    await profileButton(page).press("Enter");
+    await page.getByRole("menuitem", { name: /^(Language|语言)/ }).press("ArrowRight");
+    await page.getByRole("menuitemradio", { name: language === "zh" ? "中文" : "English", exact: true }).press("Enter");
 }
 
 /**

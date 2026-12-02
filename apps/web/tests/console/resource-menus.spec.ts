@@ -122,7 +122,7 @@ test("resource menu links, history and refresh keep only the current kind", asyn
     await expect(page).toHaveURL("/resources/element-catalogs");
     await expect(rows.nth(1)).toContainText("menu_catalog");
     await expect(rows).toHaveCount(2);
-    await expect(page.getByRole("columnheader", { name: "Kind", exact: true })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "Elements", exact: true })).toBeVisible();
     const create = page.getByRole("button", { name: "New element catalog", exact: true });
     await create.click();
     await expect(resourceCreateForm(page)).toBeVisible();
@@ -787,7 +787,9 @@ test("dataset copy is placed beside create and retains its own tone and focus", 
     await expect(workspace).toHaveValue(sourceName);
     await version.click();
     await expect(dialog.getByText("This workspace has no published dataset versions.")).toBeVisible();
-    await expect(menu).toBeVisible();
+    await expect(version).toHaveAttribute("aria-expanded", "true");
+    await expect(menu).toHaveCount(1);
+    await expect(dialog.locator(".vq-workspace-combobox-popup")).toBeVisible();
     expect(
         Number(
             await dialog

@@ -37,7 +37,7 @@ def schema_name(prefix: str, table: str, purpose: str) -> str:
 
 
 def database_default(column: Column[Any]) -> FetchedValue | None:
-    """给普通必填列声明数据库默认；权限和输入仍由领域校验、外键及 CHECK 失败关闭。"""
+    """给普通必填列声明数据库默认，保留适用的 CHECK 和引用验证。"""
     if column.server_default is not None:
         return column.server_default
     if isinstance(column.type, (Text, JSON)) or str(column.type).upper().endswith("TEXT"):
@@ -131,7 +131,7 @@ def standard_table(name: str, metadata: MetaData, *args: Any, **kwargs: Any) -> 
     for index in table.indexes:
         purpose = "_".join(column.name for column in index.columns)
         index.name = quoted_name(schema_name("unq" if index.unique else "idx", name, purpose), None)
-    # 明确建立外键所需的左前缀索引，避免 MySQL 自动产生不符合命名规范的隐式索引。
+    # 关系声明仍供 ORM 关联和备份验证使用。保留逻辑验证使用的左前缀索引，不生成物理键。
     available = [
         list(c.columns)
         for c in table.constraints
@@ -143,5 +143,6 @@ def standard_table(name: str, metadata: MetaData, *args: Any, **kwargs: Any) -> 
         if not any(candidate[: len(columns)] == columns for candidate in available):
             Index(schema_name("idx", name, "_".join(c.name for c in columns)), *columns)
             available.append(columns)
+        foreign.ddl_if(callable_=lambda *_args, **_kwargs: False)
     table.info["physical_standard"] = True
     return table

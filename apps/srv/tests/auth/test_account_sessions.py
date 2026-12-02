@@ -1,7 +1,7 @@
 """用真实登录、账户会话列表与撤销路由验证展示摘要、活动时间和权限范围，测试不依赖实际用户或外部服务。"""
 
 from asyncio import gather
-from datetime import timedelta
+from datetime import datetime, timedelta
 from uuid import uuid4
 
 import httpx
@@ -10,7 +10,7 @@ from sqlalchemy import select, update
 
 from migration_history import change_revision, seed_legacy_admin, seed_legacy_session
 from veriq_server.auth.session_client import classify_session_client
-from veriq_server.db import AuditLog, User, UserSession
+from veriq_server.db import AuditLog, OAuthGrant, User, UserSession, UserToken
 from veriq_server.service import digest, now, stamp
 from test_auth import login, setup
 
@@ -86,6 +86,44 @@ async def test_session_summary_and_activity_follow_authenticated_use(site):
     assert (await c.get(SESSIONS)).json()["data"]["items"] == [listing]
 
 
+async def test_account_and_session_routes_use_native_drf(site):
+    """通过真实请求验证档案、分页、自身拒绝和账户级撤销。"""
+    pytest.importorskip("MySQLdb")
+    pytest.importorskip("rest_framework")
+
+    client, _ = site
+    assert (await setup(client)).status_code == 201
+    client.headers["User-Agent"] = CHROME_ON_MAC
+    assert (await login(client)).status_code == 200
+    profile = (await client.get("/api/v1/account")).json()["data"]
+    assert profile["email"] == "admin@example.com" and profile["systemAdmin"] is True
+    summary = (await client.get(SESSIONS, params={"page": 1, "size": 1})).json()["data"]
+    current = summary["items"][0]
+    assert current["current"] and summary["total"] == 1
+    assert current["browserVersion"] == "130"
+    display_time = datetime.fromisoformat(current["createdAt"]) + timedelta(hours=8)
+    filtered = await client.get(SESSIONS, params={"q": display_time.strftime("%Y-%m-%d %H:%M:%S")})
+    assert filtered.json()["data"]["total"] == 1
+    client.headers.update(
+        {
+            "Sec-CH-UA-Full-Version-List": '"Google Chrome";v="130.0.6723.92"',
+            "Sec-CH-UA-Platform": '"macOS"',
+            "Sec-CH-UA-Platform-Version": '"15.1.2"',
+        }
+    )
+    refined = await client.get(SESSIONS, params={"q": "Chrome 130.0.6723.92 / macOS 15.1.2"})
+    enriched = refined.json()["data"]["items"][0]
+    assert enriched["browserVersion"] == "130.0.6723.92"
+    assert enriched["operatingSystemVersion"] == "15.1.2"
+    assert set(enriched) == set(current) | {"operatingSystemVersion"}
+    blocked = await client.delete(f"{SESSIONS}/{current['id']}")
+    assert (blocked.status_code, blocked.json()["code"]) == (409, "CANNOT_REVOKE_CURRENT_SESSION")
+    revoked = await client.post(f"{SESSIONS}/revoke", json={})
+    assert (revoked.status_code, revoked.json()["data"]) == (200, {})
+    assert "veriq_session" in revoked.headers["set-cookie"]
+    assert (await client.get("/api/v1/account")).status_code == 401
+
+
 async def test_migrated_legacy_session_remains_authenticated(historical_site):
     """在旧结构签发会话，迁移后保留到期时间和认证能力，首次合格请求填充活动时间。"""
     created_at = now() - timedelta(minutes=1)
@@ -120,6 +158,74 @@ async def test_migrated_legacy_session_remains_authenticated(historical_site):
                 break
         assert stamp(started) <= listing.pop("lastActiveAt") <= stamp(now())
         assert listing == legacy
+
+
+async def test_native_password_change_revokes_sessions_tokens_and_grants_atomically(
+    site, monkeypatch
+):
+    pytest.importorskip("MySQLdb")
+    pytest.importorskip("rest_framework")
+    from veriq_server import account_drf
+
+    client, db = site
+    assert (await setup(client)).status_code == 201
+    assert (await login(client)).status_code == 200
+    session_id = (await client.get(SESSIONS)).json()["data"]["items"][0]["id"]
+    grant_key, token_id = "b" * 64, str(uuid4())
+    async with db.sessions.begin() as session:
+        employee = (await session.scalars(select(User))).one()
+        user_id, original_hash = employee.id, employee.password_hash
+        session.add(
+            OAuthGrant(
+                key=grant_key,
+                user_id=user_id,
+                session_id=session_id,
+                authenticated_at=now(),
+                expires_at=now() + timedelta(hours=1),
+            )
+        )
+        session.add(
+            UserToken(
+                id=token_id,
+                user_id=user_id,
+                token_hash=digest("synthetic-reset-token"),
+                expires_at=now() + timedelta(minutes=20),
+            )
+        )
+    path = "/api/v1/account/password"
+    replacement = "Another password 123!"
+    body = {"currentPassword": "Long password 123!", "newPassword": replacement}
+    rejected = await client.post(path, json={**body, "currentPassword": "wrong"})
+    assert (rejected.status_code, rejected.json()["code"]) == (400, "INVALID_PASSWORD")
+    assert "set-cookie" not in rejected.headers
+
+    def fail_audit(*args, **kwargs):
+        raise RuntimeError("Synthetic audit write failure")
+
+    with monkeypatch.context() as failure:
+        failure.setattr(account_drf, "_record_revocation", fail_audit)
+        rolled_back = await client.post(path, json=body)
+    assert rolled_back.status_code == 500 and "set-cookie" not in rolled_back.headers
+    async with db.sessions() as session:
+        assert (await session.get(User, user_id)).password_hash == original_hash
+        assert (await session.get(OAuthGrant, grant_key)).revoked is False
+        assert await session.get(UserToken, token_id) is not None
+        assert await session.get(UserSession, session_id) is not None
+
+    changed = await client.post(path, json=body)
+    assert changed.status_code == 200 and "veriq_session" in changed.headers["set-cookie"]
+    async with db.sessions() as session:
+        saved = await session.get(User, user_id)
+        assert saved.password_hash != original_hash and saved.oauth_revoked_before is not None
+        assert (await session.get(OAuthGrant, grant_key)).revoked is True
+        assert await session.get(UserToken, token_id) is None
+        assert await session.get(UserSession, session_id) is None
+        audit = (
+            await session.scalars(select(AuditLog).where(AuditLog.action == "password.changed"))
+        ).one()
+        assert (audit.actor_id, audit.target_id, audit.workspace_id) == (user_id, user_id, None)
+    assert (await login(client)).status_code == 401
+    assert (await login(client, password=replacement)).status_code == 200
 
 
 async def test_revoke_only_unexpired_other_sessions_owned_by_caller(site):

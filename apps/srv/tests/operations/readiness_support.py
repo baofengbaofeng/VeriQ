@@ -10,9 +10,10 @@ import httpx
 import pydantic
 import pytest
 import sqlalchemy
-from tornado import httpserver, netutil, web
+from tornado import netutil
 
-from veriq_server import app, db, settings, validation
+from control_fixture import listen_control
+from veriq_server import db, settings, validation
 
 # 复用唯一守卫夹具，避免另造清库算法或绕过专用库检查；新应用只借用该夹具已经迁移的数据库句柄。
 site_fixture = runpy.run_path(str(pathlib.Path(__file__).parents[1] / "auth" / "conftest.py"))[
@@ -24,7 +25,7 @@ class ReadinessSite(TypedDict):
     """只保留当前生产应用及其实际依赖的句柄，让故障注入和恢复操作始终指向同一轮夹具的独占资源。"""
 
     client: httpx.AsyncClient
-    application: web.Application
+    components: dict[str, Any]
     config: settings.Settings
     artifacts: pathlib.Path
     static: pathlib.Path
@@ -89,28 +90,20 @@ def create_readiness_server(
             artifact_directory=str(artifacts),
             **storage,
         )
-        application = app.make_app(config, database)
         sockets = netutil.bind_sockets(0, "127.0.0.1")
-        server = httpserver.HTTPServer(application)
-        server.add_sockets(sockets)
-        try:
-            async with httpx.AsyncClient(
-                base_url=f"http://127.0.0.1:{sockets[0].getsockname()[1]}",
-                trust_env=config.artifact_backend != "S3",
-            ) as client:
-                yield {
-                    "client": client,
-                    "application": application,
-                    "config": config,
-                    "artifacts": artifacts,
-                    "static": static_package,
-                    "database": database,
-                }
-        finally:
-            server.stop()
-            await server.close_all_connections()
-            await application.settings["readiness_monitor"].close()
-            await application.settings["reset_dispatcher"].close()
+        origin = f"http://127.0.0.1:{sockets[0].getsockname()[1]}"
+        async with (
+            listen_control(config, database, sockets) as control,
+            httpx.AsyncClient(base_url=origin, trust_env=False, timeout=30) as client,
+        ):
+            yield {
+                "client": client,
+                "components": control.components,
+                "config": config,
+                "artifacts": artifacts,
+                "static": static_package,
+                "database": database,
+            }
 
     return launch
 

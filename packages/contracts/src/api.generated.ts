@@ -1095,6 +1095,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspaceId}/role-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getWorkspaceRolePolicy"];
+        put: operations["putWorkspaceRolePolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspaceId}/audit": {
         parameters: {
             query?: never;
@@ -1103,8 +1119,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * @description Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range
-         * pages return empty items and the actual total. Invalid pagination or filter values return 400.
+         * @description Query the currently authorized workspace audit. Daily counts cover at most the last 30 days
+         * within the requested range.
          */
         get: operations["getWorkspaceAudit"];
         put?: never;
@@ -1664,6 +1680,66 @@ export interface paths {
          * @description Revoke another unexpired session of the current account. Requires a trusted Origin.
          */
         delete: operations["revokeAccountSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description System administrators can query workspace and installation audit activity, including rejected
+         * and unscoped calls.
+         */
+        get: operations["getSystemAudit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/audit/desktop-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Append bounded client-reported desktop metadata under the verified employee. A replay has no
+         * effect when its content matches.
+         */
+        post: operations["submitDesktopAudit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/audit/ui-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Append client-observed UI activity using fixed labels. The verified actor controls attribution;
+         * accountId must match the active account.
+         */
+        post: operations["submitUiAudit"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -4765,6 +4841,29 @@ export interface components {
             role: "OWNER" | "ADMIN" | "EDITOR" | "EXECUTOR" | "VIEWER";
             archived: boolean;
             createdAt: components["schemas"]["Timestamp"];
+            permissions?: string[];
+        };
+        WorkspaceRoleGrants: {
+            OWNER: string[];
+            ADMIN: string[];
+            EDITOR: string[];
+            EXECUTOR: string[];
+            VIEWER: string[];
+        };
+        WorkspaceRolePolicy: {
+            version: number;
+            roles: components["schemas"]["WorkspaceRoleGrants"];
+            defaults: components["schemas"]["WorkspaceRoleGrants"];
+            permissions: string[];
+            ownerFixed: string[];
+        };
+        WorkspaceRolePolicyWrite: {
+            version: number;
+            roles: components["schemas"]["WorkspaceRoleGrants"];
+        };
+        WorkspaceRolePolicyEnvelope: {
+            data: components["schemas"]["WorkspaceRolePolicy"];
+            requestId: components["schemas"]["Id"];
         };
         WorkspaceWrite: {
             key: components["schemas"]["Key"];
@@ -6630,6 +6729,59 @@ export interface components {
             total: number;
             totalPages: number;
         };
+        DesktopAuditEvent: {
+            id: components["schemas"]["Id"];
+            /**
+             * @enum {string}
+             */
+            action: "recordingOpen" | "recordingClose" | "recordingMode" | "recordingNavigate" | "recordingPreview"
+                | "recordingCapture" | "recordingAnnotationAction" | "recordingDraftList" | "recordingDraftGet"
+                | "recordingDraftSave" | "recordingDraftImport" | "recordingDraftMaintenance" | "localTableRead"
+                | "localTableWrite" | "localAgentRead" | "localAgentWrite" | "saveDownload" | "installUpdate"
+                | "directory" | "lifecycle" | "configure" | "select";
+            /**
+             * @enum {string}
+             */
+            outcome: "success" | "failure" | "denied" | "aborted";
+            /**
+             * Format: date-time
+             */
+            occurredAt: string;
+        };
+        DesktopAuditBatch: {
+            events: components["schemas"]["DesktopAuditEvent"][];
+        };
+        DesktopAuditReceipt: {
+            accepted: components["schemas"]["Id"][];
+        };
+        DesktopAuditReceiptEnvelope: {
+            data: components["schemas"]["DesktopAuditReceipt"];
+            requestId: components["schemas"]["Id"];
+        };
+        UiAuditEvent: {
+            id: components["schemas"]["Id"];
+            /**
+             * @enum {string}
+             */
+            action: "viewAccount" | "viewUserDirectory" | "viewSystemAudit" | "viewWorkspaces"
+                | "viewRuntimeDirectory" | "viewResources" | "viewResource" | "viewAgent" | "viewAiProviders"
+                | "viewReports" | "viewRunReport" | "viewWorkspaceAudit" | "viewMcpReview" | "viewNotifications"
+                | "viewExecutionPlans" | "switchWorkspace" | "dismissSheet" | "copyWorkspaceId" | "copyInvitationLink"
+                | "copyPasswordResetLink" | "copyAgentReply";
+            /**
+             * @enum {string}
+             */
+            outcome: "success" | "failure" | "denied" | "aborted";
+            /**
+             * Format: date-time
+             */
+            occurredAt: string;
+            workspaceId?: components["schemas"]["Id"];
+        };
+        UiAuditBatch: {
+            events: components["schemas"]["UiAuditEvent"][];
+            accountId: components["schemas"]["Id"];
+        };
         ReportAuditDTO: {
             items: {
                 id: components["schemas"]["Id"];
@@ -6637,11 +6789,25 @@ export interface components {
                 targetId: string | null;
                 action: string;
                 createdAt: string;
+                /**
+                 * @enum {string}
+                 */
+                source: "domain" | "anonymous" | "cookie" | "oauth" | "device" | "service" | "mcp" | "desktop" | "cli"
+                    | "ui";
+                /**
+                 * @enum {string}
+                 */
+                outcome: "success" | "failure" | "denied" | "aborted";
+                workspaceId: string | null;
             }[];
             page: number;
             size: number;
             total: number;
             totalPages: number;
+            daily: {
+                date: string;
+                count: number;
+            }[];
         };
         RunReportDTOEnvelope: {
             data: components["schemas"]["RunReportDTO"];
@@ -16628,12 +16794,186 @@ export interface operations {
             };
         };
     };
+    getWorkspaceRolePolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Success
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceRolePolicyEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    putWorkspaceRolePolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceRolePolicyWrite"];
+            };
+        };
+        responses: {
+            /**
+             * @description Success
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceRolePolicyEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     getWorkspaceAudit: {
         parameters: {
             query?: {
                 page?: number;
                 size?: number;
                 q?: string;
+                actorId?: components["schemas"]["Id"];
+                source?: "domain" | "anonymous" | "cookie" | "oauth" | "device" | "service" | "mcp" | "desktop"
+                    | "cli" | "ui";
+                outcome?: "success" | "failure" | "denied" | "aborted";
+                /**
+                 * @description Inclusive UTC day.
+                 */
+                from?: string;
+                /**
+                 * @description Exclusive UTC day.
+                 */
+                to?: string;
             };
             header?: never;
             path: {
@@ -19911,6 +20251,262 @@ export interface operations {
              * @description Request failed
              */
             413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getSystemAudit: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+                q?: string;
+                actorId?: components["schemas"]["Id"];
+                source?: "domain" | "anonymous" | "cookie" | "oauth" | "device" | "service" | "mcp" | "desktop"
+                    | "cli" | "ui";
+                outcome?: "success" | "failure" | "denied" | "aborted";
+                /**
+                 * @description Inclusive UTC day.
+                 */
+                from?: string;
+                /**
+                 * @description Exclusive UTC day.
+                 */
+                to?: string;
+                workspaceId?: components["schemas"]["Id"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Success
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportAuditDTOEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    submitDesktopAudit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DesktopAuditBatch"];
+            };
+        };
+        responses: {
+            /**
+             * @description Success
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DesktopAuditReceiptEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    submitUiAudit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UiAuditBatch"];
+            };
+        };
+        responses: {
+            /**
+             * @description Success
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DesktopAuditReceiptEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

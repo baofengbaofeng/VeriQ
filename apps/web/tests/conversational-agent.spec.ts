@@ -326,6 +326,12 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
     const historyRow = page.getByRole("listitem").filter({ has: sessionEntry(page, "Smoke history") });
     await historyRow.getByRole("button", { name: "More options", exact: true }).click();
     await page.getByRole("menuitem", { name: "Archive conversation", exact: true }).click();
+    await page
+        .getByRole("dialog", { name: "Archive conversation", exact: true })
+        .getByRole("button", { name: "Archive conversation", exact: true })
+        .click();
+    await expect(page.getByRole("region", { name: "Active", exact: true }).getByText("Smoke history")).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Archived", exact: true }).getByText("Smoke history")).toBeVisible();
     await selectAgentSession(page, "Smoke history");
     await expect(page.getByRole("link", { name: "Open full report" })).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveCount(0);
@@ -388,11 +394,15 @@ test("a delayed model reply cannot repopulate another Workspace", async ({ page 
         await expect
             .poll(async () => (await (await page.request.get(history)).json()).data.items[0]?.reply)
             .toBe("Private delayed reply.");
-        await expect(sessionEntry(page, "Private conversation")).toHaveCount(0);
+        const directory = page.getByRole("combobox", { name: "Choose a conversation", exact: true });
+        await directory.fill("Private conversation");
+        const options = page.getByRole("listbox");
+        await expect(options).toHaveAttribute("aria-busy", "false");
+        await expect(options.getByRole("option", { name: "Private conversation", exact: true })).toHaveCount(0);
+        await directory.press("Escape");
         await expect(page.getByText("Private delayed reply.")).toHaveCount(0);
         await chooseWorkspace(page, first.workspaceId);
-        await page.locator(".vq-agent-session-trigger").click();
-        await page.getByRole("menuitemradio", { name: "Private conversation", exact: true }).click();
+        await selectAgentSession(page, "Private conversation");
         await expect(page.getByText("Private delayed reply.")).toBeVisible();
     } finally {
         released.resolve();
@@ -555,14 +565,14 @@ function sessionEntry(page: Page, title: string, pressed?: boolean) {
 }
 
 /**
- * 紧凑入口通过真实单选菜单选中历史线程，完整侧栏通过会话按钮选择；两种布局都核对实际选中标题而非重命名弹窗。
+ * 紧凑入口从组合框查询并选中历史线程，完整侧栏通过会话按钮选择；两种布局都核对实际选中标题。
  */
 async function selectAgentSession(page: Page, title: string) {
-    const trigger = page.locator(".vq-agent-session-trigger");
+    const trigger = page.getByRole("combobox", { name: "Choose a conversation", exact: true });
     await expect(trigger.or(sessionEntry(page, title))).toBeVisible();
     if (await trigger.count()) {
-        await trigger.click();
-        await page.getByRole("menuitemradio", { name: title, exact: true }).click();
+        await trigger.fill(title);
+        await page.getByRole("listbox").getByRole("option", { name: title, exact: true }).click();
     } else {
         await sessionEntry(page, title).click();
     }
@@ -573,8 +583,8 @@ async function selectAgentSession(page: Page, title: string) {
  * 当前会话在紧凑布局由触发器显示标题，在完整侧栏由受压按钮标记，核验各自可见状态保证操作落在正确线程。
  */
 async function expectSelectedSession(page: Page, title: string) {
-    const trigger = page.locator(".vq-agent-session-trigger");
-    if (await trigger.count()) await expect(trigger).toHaveText(title);
+    const trigger = page.getByRole("combobox", { name: "Choose a conversation", exact: true });
+    if (await trigger.count()) await expect(trigger).toHaveValue(title);
     else await expect(sessionEntry(page, title, true)).toBeVisible();
 }
 
@@ -588,8 +598,12 @@ async function newAgentSession(page: Page, title: string) {
     await page.getByRole("button", { name: "New conversation", exact: true }).click();
     const created = await creating;
     expect(created.status(), await created.text()).toBe(201);
+    const session = (await created.json()).data as S["AgentSessionDTO"];
     const selected = page.locator(".vq-agent-session-row[data-selected=true]");
-    if (await page.locator(".vq-agent-session-trigger").count()) {
+    const picker = page.getByRole("combobox", { name: "Choose a conversation", exact: true });
+    await expect(picker.or(selected)).toBeVisible();
+    await expectSelectedSession(page, session.title);
+    if (await picker.count()) {
         await page.getByRole("button", { name: "Rename conversation", exact: true }).click();
     } else {
         await selected.getByRole("button", { name: "More options", exact: true }).click();
@@ -604,7 +618,7 @@ async function newAgentSession(page: Page, title: string) {
         .click();
     await expect(dialog).not.toBeVisible();
     await expectSelectedSession(page, title);
-    return ((await created.json()).data as S["AgentSessionDTO"]).id;
+    return session.id;
 }
 
 /**
@@ -906,7 +920,7 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
                 response.request().method() === "GET" &&
                 url.pathname === historyPath &&
                 url.searchParams.get("page") === "1" &&
-                url.searchParams.get("size") === "25"
+                url.searchParams.get("size") === "100"
             );
         };
         const message = view.getByRole("textbox", { name: "Message", exact: true });
@@ -1253,7 +1267,7 @@ test("R15 fix1 keeps a private session retry within its original filter", async 
             async (route) => {
                 const params = new URL(route.request().url()).searchParams;
                 expect(params.get("page")).toBe("1");
-                expect(params.get("size")).toBe("25");
+                expect(params.get("size")).toBe("100");
                 const response = await route.fetch();
                 expect(response.status(), await response.text()).toBe(200);
                 if (params.get("archived") === "true" && params.get("q") === archived) {
@@ -1477,7 +1491,7 @@ for (const status of ["ACTIVE", "DISABLED"] as const) {
                 const restoredDialog = view.getByRole("dialog", { name: "Model settings", exact: true });
                 await expect(
                     restoredDialog.getByRole("combobox", { name: "Workspace default provider", exact: true }),
-                ).toContainText("Conversation emulator");
+                ).toHaveValue("Conversation emulator · emulator");
                 await expect(
                     restoredDialog.getByRole("button", { name: "Save model settings", exact: true }),
                 ).toBeDisabled();
@@ -1640,7 +1654,7 @@ for (const read of ["settings", "sessions"] as const) {
             await selectAgentSession(view, title);
             await expect(view.getByText(reply, { exact: true })).toBeVisible();
             await modelControl.click();
-            await expect(provider.getByText("No default provider", { exact: true })).toBeVisible();
+            await expect(provider).toHaveValue("No default provider");
             await expect(save).toBeDisabled();
         } finally {
             settingsReadStarted.resolve();

@@ -1,6 +1,4 @@
-"""密码重置邮件投递：签发令牌后异步发送，投递失败则吊销令牌并写审计，日志刻意不含收件人与链接正文，MODULE
-的失败路径返回稳定错误。
-"""
+"""异步发送密码重置邮件。投递失败时吊销令牌并记录审计，日志只保留投递状态及关联信息。"""
 
 import asyncio
 from datetime import datetime, timedelta
@@ -28,41 +26,24 @@ MAX_RESET_SOURCES = 1024
 
 
 class Delivery(Protocol):
-    """邮件投递协议定义异步发送纯文本正文的接口，实现可替换为测试桩或真实 SMTP，Delivery 的失败路径返回稳定错误。
-    Delivery 实现于 apps/srv/src/veriq_server/delivery.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
-    """
+    """调度器通过异步接口发送纯文本重置邮件，测试桩与 SMTP 实现使用同一种异常约定报告失败。"""
 
     async def send(self, recipient: str, subject: str, body: str) -> None:
-        """向指定收件人投递主题与正文；失败时应抛出异常，供调度器吊销对应重置令牌，Delivery.send
-        的失败路径返回稳定错误。
-        send 实现于 apps/srv/src/veriq_server/delivery.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
-        """
+        """向指定收件人投递主题与正文，失败通过异常通知调度器，使其能够吊销本次签发的重置令牌。"""
         ...
 
 
 class SMTPDelivery:
-    """基于 Settings 的 SMTP 实现：支持 SMTPS、STARTTLS 以及可选的用户名密码登录凭据，SMTPDelivery
-    的失败路径返回稳定错误。
-    SMTPDelivery 实现于 apps/srv/src/veriq_server/delivery.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
+    """基于 Settings 的 SMTP 实现：支持 SMTPS、STARTTLS 以及可选的用户名密码登录凭据。
     """
 
     def __init__(self, config: Settings):
-        """保存 Settings 引用，后续发送时读取主机、端口、安全模式与可选登录凭据，SMTPDelivery.__init__
-        的失败路径返回稳定错误。
-        __init__ 实现于 apps/srv/src/veriq_server/delivery.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
+        """保存 Settings 引用，后续发送时读取主机、端口、安全模式与可选登录凭据。
         """
         self.config = config
 
     async def send(self, recipient: str, subject: str, body: str) -> None:
-        """组装 EmailMessage 并在线程池中调用 _send，避免阻塞 Tornado 的 IOLoop 事件循环，SMTPDelivery.send
-        的失败路径返回稳定错误。
-        send 实现于 apps/srv/src/veriq_server/delivery.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
-        """
+        """组装 EmailMessage 后在线程池调用同步 SMTP 客户端，控制面事件循环继续处理其他请求。"""
         with outbound(
             "smtp", "mail.delivered", failure_event="mail.delivery_failed", method_name="send"
         ):
@@ -103,17 +84,11 @@ class SMTPDelivery:
 
 
 class ResetDispatcher:
-    """异步调度密码重置：持安装锁查找用户、签发令牌并投递邮件，失败则删除对应令牌摘要，ResetDispatcher
-    的失败路径返回稳定错误。
-    ResetDispatcher 实现于 apps/srv/src/veriq_server/delivery.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
+    """异步调度密码重置：持安装锁查找用户、签发令牌并投递邮件，失败则删除对应令牌摘要。
     """
 
     def __init__(self, db: Database, config: Settings, delivery: Delivery | None):
-        """保存数据库、配置与可选 Delivery，并初始化进行中任务集合供 close 等待，ResetDispatcher.__init__
-        的失败路径返回稳定错误。
-        __init__ 实现于 apps/srv/src/veriq_server/delivery.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
+        """保存数据库、配置与可选 Delivery，并初始化进行中任务集合供 close 等待。
         """
         self.db, self.config, self.delivery = db, config, delivery
         self.pending: set[asyncio.Task[None]] = set()
@@ -233,10 +208,6 @@ class ResetDispatcher:
             )
 
     async def close(self) -> None:
-        """等待全部进行中的投递任务结束后再返回，供 HTTPServer 优雅停机路径调用，ResetDispatcher.close
-        的失败路径返回稳定错误。
-        close 实现于 apps/srv/src/veriq_server/delivery.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
-        """
+        """控制面停机前等待已经发出的投递任务结束，使其仍能使用当前数据库完成失败审计和令牌吊销。"""
         if self.pending:
             await asyncio.gather(*list(self.pending))

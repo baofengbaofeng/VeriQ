@@ -4,11 +4,13 @@
 cancel 对未启动重试立即收尾并保留既有失败语义。
 """
 
+from __future__ import annotations
+
 import json
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from hashlib import sha256
-from typing import Any
+from typing import Any, TYPE_CHECKING
 from uuid import uuid4
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,14 +35,19 @@ from .results import aggregate
 from .execution_principal import ServicePrincipal
 from .notification_events import record_run_transition
 
+if TYPE_CHECKING:
+    from ..control_orm import RunRow
+
 
 def run_dto(run: Run) -> dict[str, Any]:
-    """导出 Run 对外字段含状态与时间戳，供列表与详情 API 使用，run_dto 遵守本文件边界，失败返回稳定 Problem。
-    run_dto 实现于 apps/srv/src/veriq_server/services/runs.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
-    """
+    """以业务标识导出运行状态和时间。"""
+    return run_representation(run.id, run)
+
+
+def run_representation(run_id: str, run: Run | RunRow) -> dict[str, Any]:
+    """列表、详情和报告复用运行状态与日期的序列化。"""
     return {
-        "id": run.id,
+        "id": run_id,
         "workspaceId": run.workspace_id,
         "source": run.source,
         "triggerKind": run.trigger_kind,
@@ -54,6 +61,27 @@ def run_dto(run: Run) -> dict[str, Any]:
 
 OUTCOMES: set[str] = set(_schema()["$defs"]["Outcome"]["enum"])
 RUN_ORDERS = {"ID_ASC", "CREATED_DESC"}
+RUN_SOURCE_LABELS = {
+    "MANAGED_CLOUD": "受管云端 Managed cloud",
+    "CONNECTED_LOCAL": "联网本地 Connected local",
+    "OFFLINE_IMPORT": "离线导入 Offline import",
+}
+RUN_STATE_LABELS = {
+    "QUEUED": "排队中",
+    "RUNNING": "运行中",
+    "CANCEL_REQUESTED": "已请求取消 Cancellation requested",
+    "FINISHED": "已结束",
+}
+RUN_OUTCOME_LABELS = {
+    "PASSED": "通过",
+    "FAILED": "失败",
+    "ERROR": "错误",
+    "UNSTABLE": "不稳定",
+    "CANCELLED": "已取消",
+    "INCOMPLETE": "未完成",
+    "SKIPPED": "已跳过",
+}
+PENDING_RUN_LABEL = "待定 Pending"
 
 
 async def list_runs(
@@ -76,35 +104,12 @@ async def list_runs(
         Run.source,
         Run.state,
         Run.outcome,
+        case(RUN_SOURCE_LABELS, value=Run.source),
+        case(RUN_STATE_LABELS, value=Run.state),
         case(
-            {
-                "MANAGED_CLOUD": "受管云端 Managed cloud",
-                "CONNECTED_LOCAL": "联网本地 Connected local",
-                "OFFLINE_IMPORT": "离线导入 Offline import",
-            },
-            value=Run.source,
-        ),
-        case(
-            {
-                "QUEUED": "排队中",
-                "RUNNING": "运行中",
-                "CANCEL_REQUESTED": "已请求取消 Cancellation requested",
-                "FINISHED": "已结束",
-            },
-            value=Run.state,
-        ),
-        case(
-            {
-                "PASSED": "通过",
-                "FAILED": "失败",
-                "ERROR": "错误",
-                "UNSTABLE": "不稳定",
-                "CANCELLED": "已取消",
-                "INCOMPLETE": "未完成",
-                "SKIPPED": "已跳过",
-            },
+            RUN_OUTCOME_LABELS,
             value=Run.outcome,
-            else_="待定 Pending",
+            else_=PENDING_RUN_LABEL,
         ),
     )
     return page.result([run_dto(r) for (r,) in rows], total)
@@ -134,13 +139,21 @@ def selected_axes(
 
 
 @dataclass(frozen=True)
+class FrozenValidation:
+    """矩阵只需要验证任务标识及其冻结源地址。"""
+
+    id: str
+    snapshot_hash: str
+
+
+@dataclass(frozen=True)
 class _MatrixSource:
     """同一冻结来源的套件条目共享资产索引、验证任务及编译产物；来源序号保留原始请求顺序。"""
 
     selection_index: int
     snapshot: dict[str, Any]
     assets: dict[str, dict[str, Any]]
-    validation: Job
+    validation: Job | FrozenValidation
     bundle_hash: str | None
 
 
@@ -182,7 +195,7 @@ def _case_axes(
 
 
 def _admit_matrix(
-    selections: list[tuple[dict[str, Any], dict[str, Any], Job, str | None]],
+    selections: Sequence[tuple[dict[str, Any], dict[str, Any], Job | FrozenValidation, str | None]],
     data: dict[str, Any],
     selected_rows: list[dict[str, Any]] | None,
 ) -> list[tuple[_MatrixSource, _CaseAxes]]:
@@ -274,11 +287,18 @@ async def _draft_matrix(
     repo: ResourceRepository, data: dict[str, Any]
 ) -> list[tuple[_MatrixSource, _CaseAxes]]:
     """调试运行只从指定验证任务的冻结源选择根资产及数据行，所选行保留该资产原有的矩阵顺序。"""
-    selected_rows = None
     validation = await repo.job(data["draftValidationJobId"])
     if validation.kind != "VALIDATE":
         raise Problem(422, "INVALID_DRAFT_CANDIDATE", "Immutable validation candidate required")
     source = json.loads((await repo.artifact(validation.snapshot_hash)).content)
+    return frozen_draft_matrix(validation, source, data)
+
+
+def frozen_draft_matrix(
+    validation: Job | FrozenValidation, source: dict[str, Any], data: dict[str, Any]
+) -> list[tuple[_MatrixSource, _CaseAxes]]:
+    """复用冻结候选的根资产和有序数据选择，源读取由各自仓储负责。"""
+    selected_rows = None
     target = source["validationTarget"]["versionId"]
     root = next(a for a in source["assets"] if a["versionId"] == target)
     if root["kind"] not in {"CASE", "SUITE"}:
@@ -327,6 +347,20 @@ class _RunRole:
 
 
 @dataclass(frozen=True)
+class ExecutionVariant:
+    id: str
+    workspace_id: str
+    run_id: str
+    case_version_id: str
+    published_case_version_id: str | None
+    candidate_version_id: str | None
+    source_snapshot_hash: str
+    variant_key: str
+    provenance: dict[str, Any]
+    state: str
+
+
+@dataclass(frozen=True)
 class _RunVariant:
     """一个矩阵变体同时标识其冻结来源、套件条目、执行角色、浏览器及具体数据行，供快照和入队共同使用。"""
 
@@ -336,7 +370,7 @@ class _RunVariant:
     browser: str
     row: dict[str, Any] | None
 
-    def execution(self, run: Run, published: bool) -> CaseExecution:
+    def execution(self, workspace_id: str, run_id: str, published: bool) -> ExecutionVariant:
         """从同一份来源字段生成执行身份和可回读的来源记录，候选用例与发布用例分别保存其版本归属。"""
         provenance = {
             "selectionIndex": self.source.selection_index,
@@ -348,10 +382,10 @@ class _RunVariant:
             "browser": self.browser,
             "validationJobId": self.source.validation.id,
         }
-        return CaseExecution(
+        return ExecutionVariant(
             id=str(uuid4()),
-            workspace_id=run.workspace_id,
-            run_id=run.id,
+            workspace_id=workspace_id,
+            run_id=run_id,
             case_version_id=self.axes.case_id,
             published_case_version_id=(self.axes.case_id if published else None),
             candidate_version_id=(None if published else self.axes.case_id),
@@ -363,7 +397,7 @@ class _RunVariant:
 
     def snapshot(
         self,
-        execution: CaseExecution,
+        execution: ExecutionVariant,
         dispatch: _RunDispatch,
         variables: dict[str, Any],
     ) -> dict[str, Any]:
@@ -437,6 +471,81 @@ class _RunVariant:
             )
         return resource_keys
 
+    def manifest(
+        self, workspace_id: str, execution_id: str, job_id: str, snapshot_hash: str
+    ) -> dict[str, Any]:
+        """生成测试任务清单，保留编译依赖或已经验证的编译产物。"""
+        manifest = {
+            "schemaVersion": "1.0",
+            "workspaceId": workspace_id,
+            "jobId": job_id,
+            "kind": "TEST",
+            "snapshotSha256": snapshot_hash,
+            "engineVersion": self.source.snapshot["engineVersion"],
+            "caseExecutionId": execution_id,
+            "executionSnapshotSha256": snapshot_hash,
+            "caseVersionId": self.axes.case_id,
+        }
+        if self.source.bundle_hash:
+            manifest["compiledBundleSha256"] = self.source.bundle_hash
+        else:
+            manifest["pendingValidationJobId"] = self.source.validation.id
+        return manifest
+
+    def cleanup_snapshot(
+        self, dispatch: _RunDispatch, workspace_id: str, frozen: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """在用例使用夹具时生成同一环境和命名空间的清理快照。"""
+        document = self.source.assets[self.axes.case_id]["document"]
+        fixture_id = document.get("fixtureVersionId")
+        if not fixture_id:
+            return None
+        return {
+            "schemaVersion": "1.0",
+            "workspaceId": workspace_id,
+            "namespace": frozen["namespace"],
+            "fixtureVersionId": fixture_id,
+            "fixture": self.source.assets[fixture_id]["document"],
+            "environment": dispatch.environment,
+            "authAdapters": self.role.adapters,
+            "engineVersion": self.source.snapshot["engineVersion"],
+        }
+
+    def required_capabilities(
+        self, dispatch: _RunDispatch, frozen: dict[str, Any], cleanup_hash: str | None
+    ) -> dict[str, Any]:
+        """冻结原有调度能力、执行主体所选择的设备和相关资源键。"""
+        return {
+            "engineVersion": self.source.snapshot["engineVersion"],
+            **({"connectedDatasets": "2.0"} if frozen["schemaVersion"] == "2.0" else {}),
+            **http_capabilities(self.source.snapshot),
+            "browser": self.browser,
+            "environmentVersionId": dispatch.environment_id,
+            "resourceKeys": self.resource_keys(dispatch.environment_resource_id),
+            "runtimeIds": dispatch.runtime_ids,
+            **({"cleanupSnapshotSha256": cleanup_hash} if cleanup_hash else {}),
+            **(
+                {"validationJobId": self.source.validation.id}
+                if not self.source.bundle_hash
+                else {}
+            ),
+        }
+
+
+def execution_identities(
+    environment: dict[str, Any], role_key: str, document: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """选择当前变体的主要身份和必要的夹具身份。"""
+    role = next((item for item in environment["roles"] if item["roleKey"] == role_key), None)
+    if role is None:
+        raise Problem(422, "ROLE_UNAVAILABLE", "Selected role is absent from Environment")
+    identities = [role]
+    if document.get("fixtureVersionId"):
+        if not environment.get("fixtureIdentity"):
+            raise Problem(422, "FIXTURE_IDENTITY_REQUIRED", "Fixture identity is required")
+        identities.append(environment["fixtureIdentity"])
+    return identities
+
 
 @dataclass(frozen=True)
 class _RunQueue:
@@ -451,69 +560,25 @@ class _RunQueue:
     async def _freeze_role(self, role_key: str, document: dict[str, Any]) -> _RunRole:
         """读取调度环境中的角色及所需夹具身份，核验身份适配器与站点范围后供本角色下的变体复用。"""
         environment = self.dispatch.environment
-        selected_role = next((r for r in environment["roles"] if r["roleKey"] == role_key), None)
-        if not selected_role:
-            raise Problem(422, "ROLE_UNAVAILABLE", "Selected role is absent from Environment")
-        identities = [selected_role]
-        if document.get("fixtureVersionId"):
-            if not environment.get("fixtureIdentity"):
-                raise Problem(422, "FIXTURE_IDENTITY_REQUIRED", "Fixture identity is required")
-            identities.append(environment["fixtureIdentity"])
+        identities = execution_identities(environment, role_key, document)
         adapters = await IdentityRegistry().freeze(self.repo.session, self.repo.scope, identities)
         validate_browser_sso_scope(environment, adapters)
-        return _RunRole(role_key, identities, adapters, uses_browser_sso(selected_role, adapters))
-
-    async def _store_manifest(
-        self, variant: _RunVariant, execution: CaseExecution, jid: str, snapshot_hash: str
-    ) -> str:
-        """为测试任务绑定刚保存的执行快照；编译结果尚未就绪时，清单保留后续可消费的原始验证任务编号。"""
-        manifest = {
-            "schemaVersion": "1.0",
-            "workspaceId": self.run.workspace_id,
-            "jobId": jid,
-            "kind": "TEST",
-            "snapshotSha256": snapshot_hash,
-            "engineVersion": variant.source.snapshot["engineVersion"],
-            "caseExecutionId": execution.id,
-            "executionSnapshotSha256": snapshot_hash,
-            "caseVersionId": variant.axes.case_id,
-        }
-        if variant.source.bundle_hash:
-            manifest["compiledBundleSha256"] = variant.source.bundle_hash
-        else:
-            manifest["pendingValidationJobId"] = variant.source.validation.id
-        return await self.repo.store(canonical_bytes(manifest))
-
-    async def _store_cleanup(self, variant: _RunVariant, frozen: dict[str, Any]) -> str | None:
-        """有夹具的变体必须在入队前保存清理快照，使用本次执行的命名空间、冻结环境和相同的适配器。"""
-        document = variant.source.assets[variant.axes.case_id]["document"]
-        if document.get("fixtureVersionId"):
-            cleanup_snapshot = {
-                "schemaVersion": "1.0",
-                "workspaceId": self.run.workspace_id,
-                "namespace": frozen["namespace"],
-                "fixtureVersionId": document["fixtureVersionId"],
-                "fixture": variant.source.assets[document["fixtureVersionId"]]["document"],
-                "environment": self.dispatch.environment,
-                "authAdapters": variant.role.adapters,
-                "engineVersion": variant.source.snapshot["engineVersion"],
-            }
-            return await self.repo.store(canonical_bytes(cleanup_snapshot))
-        return None
+        return _RunRole(role_key, identities, adapters, uses_browser_sso(identities[0], adapters))
 
     async def _enqueue(
         self, variant: _RunVariant, published: bool, variables: dict[str, Any]
     ) -> dict[str, Any]:
         """先刷新执行外键，再依次保存执行快照、清单及可选清理快照；最后把对应的排队任务加入当前会话。"""
-        execution = variant.execution(self.run, published)
-        self.repo.session.add(execution)
+        execution = variant.execution(self.run.workspace_id, self.run.id, published)
+        self.repo.session.add(CaseExecution(**asdict(execution)))
         await self.repo.session.flush()
         frozen = variant.snapshot(execution, self.dispatch, variables)
         snapshot_hash = await self.repo.store(canonical_bytes(frozen))
         jid = str(uuid4())
-        manifest_hash = await self._store_manifest(variant, execution, jid, snapshot_hash)
-        resource_keys = variant.resource_keys(self.dispatch.environment_resource_id)
-        cleanup_hash = await self._store_cleanup(variant, frozen)
+        manifest = variant.manifest(self.run.workspace_id, execution.id, jid, snapshot_hash)
+        manifest_hash = await self.repo.store(canonical_bytes(manifest))
+        cleanup = variant.cleanup_snapshot(self.dispatch, self.run.workspace_id, frozen)
+        cleanup_hash = await self.repo.store(canonical_bytes(cleanup)) if cleanup else None
         self.repo.session.add(
             Job(
                 id=jid,
@@ -530,21 +595,9 @@ class _RunQueue:
                 ),
                 requested_location=self.dispatch.location,
                 max_retries=self.data.get("maxRetries", 0),
-                required_capabilities={
-                    "engineVersion": variant.source.snapshot["engineVersion"],
-                    **({"connectedDatasets": "2.0"} if frozen["schemaVersion"] == "2.0" else {}),
-                    **http_capabilities(variant.source.snapshot),
-                    "browser": variant.browser,
-                    "environmentVersionId": self.dispatch.environment_id,
-                    "resourceKeys": resource_keys,
-                    "runtimeIds": self.dispatch.runtime_ids,
-                    **({"cleanupSnapshotSha256": cleanup_hash} if cleanup_hash else {}),
-                    **(
-                        {"validationJobId": variant.source.validation.id}
-                        if not variant.source.bundle_hash
-                        else {}
-                    ),
-                },
+                required_capabilities=variant.required_capabilities(
+                    self.dispatch, frozen, cleanup_hash
+                ),
                 requester_service_token_id=self.service_token_id,
                 created_by=self.run.created_by,
                 created_at=now(),
@@ -580,11 +633,7 @@ class _RunQueue:
 
 
 class RunService:
-    """编排 Run 创建、用例展开与取消，所有写入限定 actor 已授权 Workspace，RunService 遵守本文件边界。RunService
-    必须坚持 Workspace 归属与成员授权，
-
-    嵌套资源引用不得跨空间隐式放行。
-    """
+    """在已授权的工作区创建、展开及取消运行。"""
 
     def __init__(self, session: AsyncSession, actor: User | ServicePrincipal):
         """保存用户或独立服务主体并将审计归因单独保存，服务账号不会借用创建者的登录状态；计划标识只由受限触发服务设置，

@@ -317,7 +317,10 @@ export async function managedCompiler(page: Page, scope: Pick<EditorScope, "work
             await expect(success.getByRole("status")).toHaveText(validationMessage);
             await expect(success.getByText("Compilation validated", { exact: true })).toHaveCount(0);
             await expect(success).not.toContainText(receipt.id);
-        } else if (onDetailPage) await expect(success).toContainText(receipt.id);
+        } else if (onDetailPage) {
+            await expect(success).toContainText(validationMessage);
+            await expect(success).not.toContainText(receipt.id);
+        }
         await acknowledgeOperation(page, validationMessage);
         if (!onDetailPage) await expect(page.getByText(new RegExp(`^${receipt.id} · `))).toBeVisible();
         const response = page.waitForResponse((r) => r.url().endsWith("/publish") && r.request().method() === "POST");
@@ -325,13 +328,22 @@ export async function managedCompiler(page: Page, scope: Pick<EditorScope, "work
         const published = await response;
         expect(published.status(), await published.text()).toBe(201);
         const version: S["ResourceVersionDTO"] = (await published.json()).data;
-        const details = `v${version.versionNo} · ${version.id} · ${version.sha256}`;
         if (inJsonMode) {
             await expect(success).toContainText("Version published");
             await expect(success).not.toContainText(version.id);
         }
         await acknowledgeOperation(page, "Version published");
-        if (!inJsonMode) await expect(page.getByText(details, { exact: true })).toBeVisible();
+        const retained = await page.request.get(`${base}/resources/${version.resourceId}/versions/${version.id}`);
+        expect(retained.status(), await retained.text()).toBe(200);
+        expect((await retained.json()).data).toMatchObject({ id: version.id, sha256: version.sha256 });
+        if (onDetailPage && !inJsonMode) {
+            const originalName = await page.getByRole("tab", { selected: true }).textContent();
+            await page.getByRole("tab", { name: "Versions", exact: true }).click();
+            await expect(page.getByRole("combobox", { name: "Base version", exact: true })).toHaveValue(
+                `v${version.versionNo} · ${version.id}`,
+            );
+            if (originalName) await page.getByRole("tab", { name: originalName.trim(), exact: true }).click();
+        }
         return version;
     };
     const close = () => rm(profile, { recursive: true, force: true });

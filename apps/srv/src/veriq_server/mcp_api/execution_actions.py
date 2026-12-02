@@ -1,7 +1,11 @@
 """按操作类型登记计划与 Run 的审批绑定，并限定动作专有参数、预览字段和成功回执的可公开范围。"""
 
 from ..contracts import _schema
-from ..services.mcp_execution_operations import ExecutionActions, authorize_execution
+from ..services.mcp_execution_operations import (
+    ExecutionActions,
+    authorize_execution,
+    execution_access,
+)
 from ..services.mcp_operations import ApprovalPolicy, BusinessOperation, JsonObject
 from ..settings import Settings
 from ..validation import api_document
@@ -121,6 +125,7 @@ def execution_action_operations(settings: Settings) -> list[BusinessOperation]:
     policy = ApprovalPolicy(
         preview=service.preview,
         is_current=service.is_current,
+        access=execution_access,
         receipt_schema={
             **object_schema(receipt),
             "oneOf": [

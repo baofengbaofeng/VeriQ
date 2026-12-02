@@ -9,7 +9,7 @@ from sqlalchemy import Column, DateTime, Integer, MetaData, String, Table, creat
 from veriq_server.snapshot_io import encode_value, private_file
 from veriq_server.snapshot_versions import decode_version_rows, restore_version_rows
 
-_HEAD = "0038_optional_relations"
+_HEAD = "0040_logical_references"
 _FILE = "tables/veriq_alembic_version.jsonl"
 _COLUMNS = ["id", "version_num", "created_at", "created_by", "updated_at", "updated_by"]
 _ARCHIVED = {

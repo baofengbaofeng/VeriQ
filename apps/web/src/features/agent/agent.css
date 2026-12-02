@@ -589,7 +589,18 @@
     gap: 0.5rem;
 }
 
-.vq-agent-history > li:not(:last-child) {
+.vq-agent-history[data-virtual] {
+    display: block;
+    position: relative;
+}
+
+.vq-agent-history[data-virtual] > li {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: 0;
+}
+
+.vq-agent-history > li:not([data-last-turn]) {
     border-block-end: 1px solid var(--agent-border);
     padding-block-end: 1rem;
 }

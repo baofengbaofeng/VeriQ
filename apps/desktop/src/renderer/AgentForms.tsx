@@ -7,6 +7,7 @@ import {
     DesktopManagementForm,
     canExportWorkspaceTable,
     formLabel,
+    hasWorkspacePermission,
     ReportWorkspaceView,
     ResourceWorkspaceView,
     scopeAgentFormSignal,
@@ -151,8 +152,8 @@ export function DesktopAgentForms({
                             adapter={adapters.reports}
                             signal={form.signal}
                             initialAuditOpen={form.reference.capability === "WORKSPACE_AUDIT"}
-                            rawEvidenceAllowed={workspace.role === "OWNER" || workspace.role === "ADMIN"}
-                            allowTableExport={canExportWorkspaceTable(workspace.role)}
+                            rawEvidenceAllowed={hasWorkspacePermission(workspace, "manage_environment")}
+                            allowTableExport={canExportWorkspaceTable(workspace)}
                         />
                     )}
                     {form.destination.tab === "settings" &&

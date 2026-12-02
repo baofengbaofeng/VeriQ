@@ -105,22 +105,35 @@ def scoped(
     query: Select[Any], field: str | None, index: int | None, exact: str | None
 ) -> Select[Any]:
     """所有条件由声明的字段映射到固定 JSON 路径，按已授权修订的步骤顺序限定来源后进行搜索计数。"""
-    if field not in FIELDS or (
-        (field in {"bindings", "checkpoints", "parameters"}) != (index is None)
-    ):
-        raise Problem(400, "INVALID_FILTER", "Invalid editor choice scope")
+    categories, comparison = scope_filters(field, index)
     category = TableQueryRow.value[0].as_string()
     position = TableQueryRow.value[1].as_integer()
-    if field in {"pages", "afterPages"}:
-        assert index is not None
-        query = query.where(
-            category == "page", position < index if field == "pages" else position <= index
-        )
-    elif index is not None:
-        categories = ["requests", "responses"] if field == "sources" else [field]
-        query = query.where(category.in_(categories), position == index)
-    else:
-        query = query.where(category == field)
+    query = query.where(category.in_(categories))
+    if index is not None:
+        match comparison:
+            case "lt":
+                query = query.where(position < index)
+            case "lte":
+                query = query.where(position <= index)
+            case _:
+                query = query.where(position == index)
     if exact is not None:
         query = query.where(func.binary(TableQueryRow.value[2].as_string()) == exact.encode())
     return query
+
+
+def scope_filters(field: str | None, index: int | None) -> tuple[tuple[str, ...], str]:
+    """共享编辑器的来源分类和步骤范围，查询后端各自将其映射到固定存储列。"""
+    if (
+        field is None
+        or field not in FIELDS
+        or ((field in {"bindings", "checkpoints", "parameters"}) != (index is None))
+    ):
+        raise Problem(400, "INVALID_FILTER", "Invalid editor choice scope")
+    if field == "pages":
+        return ("page",), "lt"
+    if field == "afterPages":
+        return ("page",), "lte"
+    if field == "sources":
+        return ("requests", "responses"), "exact"
+    return (field,), "exact"

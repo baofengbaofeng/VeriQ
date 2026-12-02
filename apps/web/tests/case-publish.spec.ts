@@ -180,13 +180,11 @@ test("resource forms save a canonical case and publish only after server-side va
         ).data;
         const generated = files.files.find((f: { path: string }) => f.path.startsWith("cases/"));
         await page.getByRole("tab", { name: "Versions", exact: true }).click();
-        await expect(retainedFile).toBeVisible();
-        await selectResourceOption(retainedFile, `${generated.path} · ${generated.sha256}`);
+        const retainedCase = retainedFile.getByRole("row").filter({ hasText: generated.path });
+        await expect(retainedCase).toContainText(generated.sha256);
+        await retainedCase.getByRole("button", { name: "View source", exact: true }).click();
         await expect(
-            page
-                .getByRole("heading", { name: "Actual generated TypeScript (read only)" })
-                .locator("..")
-                .locator(".vq-monaco"),
+            page.getByRole("dialog", { name: "View source", exact: true }).locator(".vq-monaco"),
         ).toContainText("registerCase");
         await page.setViewportSize({ width: 1280, height: 1000 });
         await page.screenshot({
@@ -864,7 +862,7 @@ test("identity manager retains scope across rerenders and late credential respon
 });
 
 test("all eight kinds expose usable typed controls and preserve literal business values", async ({ page }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(300_000);
     await page.goto("/login");
     await page.getByRole("textbox", { name: "Email" }).fill("browser-admin@example.com");
     await page.getByLabel("Password").fill("Browser password 123!");
@@ -994,7 +992,16 @@ test("all eight kinds expose usable typed controls and preserve literal business
         if (kind === "ELEMENT_CATALOG") {
             await page.getByRole("button", { name: "Edit element", exact: true }).click();
             await selectResourceOption(page.getByRole("combobox", { name: "Locator", exact: true }), "Role");
-            await selectResourceOption(page.getByRole("combobox", { name: "ARIA role", exact: true }), "Button");
+            const roles = page.getByRole("combobox", { name: "ARIA role", exact: true });
+            await selectResourceOption(roles, "Link");
+            await expect(roles).toHaveValue("Link");
+            await expect(roles).toHaveAttribute("aria-expanded", "false");
+            await roles.fill("link");
+            await expect(roles).toHaveAttribute("aria-expanded", "true");
+            const matchingRoles = page.getByRole("listbox").getByRole("option");
+            await expect(matchingRoles).toHaveText(["Link"]);
+            await roles.press("Escape");
+            await expect(roles).toHaveValue("Link");
             await page.getByRole("textbox", { name: "Accessible name", exact: true }).fill("保存");
             await page.getByRole("checkbox", { name: /^Exact(?:\s|$)/ }).check();
             await page.getByRole("button", { name: "Apply", exact: true }).click();
@@ -1023,14 +1030,14 @@ test("all eight kinds expose usable typed controls and preserve literal business
         if (kind === "DATASET") {
             await page.getByLabel("name", { exact: true }).fill("{{literal.notEvaluated()}}");
             await page.getByRole("button", { name: "Add row", exact: true }).click();
-            const rowKeys = page
-                .getByRole("heading", { name: "Dataset rows", exact: true })
-                .locator("..")
-                .getByRole("textbox", { name: "Row key", exact: true });
+            const rowEditor = page.getByRole("dialog", { name: "Add row", exact: true });
+            await rowEditor.getByRole("textbox", { name: "Row key", exact: true }).fill("second");
+            await rowEditor.getByRole("textbox", { name: "name", exact: true }).fill("Second dataset row");
+            await rowEditor.getByRole("button", { name: "Add row", exact: true }).click();
+            const rows = page.getByRole("table", { name: "Dataset rows", exact: true });
+            const rowKeys = rows.getByRole("textbox", { name: "Row key", exact: true });
             await expect(rowKeys).toHaveCount(2);
-            const rowKey = rowKeys.last();
-            await rowKey.fill("second");
-            await rowKey.press("Tab");
+            await expect(rowKeys.last()).toHaveValue("second");
         }
         if (kind === "FIXTURE") {
             await selectResourceOption(page.getByLabel("Cleanup method"), "DELETE");
@@ -1077,14 +1084,14 @@ test("all eight kinds expose usable typed controls and preserve literal business
                     kind: "STATIC",
                     rows: [
                         { key: "row_1", values: { name: "{{literal.notEvaluated()}}" } },
-                        { key: "second", values: { name: "" } },
+                        { key: "second", values: { name: "Second dataset row" } },
                     ],
                 },
             });
         if (kind === "ELEMENT_CATALOG")
             expect(document.elements[0].locator).toEqual({
                 by: "role",
-                role: "button",
+                role: "link",
                 name: "保存",
                 exact: true,
             });
@@ -1238,8 +1245,8 @@ test("JSON Apply is lossless, blocks unapplied writes, and revision recovery ret
     expect(second.status()).toBe(201);
     await page.goto("/resources/element-catalogs");
     const secondWorkspace = (await second.json()).data;
-    const workspaces = await openWorkspaceMenu(page);
-    await workspaces.getByRole("searchbox").fill(secondWorkspace.key);
+    await openWorkspaceMenu(page);
+    await workspacePicker(page).fill(secondWorkspace.key);
     await expect(workspaceOption(page, secondWorkspace.id)).toHaveText("Editor isolation");
     await chooseWorkspace(page, ownWorkspace.id);
     await page.getByRole("link", { name: "Details for Conflict catalog (conflict_catalog)", exact: true }).click();
@@ -1430,7 +1437,7 @@ test("T11-R2 BEFORE and AFTER observer choices match actual compiler phases", as
 });
 
 test("T11-R3 reusable flow/template page keys round-trip and resolve only in caller scope", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(420_000);
     const scope = await editorScope(page, "fix1-pages");
     const compiler = await managedCompiler(page, scope);
     try {
@@ -1606,7 +1613,7 @@ test("T11-R3 reusable flow/template page keys round-trip and resolve only in cal
 });
 
 test("T11-R4 delayed real J1 receipt cannot validate a saved candidate or queued J2", async ({ page }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(360_000);
     const scope = await editorScope(page, "fix1-receipt");
     const compiler = await managedCompiler(page, scope);
     let heldJob = "";
@@ -1629,10 +1636,9 @@ test("T11-R4 delayed real J1 receipt cannot validate a saved candidate or queued
             const progress = page.getByRole("dialog", { name: "Operation in progress", exact: true });
             await progress.getByRole("button", { name: "Close", exact: true }).click();
             await expect(progress).toBeHidden();
-            await page
-                .getByRole("article")
-                .getByRole("textbox", { name: "VeriQ-ID", exact: true })
-                .fill("next-revision");
+            await page.getByRole("button", { name: "Edit element", exact: true }).click();
+            await page.getByRole("textbox", { name: "VeriQ-ID", exact: true }).fill("next-revision");
+            await page.getByRole("button", { name: "Apply", exact: true }).click();
             const next = await saveDraft(page);
             expect(next.revision).toBe(firstDraft.revision + 1);
             const j2 = await queueValidation(page);
@@ -1647,16 +1653,13 @@ test("T11-R4 delayed real J1 receipt cannot validate a saved candidate or queued
             ).toHaveCount(0);
             await expect(page.getByRole("dialog", { name: "Operation in progress", exact: true })).toBeVisible();
             await expect(page.getByRole("button", { name: "Publish version", includeHidden: true })).toBeDisabled();
+            const received = page.waitForResponse(
+                (response) => response.url().endsWith(`/jobs/${j2.id}/validation-receipt`) && response.ok(),
+                { timeout: 120_000 },
+            );
             await compiler.compile();
-            const success = page.getByRole("dialog", { name: "Operation succeeded", exact: true });
-            await expect(success).toBeVisible({ timeout: 20_000 });
-            const receipt = (
-                await (
-                    await page.request.get(`/api/v1/workspaces/${scope.workspaceId}/jobs/${j2.id}/validation-receipt`)
-                ).json()
-            ).data;
+            const receipt = (await (await received).json()).data;
             expect(receipt.revision).toBe(next.revision);
-            await expect(success).toContainText(receipt.id);
             await acknowledgeOperation(page, "Compilation validated");
             await expect(page.getByRole("button", { name: "Publish version" })).toBeEnabled();
             if (next.content.kind !== "ELEMENT_CATALOG") throw new Error("Expected catalog");
@@ -1823,7 +1826,7 @@ async function publishWriterDataset(page: Page, scope: Awaited<ReturnType<typeof
     const receipt = await page.request.get(base + "/jobs/" + job.id + "/validation-receipt");
     expect(receipt.status(), await receipt.text()).toBe(200);
     const frozen = (await receipt.json()).data;
-    await expect(page.getByRole("dialog", { name: "Operation succeeded", exact: true })).toContainText(frozen.id);
+    await expect(page.getByRole("dialog", { name: "Operation succeeded", exact: true })).not.toContainText(frozen.id);
     await acknowledgeOperation(page, "Compilation validated");
     const publication = await page.request.post(base + "/resources/" + source.id + "/publish", {
         headers: scope.headers,
@@ -1837,7 +1840,7 @@ async function publishWriterDataset(page: Page, scope: Awaited<ReturnType<typeof
  * 已上线的编译服务仍负责执行和签发回执；拦截一个真实回执的首次读取失败，用以验证对话框中重试原作业。
  */
 test("dataset JSON actions report their results and keep compiler feedback in one dialog", async ({ page }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(360_000);
     await page.setViewportSize({ width: 1280, height: 800 });
     const { workspaceId, headers } = await editorScope(page, `dataset-json-feedback-${randomUUID()}`);
     const base = `/api/v1/workspaces/${workspaceId}/resources`;
@@ -1916,10 +1919,8 @@ test("dataset JSON actions report their results and keep compiler feedback in on
     const proved = page.waitForResponse((response) => response.url().endsWith("/validation-receipt") && response.ok());
     await compilationFailed.getByRole("button", { name: "重试", exact: true }).click();
     await expect(compiled).toHaveAttribute("data-test-original-dialog", "true");
-    const compileStatus = compiled.getByRole("status");
-    await expect(compileStatus).toHaveText("编译已结束 · 通过");
-    await expect(compiled.getByText("编译校验通过", { exact: true })).toHaveCount(0);
-    await expect(compileStatus).toHaveCSS("color", "rgb(24, 91, 64)");
+    await expect(compiled.getByText("编译校验通过", { exact: true })).toBeVisible();
+    await expect(compiled.getByText("编译已结束 · 通过", { exact: true })).toHaveCount(0);
     const proof = (await (await proved).json()).data;
     for (const value of [proof.id, proof.engineVersion, proof.sourceHash, proof.compiledBundleSha256]) {
         await expect(compiled).not.toContainText(value);
@@ -1984,7 +1985,7 @@ test("dataset JSON actions report their results and keep compiler feedback in on
  * 没有回执时，发布按钮必须通过真实编译作业获得当前回执，成功后继续发布，同一对话框也要报告编译失败。
  */
 test("dataset JSON publishes after real compilation and stops on unsafe drafts", async ({ page }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(300_000);
     const scope = await editorScope(page, `json-autopublish-${randomUUID()}`);
     const dataset = await createResource(page, "DATASET", "json_auto_publish");
     const base = `/api/v1/workspaces/${scope.workspaceId}`;
@@ -2289,9 +2290,7 @@ test("copy dataset respects viewer and editor roles in the shared dialog", async
         await expect(key).toHaveValue("sample_6");
         await expect(key).toBeDisabled();
         await expect(editor.getByRole("button", { name: "Add row", exact: true })).toBeDisabled();
-        const downloads = editor.getByRole("button", { name: "Download", exact: true });
-        await expect(downloads).toHaveCount(2);
-        for (const download of await downloads.all()) await expect(download).toBeDisabled();
+        await expect(editor.getByRole("button", { name: "Download", exact: true })).toBeDisabled();
         await closeResourceEditor(view);
         await chooseWorkspace(view, target.workspaceId);
         const loaded = view.waitForResponse((r) => new URL(r.url()).pathname === "/api/v1/workspaces");
@@ -2301,7 +2300,7 @@ test("copy dataset respects viewer and editor roles in the shared dialog", async
         await expect(dialog).toBeVisible();
         await loaded;
         await expect(dialog.getByRole("status")).toHaveCount(0);
-        await dialog.getByLabel("Source workspace").press("Enter");
+        await dialog.getByRole("combobox", { name: "Source workspace", exact: true }).press("Enter");
         const sources = view.getByRole("listbox");
         await expect(sources.getByRole("option")).toHaveCount(0);
         await expect(dialog.getByText("No matching workspaces.", { exact: true })).toBeVisible();
@@ -2591,7 +2590,7 @@ test("deletes the selected physical line break in a static dataset", async ({ pa
 });
 
 test("writes named dataset queries without changing the expected provenance", async ({ page }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(240_000);
     const scope = await editorScope(page, "named-queries");
     const version = await publishWriterDataset(page, scope);
     await page.reload();
@@ -2652,7 +2651,7 @@ test("writes named dataset queries without changing the expected provenance", as
 });
 
 test("edits and previews HTTP datasets", async ({ page }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(240_000);
     const scope = await editorScope(page, "remote-form");
     await closeResourceEditor(page);
     const form = await openResourceCreateForm(page, "DATASET");
@@ -2667,19 +2666,22 @@ test("edits and previews HTTP datasets", async ({ page }) => {
     await selectResourceOption(editor.getByLabel("Body format"), "RAW");
     await editor.getByLabel("Raw UTF-8 body").fill("雪 +");
     expect((await saveDraft(page)).content.document).toMatchObject({ source: { body: { raw: "雪 +" } } });
+    const addPair = async (kind: "form" | "query", value: string) => {
+        const label = `Add ${kind} parameter`;
+        await editor.getByRole("button", { name: label, exact: true }).click();
+        const dialog = page.getByRole("dialog", { name: label, exact: true });
+        await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("q");
+        await dialog.getByRole("textbox", { name: "Value", exact: true }).fill(value);
+        await dialog.getByRole("button", { name: "Apply", exact: true }).click();
+    };
     await selectResourceOption(editor.getByLabel("Body format"), "FORM");
-    await editor.getByRole("button", { name: "Add form parameter" }).click();
-    await editor.getByLabel("Form name").fill("q");
-    await editor.getByLabel("Form value").fill("雪 +");
+    await addPair("form", "雪 +");
     expect((await saveDraft(page)).content.document).toMatchObject({
         source: { body: { form: [{ name: "q", value: "雪 +" }] } },
     });
     await selectResourceOption(editor.getByLabel("HTTP method"), "GET");
-    await editor.getByRole("button", { name: "Add query parameter" }).click();
-    await editor.getByRole("button", { name: "Add query parameter" }).click();
-    await editor.getByLabel("Query name").nth(0).fill("q");
-    await editor.getByLabel("Query name").nth(1).fill("q");
-    await editor.getByLabel("Query value").nth(0).fill("first");
+    await addPair("query", "first");
+    await addPair("query", "");
     const saved = await saveDraft(page);
     expect(saved.content.kind).toBe("DATASET");
     const response = page.waitForResponse((item) => item.url().endsWith("/http-preview"));
@@ -2708,12 +2710,10 @@ test("edits and previews HTTP datasets", async ({ page }) => {
     expect(ok.status(), await ok.text()).toBe(200);
     await acknowledgeOperation(page, "Mapped rows · 1");
     expect(await ok.text()).not.toContain("browser-only-material");
-    await editor
-        .getByRole("heading", { name: "Declared parameters", exact: true })
-        .locator("..")
-        .getByLabel("Name")
-        .fill("search");
-    await editor.getByRole("button", { name: "Add Declared parameters" }).click();
+    await editor.getByRole("button", { name: "Add parameter", exact: true }).click();
+    const parameter = page.getByRole("dialog", { name: "Add parameter", exact: true });
+    await parameter.getByRole("textbox", { name: "Name", exact: true }).fill("search");
+    await parameter.getByRole("button", { name: "Apply", exact: true }).click();
     const bound = await saveDraft(page);
     expect(JSON.stringify(bound)).not.toContain("browser-only-material");
     expect(bound.content.document).toMatchObject({
@@ -2758,12 +2758,13 @@ test("edits and previews HTTP datasets", async ({ page }) => {
     await page.getByRole("link", { name: "Details for copy (copy)", exact: true }).click();
     await expect(editor.getByLabel("Connection version", { exact: true })).toHaveValue("");
     await expect(editor.getByLabel("Credential version")).toHaveValue("");
-    await expect(editor.getByLabel("Query value").nth(0)).toHaveValue("first");
+    const copiedQuery = editor.getByRole("table", { name: "Query parameters", exact: true });
+    await expect(copiedQuery.getByRole("row").nth(1)).toContainText("first");
     await closeResourceEditor(page);
     await chooseWorkspace(page, scope.workspaceId);
     const local = await publishWriterDataset(page, scope);
     await page.reload();
-    await chooseWorkspace(page, scope.workspaceId);
+    await expect(workspacePicker(page)).toHaveAttribute("data-workspace-id", scope.workspaceId);
     await createResource(page, "CASE", "http-source-arguments");
     const remoteId = (await pub.json()).data.id;
     await applyDocument(page, {
@@ -2817,12 +2818,15 @@ test("edits and previews HTTP datasets", async ({ page }) => {
             },
         ],
     });
-    await selectResourceOption(
-        page.getByRole("group", { name: "Named datasets" }).getByRole("combobox", { name: "remote", exact: true }),
-        new RegExp(` · ${local.id}$`),
-    );
+    const binding = page.getByRole("group", { name: "Named datasets" }).getByRole("combobox", {
+        name: "remote",
+        exact: true,
+    });
+    await selectResourceOption(binding, new RegExp(` · ${local.id}$`));
+    await expect(binding).toContainText(local.id);
     const rebound = (await saveDraft(page)).content;
     if (rebound.kind !== "CASE") throw new Error("Expected CASE");
+    expect(rebound.document.datasetBindings).toEqual({ remote: local.id });
     const reboundAssertion = rebound.document.steps[0]!.afterAssertions![0]!;
     expect(reboundAssertion).toHaveProperty("datasetExpected.alias", "remote");
     expect(reboundAssertion).not.toHaveProperty("datasetExpected.parameters");

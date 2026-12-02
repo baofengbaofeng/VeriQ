@@ -12,11 +12,10 @@ import httpx
 import pytest
 from sqlalchemy import select, text
 from test_auth import login, setup
-from tornado.httpserver import HTTPServer
 from tornado.netutil import bind_sockets
 
 from migration_history import change_revision
-from veriq_server.app import make_app
+from control_fixture import listen_control
 from veriq_server.auth.authorization import Actor, Authorization, Permission, WorkspaceScope
 from veriq_server.db import AuditLog, User, WorkspaceInvite, WorkspaceMember
 from veriq_server.service import Problem, digest, hash_password, now
@@ -28,7 +27,10 @@ from veriq_server.settings import Settings
 async def client(c, email, password="Long password 123!"):
     """为指定成员打开独立的浏览器会话，从安装接口取得防伪令牌后再登录，供跨角色的权限检查使用。"""
     async with httpx.AsyncClient(
-        base_url=str(c.base_url), headers={"Origin": str(c.base_url).rstrip("/")}
+        base_url=str(c.base_url),
+        headers={"Origin": str(c.base_url).rstrip("/")},
+        trust_env=False,
+        timeout=c.timeout,
     ) as other:
         other.headers["X-CSRF-Token"] = (await other.get("/api/v1/setup")).json()["data"][
             "csrfToken"
@@ -113,12 +115,215 @@ async def test_workspace_isolation_roles_archival_and_owner(site):
     ).status_code == 409
 
 
+async def test_workspace_role_policy_updates_effective_permissions_and_collection_scope(site):
+    """真实工作区授权更新影响现有会话，并和页码列表共享同一权限规则。"""
+    c, _ = site
+    await setup(c)
+    await login(c)
+    workspace_id = await workspace(c)
+    await new_member(c, workspace_id, role="EDITOR")
+    endpoint = f"/api/v1/workspaces/{workspace_id}"
+    policy_endpoint = endpoint + "/role-policy"
+    initial = await c.get(policy_endpoint)
+    assert initial.status_code == 200, initial.text
+    policy_state = initial.json()["data"]
+    assert policy_state["version"] == 1
+    assert policy_state["roles"] == policy_state["defaults"]
+
+    async with client(c, "member@example.com") as member:
+        assert (await member.get(policy_endpoint)).status_code == 403
+        assert (await member.patch(endpoint, json={"name": "Denied"})).status_code == 403
+        policy_state["roles"]["EDITOR"].append("manage_workspace")
+        update = {"version": 1, "roles": policy_state["roles"]}
+        response = await c.put(policy_endpoint, json=update)
+        assert response.status_code == 200, response.text
+        assert response.json()["data"]["version"] == 2
+        capabilities = (await member.get(endpoint)).json()["data"]["permissions"]
+        assert "manage_workspace" in capabilities
+        assert (await member.patch(endpoint, json={"name": "Authorized"})).status_code == 200
+        assert (await c.put(policy_endpoint, json=update)).status_code == 409
+
+        update["version"] = 2
+        update["roles"]["EDITOR"].remove("view")
+        assert (await c.put(policy_endpoint, json=update)).status_code == 200
+        assert (await member.get(endpoint)).status_code == 403
+        page = (await member.get("/api/v1/workspaces?size=1")).json()["data"]
+        assert (page["items"], page["total"]) == ([], 0)
+
+
+async def test_workspace_policy_update_and_archive_routes(site):
+    """通过真实请求验证工作区操作、直接翻页、权限及同事务业务审计。"""
+
+    c, _ = site
+    assert (await setup(c)).status_code == 201
+    assert (await login(c)).status_code == 200
+    workspace_id = await workspace(c, "native_alpha")
+    await workspace(c, "native_beta")
+    assert (
+        await c.post("/api/v1/workspaces", json={"key": "native_alpha", "name": "Duplicate"})
+    ).json()["code"] == "WORKSPACE_KEY_EXISTS"
+    second = (await c.get("/api/v1/workspaces?page=2&size=1&q=native_&role=OWNER")).json()["data"]
+    assert (second["total"], second["items"][0]["key"]) == (2, "native_beta")
+    detail = (await c.get(f"/api/v1/workspaces/{workspace_id}")).json()["data"]
+    assert detail["id"] == workspace_id and "manage_role_policy" in detail["permissions"]
+    grants = await c.get(f"/api/v1/workspaces/{workspace_id}/role-policy")
+    assert grants.status_code == 200 and grants.json()["data"]["version"] == 1
+    policy = grants.json()["data"]
+    grants_endpoint = f"/api/v1/workspaces/{workspace_id}/role-policy"
+    response = await c.put(grants_endpoint, json={"version": 1, "roles": policy["roles"]})
+    assert response.status_code == 200 and response.json()["data"]["version"] == 2
+    endpoint = f"/api/v1/workspaces/{workspace_id}"
+    denied = await c.patch(endpoint, json={"name": "Denied"}, headers={"X-CSRF-Token": "invalid"})
+    assert denied.status_code == 403 and denied.json()["code"] == "CSRF_FORBIDDEN"
+    renamed = await c.patch(endpoint, json={"name": "Renamed"})
+    assert renamed.status_code == 200 and renamed.json()["data"]["name"] == "Renamed"
+    fake = await c.delete(endpoint, headers={"X-VeriQ-Agent-Form": str(uuid4())})
+    assert fake.status_code == 404 and fake.json()["code"] == "AGENT_FORM_NOT_FOUND"
+    assert (await c.delete(endpoint)).json()["data"] == {}
+    assert (await c.get(endpoint)).json()["data"]["archived"] is True
+    records = (await c.get(f"/api/v1/workspaces/{workspace_id}/audit")).json()["data"]["items"]
+    assert {event["action"] for event in records} >= {
+        "workspace.created",
+        "workspace.updated",
+        "workspace.role_policy_updated",
+        "workspace.archived",
+    }
+    assert (await c.get("/api/v1/workspaces?page=1&page=2")).json()["code"] == "INVALID_FILTER"
+
+
+async def test_native_workspace_rolls_back_when_domain_audit_fails(site, monkeypatch):
+    """强制原生业务审计失败，工作区和成员写入必须回滚，独立 HTTP 结果仍可查询。"""
+    from django.db import IntegrityError
+    from veriq_server import workspace_drf
+
+    def fail_domain_write(*args, **kwargs):
+        raise IntegrityError("synthetic test failure")
+
+    c, db = site
+    await setup(c)
+    await login(c)
+    monkeypatch.setattr(workspace_drf, "record_workspace_audit", fail_domain_write)
+    response = await c.post(
+        "/api/v1/workspaces", json={"key": "rolled_back", "name": "Rolled back"}
+    )
+    assert (response.status_code, response.json()["code"]) == (409, "CONFLICT")
+    result = (await c.get("/api/v1/workspaces?key=rolled_back")).json()["data"]
+    assert (result["items"], result["total"]) == ([], 0)
+    async with db.sessions() as session:
+        event = await session.get(AuditLog, response.headers["X-Request-Id"])
+        assert event is not None and event.action == "http.cookie.409.post.workspaces"
+
+
+async def test_native_workspace_directory_scopes_and_pages_mysql_queries(site):
+    """关闭旧 GET 后按标签和大小写不敏感匹配，分页前限制已授权的成员和邀请。"""
+
+    c, _ = site
+    await setup(c)
+    await login(c)
+    first = await workspace(c, "directory_alpha")
+    second = await workspace(c, "directory_beta")
+    target = await new_member(c, first, role="VIEWER")
+    await invite(c, first, "pending@example.com", role="EXECUTOR")
+    await invite(c, second, "private@example.com", role="EXECUTOR")
+
+    found = await c.get("/api/v1/workspaces", params={"q": "DIRECTORY_ALPHA"})
+    assert found.status_code == 200, found.text
+    assert [row["id"] for row in found.json()["data"]["items"]] == [first]
+
+    path = f"/api/v1/workspaces/{first}"
+    response = await c.get(path + "/members", params={"q": "查看者", "active": "true", "size": 1})
+    assert response.status_code == 200, response.text
+    assert [(row["userId"], row["role"]) for row in response.json()["data"]["items"]] == [
+        (target, "VIEWER")
+    ]
+    page = (await c.get(path + "/members?page=3&size=1")).json()["data"]
+    assert (page["total"], page["items"]) == (2, [])
+    invitations = await c.get(path + "/invitations?status=PENDING&q=PENDING%40&role=EXECUTOR")
+    assert invitations.status_code == 200, invitations.text
+    assert [row["email"] for row in invitations.json()["data"]["items"]] == ["pending@example.com"]
+    async with client(c, "member@example.com") as member:
+        assert (await member.get(path + "/members")).status_code == 200
+        assert (await member.get(path + "/invitations")).status_code == 403
+        assert (await member.get(f"/api/v1/workspaces/{second}/members")).status_code == 403
+
+
+async def test_native_workspace_mutations_keep_roles_and_audit_in_scope(site):
+    """通过真实请求验证成员保护和撤销邀请的事务行为。"""
+
+    c, _ = site
+    await setup(c)
+    await login(c)
+    ws = await workspace(c)
+    foreign = await workspace(c, "outside")
+    target = await new_member(c, ws, role="VIEWER")
+    await invite(c, ws, "pending@example.com", role="EDITOR")
+    stem = f"/api/v1/workspaces/{ws}"
+    item = (await c.get(stem + "/invitations?status=PENDING")).json()["data"]["items"][0]
+
+    member = f"{stem}/members/{target}"
+    updated = await c.put(member, json={"role": "EDITOR", "status": "ACTIVE"})
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["data"]["role"] == "EDITOR"
+    own = (await c.get("/api/v1/account")).json()["data"]["id"]
+    assert (await c.delete(f"{stem}/members/{own}")).json()["code"] == "SELF_REMOVAL_FORBIDDEN"
+    assert (
+        await c.put(f"{stem}/members/{own}", json={"role": "VIEWER", "status": "ACTIVE"})
+    ).json()["code"] == "LAST_OWNER"
+    assert (
+        await c.delete(f"/api/v1/workspaces/{foreign}/invitations/{item['id']}")
+    ).status_code == 404
+    assert (await c.delete(f"{stem}/invitations/{item['id']}")).status_code == 200
+    assert (await c.delete(member)).status_code == 200
+    assert (await c.delete(member)).json()["code"] == "MEMBER_NOT_FOUND"
+    events = (await c.get(stem + "/audit")).json()["data"]["items"]
+    assert {row["action"] for row in events} >= {
+        "workspace.member_updated",
+        "workspace.member_removed",
+        "workspace.invitation_revoked",
+    }
+
+
+async def test_native_workspace_invites_bind_existing_and_new_accounts(site):
+    """原生签发及公开接受既保留旧账号绑定，也为首次用户创建同一事务中的角色与审计。"""
+
+    c, db = site
+    await setup(c)
+    await login(c)
+    ws = await workspace(c)
+    response = await c.post(
+        f"/api/v1/workspaces/{ws}/invitations",
+        json={"email": "first@example.com", "role": "VIEWER", "sendEmail": True},
+    )
+    assert (response.status_code, response.json()["code"]) == (409, "SMTP_UNAVAILABLE")
+
+    new_token = await invite(c, ws, "first@example.com")
+    accepted = await accept(c, new_token, password="Long password 123!", displayName="First")
+    assert accepted.status_code == 200, accepted.text
+    user_id = accepted.json()["data"]["id"]
+    assert (await accept(c, new_token)).json()["code"] == "INVALID_INVITATION"
+
+    other_ws = await workspace(c, "other")
+    matched = await invite(c, other_ws, "first@example.com", "EXECUTOR")
+    assert (await accept(c, matched)).json()["code"] == "INVITATION_IDENTITY_MISMATCH"
+    async with client(c, "first@example.com") as first:
+        assert (await accept(first, matched, displayName="Changed")).json()[
+            "code"
+        ] == "EXISTING_ACCOUNT"
+        assert (await accept(first, matched)).json()["data"]["id"] == user_id
+    async with db.sessions() as session:
+        audits = (await session.scalars(select(AuditLog).where(AuditLog.actor_id == user_id))).all()
+        assert {
+            row.workspace_id for row in audits if row.action == "workspace.invitation_accepted"
+        } == {ws, other_ws}
+
+
 @pytest.mark.parametrize("role", ["OWNER", "ADMIN"])
 async def test_self_removal_is_rejected_even_with_another_owner(site, role):
     """通过真实认证会话删除自身成员关系时必须拒绝，即使工作区仍有其他所有者也不能绕过当前身份保护。"""
     c, db = site
     await setup(c)
     await login(c)
+    owner = (await c.get("/api/v1/account")).json()["data"]["id"]
     ws = await workspace(c)
     uid = await new_member(c, ws, role="ADMIN")
     route = f"/api/v1/workspaces/{ws}/members/{uid}"
@@ -127,11 +332,21 @@ async def test_self_removal_is_rejected_even_with_another_owner(site, role):
     async with client(c, "member@example.com") as member:
         response = await member.delete(route)
         assert response.status_code == 409
-        assert response.json()["error"]["code"] == "SELF_REMOVAL_FORBIDDEN"
+        assert response.json()["code"] == "SELF_REMOVAL_FORBIDDEN"
     async with db.sessions() as session:
         retained = await session.get(WorkspaceMember, (ws, uid))
         assert retained is not None
         assert (retained.role, retained.status) == (role, "ACTIVE")
+        removals = select(AuditLog).where(
+            AuditLog.workspace_id == ws,
+            AuditLog.target_id == uid,
+            AuditLog.action == "workspace.member_removed",
+        )
+        assert await session.scalar(removals) is None
+    assert (await c.delete(route)).status_code == 200
+    async with db.sessions() as session:
+        assert await session.get(WorkspaceMember, (ws, uid)) is None
+        assert (await session.scalars(removals)).one().actor_id == owner
 
 
 async def test_existing_account_invitation_never_resets_identity(site):
@@ -251,10 +466,13 @@ async def test_concurrent_owner_removal_demotion_and_global_disable(site):
             operator.patch(f"/api/v1/admin/users/{owner}", json={"disabled": True}),
         )
         # 降级和停用针对同一人，三项并发请求结束后，数据库须恰好保留一名账号已启用且成员状态为 ACTIVE 的所有者。
-        # 只允许一项或两项请求成功，至少一项返回 403 或 409。
+        # 全局停用先提交时，随后获得锁的成员请求须以已撤销的会话结束。
         assert 1 <= sum(r.status_code == 200 for r in results) <= 2
-        assert any(r.status_code in {403, 409} for r in results)
-        assert all(r.status_code in {200, 403, 409} for r in results)
+        for response in results:
+            assert response.status_code in {200, 401, 403, 409}
+            if response.status_code == 401:
+                assert results[2].status_code == 200
+                assert response.json()["code"] == "AUTHENTICATION_REQUIRED"
 
     async with db.sessions() as s:
         owners = (
@@ -298,8 +516,8 @@ async def test_disabled_owner_not_counted_and_disable_rejected(site):
         assert r.status_code == 409 and r.json()["code"] == "LAST_OWNER"
 
 
-async def test_bounded_workspace_member_invite_lists_and_cursor_scope(site):
-    """对工作区列表进行连续分页，并将邀请游标用于其他工作区和资源，核对范围绑定及单页上限。"""
+async def test_workspace_member_and_invite_pages_keep_limits_and_scope(site):
+    """验证工作区页码、邀请的工作区隔离和三个列表的单页上限。"""
     c, _ = site
     await setup(c)
     await login(c)
@@ -458,7 +676,7 @@ async def test_workspace_methods_reject_unsupported_verbs(site):
 
 
 async def test_members_and_invitations_traverse_real_bounded_pages(site):
-    """写入超过单页上限的成员和邀请后按小页遍历，核对总量、邮件排序和游标终止且没有重复条目。"""
+    """写入超过单页上限的成员和邀请，核对总量、邮箱排序、最后一页和无重复条目。"""
     c, db = site
     await setup(c)
     await login(c)
@@ -555,7 +773,7 @@ async def test_disabled_members_and_revoked_invites_cannot_authorize(site):
 
 
 async def test_inactive_owner_does_not_count_as_successor(site):
-    """把另一位所有者的工作区成员状态改为停用，核对移除当前所有者时仍会触发保留最后所有者的检查。"""
+    """把另一位所有者的成员状态改为停用，再经降级接口核对最后所有者保护。"""
     c, _ = site
     await setup(c)
     await login(c)
@@ -569,12 +787,12 @@ async def test_inactive_owner_does_not_count_as_successor(site):
     assert (
         await c.put(f"{route}/{uid}", json={"role": "OWNER", "status": "DISABLED"})
     ).status_code == 200
-    r = await c.delete(f"{route}/{own}")
+    r = await c.put(f"{route}/{own}", json={"role": "VIEWER", "status": "ACTIVE"})
     assert r.status_code == 409 and r.json()["code"] == "LAST_OWNER"
 
 
 async def test_globally_disabled_owner_does_not_count_as_successor(site):
-    """在工作区保留另一位所有者的成员角色，单独停用其平台账号，核对当前所有者仍然无法被移除。"""
+    """在工作区保留另一位所有者的角色，单独停用其账号，再核对最后所有者无法降级。"""
     c, _ = site
     await setup(c)
     await login(c)
@@ -586,7 +804,7 @@ async def test_globally_disabled_owner_does_not_count_as_successor(site):
         await c.put(f"{route}/{uid}", json={"role": "OWNER", "status": "ACTIVE"})
     ).status_code == 200
     assert (await c.patch(f"/api/v1/admin/users/{uid}", json={"disabled": True})).status_code == 200
-    r = await c.delete(f"{route}/{own}")
+    r = await c.put(f"{route}/{own}", json={"role": "VIEWER", "status": "ACTIVE"})
     assert r.status_code == 409 and r.json()["code"] == "LAST_OWNER"
 
 
@@ -723,13 +941,13 @@ async def test_real_smtp_invitation_delivery_and_copyable_failure(site, caplog):
         smtp_from="sender@example.com",
         smtp_security="none",
     )
-    app = make_app(settings, db)
-    server = HTTPServer(app)
-    server.add_sockets(test_sockets)
     try:
-        async with httpx.AsyncClient(
-            base_url=settings.public_url, headers={"Origin": settings.public_url}
-        ) as mail:
+        async with (
+            listen_control(settings, db, test_sockets),
+            httpx.AsyncClient(
+                base_url=settings.public_url, headers={"Origin": settings.public_url}
+            ) as mail,
+        ):
             mail.headers["X-CSRF-Token"] = (await mail.get("/api/v1/setup")).json()["data"][
                 "csrfToken"
             ]
@@ -766,8 +984,5 @@ async def test_real_smtp_invitation_delivery_and_copyable_failure(site, caplog):
                 and fallback not in caplog.text
             )
     finally:
-        await app.settings["reset_dispatcher"].close()
-        server.stop()
-        await server.close_all_connections()
         listener.close()
         await listener.wait_closed()

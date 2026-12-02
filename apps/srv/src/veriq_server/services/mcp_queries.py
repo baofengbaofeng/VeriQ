@@ -6,7 +6,7 @@ from typing import Any
 from sqlalchemy import case, false, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..auth.authorization import Actor
+from ..auth.authorization import Actor, Permission
 from ..db import ExecutionPlan, Runtime, RuntimeBinding, RuntimeGrant, User
 from ..pagination import Page
 from ..service import now
@@ -67,7 +67,7 @@ async def list_runtimes(
     )
     service_owned = (
         Runtime.has_owner_service_account_id.is_(True)
-        if member.role in {"OWNER", "ADMIN"}
+        if member.allows(Permission.MANAGE_WORKSPACE)
         else false()
     )
     query = (

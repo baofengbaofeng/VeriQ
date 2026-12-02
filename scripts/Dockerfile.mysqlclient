@@ -1,0 +1,75 @@
+# 在与控制镜像相同的 Debian glibc 基线上生成可离线安装的 CPython 3.12 驱动。
+FROM python:3.12.14-slim-bookworm@sha256:392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e AS toolchain
+
+# 快照关闭时效检查，保留 Debian 签名和索引摘要验证，固定编译器、OpenSSL、zlib 及修复工具的字节来源。
+RUN set -eu; \
+    rm -f /etc/apt/sources.list.d/debian.sources; \
+    snapshot=https://snapshot.debian.org/archive; \
+    timestamp=20261201T000000Z; \
+    printf '%s\n' \
+        "deb [check-valid-until=no] $snapshot/debian/$timestamp/ bookworm main" \
+        "deb [check-valid-until=no] $snapshot/debian-security/$timestamp/ bookworm-security main" \
+        > /etc/apt/sources.list; \
+    printf '%s\n' 'Acquire::https::Timeout "20";' 'Acquire::Retries "2";' \
+        'Acquire::Languages "none";' > /etc/apt/apt.conf.d/99veriq-snapshot; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends cmake gcc libc6-dev libssl-dev make patchelf zlib1g-dev; \
+    rm -rf /var/lib/apt/lists/*
+
+FROM toolchain AS builder
+ENV SOURCE_DATE_EPOCH=1796083200 PYTHONHASHSEED=0
+WORKDIR /build
+COPY tools/ /build/tools/
+COPY mysqlclient-*.tar.gz mariadb-connector-c-3.4.8.tar.gz /build/
+
+# 认证插件必须随库内置，auditwheel 只补齐 ELF 的显式依赖，无法自动复制运行期动态加载的插件。
+RUN --network=none set -eu; \
+    mkdir -p /build/connector /build/mysqlclient /build/raw /package; \
+    tar -xzf /build/mariadb-connector-c-3.4.8.tar.gz -C /build/connector --strip-components=1; \
+    tar -xzf /build/mysqlclient-*.tar.gz -C /build/mysqlclient --strip-components=1; \
+    cmake -S /build/connector -B /build/connector-build -DCMAKE_INSTALL_PREFIX=/opt/connector \
+        -DCMAKE_BUILD_TYPE=Release -DWITH_SSL=OPENSSL -DWITH_UNIT_TESTS=OFF -DWITH_CURL=OFF \
+        -DWITH_EXTERNAL_ZLIB=ON -DCLIENT_PLUGIN_CACHING_SHA2_PASSWORD=STATIC \
+        -DCLIENT_PLUGIN_SHA256_PASSWORD=STATIC; \
+    cmake --build /build/connector-build --parallel 2; \
+    cmake --install /build/connector-build; \
+    client_headers="$(dirname "$(find /opt/connector -name mysql.h -print -quit)")"; \
+    client_library="$(dirname "$(find /opt/connector -name libmariadb.so -print -quit)")"; \
+    test -f "$client_headers/mysql.h"; \
+    test -f "$client_library/libmariadb.so"; \
+    cp /build/connector/COPYING.LIB /build/mysqlclient/LICENSE.mariadb; \
+    cp /usr/share/doc/libssl3/copyright /build/mysqlclient/LICENSE.openssl; \
+    cp /usr/share/doc/zlib1g/copyright /build/mysqlclient/LICENSE.zlib; \
+    python -m pip install --no-index --only-binary=:all: --require-hashes \
+        --find-links /build/tools --requirement /build/tools/requirements.txt; \
+    MYSQLCLIENT_CFLAGS="-I$client_headers" MYSQLCLIENT_LDFLAGS="-L$client_library -lmariadb" \
+        CFLAGS="-g0 -ffile-prefix-map=/build=." python -m pip wheel \
+        --no-deps --no-index --no-build-isolation --wheel-dir /build/raw /build/mysqlclient; \
+    LD_LIBRARY_PATH="$client_library" python -m auditwheel repair --plat manylinux_2_36_x86_64 \
+        --wheel-dir /package /build/raw/*.whl; \
+    mv /opt/connector /build/used-connector; \
+    python -m pip install --no-deps --no-index --only-binary=:all: /package/*.whl
+
+# 用安装后的扩展查找 MySQL 8.4 常用认证插件，构建目录中的连接库已移走。
+RUN --network=none python -I -B - <<'PY'
+import ctypes
+import MySQLdb._mysql
+
+api = ctypes.CDLL(MySQLdb._mysql.__file__)
+api.mysql_init.argtypes = [ctypes.c_void_p]
+api.mysql_init.restype = ctypes.c_void_p
+api.mysql_client_find_plugin.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+api.mysql_client_find_plugin.restype = ctypes.c_void_p
+api.mysql_close.argtypes = [ctypes.c_void_p]
+api.mysql_close.restype = None
+connection = api.mysql_init(None)
+assert connection, "Native mysqlclient initialization failed"
+try:
+    for plugin in (b"caching_sha2_password", b"sha256_password"):
+        assert api.mysql_client_find_plugin(connection, plugin, 2), f"Missing MySQL authentication: {plugin!r}"
+finally:
+    api.mysql_close(connection)
+PY
+
+FROM scratch
+COPY --from=builder /package/*.whl /

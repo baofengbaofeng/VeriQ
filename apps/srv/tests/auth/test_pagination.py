@@ -329,8 +329,8 @@ async def test_single_identifier_filters_reject_ambiguous_inputs(site):
 async def test_invitation_filter_and_dto_share_request_time(site, monkeypatch):
     """在查询和序列化之间模拟邀请刚好到期，筛选与 DTO 必须遵循同一次请求取得的时间。"""
     from test_workspace import invite, workspace
+    from veriq_server import workspace_drf
     from veriq_server.db import WorkspaceInvite
-    import veriq_server.handlers.workspace as handler
 
     client, db = site
     await setup(client)
@@ -341,7 +341,8 @@ async def test_invitation_filter_and_dto_share_request_time(site, monkeypatch):
     async with db.sessions.begin() as session:
         invitation = (await session.scalars(select(WorkspaceInvite))).one()
         invitation.expires_at = cutoff
-    monkeypatch.setattr(handler, "now", lambda: cutoff - timedelta(microseconds=1))
+    observations = iter((cutoff - timedelta(microseconds=1), cutoff))
+    monkeypatch.setattr(workspace_drf, "now", lambda: next(observations))
     response = await client.get(
         f"/api/v1/workspaces/{ws}/invitations", params={"status": "PENDING"}
     )

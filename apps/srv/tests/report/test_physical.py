@@ -52,7 +52,7 @@ async def test_real_agent_report_compiler_diagnostics_credentials_and_trust(site
     )
     approved = Path(config["approved_engine_inventory_path"])
     previous = approved.read_bytes() if approved.exists() else None
-    profile = Path(tempfile.mkdtemp(prefix="vq12-", dir="/tmp"))
+    profile = Path(tempfile.mkdtemp(prefix="vq12-", dir="/tmp")).resolve(strict=True)
     try:
         approved.write_bytes((release / "inventory.json").read_bytes())
         credential = await device(c, ws)

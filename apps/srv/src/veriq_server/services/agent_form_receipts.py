@@ -1,6 +1,7 @@
 """来自私有轮次的表单请求在验证员工、空间与领域权限后随业务事务保存精简回执，普通请求不关联对话。"""
 
 import re
+from datetime import datetime
 from typing import Any
 from uuid import uuid4
 
@@ -88,18 +89,39 @@ async def list_form_receipts(
         )
     ).all()
 
-    result = []
-    for row in reversed(rows):
-        item: dict[str, Any] = {
-            "action": row.action,
-            "capability": capability,
-            "createdAt": stamp(row.created_at),
-        }
-        if not for_model:
-            item["id"] = row.id
-        if not for_model or capability in {"ENVIRONMENT", "FIXTURE", "HTTP_DATASET"}:
-            item["targetId"] = row.target_id
-            if row.revision is not None:
-                item["revision"] = row.revision
-        result.append(item)
-    return result
+    return [
+        form_receipt_dto(
+            row.id,
+            row.action,
+            row.target_id,
+            row.revision,
+            row.created_at,
+            capability,
+            for_model=for_model,
+        )
+        for row in reversed(rows)
+    ]
+
+
+def form_receipt_dto(
+    identifier: str,
+    action: str,
+    target_id: str,
+    revision: int | None,
+    created_at: datetime,
+    capability: str,
+    *,
+    for_model: bool = False,
+) -> dict[str, Any]:
+    item: dict[str, Any] = {
+        "action": action,
+        "capability": capability,
+        "createdAt": stamp(created_at),
+    }
+    if not for_model:
+        item["id"] = identifier
+    if not for_model or capability in {"ENVIRONMENT", "FIXTURE", "HTTP_DATASET"}:
+        item["targetId"] = target_id
+        if revision is not None:
+            item["revision"] = revision
+    return item

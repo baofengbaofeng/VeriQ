@@ -4,7 +4,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import Select, event, select
+from sqlalchemy import select
 from test_auth import setup, login
 from test_workspace import workspace
 from test_publish import create, publish
@@ -453,7 +453,7 @@ async def test_debug_candidate_waits_for_validation_without_fabricating_publishe
     assert recovered.json()["data"]["attemptId"] == claim.json()["data"]["attemptId"]
 
 
-async def test_draft_run_selects_frozen_rows(site):
+async def test_draft_run_selects_frozen_rows(site, monkeypatch):
     """验证已冻结候选按矩阵原有顺序展开指定行，省略选择时保留完整矩阵，相同幂等请求重复提交时复用原运行。"""
     from test_publish import queue
     from veriq_server.db import Run
@@ -542,21 +542,21 @@ async def test_draft_run_selects_frozen_rows(site):
 
     async def measured_create_run(data):
         """在真实数据库连接上统计发布版本查询，增加同一候选用例的数据行数不应增加此类查询次数。"""
+        from django.db.backends.utils import CursorWrapper
+
         version_reads = 0
+        execute = CursorWrapper.execute
 
-        def count_versions(_conn, statement, _multiparams, _params, _options):
+        def count_versions(cursor, statement, params=None):
             nonlocal version_reads
-            if isinstance(statement, Select) and any(
-                column.get("entity") is veriq_server.db.ResourceVersion
-                for column in statement.column_descriptions
-            ):
+            sql = statement.lstrip().lower()
+            if sql.startswith("select") and "veriq_resource_versions" in sql:
                 version_reads += 1
+            return execute(cursor, statement, params)
 
-        event.listen(db.engine.sync_engine, "before_execute", count_versions)
-        try:
+        with monkeypatch.context() as capture:
+            capture.setattr(CursorWrapper, "execute", count_versions)
             response = await create_run(data)
-        finally:
-            event.remove(db.engine.sync_engine, "before_execute", count_versions)
         return response, version_reads
 
     subset, subset_reads = await measured_create_run({**request, "dataRowKeys": ["c", "a"]})

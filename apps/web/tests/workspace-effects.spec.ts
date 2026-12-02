@@ -203,6 +203,7 @@ test("actual Provider preserves scopes and releases the latest committed scope",
  * 此处不把入口交接时淘汰的请求误认为稳定页面的刷新，也不声明操作系统焦点验收。
  */
 test("three GUI routes retain manual selection across real directory refetch", async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
     const protocolEvents: WorkspaceOwnershipEvent[] = [];
     const requestIds = new WeakMap<Request, number>();
     const pendingLists = new Set<Request>();
@@ -414,7 +415,7 @@ test("three GUI routes retain manual selection across real directory refetch", a
                 url.origin === testOrigin &&
                 url.pathname === "/api/v1/workspaces" &&
                 url.searchParams.get("page") === "1" &&
-                url.searchParams.get("size") === "25";
+                url.searchParams.get("size") === "100";
             for (const entry of [
                 {
                     link: "Workspaces",

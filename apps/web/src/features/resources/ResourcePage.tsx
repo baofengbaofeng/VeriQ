@@ -1,3 +1,4 @@
+import { hasWorkspacePermission } from "../../workspace-access";
 import { VersionSelectionScope } from "./version-selection";
 import { useQueries } from "@tanstack/react-query";
 import { useCollectionPage, useSelectedOptions } from "../../collection-page";
@@ -115,10 +116,7 @@ const schemas: Record<ResourceKind, string> = {
     ENVIRONMENT: "EnvironmentV1",
 };
 const editableRole = (workspace: Workspace, kind: ResourceKind) =>
-    !workspace.archived &&
-    (kind === "ENVIRONMENT"
-        ? ["OWNER", "ADMIN"].includes(workspace.role)
-        : ["OWNER", "ADMIN", "EDITOR"].includes(workspace.role));
+    !workspace.archived && hasWorkspacePermission(workspace, kind === "ENVIRONMENT" ? "manage_environment" : "edit");
 /**
  * * 只挂载持有当前信号的视图，开发模式重放或父边界变更后重新提交查询，旧请求始终保留已关闭的信号。
  */
@@ -1161,7 +1159,7 @@ function ResourceWorkspaceContent({
                 )
             }
             busy={resources.isFetching || resources.isError}
-            exportAllowed={canExportWorkspaceTable(workspace.role)}
+            exportAllowed={canExportWorkspaceTable(workspace)}
             exportColumns={exportColumns}
         >
             {rows}
@@ -1851,7 +1849,7 @@ function ScopedResourceEditor({
     const jsonDirty = buffer !== jsonBaseline,
         dirty = serialized !== savedSerialized,
         writable = !adapter.readOnly && resource.status !== "ARCHIVED" && editableRole(workspace, resource.kind);
-    const canPublish = writable && ["OWNER", "ADMIN"].includes(workspace.role);
+    const canPublish = writable && hasWorkspacePermission(workspace, "publish");
     const publicationState = useRef({ canPublish, draft: saved, clean: !dirty && !jsonDirty });
     // 发布跨越多个异步响应，以最新提交的权限和草稿状态阻断旧请求，同时让变化立即结束当前等待。
     useLayoutEffect(() => {
@@ -2104,7 +2102,7 @@ function ScopedResourceEditor({
     const selectedDatasetTab = datasetTab === "import" && !importDataset ? "form" : datasetTab;
     const showJsonDraftActions = standaloneSourceEditor && selectedDatasetTab === "json";
     const showDatasetRowActions = standaloneDatasetSource && v2Dataset && selectedDatasetTab === "form";
-    const allowDatasetExport = canExportWorkspaceTable(workspace.role);
+    const allowDatasetExport = canExportWorkspaceTable(workspace);
     const activateMode = (next: "form" | "json") => {
         if (next === "json" && !jsonDirty) discardBuffer();
         setMode(next);

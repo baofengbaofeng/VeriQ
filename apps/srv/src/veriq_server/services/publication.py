@@ -24,8 +24,7 @@ from ..db import (
 async def retire(
     session: AsyncSession, workspace: str, digest: str, backend: str, incarnation: str | None
 ) -> None:
-    """将指定 digest 的外部 incarnation 标为待删除并推进围栏 RETIRED，供内联钉死前调用，retire 遵守本文件
-    Workspace/事务边界。
+    """将指定 digest 的外部 incarnation 标为待删除并推进围栏 RETIRED，供内联钉死前调用。
     retire 属于发布/围栏相关逻辑：未满足设备、租约或引擎清单条件时不得把排队当成已验证发布。
     """
     if incarnation:
@@ -57,7 +56,7 @@ async def retire(
 
 
 async def recover(session: AsyncSession, workspace: str, limit: int) -> None:
-    """在 Workspace 内批量恢复或清理卡住的 publication/deletion 行，受 limit 限制，recover 遵守本文件 Workspace/事务边界
+    """在 Workspace 内批量恢复或清理卡住的 publication/deletion 行，受 limit 限制。
     。
     recover 属于发布/围栏相关逻辑：未满足设备、租约或引擎清单条件时不得把排队当成已验证发布。
     """

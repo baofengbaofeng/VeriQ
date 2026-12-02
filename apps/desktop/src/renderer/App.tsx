@@ -11,10 +11,14 @@ import {
     DataTable,
     type Page,
     ReportWorkspaceView,
+    RolePolicy,
     AiWorkspaceView,
     appI18n,
     canExportWorkspaceTable,
+    hasWorkspacePermission,
     setAppLanguage,
+    tx,
+    useAppLocale,
     type Workspace,
 } from "@veriq/web/desktop";
 import type { PlatformComponents } from "@veriq/contracts";
@@ -26,11 +30,44 @@ import { RecordingWorkspace } from "./recording/RecordingWorkspace";
 import { desktopErrorCode, desktopErrorMessage, desktopStateLabel } from "../shared/desktop-errors";
 import { credentialGuidance } from "../shared/credential-status";
 import { cloudAdapters, DesktopLocalReports } from "./adapters";
+import { LocalOperationAudit } from "./LocalOperationAudit";
 
 type S = PlatformComponents["schemas"];
 const tabs = ["overview", "resources", "recording", "reports", "ai", "conversation", "settings"] as const;
 type Tab = (typeof tabs)[number];
 const bridge = window.veriq;
+
+function DesktopRolePolicy({
+    workspace,
+    identity,
+    signal,
+    refresh,
+}: {
+    workspace: Workspace;
+    identity: string;
+    signal: AbortSignal;
+    refresh: () => Promise<void>;
+}) {
+    useAppLocale();
+    const [open, setOpen] = useState(false);
+    return (
+        <section className="panel desktop-task-panel">
+            <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+                <summary>{tx("Role permissions")}</summary>
+                {open && (
+                    <RolePolicy
+                        workspaceId={workspace.id}
+                        identity={identity}
+                        signal={signal}
+                        archived={workspace.archived}
+                        onSaved={refresh}
+                    />
+                )}
+            </details>
+        </section>
+    );
+}
+
 const labels = {
     zh: {
         overview: "工作台",
@@ -301,7 +338,6 @@ export function App() {
         setRun("");
         setCloudRun(undefined);
     }
-    const roles = workspace?.role;
 
     return (
         <div className="desktop-shell">
@@ -883,9 +919,24 @@ export function App() {
                                     initialRunId={initialCloudRun}
                                     adapter={adapters.reports}
                                     signal={scope.signal}
-                                    rawEvidenceAllowed={roles === "OWNER" || roles === "ADMIN"}
-                                    allowTableExport={canExportWorkspaceTable(roles)}
+                                    rawEvidenceAllowed={hasWorkspacePermission(workspace, "manage_environment")}
+                                    allowTableExport={canExportWorkspaceTable(workspace)}
+                                    auditAllowed={hasWorkspacePermission(workspace, "read_audit")}
+                                    {...(workspaceId &&
+                                    workspace?.permissions &&
+                                    hasWorkspacePermission(workspace, "read_audit")
+                                        ? { operationAudit: { identity: conversationOwner, workspaceId } }
+                                        : {})}
                                 />
+                            )}
+                            {conversationOwner && (
+                                <section className="panel desktop-task-panel">
+                                    <LocalOperationAudit
+                                        key={conversationOwner}
+                                        identity={conversationOwner}
+                                        signal={scope.signal}
+                                    />
+                                </section>
                             )}
                         </>
                     )}
@@ -1179,6 +1230,25 @@ export function App() {
                                     <pre>{JSON.stringify(state.diagnostics, null, 2)}</pre>
                                 </section>
                             )}
+                            {conversationOwner &&
+                                workspace?.permissions &&
+                                hasWorkspacePermission(workspace, "manage_role_policy") && (
+                                    <DesktopRolePolicy
+                                        key={cloudScope}
+                                        workspace={workspace}
+                                        identity={conversationOwner}
+                                        signal={scope.signal}
+                                        refresh={async () => {
+                                            if (scope.signal.aborted) return;
+                                            const current = await bridge.select(workspace.id);
+                                            if (scope.signal.aborted) return;
+                                            setWorkspace(current);
+                                            await queries.invalidateQueries({
+                                                queryKey: ["desktop-workspaces", conversationOwner],
+                                            });
+                                        }}
+                                    />
+                                )}
                         </>
                     )}
                 </main>

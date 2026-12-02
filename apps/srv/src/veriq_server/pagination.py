@@ -3,17 +3,22 @@
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 from sqlalchemy import Select, String, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from tornado.web import RequestHandler
 
 from .contracts import validate_schema
 from .service import Problem
 
 
-def argument(handler: RequestHandler, name: str) -> str | None:
+class QueryArguments(Protocol):
+    """允许 Django 和旧传输按原样读取同一组重复和精确查询参数，业务校验共用。"""
+
+    def get_query_arguments(self, name: str, strip: bool = True) -> list[str]: ...
+
+
+def argument(handler: QueryArguments, name: str) -> str | None:
     """所有单值查询条件都拒绝重复参数，读取原始文本供业务校验，避免不同客户端或代理对相同请求产生不同解释。"""
     values = handler.get_query_arguments(name, strip=False)
     if len(values) > 1:
@@ -21,7 +26,7 @@ def argument(handler: RequestHandler, name: str) -> str | None:
     return values[0] if values else None
 
 
-def identifier_filter(handler: RequestHandler, name: str) -> str | None:
+def identifier_filter(handler: QueryArguments, name: str) -> str | None:
     """可选 UUID 沿用持久化实体的 Id 契约；允许缺省，显式空值、重复或带空白的值统一拒绝。"""
     value = argument(handler, name)
     if value is not None and validate_schema("Id", value):
@@ -30,7 +35,7 @@ def identifier_filter(handler: RequestHandler, name: str) -> str | None:
 
 
 def text_filter(
-    handler: RequestHandler,
+    handler: QueryArguments,
     name: str,
     *,
     key: bool = False,
@@ -50,7 +55,7 @@ def text_filter(
 
 
 def enums(
-    handler: RequestHandler, name: str, choices: set[str], *, multiple: bool = False
+    handler: QueryArguments, name: str, choices: set[str], *, multiple: bool = False
 ) -> list[str]:
     """枚举条件在进入数据库前验证，逗号多选仅开放给明确声明支持多选的条件，非法字面量不能被静默忽略。"""
     raw = argument(handler, name)
@@ -71,9 +76,11 @@ class Page:
     q: str = ""
 
     @classmethod
-    def read(cls, handler: RequestHandler) -> "Page":
+    def read(cls, handler: QueryArguments) -> "Page":
         """默认读取第一页二十五条，拒绝旧游标、重复参数和含符号空白或小数的页码，每页数量不得超过一百条。"""
-        if any(key in handler.request.query_arguments for key in ("limit", "cursor", "after")):
+        if any(
+            handler.get_query_arguments(key, strip=False) for key in ("limit", "cursor", "after")
+        ):
             raise Problem(400, "INVALID_PAGE", "Use page and size for list queries")
         numbers = []
         for name, default in (("page", "1"), ("size", "25")):
@@ -123,11 +130,8 @@ class Page:
         }
 
 
-def boolean_filter(handler: RequestHandler, name: str) -> bool | None:
-    """读取可选布尔查询参数；缺省为 None，遇到非法字面量时抛出 INVALID_FILTER，boolean_filter 的失败路径返回稳定错误。
-    boolean_filter 实现于 apps/srv/src/veriq_server/pagination.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
-    """
+def boolean_filter(handler: QueryArguments, name: str) -> bool | None:
+    """读取可选布尔查询参数；缺省为 None，遇到非法字面量时抛出 INVALID_FILTER。"""
     value = argument(handler, name)
     if value is None:
         return None

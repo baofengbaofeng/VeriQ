@@ -1,0 +1,66 @@
+.vq-operation-audit .vq-audit-filters,
+.vq-operation-audit .vq-audit-filters > form,
+.vq-audit-date-inputs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 8px;
+}
+
+.vq-audit-dates .react-aria-DateInput {
+    display: flex;
+    align-items: center;
+    min-height: 32px;
+    padding: 4px 8px;
+    border: 1px solid var(--vq-border);
+    border-radius: 8px;
+}
+
+.vq-audit-dates .react-aria-DateSegment[data-focused] {
+    border-radius: 3px;
+    background: var(--vq-brand-soft);
+    color: var(--vq-brand-text);
+}
+
+.vq-audit-calendar {
+    z-index: 90;
+    padding: 10px;
+    border: 1px solid var(--vq-border);
+    border-radius: 8px;
+    background: var(--vq-surface);
+    color: var(--vq-profile-body, inherit);
+}
+
+.vq-audit-calendar header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.vq-audit-calendar .react-aria-CalendarCell {
+    display: grid;
+    place-items: center;
+    min-width: 30px;
+    min-height: 30px;
+}
+
+.vq-audit-calendar .react-aria-CalendarCell:is([data-hovered], [data-focused], [data-selected]) {
+    border-radius: 4px;
+    background: var(--vq-brand-soft);
+    color: var(--vq-brand-text);
+}
+
+.vq-audit-calendar .react-aria-CalendarCell[data-outside-month] {
+    opacity: 0.5;
+}
+
+.vq-audit-trend {
+    min-width: 0;
+    margin-block: 12px;
+}
+
+.vq-audit-daily-counts > div {
+    display: flex;
+    gap: 16px;
+}

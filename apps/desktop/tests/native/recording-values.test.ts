@@ -43,6 +43,8 @@ test(
                 build: {
                     outDir: directory,
                     emptyOutDir: false,
+                    // 此夹具由 Electron 运行，可以保留 Chromium 支持的私有字段语法。
+                    target: "esnext",
                     rollupOptions: { output: { inlineDynamicImports: true } },
                     lib: {
                         entry: resolve("tests/native/recording-editor.tsx"),

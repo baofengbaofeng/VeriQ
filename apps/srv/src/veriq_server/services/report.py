@@ -5,10 +5,12 @@
 下载 Trace 等受限产物的原始字节，另须 Workspace 的 MANAGE_ENVIRONMENT 权限和精确 Attempt 关联。
 """
 
+from __future__ import annotations
+
 import base64
 import json
 from hashlib import sha256
-from typing import Any
+from typing import Any, TYPE_CHECKING
 from urllib.parse import quote
 from sqlalchemy import Select, case as sql_case, distinct, func, select
 from sqlalchemy.orm import load_only
@@ -26,7 +28,6 @@ from ..db import (
     Artifact,
     User,
     SecretVersion,
-    AuditLog,
     OfflineImport,
     OfflineAttempt,
     OfflineImportUpload,
@@ -40,6 +41,18 @@ from .workspace import WorkspaceRepository
 from .execution_principal import ServicePrincipal
 from .runs import run_dto
 from .gate import ReportAuthorities, gate, current_gate, report_authorities
+
+if TYPE_CHECKING:
+    from ..control_orm import (
+        AttemptRow,
+        CaseExecutionRow,
+        OfflineAttemptRow,
+        OfflineImportRow,
+        RunRow,
+    )
+
+OFFLINE_GATE = {"passed": False, "reasons": ["OFFLINE_IMPORT", "RESULT_AUTHENTICITY_UNVERIFIED"]}
+
 
 SENSITIVE = {
     "authorization",
@@ -97,7 +110,7 @@ def redact(value: Any, secrets: set[str], *, dynamic_keys: bool = True) -> Any:
     return visit(value)
 
 
-def _combined_gate(run: Run, gates: list[dict[str, Any]]) -> dict[str, Any]:
+def combined_gate(run: Run | RunRow, gates: list[dict[str, Any]]) -> dict[str, Any]:
     """完整报告与交互报告头按同一规则合并尝试门禁，使无执行记录与运行未通过时的原因在两处一致。"""
     reasons = sorted({reason for item in gates for reason in item["reasons"]})
     if run.outcome != "PASSED":
@@ -107,8 +120,255 @@ def _combined_gate(run: Run, gates: list[dict[str, Any]]) -> dict[str, Any]:
     return {"passed": not reasons, "reasons": reasons}
 
 
+def case_report_entry(
+    case: CaseExecution | CaseExecutionRow, case_id: str, attempts: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """同一用例字段和按尝试序号的稳定顺序用于所有读取入口。"""
+    return {
+        "id": case_id,
+        "caseVersionId": case.case_version_id,
+        "state": case.state,
+        "outcome": case.outcome,
+        "provenance": case.provenance,
+        "attempts": sorted(attempts, key=lambda attempt: attempt["attemptNo"]),
+    }
+
+
+def online_attempt_report_entry(
+    attempt: Attempt | AttemptRow,
+    attempt_id: str,
+    at_execution: dict[str, Any],
+    current: dict[str, Any],
+    compensations: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """只投影报告允许的在线事实及已计算的两道门禁。"""
+    facts = {
+        key: value
+        for key, value in attempt.facts.items()
+        if key
+        in {
+            "outcome",
+            "business",
+            "cleanup",
+            "evidence",
+            "errorCode",
+            "retryReasonCode",
+            "diagnostics",
+            "processStopped",
+            "processStopScope",
+        }
+    }
+    return {
+        "id": attempt_id,
+        "attemptNo": attempt.attempt_no,
+        "runtimeId": attempt.runtime_id,
+        "phase": attempt.phase,
+        "outcome": attempt.outcome,
+        "facts": facts,
+        "createdAt": stamp(attempt.created_at),
+        "activatedAt": stamp(attempt.activated_at) if attempt.activated_at else None,
+        "finishedAt": stamp(attempt.finished_at) if attempt.finished_at else None,
+        "lastSequence": attempt.last_sequence,
+        "provenance": attempt.execution_provenance,
+        "gateAtExecution": at_execution,
+        "gateNow": current,
+        "compensations": compensations,
+    }
+
+
+def offline_attempt_report_entry(
+    attempt: OfflineAttempt | OfflineAttemptRow,
+    attempt_id: str,
+    imported: OfflineImport | OfflineImportRow,
+) -> dict[str, Any]:
+    """保留导入事实及来源，不将离线完成状态提升为正式门禁。"""
+    return {
+        "id": attempt_id,
+        "attemptNo": attempt.attempt_no,
+        "runtimeId": None,
+        "phase": "FINISHED",
+        "outcome": attempt.outcome,
+        "facts": attempt.facts,
+        "createdAt": stamp(imported.created_at),
+        "activatedAt": None,
+        "finishedAt": stamp(imported.created_at),
+        "lastSequence": attempt.document["lastSequence"],
+        "provenance": {
+            "source": "OFFLINE_IMPORT",
+            "declared": imported.declared,
+            "verified": imported.verified,
+        },
+        "gateAtExecution": OFFLINE_GATE,
+        "gateNow": OFFLINE_GATE,
+        "compensations": [],
+    }
+
+
+def project_offline_history(
+    rows: list[dict[str, Any]],
+    attempt_id: str,
+    after: int,
+    limit: int = 100,
+    byte_budget: int = 1024 * 1024,
+) -> dict[str, Any]:
+    """离线事件只提供已入库的有界结构与原有事件位置。"""
+    offline_items: list[dict[str, Any]] = []
+    total = 0
+    for event in rows[:limit]:
+        # 服务端无法获知离线本地库的凭据值，导入历史通过授权与保留期检查后只投影白名单内的结构事实，
+        # 显式标记 valuesAvailable=False，返回时使用服务端保存的离线 Attempt ID。
+        payload = {
+            k: v
+            for k, v in event["payload"].items()
+            if k
+            in {
+                "status",
+                "durationMs",
+                "severity",
+                "cleanupStatus",
+                "outcome",
+                "observerId",
+                "code",
+            }
+        }
+        item = {
+            **event,
+            "attemptId": attempt_id,
+            "payload": payload,
+            "valuesAvailable": False,
+        }
+        size = len(canonical_bytes(item))
+        if offline_items and total + size > byte_budget:
+            break
+        offline_items.append(item)
+        total += size
+    return {
+        "items": offline_items,
+        "nextSequence": offline_items[-1]["sequence"] if offline_items else after,
+        "hasMore": len(rows) > len(offline_items),
+    }
+
+
+def project_online_history(
+    rows: list[dict[str, Any]],
+    secrets: set[str],
+    available: bool,
+    after: int,
+    limit: int = 100,
+    byte_budget: int = 1024 * 1024,
+) -> dict[str, Any]:
+    """普通查询与报告流共享事件脱敏、字节上限和恢复位置。"""
+    items: list[dict[str, Any]] = []
+    total_bytes = 0
+    for e in rows[:limit]:
+        payload = e["payload"]
+        if e["type"] in {"LOG", "ARTIFACT_CREATED", "VARIABLE_EXTRACTED"}:
+            payload = {"withheld": True}
+        elif not available:
+            payload = {
+                k: v
+                for k, v in payload.items()
+                if k in {"status", "durationMs", "severity", "cleanupStatus", "outcome"}
+                or (k == "browserVersion" and e["type"] == "ATTEMPT_STARTED")
+            }
+        elif e["type"] == "ASSERTION_RESULT":
+            payload = {
+                **payload,
+                "expected": redact(payload["expected"], secrets),
+                "actual": {
+                    **payload["actual"],
+                    **(
+                        {"value": redact(payload["actual"]["value"], secrets)}
+                        if "value" in payload["actual"]
+                        else {}
+                    ),
+                },
+            }
+        # 断言的 expected 和存在时的 actual.value 是 JsonValue，可能含响应选定的动态键，须先脱敏。
+        # 事件信封、payload 和 ActualValue 的外层键由协议定义，处理外层时保留原键。
+        item = redact(
+            {**e, "payload": payload, "valuesAvailable": available},
+            secrets,
+            dynamic_keys=False,
+        )
+        authentication = e["payload"].get("authentication")
+        if (
+            e["type"] == "ATTEMPT_FINISHED"
+            and authentication
+            and not validate_schema("BrowserSsoResultV1", authentication)
+        ):
+            # 认证阶段、结果、错误码和耗时均为有界协议值，不依赖凭据可读，也不受凭据碰巧等于枚举值的影响。
+            item["payload"]["authentication"] = authentication
+        size = len(canonical_bytes(item))
+        if items and total_bytes + size > byte_budget:
+            break
+        items.append(item)
+        total_bytes += size
+    return {
+        "items": items,
+        "nextSequence": items[-1]["sequence"] if items else after,
+        "hasMore": len(rows) > len(items),
+    }
+
+
+def display_environment(
+    snapshot: dict[str, Any], secrets: set[str], available: bool
+) -> dict[str, Any]:
+    """从派发快照只投影展示所需且可以安全披露的环境字段。"""
+    environment = {k: snapshot[k] for k in ["browser", "environmentVersionId"] if k in snapshot}
+    environment.update(
+        {
+            k: v
+            for k, v in snapshot.get("environment", {}).items()
+            if k in {"baseURL", "apiBaseURL", "locale", "timezone"}
+        }
+    )
+    result: dict[str, Any] = {
+        "display": None,
+        "metadataStatus": "ABSENT",
+        "environment": redact(environment, secrets, dynamic_keys=False) if available else {},
+    }
+    return result
+
+
+def display_case(display: dict[str, Any], case_version_id: str) -> dict[str, Any] | None:
+    """校验唯一用例标识并选择匹配当前冻结版本的展示数据。"""
+    if validate_schema("ReportDisplayV1", display) or len(
+        {c["caseVersionId"] for c in display["cases"]}
+    ) != len(display["cases"]):
+        raise Problem(409, "INVALID_REPORT_DISPLAY", "Report display metadata is invalid")
+    selected = next((c for c in display["cases"] if c["caseVersionId"] == case_version_id), None)
+    return selected
+
+
+def display_labels(
+    result: dict[str, Any], selected: dict[str, Any], expected: dict[str, Any], secrets: set[str]
+) -> dict[str, Any]:
+    """在脱敏前要求显示标签与已编译计划的身份、顺序、树和观察器完全一致。"""
+    plan = next(
+        (c for c in expected["cases"] if c["caseVersionId"] == selected["caseVersionId"]), None
+    )
+    steps = selected["steps"]
+    if not plan or len({s["id"] for s in steps}) != len(steps) or len(steps) != len(plan["steps"]):
+        raise Problem(409, "INVALID_REPORT_DISPLAY", "Report steps differ from expected plan")
+    for actual, planned in zip(steps, plan["steps"], strict=True):
+        if (
+            any(actual.get(k) != planned.get(k) for k in ["id", "order", "parentId", "phase"])
+            or len({a["id"] for a in actual["assertions"]}) != len(actual["assertions"])
+            or {a["id"] for a in actual["assertions"]} != {a["id"] for a in planned["assertions"]}
+            or [o["id"] for o in actual["observers"]] != planned["observers"]
+        ):
+            raise Problem(
+                409, "INVALID_REPORT_DISPLAY", "Report labels do not match expected execution"
+            )
+    projected = redact(selected, secrets, dynamic_keys=False)
+    if validate_schema("ReportDisplayV1", {"schemaVersion": "1.0", "cases": [projected]}):
+        return {**result, "metadataStatus": "REDACTED"}
+    return {**result, "display": projected, "metadataStatus": "AVAILABLE"}
+
+
 class ReportService:
-    """组装报告 DTO、事件流、产物列表与审计页，强制 Workspace 边界，ReportService 遵守本文件边界。ReportService
+    """组装报告 DTO、事件流、产物列表与审计页，强制 Workspace 边界。ReportService
     处理报告或证据访问：原始制品与结构化报告权限需分开校验，避免越权下载
 
     Trace。
@@ -277,10 +537,7 @@ class ReportService:
             )
         ).one()
         if offline:
-            execution = current = {
-                "passed": False,
-                "reasons": ["OFFLINE_IMPORT", "RESULT_AUTHENTICITY_UNVERIFIED"],
-            }
+            execution = current = OFFLINE_GATE
         else:
             # 保留 ORM 的资格计算函数，仅装载其所需字段，历史正文和 Attempt facts 留在详情接口。
             records = (
@@ -302,10 +559,10 @@ class ReportService:
                     scope.workspace_id,
                     {(a.job_id, a.runtime_id): (actor, token) for a, actor, token in records},
                 )
-            execution = _combined_gate(
+            execution = combined_gate(
                 run, [gate(a.outcome, a.execution_provenance) for a, _, _ in records]
             )
-            current = _combined_gate(
+            current = combined_gate(
                 run, [current_gate(a, authorities[(a.job_id, a.runtime_id)]) for a, _, _ in records]
             )
         return {
@@ -422,58 +679,19 @@ class ReportService:
             current = current_gate(attempt, authorities[(attempt.job_id, attempt.runtime_id)])
             execution_gates.append(at_execution)
             current_gates.append(current)
-            facts = {
-                k: v
-                for k, v in attempt.facts.items()
-                if k
-                in {
-                    "outcome",
-                    "business",
-                    "cleanup",
-                    "evidence",
-                    "errorCode",
-                    "retryReasonCode",
-                    "diagnostics",
-                    "processStopped",
-                    "processStopScope",
-                }
-            }
             case_id = jobs_by_id[attempt.job_id].case_execution_id
             assert case_id is not None
             projected[case_id].append(
-                {
-                    "id": attempt.id,
-                    "attemptNo": attempt.attempt_no,
-                    "runtimeId": attempt.runtime_id,
-                    "phase": attempt.phase,
-                    "outcome": attempt.outcome,
-                    "facts": facts,
-                    "createdAt": stamp(attempt.created_at),
-                    "activatedAt": stamp(attempt.activated_at) if attempt.activated_at else None,
-                    "finishedAt": stamp(attempt.finished_at) if attempt.finished_at else None,
-                    "lastSequence": attempt.last_sequence,
-                    "provenance": attempt.execution_provenance,
-                    "gateAtExecution": at_execution,
-                    "gateNow": current,
-                    "compensations": cleanups.get(attempt.id, []),
-                }
+                online_attempt_report_entry(
+                    attempt, attempt.id, at_execution, current, cleanups.get(attempt.id, [])
+                )
             )
 
         return {
             "run": run_dto(run),
-            "cases": [
-                {
-                    "id": case.id,
-                    "caseVersionId": case.case_version_id,
-                    "state": case.state,
-                    "outcome": case.outcome,
-                    "provenance": case.provenance,
-                    "attempts": sorted(projected[case.id], key=lambda a: a["attemptNo"]),
-                }
-                for case in cases
-            ],
-            "gateAtExecution": _combined_gate(run, execution_gates),
-            "gateNow": _combined_gate(run, current_gates),
+            "cases": [case_report_entry(case, case.id, projected[case.id]) for case in cases],
+            "gateAtExecution": combined_gate(run, execution_gates),
+            "gateNow": combined_gate(run, current_gates),
             "statistics": {
                 "caseCount": len(cases),
                 "firstPassCount": sum(
@@ -489,7 +707,7 @@ class ReportService:
         }
 
     async def attempt(self, scope: WorkspaceScope, attempt_id: str) -> Attempt:
-        """按 ID 加载 Attempt，并校验 Workspace 归属关系，ReportService.attempt 遵守本文件边界。attempt
+        """按 ID 加载 Attempt，并校验 Workspace 归属关系。attempt
         处理报告或证据访问：原始制品与结构化报告权限需分开校验，避免越权下载
 
         Trace。
@@ -503,7 +721,7 @@ class ReportService:
         return attempt
 
     async def secrets(self, attempt: Attempt) -> tuple[set[str], bool]:
-        """收集 Attempt 相关密钥材料集合，供后续 redact 使用，ReportService.secrets 遵守本文件边界。secrets
+        """收集 Attempt 相关密钥材料集合，供后续 redact 使用。secrets
         触及凭证材料：管理面不得回传明文，日志与审计只能保留摘要或引用标识。
 
         secrets 处理报告或证据访问：原始制品与结构化报告权限需分开校验，避免越权下载 Trace。
@@ -577,41 +795,7 @@ class ReportService:
             if offline.facts.get("metadataExpiredAt"):
                 raise Problem(410, "REPORT_EXPIRED", "Report metadata retention has expired")
             rows = offline.document["events"][after : after + limit + 1]
-            offline_items: list[dict[str, Any]] = []
-            total = 0
-            for event in rows[:limit]:
-                # 服务端无法获知离线本地库的凭据值，导入历史通过授权与保留期检查后只投影白名单内的结构事实，
-                # 显式标记 valuesAvailable=False，返回时使用服务端保存的离线 Attempt ID。
-                payload = {
-                    k: v
-                    for k, v in event["payload"].items()
-                    if k
-                    in {
-                        "status",
-                        "durationMs",
-                        "severity",
-                        "cleanupStatus",
-                        "outcome",
-                        "observerId",
-                        "code",
-                    }
-                }
-                item = {
-                    **event,
-                    "attemptId": offline.id,
-                    "payload": payload,
-                    "valuesAvailable": False,
-                }
-                size = len(canonical_bytes(item))
-                if offline_items and total + size > byte_budget:
-                    break
-                offline_items.append(item)
-                total += size
-            return {
-                "items": offline_items,
-                "nextSequence": offline_items[-1]["sequence"] if offline_items else after,
-                "hasMore": len(rows) > len(offline_items),
-            }
+            return project_offline_history(rows, offline.id, after, limit, byte_budget)
         if offline_source is True:
             raise Problem(404, "ATTEMPT_NOT_FOUND", "Attempt not found")
         attempt = await self.attempt(scope, attempt_id)
@@ -626,58 +810,9 @@ class ReportService:
             ).scalars()
         )
         secrets, available = await self.secrets(attempt)
-        items: list[dict[str, Any]] = []
-        total_bytes = 0
-        for row in rows[:limit]:
-            e = row.document
-            payload = e["payload"]
-            if e["type"] in {"LOG", "ARTIFACT_CREATED", "VARIABLE_EXTRACTED"}:
-                payload = {"withheld": True}
-            elif not available:
-                payload = {
-                    k: v
-                    for k, v in payload.items()
-                    if k in {"status", "durationMs", "severity", "cleanupStatus", "outcome"}
-                    or (k == "browserVersion" and e["type"] == "ATTEMPT_STARTED")
-                }
-            elif e["type"] == "ASSERTION_RESULT":
-                payload = {
-                    **payload,
-                    "expected": redact(payload["expected"], secrets),
-                    "actual": {
-                        **payload["actual"],
-                        **(
-                            {"value": redact(payload["actual"]["value"], secrets)}
-                            if "value" in payload["actual"]
-                            else {}
-                        ),
-                    },
-                }
-            # 断言的 expected 和存在时的 actual.value 是 JsonValue，可能含响应选定的动态键，须先脱敏。
-            # 事件信封、payload 和 ActualValue 的外层键由协议定义，处理外层时保留原键。
-            item = redact(
-                {**e, "payload": payload, "valuesAvailable": available},
-                secrets,
-                dynamic_keys=False,
-            )
-            authentication = e["payload"].get("authentication")
-            if (
-                e["type"] == "ATTEMPT_FINISHED"
-                and authentication
-                and not validate_schema("BrowserSsoResultV1", authentication)
-            ):
-                # 认证阶段、结果、错误码和耗时均为有界协议值，不依赖凭据可读，也不受凭据碰巧等于枚举值的影响。
-                item["payload"]["authentication"] = authentication
-            size = len(canonical_bytes(item))
-            if items and total_bytes + size > byte_budget:
-                break
-            items.append(item)
-            total_bytes += size
-        return {
-            "items": items,
-            "nextSequence": items[-1]["sequence"] if items else after,
-            "hasMore": len(rows) > len(items),
-        }
+        return project_online_history(
+            [row.document for row in rows], secrets, available, after, limit, byte_budget
+        )
 
     async def artifacts(self, scope: WorkspaceScope, attempt_id: str, page: Page) -> dict[str, Any]:
         """按尝试与不可变清单限定授权的证据，先在数据库过滤可列举内容，再读取计数和当前页。"""
@@ -784,36 +919,6 @@ class ReportService:
             total,
         )
 
-    async def audit(self, scope: WorkspaceScope, page: Page) -> dict[str, Any]:
-        """读取 Workspace 审计日志页，支持搜索与直接定位指定页，ReportService.audit 遵守本文件边界。audit
-        处理报告或证据访问：原始制品与结构化报告权限需分开校验，避免越权下载 Trace。
-        """
-        await WorkspaceRepository(self.session, scope).authorize(self.employee())
-        query = (
-            select(AuditLog)
-            .where(
-                AuditLog.has_workspace_id.is_(True),
-                AuditLog.workspace_id_value == scope.workspace_id,
-            )
-            .order_by(AuditLog.id)
-        )
-        rows, total = await page.rows(
-            self.session, query, AuditLog.action, AuditLog.actor_id, AuditLog.target_id
-        )
-        return page.result(
-            [
-                {
-                    "id": r.id,
-                    "actorId": r.actor_id,
-                    "targetId": r.target_id,
-                    "action": r.action,
-                    "createdAt": stamp(r.created_at),
-                }
-                for (r,) in rows
-            ],
-            total,
-        )
-
     async def display(self, scope: WorkspaceScope, run_id: str, attempt_id: str) -> dict[str, Any]:
         """构建单 Attempt 展示载荷，含归约后的步骤断言树，ReportService.display 遵守本文件边界，失败返回稳定 Problem。
         display 处理报告或证据访问：原始制品与结构化报告权限需分开校验，
@@ -873,19 +978,7 @@ class ReportService:
         repo = ResourceRepository(self.session, scope)
         snapshot = json.loads((await repo.artifact(attempt.snapshot_hash)).content)
         secrets, available = await self.secrets(attempt)
-        environment = {k: snapshot[k] for k in ["browser", "environmentVersionId"] if k in snapshot}
-        environment.update(
-            {
-                k: v
-                for k, v in snapshot.get("environment", {}).items()
-                if k in {"baseURL", "apiBaseURL", "locale", "timezone"}
-            }
-        )
-        result: dict[str, Any] = {
-            "display": None,
-            "metadataStatus": "ABSENT",
-            "environment": redact(environment, secrets, dynamic_keys=False) if available else {},
-        }
+        result = display_environment(snapshot, secrets, available)
         if not available:
             result["metadataStatus"] = "REDACTED"
             return result
@@ -902,44 +995,14 @@ class ReportService:
         if artifact.size_bytes != member["sizeBytes"]:
             raise Problem(409, "INVALID_ARTIFACT", "Report display size differs from descriptor")
         display = json.loads(artifact.content)
-        if validate_schema("ReportDisplayV1", display) or len(
-            {c["caseVersionId"] for c in display["cases"]}
-        ) != len(display["cases"]):
-            raise Problem(409, "INVALID_REPORT_DISPLAY", "Report display metadata is invalid")
-        selected = next(
-            (c for c in display["cases"] if c["caseVersionId"] == manifest["caseVersionId"]), None
-        )
+        selected = display_case(display, manifest["caseVersionId"])
         expected_member = next(
             (f for f in bundle["files"] if f["path"] == "metadata/expected-plans.json"), None
         )
         if not selected or not expected_member:
             raise Problem(409, "INVALID_REPORT_DISPLAY", "Report case metadata is missing")
         expected = json.loads((await repo.artifact(expected_member["sha256"])).content)
-        plan = next(
-            (c for c in expected["cases"] if c["caseVersionId"] == selected["caseVersionId"]), None
-        )
-        steps = selected["steps"]
-        if (
-            not plan
-            or len({s["id"] for s in steps}) != len(steps)
-            or len(steps) != len(plan["steps"])
-        ):
-            raise Problem(409, "INVALID_REPORT_DISPLAY", "Report steps differ from expected plan")
-        for actual, planned in zip(steps, plan["steps"], strict=True):
-            if (
-                any(actual.get(k) != planned.get(k) for k in ["id", "order", "parentId", "phase"])
-                or len({a["id"] for a in actual["assertions"]}) != len(actual["assertions"])
-                or {a["id"] for a in actual["assertions"]}
-                != {a["id"] for a in planned["assertions"]}
-                or [o["id"] for o in actual["observers"]] != planned["observers"]
-            ):
-                raise Problem(
-                    409, "INVALID_REPORT_DISPLAY", "Report labels do not match expected execution"
-                )
-        projected = redact(selected, secrets, dynamic_keys=False)
-        if validate_schema("ReportDisplayV1", {"schemaVersion": "1.0", "cases": [projected]}):
-            return {**result, "metadataStatus": "REDACTED"}
-        return {**result, "display": projected, "metadataStatus": "AVAILABLE"}
+        return display_labels(result, selected, expected, secrets)
 
     async def attempt_failure_page(
         self, scope: WorkspaceScope, run_id: str, attempt_id: str, after: int = 0
@@ -1032,47 +1095,17 @@ class ReportService:
             attempt.facts.get("metadataExpiredAt") for attempt in attempts
         ):
             raise Problem(410, "REPORT_EXPIRED", "Report metadata retention has expired")
-        blocked = {"passed": False, "reasons": ["OFFLINE_IMPORT", "RESULT_AUTHENTICITY_UNVERIFIED"]}
-        projected = []
-        for case in cases:
-            rows = [a for a in attempts if a.case_execution_id == case.id]
-            projected.append(
-                {
-                    "id": case.id,
-                    "caseVersionId": case.case_version_id,
-                    "state": case.state,
-                    "outcome": case.outcome,
-                    "provenance": case.provenance,
-                    "attempts": [
-                        {
-                            "id": a.id,
-                            "attemptNo": a.attempt_no,
-                            "runtimeId": None,
-                            "phase": "FINISHED",
-                            "outcome": a.outcome,
-                            "facts": a.facts,
-                            "createdAt": stamp(imported.created_at),
-                            "activatedAt": None,
-                            "finishedAt": stamp(imported.created_at),
-                            "lastSequence": a.document["lastSequence"],
-                            "provenance": {
-                                "source": "OFFLINE_IMPORT",
-                                "declared": imported.declared,
-                                "verified": imported.verified,
-                            },
-                            "gateAtExecution": blocked,
-                            "gateNow": blocked,
-                            "compensations": [],
-                        }
-                        for a in sorted(rows, key=lambda a: a.attempt_no)
-                    ],
-                }
+        projected: dict[str, list[dict[str, Any]]] = {case.id: [] for case in cases}
+        for attempt in attempts:
+            projected[attempt.case_execution_id].append(
+                offline_attempt_report_entry(attempt, attempt.id, imported)
             )
+
         return {
             "run": run_dto(run),
-            "cases": projected,
-            "gateAtExecution": blocked,
-            "gateNow": blocked,
+            "cases": [case_report_entry(case, case.id, projected[case.id]) for case in cases],
+            "gateAtExecution": OFFLINE_GATE,
+            "gateNow": OFFLINE_GATE,
             "statistics": {
                 "caseCount": len(cases),
                 "firstPassCount": sum(

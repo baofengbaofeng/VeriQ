@@ -1,13 +1,15 @@
-"""通过真实 HTTP 员工会话与 MySQL 记录验证对话归属、归档、签名页和 Provider 设置，所有用例均不调用模型。"""
+"""通过真实 HTTP 员工会话与 MySQL 验证对话归属、归档、页码查询和 Provider 设置。"""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import uuid4
 
 from test_auth import login, setup
 from test_generation import provider_config
 from test_workspace import client, new_member, workspace
 
-from veriq_server.db import AgentTurn
+from veriq_server.db import AgentTurn, AiGeneration
+from veriq_server.service import now
+from veriq_server.services.ai import AGENT_PURPOSE
 
 
 async def _scope(c):
@@ -32,6 +34,29 @@ async def _provider(c, workspace_id, **updates):
     result = await c.post(route, json=config)
     assert result.status_code == 201, result.text
     return result.json()["data"]["id"], route, config
+
+
+async def test_native_conversation_crud_preserves_private_history(site):
+    """通过生产 Django 入口验证会话创建、直接分页、详情、手工改名和归档。"""
+
+    c, _ = site
+    workspace_id = await _scope(c)
+    await new_member(c, workspace_id, role="EDITOR")
+    collection = _agent(workspace_id) + "/sessions"
+    older = await _create(c, workspace_id, "Private first")
+    later = await _create(c, workspace_id, "Private second")
+    page = (await c.get(collection, params={"q": "PRIVATE", "page": 2, "size": 1})).json()["data"]
+    assert (page["total"], page["items"]) == (2, [older])
+    route = f"{collection}/{later['id']}"
+    assert (await c.get(route)).json()["data"] == later
+    renamed = await c.patch(route, json={"title": "  Locked title "})
+    assert renamed.json()["data"]["title"] == "Locked title"
+    async with client(c, "member@example.com") as other:
+        assert (await other.get(route)).status_code == 404
+        assert (await other.delete(route)).status_code == 404
+    assert (await c.delete(route)).status_code == 200
+    archived = (await c.get(collection, params={"archived": "true"})).json()["data"]
+    assert [row["id"] for row in archived["items"]] == [later["id"]]
 
 
 async def test_session_creation_archival_and_retained_history(site):
@@ -104,8 +129,8 @@ async def test_member_and_workspace_scopes_protect_private_sessions(site):
     assert bearer.status_code == 401
 
 
-async def test_session_pagination_binds_signed_cursor_to_member_workspace_and_filter(site):
-    """逐页检索按创建时间逆序返回会话，服务拒绝其他员工、空间和归档筛选复用首个列表签发的有效游标。"""
+async def test_session_pages_scope_employee_workspace_and_archived_filter(site):
+    """按创建时间逆序返回当前员工和工作区的会话，归档筛选和页码使用同一范围计数。"""
     c, _ = site
     workspace_id = await _scope(c)
     other_id = await workspace(c, "beta")
@@ -163,6 +188,7 @@ async def test_provider_settings_prefer_explicit_and_inherit_when_cleared(site):
 
 async def test_provider_settings_reject_foreign_and_disabled_ids_and_revalidate_selection(site):
     """错误的 Provider 不得写入，已绑定供应商随后被停用或删除时立即报告不可用并保留选择供管理员修复。"""
+
     c, _ = site
     workspace_id = await _scope(c)
     other_id = await workspace(c, "beta")
@@ -192,7 +218,7 @@ async def test_provider_settings_reject_foreign_and_disabled_ids_and_revalidate_
 
 
 async def test_turn_history_is_bounded_scoped_and_excludes_private_columns(site):
-    """对话历史只返回当前会话的公开轮次字段，同一微秒的记录用标识稳定排序并通过不可跨会话复用的游标继续读取。"""
+    """对话历史只返回私有会话的公开轮次字段，同一微秒的轮次用标识稳定排序。"""
     c, db = site
     workspace_id = await _scope(c)
     conversation = await _create(c, workspace_id, "History")
@@ -226,7 +252,9 @@ async def test_turn_history_is_bounded_scoped_and_excludes_private_columns(site)
     assert (wrong_turn.status_code, wrong_turn.json()["code"]) == (404, "AGENT_TURN_NOT_FOUND")
     archived = await c.delete(f"{sessions}/{conversation['id']}")
     assert archived.status_code == 200
-    first = (await c.get(route, params={"size": 1})).json()["data"]
+    response = await c.get(route, params={"size": 1})
+    assert response.status_code == 200, response.text
+    first = response.json()["data"]
     assert first["items"] == [
         {
             "id": ids[0],
@@ -239,7 +267,82 @@ async def test_turn_history_is_bounded_scoped_and_excludes_private_columns(site)
     assert first["total"] == 2 and first["totalPages"] == 2
     second = (await c.get(route, params={"page": 2, "size": 1})).json()["data"]
     assert [item["id"] for item in second["items"]] == [ids[2]]
+    exact = await c.get(f"{route}/{ids[0]}")
+    assert exact.status_code == 200, exact.text
+    assert exact.json()["data"] == first["items"][0]
+    denied = await c.get(f"{route}/{ids[1]}")
+    assert denied.status_code == 404 and denied.json()["code"] == "AGENT_TURN_NOT_FOUND"
+    matched = await c.get(route, params={"q": "SeCoNd", "size": 1})
+    assert matched.status_code == 200, matched.text
+    assert matched.json()["data"]["items"] == second["items"]
+    assert matched.json()["data"]["total"] == 1
+    assert (await c.get(route, params={"q": "%"})).json()["data"]["total"] == 0
     foreign = (
         await c.get(f"{sessions}/{unrelated['id']}/turns", params={"page": 2, "size": 1})
     ).json()["data"]
     assert foreign["items"] == [] and foreign["total"] == 1
+
+
+async def test_turn_history_reconciles_expired_attempt_without_settling_active_stream(site):
+    """读取历史发现普通逾期轮次时释放其尝试，已预留的流式轮次继续使用较长的结算余量。"""
+    c, db = site
+    workspace_id = await _scope(c)
+    provider_id, _, _ = await _provider(c, workspace_id)
+    actor_id = (await c.get("/api/v1/account")).json()["data"]["id"]
+    sessions = [
+        _agent(workspace_id) + "/sessions/" + (await _create(c, workspace_id, title))["id"]
+        for title in ("Plain", "Streaming", "Expired stream")
+    ]
+    turns = [str(uuid4()) for _ in sessions]
+    attempts = [str(uuid4()) for _ in sessions]
+    async with db.sessions.begin() as db_session:
+        for index, turn in enumerate(turns):
+            started = now() - timedelta(minutes=7 if index == 2 else 2)
+            db_session.add(
+                AiGeneration(
+                    id=attempts[index],
+                    workspace_id=workspace_id,
+                    provider_id=provider_id,
+                    actor_id=actor_id,
+                    request_id=str(uuid4()),
+                    request_hash="0" * 64,
+                    created_at=started,
+                    month=started.strftime("%Y-%m"),
+                    status="RUNNING",
+                    purpose=AGENT_PURPOSE,
+                    reserved_micros=100,
+                    data={"outputTokenBound": 15} if index else {},
+                )
+            )
+            await db_session.flush()
+            db_session.add(
+                AgentTurn(
+                    id=turn,
+                    session_id=sessions[index].split("/")[-1],
+                    request_id=str(uuid4()),
+                    attempt_id=attempts[index],
+                    created_at=started,
+                    text="Review",
+                    status="RUNNING",
+                )
+            )
+
+    missing = await c.get(sessions[0] + "/turns/" + str(uuid4()))
+    assert missing.status_code == 404
+    async with db.sessions() as db_session:
+        assert (await db_session.get(AgentTurn, turns[0])).status == "RUNNING"
+    first = await c.get(sessions[0] + "/turns/" + turns[0])
+    assert first.status_code == 200, first.text
+    assert first.json()["data"]["status"] == "FAILED"
+    assert first.json()["data"]["errorCode"] == "AGENT_CALL_EXPIRED"
+    active = await c.get(sessions[1] + "/turns")
+    assert active.json()["data"]["items"][0]["status"] == "RUNNING"
+    async with db.sessions() as db_session:
+        budget = await db_session.get(AiGeneration, attempts[0])
+        assert budget.status == "FAILED" and budget.reserved_micros == 100
+        assert (await db_session.get(AiGeneration, attempts[1])).status == "RUNNING"
+    final = await c.get(sessions[2] + "/turns")
+    assert final.json()["data"]["items"][0]["status"] == "FAILED"
+    async with db.sessions() as db_session:
+        budget = await db_session.get(AiGeneration, attempts[2])
+        assert budget.status == "FAILED" and budget.reserved_micros == 100

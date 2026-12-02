@@ -16,10 +16,10 @@ from importlib import resources
 
 import httpx
 import pytest
-from tornado.httpserver import HTTPServer
 from tornado.netutil import bind_sockets
 
-from veriq_server.app import make_app
+from control_fixture import listen_control
+from veriq_server.control_asgi import make_asgi_app
 from veriq_server.db import Database
 from veriq_server.settings import Settings
 from veriq_server.validation import validate_api
@@ -38,39 +38,29 @@ def _production_settings(tmp_path):
     artifacts = tmp_path / "artifacts"
     artifacts.mkdir()
     return Settings(
-        database_url="mysql+asyncmy://unused:unused@127.0.0.1/unused",
+        database_url="mysql+asyncmy://unused:unused@127.0.0.1:1/unused",
         public_url="https://veriq.example.com",
         master_key="a" * 64,
         signing_key="b" * 64,
         artifact_directory=str(artifacts),
+        audit_spool_directory=str(tmp_path / "audit-spool"),
     )
 
 
 @pytest.fixture(name="published")
 async def _published(static_package, production_settings):
-    """启动真实 Tornado 应用监听随机端口并确保连接与数据库池关闭，HTTP 客户端只替代外部 TLS 终结层；
-    清单与静态文件仍从模拟安装包资源目录读取。
-
-    临时文件由 static_package 生成，接口仍由 make_app 注册。监听端口由系统分配，避免和开发代理或其它测试争抢固定端口。
-    Database 对象只提供现有处理器初始化需要的依赖。
-    测试请求不需要为匿名静态文件伪造用户。HTTP 客户端在 yield 范围内共享连接池。退出时先停止监听，再关闭尚存连接。
-    最后释放数据库句柄，避免跨事件循环留存连接池。这里不模拟 StaticFileHandler、路由或请求结果。
-    """
-    # 该夹具必须先把包资源定位到临时目录，服务启动时通过资源 API 读取内容，无需直接访问该路径。
+    """真实 Django ASGI 从临时安装包读取静态库存并监听随机回环端口，客户端只替代外部 TLS 终结。"""
     del static_package
     db = Database(production_settings)
-    app = make_app(production_settings, db)
     sockets = bind_sockets(0, "127.0.0.1")
-    server = HTTPServer(app)
-    server.add_sockets(sockets)
+    origin = f"http://127.0.0.1:{sockets[0].getsockname()[1]}"
     try:
-        async with httpx.AsyncClient(
-            base_url=f"http://127.0.0.1:{sockets[0].getsockname()[1]}"
-        ) as client:
+        async with (
+            listen_control(production_settings, db, sockets) as app,
+            httpx.AsyncClient(base_url=origin, trust_env=False) as client,
+        ):
             yield client, app
     finally:
-        server.stop()
-        await server.close_all_connections()
         await db.close()
 
 
@@ -172,14 +162,8 @@ async def test_unknown_and_missing_files_never_fallback(published, static_packag
 
 
 async def test_published_cache_range_and_conditional_requests(published):
-    """带内容指纹的 Vite 资源允许一年 immutable 缓存，普通公开资源保持重新验证；继承 Tornado 的范围和条件请求行为，
-    证明适配层没有自行重写文件传输协议。
+    """验证正式发布文件的缓存策略、字节范围及真实 ETag。"""
 
-    指纹脚本必须是成功文件响应，避免只检查错误缓存头。immutable 策略有明确的一年有效期。nosniff 必须沿用 API 安全头。
-    favicon 刻意没有列进 Vite 图，但列进完整库存。它证明图外公开文件可以读取。
-    人为添加 v 参数仍不能将普通文件升级成长期缓存。Range 只请求前七字节，响应必须为 206 且字节一致。ETag
-    从真实响应获取，不在测试重造缓存标识。第二次条件请求必须返回 304，由 Tornado 承担协议实现。
-    """
     client, _ = published
     js = await client.get("/assets/app-Abc123xy.js")
     assert js.status_code == 200
@@ -231,14 +215,7 @@ async def test_symlink_file_is_rejected_after_startup(published, static_package)
 
 
 async def test_build_info_is_exact_manifest_bound_public_projection(published, static_package):
-    """公开构建信息只返回既有四个非敏感字段并绑定清单原始字节哈希，版本来源必须与安装包一致；应用原有导出槽、
-    投递调度与证明校验器也应保持注入。
-
-    响应必须通过已有公开 DTO 信封校验。额外字段与缺少字段都会由严格 schema 拒绝。公开值必须与安装包元数据完全相同。
-    staticManifestHash 重新对完整库存原始字节计算。不对解析后的 JSON 重排或重新序列化。
-    应用同时必须保留导出并发槽。密码重置投递调度仍由原有工厂注入。身份注册表和尝试证明校验器不得被新静态装配覆盖。
-    因此测试也防止以简化的新工厂替换原有应用。
-    """
+    """对照真实构建响应、启动时验证的元数据及完整清单的原始字节摘要。"""
     client, app = published
     response = await client.get("/api/v1/build-info")
     assert response.status_code == 200
@@ -248,15 +225,7 @@ async def test_build_info_is_exact_manifest_bound_public_projection(published, s
         response.json()["data"]["staticManifestHash"]
         == hashlib.sha256((static_package / "static-manifest.json").read_bytes()).hexdigest()
     )
-    assert all(
-        key in app.settings
-        for key in [
-            "bundle_export_slots",
-            "reset_dispatcher",
-            "identity_reference_registry",
-            "attempt_proof_verifier",
-        ]
-    )
+    assert app.components["published_site"].build_info == response.json()["data"]
 
 
 @pytest.mark.parametrize(
@@ -284,7 +253,7 @@ async def test_incomplete_production_package_fails_startup(
     db = Database(production_settings)
     try:
         with pytest.raises(ValueError, match="Production static package is incomplete or invalid"):
-            make_app(production_settings, db)
+            make_asgi_app(production_settings, db)
     finally:
         await db.close()
 
@@ -336,7 +305,7 @@ async def test_invalid_package_metadata_is_rejected(static_package, production_s
     db = Database(production_settings)
     try:
         with pytest.raises(ValueError, match="Production static package is incomplete or invalid"):
-            make_app(production_settings, db)
+            make_asgi_app(production_settings, db)
     finally:
         await db.close()
 
@@ -358,20 +327,18 @@ async def test_development_boots_without_dist_and_does_not_claim_release(
     )
     db = Database(settings)
     sockets = bind_sockets(0, "127.0.0.1")
-    server = HTTPServer(make_app(settings, db))
-    server.add_sockets(sockets)
+    origin = f"http://127.0.0.1:{sockets[0].getsockname()[1]}"
     try:
-        async with httpx.AsyncClient(
-            base_url=f"http://127.0.0.1:{sockets[0].getsockname()[1]}"
-        ) as client:
+        async with (
+            listen_control(settings, db, sockets),
+            httpx.AsyncClient(base_url=origin, trust_env=False) as client,
+        ):
             assert (await client.get("/api/v1/health/live")).status_code == 200
             info = await client.get("/api/v1/build-info")
             assert info.status_code == 503
             assert info.json()["code"] == "BUILD_INFO_UNAVAILABLE"
             assert (await client.get("/login")).status_code == 404
     finally:
-        server.stop()
-        await server.close_all_connections()
         await db.close()
 
 
@@ -436,7 +403,7 @@ async def test_complete_inventory_is_verified_before_boot(
     db = Database(production_settings)
     try:
         with pytest.raises(ValueError, match="Production static package is incomplete or invalid"):
-            make_app(production_settings, db)
+            make_asgi_app(production_settings, db)
     finally:
         await db.close()
 
@@ -458,7 +425,7 @@ async def test_complete_inventory_allows_public_file_absent_from_vite_graph(
     db = Database(production_settings)
     try:
         try:
-            make_app(production_settings, db)
+            make_asgi_app(production_settings, db)
         except ValueError as error:
             pytest.fail(f"Valid complete static inventory was rejected: {error}")
     finally:
@@ -495,6 +462,31 @@ async def test_declared_health_aliases_keep_canonical_outage_envelopes(published
         },
     }
     assert (await client.get("/api/v1/health/live")).json()["data"] == {"alive": True}
+
+
+async def test_native_health_and_build_probes_work_without_audit_storage(published, monkeypatch):
+    """核对存活、就绪降级与构建信息探针独立于操作审计存储。"""
+    pytest.importorskip("MySQLdb")
+    from veriq_server import native_control
+
+    async def reject_audit_write(*args, **kwargs):
+        raise AssertionError("Deployment probe reached the operation audit writer")
+
+    monkeypatch.setattr(native_control, "record_operation_audit", reject_audit_write)
+    client, _ = published
+    live = await client.get("/health/live", headers={"Authorization": "Bearer ignored-probe"})
+    assert live.is_success and live.json()["data"] == {"status": "ok", "checks": {"process": True}}
+    assert (await client.get("/api/v1/health/live")).json()["data"] == {"alive": True}
+    ready = await client.get("/health/ready")
+    assert ready.status_code == 503 and ready.json()["data"]["status"] == "degraded"
+    legacy = await client.get("/api/v1/health/ready")
+    assert legacy.status_code == 500 and legacy.json()["code"] == "READINESS_UNAVAILABLE"
+    build = await client.get("/api/v1/build-info")
+    assert build.is_success
+    validate_api("BuildInfoDTOEnvelope", build.json())
+    head = await client.head("/api/v1/build-info")
+    assert head.is_success and not head.content
+    assert head.headers["cache-control"] == "no-store"
 
 
 @pytest.mark.parametrize(
@@ -569,7 +561,7 @@ async def test_non_entry_html_mime_is_rejected_with_valid_inventory(
     """除精确根入口 index.html 外，字节摘要匹配的 HTML 与 XHTML 库存项必须在生产启动时被拒绝；逐个变体重算文件长度、
     文件哈希和构建库存哈希，区分库存路径闭包检查与发布类型门禁。
 
-    扩展名参数覆盖小写、大写、混合大小写及两种 XHTML 后缀。shtml 与定制 MIME 别名使用和 Tornado 相同的标准库类型映射。
+    扩展名参数覆盖小写、大写、混合大小写及两种 XHTML 后缀。shtml 与定制 MIME 别名使用标准库类型映射。
     MIME 值大小写同样不能改变浏览器对 HTML 文档的解释。参数化别名还通过真实
     mime.types 文件解析，不能假设标准库会丢弃 charset。无空格的参数形式是普通宿主类型文件可保留的真实值。
     其它注册值覆盖外层空白、混合大小写和多个参数。参数中的引号或分号不得改变第一个分隔符之前的媒体类型本体。
@@ -591,7 +583,7 @@ async def test_non_entry_html_mime_is_rejected_with_valid_inventory(
     if custom_mime is not None:
         extension = "." + path.rsplit(".", 1)[1]
         # 宿主类型文件按空白分列，但紧贴媒体类型的 charset 参数仍会保留；通过标准库实际文件解析和注册 API 还原这一入口，
-        # 不替换 MIME 查询函数或 Tornado 的 Content-Type 生成。
+        # 保留生产 MIME 查询和 Content-Type 生成路径。
         # 外层带空白的注册值另走真实类型注册 API，避免让文件分列规则改变待验证输入。临时占位记录只用于让 monkeypatch
         # 自动恢复后续 add_type 对同一公开表的改动。
         if extension.startswith(".mimefile-"):
@@ -640,7 +632,7 @@ async def test_non_entry_html_mime_is_rejected_with_valid_inventory(
         with pytest.raises(
             ValueError, match="Production static package is incomplete or invalid"
         ) as failure:
-            make_app(production_settings, db)
+            make_asgi_app(production_settings, db)
         # 外层错误统一报告发行校验失败，因此精确核对内部原因，避免其他清单损坏提前失败后仍通过这条文件名与类型边界检查。
         assert str(failure.value.__cause__) == expected_error
     finally:

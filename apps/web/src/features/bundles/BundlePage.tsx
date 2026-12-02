@@ -1,3 +1,4 @@
+import { hasWorkspacePermission } from "../../workspace-access";
 import { useCollectionPage, useSelectedOptions, CollectionControls } from "../../collection-page";
 /**
  * 离线包页：按 Workspace 选择资源版本导出 Bundle，并下载已签发包（大小上限校验在适配器）。导出选择不可跨空间混合版本。
@@ -34,8 +35,8 @@ export function BundlePage() {
                     workspaceId={selected}
                     adapter={adapter}
                     signal={signal}
-                    canDownload={workspace.role !== "VIEWER"}
-                    canEdit={["OWNER", "ADMIN", "EDITOR"].includes(workspace.role)}
+                    canDownload={hasWorkspacePermission(workspace, "download")}
+                    canEdit={hasWorkspacePermission(workspace, "edit")}
                 />
             )}
         </Panel>

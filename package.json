@@ -12,6 +12,7 @@
         "test": "pnpm --filter @veriq/contracts test && pnpm --filter @veriq/compiler test && pnpm --filter @veriq/runner-sdk test && pnpm --filter @veriq/runtime test",
         "check": "pnpm --filter @veriq/contracts check && pnpm --filter @veriq/compiler check && pnpm --filter @veriq/runner-sdk check && pnpm --filter @veriq/runtime check && pnpm --filter @veriq/desktop check",
         "contracts:generate": "pnpm --filter @veriq/contracts generate",
+        "contracts:compat": "python3 -B scripts/check_openapi_compatibility.py",
         "lint": "pnpm lint:width && pnpm lint:comments && biome lint apps packages scripts tests",
         "lint:width": "python3 scripts/line_width.py",
         "lint:comments": "uv run --project apps/srv --frozen --no-sync python scripts/comment_blocks.py",

@@ -83,7 +83,7 @@ def schema_violations(
 def inspect_mysql_schema(
     connection: Connection, expected_tables: set[str]
 ) -> tuple[SchemaViolation, ...]:
-    """只读检查已连接的库，包括工具版本表和外键隐式索引；不访问业务正文。"""
+    """只读检查已连接的库，包括工具版本表和关系校验索引；不访问业务正文。"""
     columns = connection.execute(
         text(
             "SELECT TABLE_NAME,COLUMN_NAME,DATA_TYPE,IS_NULLABLE,COLUMN_DEFAULT,EXTRA,COLUMN_KEY "

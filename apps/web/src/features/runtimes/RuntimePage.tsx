@@ -1,3 +1,4 @@
+import { hasWorkspacePermission } from "../../workspace-access";
 import { useCollectionPage, CollectionControls } from "../../collection-page";
 /**
  * Runtime 管理页：在选定 Workspace 下列出设备、审批登记、配置授权/信任与服务账号令牌。离线 Agent 心跳状态只读展示。
@@ -61,7 +62,7 @@ function RuntimeWorkspace({ workspace, capability }: { workspace: Workspace; cap
         queryFn: ({ pageParam, signal }) => runtimeApi.list(workspace.id, pageParam, signal),
     });
     const refresh = () => client.invalidateQueries({ queryKey: ["workspace", workspace.id] });
-    const writable = !workspace.archived && workspace.role !== "VIEWER";
+    const writable = !workspace.archived && hasWorkspacePermission(workspace, "execute");
     const approval = (
         <section aria-label={tx("Approve device")}>
             {capability && <h2>{tx("Approve a device")}</h2>}
@@ -183,7 +184,7 @@ function RuntimeWorkspace({ workspace, capability }: { workspace: Workspace; cap
                     tabs={[
                         { id: "devices" as const, label: tx("Registered devices") },
                         ...(writable ? [{ id: "approval" as const, label: tx("Approve device") }] : []),
-                        ...(["OWNER", "ADMIN"].includes(workspace.role)
+                        ...(hasWorkspacePermission(workspace, "manage_workspace")
                             ? [{ id: "accounts" as const, label: tx("Deployment service accounts") }]
                             : []),
                     ]}
@@ -248,13 +249,13 @@ function RuntimeWorkspace({ workspace, capability }: { workspace: Workspace; cap
                         canDeliver={
                             capability !== "DEVICE_ACCESS" &&
                             !workspace.archived &&
-                            ["OWNER", "ADMIN"].includes(workspace.role)
+                            hasWorkspacePermission(workspace, "manage_environment")
                         }
                     />
                 ))}
                 <CollectionControls label={tx("Load more devices")} view={runtimes.view} busy={runtimes.isFetching} />
             </DeviceListPanel>
-            {!capability && ["OWNER", "ADMIN"].includes(workspace.role) && (
+            {!capability && hasWorkspacePermission(workspace, "manage_workspace") && (
                 <SettingsPanel tab="accounts" selected={tab} prefix="device-management">
                     <ServiceAccounts workspace={workspace} />
                 </SettingsPanel>

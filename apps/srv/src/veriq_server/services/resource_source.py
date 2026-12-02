@@ -18,13 +18,55 @@ from ..service import Problem
 _SOURCE_PATH = re.compile(r"(?:validation\.ts|source/context\.ts|cases/[0-9a-fA-F-]{36}\.test\.ts)")
 
 
+def compilation_descriptor(
+    descriptor: bytes,
+    descriptor_hash: str,
+    source_hash: str,
+    engine_version: str,
+    *,
+    frozen: dict[str, Any],
+    connected: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """验证发布文件描述符并投影许可的源码路径。"""
+    try:
+        bundle = json.loads(descriptor)
+    except (ValueError, UnicodeDecodeError):
+        raise Problem(409, "INVALID_ARTIFACT", "Compiled descriptor is invalid") from None
+    if (
+        validate_schema("CompiledAssetBundle", bundle)
+        or bundle["sourceHash"] != source_hash
+        or bundle["engineVersion"] != engine_version
+    ):
+        raise Problem(409, "INVALID_ARTIFACT", "Compiled descriptor is inconsistent")
+    files = bundle["files"]
+    if connected is not None and (
+        asset_source_hash(frozen) != source_hash
+        or not any(
+            file["path"] == "source/asset-snapshot.json" and file["sha256"] == checksum(connected)
+            for file in files
+        )
+    ):
+        raise Problem(409, "INVALID_ARTIFACT", "Retained connected source differs")
+    if len({file["path"] for file in files}) != len(files):
+        raise Problem(409, "INVALID_ARTIFACT", "Compiled descriptor has duplicate paths")
+    return {
+        "descriptorSha256": descriptor_hash,
+        "files": [file for file in files if _SOURCE_PATH.fullmatch(file["path"])],
+    }
+
+
+def generated_member(metadata: dict[str, Any], path: str) -> dict[str, Any]:
+    """仅从已验证的公开文件清单选择精确路径。"""
+    for member in metadata["files"]:
+        if member["path"] == path:
+            return dict(member)
+    raise Problem(404, "SOURCE_NOT_FOUND", "Generated TypeScript file not found")
+
+
 async def compiled_source(
     repo: ResourceRepository, resource_id: str, version_id: str, path: str | None
 ) -> tuple[dict[str, Any], bytes | None]:
-    """验证发布溯源后返回元数据，可选读取单个生成 TypeScript 文件字节，compiled_source 路径必须遵守 Workspace 作用域。
-    compiled_source 实现于 apps/srv/src/veriq_server/services/resource_source.py：请按该符号的输入校验、
-    错误码与调用方契约阅读，勿假设通用成功默认值。
-    """
+    """在当前工作区校验发布溯源，返回元数据以及可选的生成 TypeScript 文件字节。"""
     await repo.resource(resource_id)
     version = await repo.version(version_id)
     if version.resource_id != resource_id:
@@ -49,7 +91,7 @@ async def compiled_source(
     )
     expected = project_source(retained)
     if expected is not retained and not job.required_capabilities.get("connectedDatasets"):
-        # 历史源码视图按原始任务和不可变快照查找已完成的联网重验证，读取操作自身不创建任务或改变发布版本的回执。
+        # 按原任务和快照查找联网重验证，保留发布版本原回执。
         migrated = (
             await repo.session.execute(
                 select(ValidationReceipt)
@@ -78,33 +120,17 @@ async def compiled_source(
             )
         receipt = migrated
     descriptor = await repo.artifact(receipt.compiled_bundle_sha256)
-    try:
-        bundle = json.loads(descriptor.content)
-    except (ValueError, UnicodeDecodeError):
-        raise Problem(409, "INVALID_ARTIFACT", "Compiled descriptor is invalid") from None
-    if (
-        validate_schema("CompiledAssetBundle", bundle)
-        or bundle["sourceHash"] != version.source_hash
-        or bundle["engineVersion"] != version.engine_version
-    ):
-        raise Problem(409, "INVALID_ARTIFACT", "Compiled descriptor is inconsistent")
-    if expected is not retained and (
-        asset_source_hash(frozen) != version.source_hash
-        or not any(
-            f["path"] == "source/asset-snapshot.json" and f["sha256"] == checksum(expected)
-            for f in bundle["files"]
-        )
-    ):
-        raise Problem(409, "INVALID_ARTIFACT", "Retained connected source differs")
-    files = [file for file in bundle["files"] if _SOURCE_PATH.fullmatch(file["path"])]
-    if len({file["path"] for file in bundle["files"]}) != len(bundle["files"]):
-        raise Problem(409, "INVALID_ARTIFACT", "Compiled descriptor has duplicate paths")
-    metadata = {"descriptorSha256": receipt.compiled_bundle_sha256, "files": files}
+    metadata = compilation_descriptor(
+        descriptor.content,
+        receipt.compiled_bundle_sha256,
+        version.source_hash,
+        version.engine_version,
+        frozen=frozen,
+        connected=expected if expected is not retained else None,
+    )
     if path is None:
         return metadata, None
-    member = next((file for file in files if file["path"] == path), None)
-    if member is None:
-        raise Problem(404, "SOURCE_NOT_FOUND", "Generated TypeScript file not found")
+    member = generated_member(metadata, path)
     artifact = await repo.artifact(member["sha256"])
     if artifact.size_bytes != member["sizeBytes"]:
         raise Problem(409, "INVALID_ARTIFACT", "Compiled source length is inconsistent")

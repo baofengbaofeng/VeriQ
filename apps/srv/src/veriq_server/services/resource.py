@@ -4,10 +4,14 @@
 PublishService 接续。所有突变要求 Workspace 编辑权限并持安装护栏至提交。
 """
 
+from __future__ import annotations
+
 import re
+from collections.abc import Awaitable, Callable
 from copy import deepcopy
+from dataclasses import dataclass
 from hashlib import sha256
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from sqlalchemy import select
@@ -25,13 +29,19 @@ from ..db import Resource, ResourceDraft, ResourceVersion, User, Job, Attempt
 from ..repositories.resource import ResourceRepository
 from ..service import Problem, audit, now, stamp
 from .agent_form_receipts import record_form_receipt
+from .compilation_provenance import validation_business_id
 from .local_compiler import queue_validation
 from .snapshots import case_step_lists
 from .workspace import WorkspaceRepository
 
+if TYPE_CHECKING:
+    from ..control_orm import JobRow
+
 ENGINE_VERSION = "0.1.0"
 DOCUMENT_LIMIT = 2 * 1024 * 1024
 DATASET_DOCUMENT_LIMIT = 10 * 1024 * 1024
+RESOURCE_BODY_LIMIT = DOCUMENT_LIMIT + 4096
+DATASET_WRITE_BODY_LIMIT = DATASET_DOCUMENT_LIMIT + 4096
 SNAPSHOT_LIMIT = 16 * 1024 * 1024
 ASSET_LIMIT = 1000
 _RETRYABLE_VALIDATION_ERRORS = frozenset(
@@ -52,7 +62,7 @@ _RETRYABLE_VALIDATION_ERRORS = frozenset(
 )
 
 
-def _validation_can_retry(job: Job, resource_id: str) -> bool:
+def validation_can_retry(job: Job | JobRow, resource_id: str) -> bool:
     """只有本资源已关闭租约的服务端故障或授权失效可重试，保留源码诊断与旧设备终态的原有幂等语义。"""
     if (job.kind, job.state, job.outcome, job.subject_id) != (
         "VALIDATE",
@@ -75,10 +85,7 @@ def _validation_can_retry(job: Job, resource_id: str) -> bool:
 
 
 class IdentityReferenceRegistry(Protocol):
-    """身份引用注册表协议：校验角色引用并在快照时冻结允许的身份集合，IdentityReferenceRegistry 遵守本文件边界。
-    IdentityReferenceRegistry 实现于 apps/srv/src/veriq_server/services/resource.py：请按该符号的输入校验、
-    错误码与调用方契约阅读，勿假设通用成功默认值。
-    """
+    """身份引用注册表协议：校验角色引用并在快照时冻结允许的身份集合，IdentityReferenceRegistry 遵守本文件边界。"""
 
     async def require_role(
         self, session: AsyncSession, scope: WorkspaceScope, role: dict[str, Any]
@@ -90,18 +97,12 @@ class IdentityReferenceRegistry(Protocol):
 
 
 class UnavailableIdentityRegistry:
-    """不可用注册表实现，任何引用直接失败，用于测试缺依赖场景，UnavailableIdentityRegistry 遵守本文件边界。
-    UnavailableIdentityRegistry 实现于 apps/srv/src/veriq_server/services/resource.py：请按该符号的输入校验、
-    错误码与调用方契约阅读，勿假设通用成功默认值。
-    """
+    """不可用注册表实现，任何引用直接失败，用于测试缺依赖场景，UnavailableIdentityRegistry 遵守本文件边界。"""
 
     async def require_role(
         self, session: AsyncSession, scope: WorkspaceScope, role: dict[str, Any]
     ) -> None:
-        """UnavailableIdentityRegistry 的 require_role 实现 resource 用例中的对应步骤，处理授权、并发与失败语义。
-        require_role 实现于 apps/srv/src/veriq_server/services/resource.py：请按该符号的输入校验、
-        错误码与调用方契约阅读，勿假设通用成功默认值。
-        """
+        """UnavailableIdentityRegistry 的 require_role 实现 resource 用例中的对应步骤，处理授权、并发与失败语义。"""
         raise Problem(
             422,
             "UNRESOLVED_IDENTITY_REFERENCE",
@@ -111,20 +112,14 @@ class UnavailableIdentityRegistry:
     async def freeze(
         self, session: AsyncSession, scope: WorkspaceScope, roles: list[dict[str, Any]]
     ) -> list[dict[str, Any]]:
-        """UnavailableIdentityRegistry 的 freeze 实现 resource 用例中的对应步骤，处理授权、并发与失败语义。
-        freeze 实现于 apps/srv/src/veriq_server/services/resource.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
-        """
+        """UnavailableIdentityRegistry 的 freeze 实现 resource 用例中的对应步骤，处理授权、并发与失败语义。"""
         raise Problem(
             422, "UNRESOLVED_IDENTITY_REFERENCE", "Authentication registry is unavailable"
         )
 
 
 def document_hash(content: dict[str, Any]) -> str:
-    """对资源文档做规范哈希，供草稿修订与校验键比对使用，document_hash 遵守本文件边界，失败返回稳定 Problem。
-    document_hash 实现于 apps/srv/src/veriq_server/services/resource.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
-    """
+    """对资源文档做规范哈希，供草稿修订与校验键比对使用，document_hash 遵守本文件边界，失败返回稳定 Problem。"""
     return sha256(canonical_bytes(content)).hexdigest()
 
 
@@ -135,11 +130,39 @@ def _forbidden_header() -> Problem:
     )
 
 
+def read_resource_write(size: int, read: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    """超出普通包络时，只接受契约通过且声明为数据集的写入。"""
+    if size <= RESOURCE_BODY_LIMIT:
+        return read()
+    try:
+        data = read()
+    except Problem:
+        raise Problem(413, "BODY_TOO_LARGE", "Request body exceeds operation limit") from None
+    if data["content"]["kind"] != "DATASET" or data.get("kind", "DATASET") != "DATASET":
+        raise Problem(413, "BODY_TOO_LARGE", "Request body exceeds operation limit")
+    return data
+
+
+def check_draft_document(
+    workspace_id: str, user_id: str, kind: str, content: dict[str, Any], config: Settings | None
+) -> None:
+    """入库前校验文档和当前连接绑定，拒绝在请求头中持久化认证资料。"""
+    check_document(kind, content)
+    source = content["document"].get("source", {}) if kind == "DATASET" else {}
+    if source.get("kind") == "HTTP" and source["headers"] and source["connectionRef"]:
+        target = scoped_connection(
+            config.dataset_connections if config else {},
+            workspace_id,
+            user_id,
+            source["environmentVersionId"],
+            source["connectionRef"],
+        )
+        if any(header.lower() == target.signature_header.lower() for header in source["headers"]):
+            raise _forbidden_header()
+
+
 def check_document(kind: str, content: dict[str, Any]) -> None:
-    """按资源 kind 选择契约校验文档，失败抛出带问题列表的 Problem，check_document 遵守本文件边界。
-    check_document 实现于 apps/srv/src/veriq_server/services/resource.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
-    """
+    """按资源 kind 选择契约校验文档，失败抛出带问题列表的 Problem，check_document 遵守本文件边界。"""
     if validate_schema("ResourceDocumentV1", content) or content["kind"] != kind:
         raise Problem(
             422, "INVALID_RESOURCE_DOCUMENT", "Document must match the immutable resource kind"
@@ -163,10 +186,7 @@ def check_document(kind: str, content: dict[str, Any]) -> None:
 
 
 def asset_references(content: dict[str, Any]) -> list[tuple[str, str]]:
-    """从文档提取依赖资源引用列表，供快照解析同 Workspace 版本，asset_references 遵守本文件边界，失败返回稳定 Problem。
-    asset_references 实现于 apps/srv/src/veriq_server/services/resource.py：请按该符号的输入校验、
-    错误码与调用方契约阅读，勿假设通用成功默认值。
-    """
+    """提取依赖资源引用，供快照解析同一工作区的版本。"""
     kind, doc = content["kind"], content["document"]
     result: list[tuple[str, str]] = []
     if kind == "CASE":
@@ -198,10 +218,7 @@ def asset_references(content: dict[str, Any]) -> list[tuple[str, str]]:
 
 
 def resource_dto(row: Resource) -> dict[str, Any]:
-    """导出资源头 DTO，含 kind、key、状态与最新版本指针字段，resource_dto 遵守本文件边界，失败返回稳定 Problem。
-    resource_dto 实现于 apps/srv/src/veriq_server/services/resource.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
-    """
+    """导出资源头 DTO，含 kind、key、状态与最新版本指针字段，resource_dto 遵守本文件边界，失败返回稳定 Problem。"""
     result = {
         "id": row.id,
         "workspaceId": row.workspace_id,
@@ -216,10 +233,7 @@ def resource_dto(row: Resource) -> dict[str, Any]:
 
 
 def draft_dto(row: ResourceDraft) -> dict[str, Any]:
-    """导出草稿修订号与完整文档内容，供编辑器加载当前可编辑状态，draft_dto 遵守本文件边界，失败返回稳定 Problem。
-    draft_dto 实现于 apps/srv/src/veriq_server/services/resource.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
-    """
+    """导出草稿修订号与完整文档内容，供编辑器加载当前可编辑状态，draft_dto 遵守本文件边界，失败返回稳定 Problem。"""
     return {
         "resourceId": row.resource_id,
         "revision": row.revision,
@@ -232,8 +246,6 @@ def draft_dto(row: ResourceDraft) -> dict[str, Any]:
 def version_dto(row: ResourceVersion) -> dict[str, Any]:
     """导出不可变版本元数据，供版本列表与详情接口展示，version_dto 遵守本文件边界，失败返回稳定 Problem，
     并在事务提交前完成全部不变量检查。
-    version_dto 实现于 apps/srv/src/veriq_server/services/resource.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
     """
     return {
         "id": row.id,
@@ -247,13 +259,16 @@ def version_dto(row: ResourceVersion) -> dict[str, Any]:
     }
 
 
-def job_dto(row: Job) -> dict[str, Any]:
+def job_dto(row: Job | JobRow) -> dict[str, Any]:
     """导出校验或任务 Job 的对外字段与当前状态，job_dto 遵守本文件边界，失败返回稳定 Problem，并在事务提交前完成全部不变
     量检查。
-    job_dto 实现于 apps/srv/src/veriq_server/services/resource.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
     """
-    result = {"id": row.id, "workspaceId": row.workspace_id, "kind": row.kind, "state": row.state}
+    result = {
+        "id": validation_business_id(row),
+        "workspaceId": row.workspace_id,
+        "kind": row.kind,
+        "state": row.state,
+    }
     if row.active_attempt_id:
         result["activeAttemptId"] = row.active_attempt_id
     if row.outcome:
@@ -265,8 +280,18 @@ def job_dto(row: Job) -> dict[str, Any]:
 
 async def job_detail(session: AsyncSession, job: Job) -> dict[str, Any]:
     """从满足条件的服务端编译结果读取作业诊断，存在尝试时只采用同一工作区和作业下的尝试记录。"""
+    attempt_facts = None
+    if job.active_attempt_id:
+        attempt = await session.get(Attempt, job.active_attempt_id)
+        if attempt and attempt.workspace_id == job.workspace_id and attempt.job_id == job.id:
+            attempt_facts = attempt.facts
+    return job_detail_dto(job, attempt_facts)
+
+
+def job_detail_dto(job: Job | JobRow, attempt_facts: dict[str, Any] | None) -> dict[str, Any]:
+    """调用方已按尝试及作业范围读取事实，投影公开诊断并过滤其他字段。"""
     result = job_dto(job)
-    facts = {}
+    facts = attempt_facts or {}
     if (
         job.kind == "VALIDATE"
         and job.state == "FINISHED"
@@ -277,10 +302,6 @@ async def job_detail(session: AsyncSession, job: Job) -> dict[str, Any]:
         and isinstance(job.server_compile_result, dict)
     ):
         facts = job.server_compile_result
-    if job.active_attempt_id:
-        attempt = await session.get(Attempt, job.active_attempt_id)
-        if attempt and attempt.workspace_id == job.workspace_id and attempt.job_id == job.id:
-            facts = attempt.facts
     code = facts.get("errorCode")
     if isinstance(code, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{0,79}", code):
         result["errorCode"] = code
@@ -289,11 +310,146 @@ async def job_detail(session: AsyncSession, job: Job) -> dict[str, Any]:
     return result
 
 
+def dataset_copy_document(document: dict[str, Any]) -> dict[str, Any]:
+    """冻结复制正文并清除只能由源工作区解释的连接和凭据引用。"""
+    content = deepcopy(document)
+    source = content["document"].get("source", {})
+    if source.get("kind") == "HTTP":
+        source.update(connectionRef=None, environmentVersionId=None)
+        if source["auth"]["kind"] != "NONE":
+            source["auth"].update(secretRef=None, secretVersionId=None)
+    return content
+
+
+@dataclass(frozen=True)
+class SnapshotTarget:
+    """指定需要冻结的草稿及其工作区。"""
+
+    workspace_id: str
+    resource_id: str
+    kind: str
+    revision: int
+    content: dict[str, Any]
+
+
+class SnapshotDependency(Protocol):
+    """发布快照需要的不可变资源字段。"""
+
+    resource_id: str
+    kind: str
+    document_json: dict[str, Any]
+    sha256: str
+
+
+async def validation_snapshot(
+    target: SnapshotTarget,
+    engine_version: str,
+    *,
+    published_version: Callable[[str], Awaitable[SnapshotDependency]],
+    verify_dataset: Callable[[dict[str, Any]], Awaitable[None]],
+    freeze_identities: Callable[[list[dict[str, Any]]], Awaitable[list[dict[str, Any]]]],
+) -> dict[str, Any]:
+    """按稳定顺序冻结草稿、已发布依赖和身份引用，返回经限额校验的编译输入。"""
+    check_document(target.kind, target.content)
+    root_id = str(
+        uuid5(
+            NAMESPACE_URL,
+            f"veriq:{target.workspace_id}:{target.resource_id}:{target.revision}:{document_hash(target.content)}",
+        )
+    )
+    assets: dict[str, dict[str, Any]] = {}
+    visiting: set[str] = set()
+    source_size = 0
+    auth_adapters: dict[str, dict[str, Any]] = {}
+
+    async def visit(version_id: str, resource_id: str, content: dict[str, Any]) -> None:
+        nonlocal source_size
+        if version_id in visiting:
+            raise Problem(422, "DEPENDENCY_CYCLE", "Version dependency cycle")
+        if version_id in assets:
+            return
+        if len(assets) + len(visiting) >= ASSET_LIMIT or len(visiting) >= 100:
+            raise Problem(
+                422, "DEPENDENCY_LIMIT", "Dependency closure exceeds 1000 assets or depth 100"
+            )
+        visiting.add(version_id)
+        check_document(content["kind"], content)
+        asset = {
+            "resourceId": resource_id,
+            "versionId": version_id,
+            "sha256": document_hash(content),
+            **content,
+        }
+        source_size += len(canonical_bytes(asset))
+        if source_size > SNAPSHOT_LIMIT:
+            raise Problem(413, "SNAPSHOT_TOO_LARGE", "Dependency snapshot exceeds 16 MiB")
+        doc = content["document"]
+        if content["kind"] == "DATASET" and doc.get("source", {}).get("kind") == "HTTP":
+            await verify_dataset(doc)
+        if content["kind"] == "ENVIRONMENT":
+            identities = [*content["document"]["roles"]]
+            if content["document"].get("fixtureIdentity"):
+                identities.append(content["document"]["fixtureIdentity"])
+            adapters = await freeze_identities(identities)
+            validate_browser_sso_scope(doc, adapters)
+            for adapter in adapters:
+                auth_adapters[adapter["versionId"]] = adapter
+        for dependency_id, expected_kind in asset_references(content):
+            try:
+                dependency = await published_version(dependency_id)
+            except Problem:
+                raise Problem(
+                    422,
+                    "INVALID_REFERENCE",
+                    "Referenced published version is not available in this Workspace",
+                ) from None
+            if (
+                dependency.kind != expected_kind
+                or document_hash(dependency.document_json) != dependency.sha256
+            ):
+                raise Problem(
+                    422,
+                    "INVALID_REFERENCE",
+                    "Referenced version kind or integrity does not match",
+                )
+            await visit(dependency_id, dependency.resource_id, dependency.document_json)
+        assets[version_id] = asset
+        visiting.remove(version_id)
+
+    await visit(root_id, target.resource_id, target.content)
+    entries = (
+        [root_id]
+        if target.kind == "CASE"
+        else (
+            sorted({c["versionId"] for c in target.content["document"]["cases"]})
+            if target.kind == "SUITE"
+            else []
+        )
+    )
+    snapshot = {
+        "schemaVersion": "1.0",
+        "workspaceId": target.workspace_id,
+        "sourceHash": "0" * 64,
+        "engineVersion": engine_version,
+        "entryCaseVersionIds": entries,
+        "assets": [assets[k] for k in sorted(assets)],
+        "validationTarget": {
+            "resourceId": target.resource_id,
+            "versionId": root_id,
+            "revision": target.revision,
+        },
+    }
+    if auth_adapters:
+        snapshot["authAdapters"] = [auth_adapters[key] for key in sorted(auth_adapters)]
+    snapshot["sourceHash"] = asset_source_hash(snapshot)
+    if len(canonical_bytes(snapshot)) > SNAPSHOT_LIMIT:
+        raise Problem(413, "SNAPSHOT_TOO_LARGE", "Dependency snapshot exceeds 16 MiB")
+    return snapshot
+
+
 class ResourceService:
     """编排资源创建、草稿更新、快照与校验投递，强制租户与修订并发控制，ResourceService 遵守本文件边界，失败返回稳定
     Problem。
-    ResourceService 实现于 apps/srv/src/veriq_server/services/resource.py：请按该符号的输入校验、
-    错误码与调用方契约阅读，勿假设通用成功默认值。
     """
 
     def __init__(
@@ -308,8 +464,6 @@ class ResourceService:
     ):
         """注入会话、用户、设置与身份注册表，供授权与冻结引用，ResourceService.__init__ 遵守本文件边界，失败返回稳定
         Problem。
-        __init__ 实现于 apps/srv/src/veriq_server/services/resource.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
         """
         self.session, self.user = session, user
         self.registry = registry or UnavailableIdentityRegistry()
@@ -351,10 +505,7 @@ class ResourceService:
         *,
         write: bool = True,
     ) -> None:
-        """校验成员对 Workspace 的编辑或查看权限后继续，ResourceService.authorize 遵守本文件边界。
-        authorize 实现于 apps/srv/src/veriq_server/services/resource.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
-        """
+        """校验成员对 Workspace 的编辑或查看权限后继续，ResourceService.authorize 遵守本文件边界。"""
         required = (
             Permission.MANAGE_ENVIRONMENT
             if kind == "ENVIRONMENT" and permission != Permission.VIEW
@@ -365,10 +516,7 @@ class ResourceService:
     async def editable(
         self, scope: WorkspaceScope, resource_id: str, permission: Permission = Permission.EDIT
     ) -> Resource:
-        """加载可编辑资源并拒绝归档或只读状态下的写操作，ResourceService.editable 遵守本文件边界，失败返回稳定 Problem。
-        editable 实现于 apps/srv/src/veriq_server/services/resource.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
-        """
+        """加载可编辑资源，并拒绝归档或只读状态下的写操作。"""
         await WorkspaceRepository(self.session, scope).authorize(self.user, permission, write=True)
         resource = await ResourceRepository(self.session, scope).resource(resource_id)
         await self.authorize(scope, resource.kind, permission)
@@ -392,12 +540,7 @@ class ResourceService:
         resource = await repo.resource(version.resource_id)
         if resource.kind != "DATASET":
             raise Problem(404, "VERSION_NOT_FOUND", "Dataset version not found")
-        content = deepcopy(version.document_json)
-        source = content["document"].get("source", {})
-        if source.get("kind") == "HTTP":
-            source.update(connectionRef=None, environmentVersionId=None)
-            if source["auth"]["kind"] != "NONE":
-                source["auth"].update(secretRef=None, secretVersionId=None)
+        content = dataset_copy_document(version.document_json)
         result = await self.create(
             scope,
             {
@@ -418,30 +561,14 @@ class ResourceService:
         )
         return result
 
-    def _check_draft(self, scope: WorkspaceScope, kind: str, content: dict[str, Any]) -> None:
-        """在草稿首次入库和修订前先检查声明的认证头，再对已选择的精确连接版本检查部署方保留的头名。"""
-        check_document(kind, content)
-        source = content["document"].get("source", {}) if kind == "DATASET" else {}
-        if source.get("kind") == "HTTP" and source["headers"] and source["connectionRef"]:
-            target = scoped_connection(
-                self.settings.dataset_connections if self.settings else {},
-                scope.workspace_id,
-                self.user.id,
-                source["environmentVersionId"],
-                source["connectionRef"],
-            )
-            if any(h.lower() == target.signature_header.lower() for h in source["headers"]):
-                raise _forbidden_header()
-
     async def create(
         self, scope: WorkspaceScope, data: dict[str, Any], *, copied: bool = False
     ) -> dict[str, Any]:
-        """在 Workspace 内创建资源头与初始草稿，key 冲突返回 Problem，ResourceService.create 遵守本文件边界。
-        create 实现于 apps/srv/src/veriq_server/services/resource.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
-        """
+        """在 Workspace 内创建资源头与初始草稿，key 冲突返回 Problem。"""
         await self.authorize(scope, data["kind"])
-        self._check_draft(scope, data["kind"], data["content"])
+        check_draft_document(
+            scope.workspace_id, self.user.id, data["kind"], data["content"], self.settings
+        )
         client_id = data.get("clientDraftId")
         request_hash = None
         if client_id:
@@ -541,12 +668,11 @@ class ResourceService:
         expected_revision: int,
         document: dict[str, Any],
     ) -> dict[str, Any]:
-        """按 revision 乐观更新草稿文档，冲突返回版本冲突错误，ResourceService.update_draft 遵守本文件边界。
-        update_draft 实现于 apps/srv/src/veriq_server/services/resource.py：请按该符号的输入校验、
-        错误码与调用方契约阅读，勿假设通用成功默认值。
-        """
+        """按 revision 乐观更新草稿文档，冲突返回版本冲突错误，ResourceService.update_draft 遵守本文件边界。"""
         resource = await self.editable(scope, resource_id)
-        self._check_draft(scope, resource.kind, document)
+        check_draft_document(
+            scope.workspace_id, self.user.id, resource.kind, document, self.settings
+        )
         draft = await ResourceRepository(self.session, scope).draft(resource_id)
         self.require_revision(draft, expected_revision)
         if draft.revision >= 9007199254740991:
@@ -572,129 +698,42 @@ class ResourceService:
 
     @staticmethod
     def require_revision(draft: ResourceDraft, revision: int) -> None:
-        """断言草稿 revision 匹配请求，防止丢失更新写入，ResourceService.require_revision 遵守本文件边界。
-        require_revision 实现于 apps/srv/src/veriq_server/services/resource.py：请按该符号的输入校验、
-        错误码与调用方契约阅读，勿假设通用成功默认值。
-        """
+        """断言草稿 revision 匹配请求，防止丢失更新写入，ResourceService.require_revision 遵守本文件边界。"""
         if draft.revision != revision:
             raise Problem(409, "STALE_REVISION", "Draft revision changed; reload the draft")
 
     async def snapshot(
         self, scope: WorkspaceScope, resource: Resource, draft: ResourceDraft
     ) -> dict[str, Any]:
-        """冻结依赖版本与身份引用，生成校验快照产物哈希，ResourceService.snapshot 遵守本文件边界，失败返回稳定 Problem。
-        snapshot 实现于 apps/srv/src/veriq_server/services/resource.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
-        """
+        """使用当前工作区存储和身份注册表冻结校验快照。"""
         repo = ResourceRepository(self.session, scope)
-        check_document(resource.kind, draft.document_json)
-        root_id = str(
-            uuid5(
-                NAMESPACE_URL,
-                f"veriq:{scope.workspace_id}:{resource.id}:{draft.revision}:{document_hash(draft.document_json)}",
-            )
-        )
-        assets: dict[str, dict[str, Any]] = {}
-        visiting: set[str] = set()
-        source_size = 0
-        auth_adapters: dict[str, dict[str, Any]] = {}
 
-        async def visit(version_id: str, resource_id: str, content: dict[str, Any]) -> None:
-            nonlocal source_size
-            if version_id in visiting:
-                raise Problem(422, "DEPENDENCY_CYCLE", "Version dependency cycle")
-            if version_id in assets:
-                return
-            if len(assets) + len(visiting) >= ASSET_LIMIT or len(visiting) >= 100:
-                raise Problem(
-                    422, "DEPENDENCY_LIMIT", "Dependency closure exceeds 1000 assets or depth 100"
-                )
-            visiting.add(version_id)
-            check_document(content["kind"], content)
-            asset = {
-                "resourceId": resource_id,
-                "versionId": version_id,
-                "sha256": document_hash(content),
-                **content,
-            }
-            source_size += len(canonical_bytes(asset))
-            if source_size > SNAPSHOT_LIMIT:
-                raise Problem(413, "SNAPSHOT_TOO_LARGE", "Dependency snapshot exceeds 16 MiB")
-            doc = content["document"]
-            if content["kind"] == "DATASET" and doc.get("source", {}).get("kind") == "HTTP":
-                await authorize_dataset(
-                    self.session,
-                    self.settings,
-                    scope.workspace_id,
-                    self.user.id,
-                    doc["source"]["environmentVersionId"],
-                    doc,
-                )
-            if content["kind"] == "ENVIRONMENT":
-                identities = [*content["document"]["roles"]]
-                if content["document"].get("fixtureIdentity"):
-                    identities.append(content["document"]["fixtureIdentity"])
-                adapters = await self.registry.freeze(self.session, scope, identities)
-                validate_browser_sso_scope(doc, adapters)
-                for adapter in adapters:
-                    auth_adapters[adapter["versionId"]] = adapter
-            for dependency_id, expected_kind in asset_references(content):
-                try:
-                    dependency = await repo.version(dependency_id)
-                except Problem:
-                    raise Problem(
-                        422,
-                        "INVALID_REFERENCE",
-                        "Referenced published version is not available in this Workspace",
-                    ) from None
-                if (
-                    dependency.kind != expected_kind
-                    or document_hash(dependency.document_json) != dependency.sha256
-                ):
-                    raise Problem(
-                        422,
-                        "INVALID_REFERENCE",
-                        "Referenced version kind or integrity does not match",
-                    )
-                await visit(dependency.id, dependency.resource_id, dependency.document_json)
-            assets[version_id] = asset
-            visiting.remove(version_id)
-
-        await visit(root_id, resource.id, draft.document_json)
-        entries = (
-            [root_id]
-            if resource.kind == "CASE"
-            else (
-                sorted({c["versionId"] for c in draft.document_json["document"]["cases"]})
-                if resource.kind == "SUITE"
-                else []
+        async def verify_dataset(document: dict[str, Any]) -> None:
+            await authorize_dataset(
+                self.session,
+                self.settings,
+                scope.workspace_id,
+                self.user.id,
+                document["source"]["environmentVersionId"],
+                document,
             )
+
+        async def freeze_identities(identities: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            return await self.registry.freeze(self.session, scope, identities)
+
+        return await validation_snapshot(
+            SnapshotTarget(
+                scope.workspace_id, resource.id, resource.kind, draft.revision, draft.document_json
+            ),
+            self.engine_version,
+            published_version=repo.version,
+            verify_dataset=verify_dataset,
+            freeze_identities=freeze_identities,
         )
-        snapshot = {
-            "schemaVersion": "1.0",
-            "workspaceId": scope.workspace_id,
-            "sourceHash": "0" * 64,
-            "engineVersion": self.engine_version,
-            "entryCaseVersionIds": entries,
-            "assets": [assets[k] for k in sorted(assets)],
-            "validationTarget": {
-                "resourceId": resource.id,
-                "versionId": root_id,
-                "revision": draft.revision,
-            },
-        }
-        if auth_adapters:
-            snapshot["authAdapters"] = [auth_adapters[key] for key in sorted(auth_adapters)]
-        snapshot["sourceHash"] = asset_source_hash(snapshot)
-        if len(canonical_bytes(snapshot)) > SNAPSHOT_LIMIT:
-            raise Problem(413, "SNAPSHOT_TOO_LARGE", "Dependency snapshot exceeds 16 MiB")
-        return snapshot
 
     async def preview(self, scope: WorkspaceScope, resource_id: str) -> dict[str, Any]:
         """生成校验预览信息而不投递 Job，供编辑器即时反馈，ResourceService.preview 遵守本文件边界，失败返回稳定
         Problem。
-        preview 实现于 apps/srv/src/veriq_server/services/resource.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
         """
         await WorkspaceRepository(self.session, scope).authorize(self.user)
         repo = ResourceRepository(self.session, scope)
@@ -712,10 +751,7 @@ class ResourceService:
     async def validate(
         self, scope: WorkspaceScope, resource_id: str, revision: int, source_hash: str
     ) -> dict[str, Any]:
-        """投递 VALIDATE Job，幂等键绑定资源修订与引擎版本，ResourceService.validate 遵守本文件边界。
-        validate 实现于 apps/srv/src/veriq_server/services/resource.py：请按该符号的输入校验、错误码与调用方契约阅读，
-        勿假设通用成功默认值。
-        """
+        """投递 VALIDATE Job，幂等键绑定资源修订与引擎版本，ResourceService.validate 遵守本文件边界。"""
         resource = await self.editable(scope, resource_id)
         repo = ResourceRepository(self.session, scope)
         draft = await repo.draft(resource_id)
@@ -738,7 +774,7 @@ class ResourceService:
             )
         ).scalar_one_or_none()
         if existing:
-            if not _validation_can_retry(existing, resource_id):
+            if not validation_can_retry(existing, resource_id):
                 return job_dto(existing)
             # 在安装锁内转交同一修订的幂等键，旧作业和依赖仍引用原有失败记录，并发重试会读取新作业。
             existing.validation_key = None

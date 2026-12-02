@@ -5,6 +5,7 @@
     "environment": "production",
     "mcp": null,
     "artifact_directory": "/var/lib/veriq/artifacts",
+    "audit_spool_directory": "/var/lib/veriq/audit-spool",
     "bundle_issuer_path": "/var/lib/veriq/issuer/issuer.json",
     "approved_engine_inventory_path": "/etc/veriq/approved-engine-inventory.json",
     "validation_engine_version": "1.0.0",

@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..auth.authorization import Permission
 from ..auth.oauth import OAuthIdentity
 from ..db import User
 from ..service import Problem
@@ -43,12 +44,26 @@ class ApprovalPreview:
 
 
 @dataclass(frozen=True, kw_only=True)
+class ApprovalAccess:
+    """用领域权限和可选资源范围表达浏览器审阅与 MCP 执行共用的授权条件。"""
+
+    permission: Permission
+    resource_id: str | None = None
+    kind: str | None = None
+    active_resource: bool = False
+
+    def resource_permission(self, kind: str) -> Permission:
+        return Permission.MANAGE_ENVIRONMENT if kind == "ENVIRONMENT" else self.permission
+
+
+@dataclass(frozen=True, kw_only=True)
 class ApprovalPolicy:
     """审批策略分别指定领域预览、提交前基准复核和回执契约，供审批服务在事务内验证三个阶段的结果。"""
 
     preview: Callable[[AsyncSession, EmployeeCall, JsonObject], Awaitable[ApprovalPreview]]
     is_current: Callable[[AsyncSession, EmployeeCall, JsonObject, JsonObject], Awaitable[bool]]
     receipt_schema: JsonObject
+    access: Callable[[JsonObject], ApprovalAccess]
 
 
 @dataclass(frozen=True, kw_only=True)

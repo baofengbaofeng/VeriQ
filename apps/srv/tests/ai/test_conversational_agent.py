@@ -3,6 +3,7 @@
 import asyncio
 import json
 from datetime import datetime, timedelta
+from importlib.util import find_spec
 from uuid import uuid4
 
 import pytest
@@ -120,6 +121,8 @@ async def test_agent_confirmation_checks_revision_and_is_idempotent(site):
         model.output["proposal"] = {**proposal, "planRevision": 2}
         new = await submit(c, path, "Use the revised smoke plan")
         route = f"{path}/{new['id']}/confirm"
+        invalid = await c.post(route, json={})
+        assert invalid.status_code == 400 and invalid.json()["code"] == "INVALID_REQUEST"
         copies = await asyncio.gather(c.post(route), c.post(route))
         receipts = [r.json()["data"]["receipt"] for r in copies]
         assert receipts[0] == receipts[1]
@@ -235,6 +238,15 @@ async def test_agent_provider_call_is_private_and_charged(site):
 @pytest.mark.parametrize("stream", [False, True])
 async def test_agent_running_replay_expiry_and_late_result_fencing(site, monkeypatch, stream):
     """供应商阻塞期间重放可看到真实运行中轮次，超过调用期限后读取恢复失败，原调用迟到也不能写入提议。"""
+    if find_spec("MySQLdb") is None:
+        from veriq_server.services import conversational_agent as history
+    else:
+        from veriq_server import agent_history_drf as history
+    expired = history.turn_has_expired
+
+    def advanced_reader_clock(created, observed, *, streaming=False):
+        return expired(created, observed + timedelta(minutes=7), streaming=streaming)
+
     c, db = site
     ws = await _scope(c)
     async with emulator() as model:
@@ -278,14 +290,15 @@ async def test_agent_running_replay_expiry_and_late_result_fencing(site, monkeyp
             assert task not in done, task.result().text if task in done else ""
             host_offset = timedelta(minutes=15)
             assert (await submit(c, path, "Plan", rid))["status"] == "RUNNING"
-            async with db.sessions.begin() as s:
+            async with db.sessions() as s:
                 pending = (await s.scalars(select(AgentTurn))).one()
                 observed = await database_time(s)
                 assert before <= pending.created_at <= observed
-                pending.created_at = observed - timedelta(minutes=7)
             host_offset = timedelta(minutes=-15)
-            history = (await c.get(path)).json()["data"]["items"]
-            assert history[0]["status"] == "FAILED"
+            with monkeypatch.context() as patch:
+                patch.setattr(history, "turn_has_expired", advanced_reader_clock)
+                turns = (await c.get(path)).json()["data"]["items"]
+                assert turns[0]["status"] == "FAILED"
         finally:
             model.release.set()
             await task

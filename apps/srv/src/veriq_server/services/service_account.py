@@ -10,32 +10,69 @@ from typing import Any
 from uuid import uuid4
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from ..audit_context import bind_authenticated_actor
+from ..audit_context import bind_audit_workspace, bind_authenticated_actor
 from ..auth.authorization import Permission, WorkspaceScope
 from ..db import ServiceAccount, ServiceToken, User, Workspace, ExecutionPlan
 from ..service import Problem, audit, digest, now, stamp
 from .workspace import WorkspaceRepository
 
+SERVICE_TOKEN_PURPOSES = frozenset({"RUNTIME_ENROLLMENT", "MAINTENANCE", "EXECUTION"})
+
+
+def require_form_token_purpose(origin: str | None, purpose: str) -> None:
+    """计划表单只支持执行令牌；独立服务账号界面可管理全部登记用途。"""
+    if origin is not None and purpose != "EXECUTION":
+        raise Problem(
+            422, "PLAN_TOKEN_PURPOSE_REQUIRED", "The plan token form only manages execution tokens"
+        )
+
+
+def validate_service_token_scope(
+    purpose: str, operations: list[str] | None, plan_ids: list[str] | None
+) -> None:
+    """复用所有签发入口的用途规则；活动计划归属由调用方当前事务核对。"""
+    maintenance = {
+        "expired-leases/reap",
+        "fixture-cleanups/reconcile",
+        "capacity/reconcile",
+        "artifacts/expire",
+        "lifecycle/expire",
+    }
+    if (
+        purpose not in SERVICE_TOKEN_PURPOSES
+        or (purpose == "MAINTENANCE" and (not operations or not set(operations) <= maintenance))
+        or (operations is not None and len(operations) != len(set(operations)))
+        or (purpose == "RUNTIME_ENROLLMENT" and operations)
+        or (purpose != "EXECUTION" and plan_ids)
+        or (
+            purpose == "EXECUTION"
+            and (
+                not operations
+                or not set(operations) <= {"trigger", "read", "cancel"}
+                or not plan_ids
+                or len(plan_ids) > 50
+                or len(plan_ids) != len(set(plan_ids))
+            )
+        )
+    ):
+        raise Problem(
+            400, "INVALID_SERVICE_SCOPE", "Explicit bounded maintenance operations required"
+        )
+
 
 class ServiceAccountService:
     """编排服务账号生命周期与令牌签发校验，突变限定在已授权 Workspace，ServiceAccountService 遵守本文件 Workspace/事务边
     界。
-    ServiceAccountService 必须坚持 Workspace 归属与成员授权，嵌套资源引用不得跨空间隐式放行。
     """
 
     def __init__(self, session: AsyncSession):
         """注入数据库会话；令牌哈希与审计辅助复用 service 层公共函数，ServiceAccountService.__init__ 遵守本文件
         Workspace/事务边界。
-        __init__ 实现于 apps/srv/src/veriq_server/services/service_account.py：请按该符号的输入校验、
-        错误码与调用方契约阅读，勿假设通用成功默认值。
         """
         self.session = session
 
     async def authorize(self, actor: User, workspace_id: str, *, write: bool = False) -> None:
-        """按 write 要求 MANAGE_WORKSPACE 或只读成员权限，归档租户拒绝写，ServiceAccountService.authorize 遵守本文件
-        Workspace/事务边界。
-        authorize 必须坚持 Workspace 归属与成员授权，嵌套资源引用不得跨空间隐式放行。
-        """
+        """按 write 要求 MANAGE_WORKSPACE 或只读成员权限，归档租户拒绝写。"""
         await WorkspaceRepository(self.session, WorkspaceScope(workspace_id)).authorize(
             actor, Permission.MANAGE_WORKSPACE, write=write
         )
@@ -43,7 +80,6 @@ class ServiceAccountService:
     async def get(self, workspace_id: str, account_id: str) -> ServiceAccount:
         """在 Workspace 内按 ID 加载服务账号，缺失返回 Problem，ServiceAccountService.get 遵守本文件 Workspace/事务边界
         。
-        get 必须坚持 Workspace 归属与成员授权，嵌套资源引用不得跨空间隐式放行。
         """
         row = await self.session.get(ServiceAccount, account_id)
         if not row or row.workspace_id != workspace_id:
@@ -52,9 +88,7 @@ class ServiceAccountService:
 
     async def create(self, actor: User, workspace_id: str, name: str) -> ServiceAccount:
         """创建未禁用服务账号并返回实体，名称仅在租户内有意义，ServiceAccountService.create 遵守本文件 Workspace/事务边
-        界。create 必须坚持 Workspace 归属与成员授权，
-
-        嵌套资源引用不得跨空间隐式放行。
+        界。
         """
         await self.authorize(actor, workspace_id, write=True)
         row = ServiceAccount(
@@ -83,33 +117,7 @@ class ServiceAccountService:
         await self.authorize(actor, account.workspace_id, write=True)
         if account.disabled:
             raise Problem(403, "SERVICE_ACCOUNT_DISABLED", "Service account is disabled")
-        allowed = {
-            "expired-leases/reap",
-            "fixture-cleanups/reconcile",
-            "capacity/reconcile",
-            "artifacts/expire",
-            "lifecycle/expire",
-        }
-        if (
-            purpose not in {"RUNTIME_ENROLLMENT", "MAINTENANCE", "EXECUTION"}
-            or (purpose == "MAINTENANCE" and (not operations or not set(operations) <= allowed))
-            or (operations is not None and len(operations) != len(set(operations)))
-            or (purpose == "RUNTIME_ENROLLMENT" and operations)
-            or (purpose != "EXECUTION" and plan_ids)
-            or (
-                purpose == "EXECUTION"
-                and (
-                    not operations
-                    or not set(operations) <= {"trigger", "read", "cancel"}
-                    or not plan_ids
-                    or len(plan_ids) > 50
-                    or len(plan_ids) != len(set(plan_ids))
-                )
-            )
-        ):
-            raise Problem(
-                400, "INVALID_SERVICE_SCOPE", "Explicit bounded maintenance operations required"
-            )
+        validate_service_token_scope(purpose, operations, plan_ids)
         for plan_id in plan_ids or []:
             plan = await self.session.get(ExecutionPlan, plan_id)
             if not plan or plan.workspace_id != account.workspace_id or plan.archived:
@@ -146,7 +154,6 @@ class ServiceAccountService:
     ) -> ServiceAccount:
         """校验 Bearer 对应未禁用账号且具备维护触发资格，ServiceAccountService.require_maintenance 遵守本文件
         Workspace/事务边界。
-        require_maintenance 必须坚持 Workspace 归属与成员授权，嵌套资源引用不得跨空间隐式放行。
         """
         if not authorization.startswith("Bearer "):
             raise Problem(401, "SERVICE_TOKEN_INVALID", "Scoped maintenance token required")
@@ -179,13 +186,12 @@ class ServiceAccountService:
                 403, "MAINTENANCE_FORBIDDEN", "Current Workspace maintenance scope required"
             )
         bind_authenticated_actor("SERVICE", account.id)
+        bind_audit_workspace(workspace_id)
         return account
 
     async def consume(self, authorization: str) -> ServiceAccount:
         """解析 Authorization 中的服务令牌，哈希匹配且未吊销则返回账号，ServiceAccountService.consume 遵守本文件
         Workspace/事务边界。
-        consume 实现于 apps/srv/src/veriq_server/services/service_account.py：请按该符号的输入校验、
-        错误码与调用方契约阅读，勿假设通用成功默认值。
         """
         if not authorization.startswith("Bearer ") or not 43 <= len(authorization[7:]) <= 128:
             raise Problem(401, "SERVICE_TOKEN_INVALID", "Valid service enrollment token required")
@@ -215,10 +221,7 @@ class ServiceAccountService:
 
 
 def account_dto(row: ServiceAccount) -> dict[str, Any]:
-    """导出服务账号对外字段，刻意省略任何令牌哈希或密钥材料，account_dto 遵守本文件 Workspace/事务边界。
-    account_dto 实现于 apps/srv/src/veriq_server/services/service_account.py：请按该符号的输入校验、
-    错误码与调用方契约阅读，勿假设通用成功默认值。
-    """
+    """导出服务账号对外字段，刻意省略任何令牌哈希或密钥材料，account_dto 遵守本文件 Workspace/事务边界。"""
     return {
         "id": row.id,
         "workspaceId": row.workspace_id,

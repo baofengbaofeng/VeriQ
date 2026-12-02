@@ -18,7 +18,7 @@ from .agent_resource_drafts import (
     draft_content_is_model_safe,
     require_draft_version_references,
 )
-from .mcp_operations import ApprovalPreview, EmployeeCall, JsonObject, StaleApproval
+from .mcp_operations import ApprovalAccess, ApprovalPreview, EmployeeCall, JsonObject, StaleApproval
 from .publish import PublishService, validation_receipt
 from .resource import ResourceService, asset_references, check_document, document_hash, job_detail
 from .workspace import WorkspaceRepository
@@ -44,14 +44,31 @@ def resource_editor_url(
     return f"{settings.public_url}/resources/{path}{suffix}?{query}"
 
 
-async def authorize_asset_change(session: AsyncSession, user: User, args: JsonObject) -> None:
-    scope = WorkspaceScope(args["workspaceId"])
-    await WorkspaceRepository(session, scope).authorize(user, Permission.EDIT, write=True)
+def asset_change_access(args: JsonObject) -> ApprovalAccess:
     change = args["change"]
     kind = change.get("kind")
-    if kind is None:
-        kind = (await ResourceRepository(session, scope).resource(change["resourceId"])).kind
-    await ResourceService(session, user).authorize(scope, kind)
+    return ApprovalAccess(
+        permission=Permission.EDIT,
+        resource_id=change["resourceId"] if kind is None else None,
+        kind=kind,
+    )
+
+
+def asset_publication_access(args: JsonObject) -> ApprovalAccess:
+    return ApprovalAccess(
+        permission=Permission.PUBLISH, resource_id=args["resourceId"], active_resource=True
+    )
+
+
+async def authorize_asset_change(session: AsyncSession, user: User, args: JsonObject) -> None:
+    scope = WorkspaceScope(args["workspaceId"])
+    access = asset_change_access(args)
+    await WorkspaceRepository(session, scope).authorize(user, access.permission, write=True)
+    kind = access.kind
+    if access.resource_id is not None:
+        kind = (await ResourceRepository(session, scope).resource(access.resource_id)).kind
+    assert kind is not None
+    await ResourceService(session, user).authorize(scope, kind, access.permission)
 
 
 def _checked_content(content: JsonObject, kind: str, editor: str) -> None:
@@ -231,8 +248,10 @@ async def authorize_asset_validation(session: AsyncSession, user: User, args: Js
 
 
 async def authorize_asset_publication(session: AsyncSession, user: User, args: JsonObject) -> None:
+    access = asset_publication_access(args)
+    assert access.resource_id is not None
     await ResourceService(session, user).editable(
-        WorkspaceScope(args["workspaceId"]), args["resourceId"], Permission.PUBLISH
+        WorkspaceScope(args["workspaceId"]), access.resource_id, access.permission
     )
 
 

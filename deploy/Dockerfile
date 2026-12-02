@@ -6,7 +6,9 @@ COPY veriq_server-*.whl /opt/veriq/
 COPY release.json /opt/veriq/release.json
 COPY deploy/release_admission.py /opt/veriq/release_admission.py
 RUN python -I -B /opt/veriq/release_admission.py /opt/veriq \
-    && python -m pip install --no-index --find-links /opt/veriq/wheelhouse /opt/veriq/veriq_server-*.whl \
+    && python -m pip install --no-index --only-binary=:all: \
+        --find-links /opt/veriq/wheelhouse /opt/veriq/veriq_server-*.whl \
+    && python -I -B -c 'import MySQLdb; print(MySQLdb.get_client_info())' \
     && groupadd --gid 10001 veriq \
     && useradd --uid 10001 --gid veriq --no-create-home veriq \
     && mkdir -p /var/lib/veriq/artifacts /var/lib/veriq/issuer \

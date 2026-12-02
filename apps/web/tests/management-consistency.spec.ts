@@ -309,8 +309,8 @@ test("Agent model settings keep the same feedback dialog and rejected selection"
     release();
     await expect(result).toHaveAttribute("data-result", "failure");
     await result.getByRole("button", { name: "OK", exact: true }).click();
-    await expect(settings.getByRole("combobox", { name: "Workspace default provider", exact: true })).toContainText(
-        "Example model",
+    await expect(settings.getByRole("combobox", { name: "Workspace default provider", exact: true })).toHaveValue(
+        "Example model · model",
     );
     await page.keyboard.press("Escape");
     await expect(trigger).toBeFocused();

@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { acknowledgeOperation } from "../editor-fixture";
+import { acknowledgeBrowserAudit } from "../support/browser-audit";
 
 test("account sessions expose safe summaries and revoke only the confirmed other session", async ({ page }) => {
     const user = {
@@ -96,6 +97,7 @@ test("account sessions expose safe summaries and revoke only the confirmed other
         };
         return route.fulfill({ json: { code: "OK", data: data[pathname] ?? empty } });
     });
+    await acknowledgeBrowserAudit(page);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/account");
     const table = page.getByRole("table", { name: "Active sessions", exact: true });

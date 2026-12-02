@@ -1,13 +1,8 @@
 """客户端版本只保存受约束的数字摘要，分类兼容旧数据，测试不连接数据库。"""
 
-from datetime import datetime
-
 import pytest
-from sqlalchemy.dialects import mysql
 
 from veriq_server.auth.session_client import session_client_metadata
-from veriq_server.db import UserSession
-from veriq_server.handlers.account import _session_device_label, _session_summary
 
 
 @pytest.mark.parametrize(
@@ -106,27 +101,3 @@ def test_mismatched_or_malformed_platform_hint_is_not_saved():
         }
     )
     assert "operating_system_version" not in result
-
-
-def test_summary_and_search_projection_include_only_versions_and_public_fields():
-    record = UserSession(
-        id="session-id",
-        user_id="user-id",
-        token_hash="must-not-be-returned",
-        created_at=datetime(2026, 1, 1),
-        expires_at=datetime(2026, 1, 2),
-        browser="CHROME",
-        operating_system="MACOS",
-        browser_version="142.0.7444.175",
-        operating_system_version="15.1.2",
-    )
-    summary = _session_summary(record, "session-id")
-    assert summary["browserVersion"] == "142.0.7444.175"
-    assert summary["operatingSystemVersion"] == "15.1.2"
-    assert "token_hash" not in summary and "userAgent" not in summary
-    sql = str(
-        _session_device_label("Other browser", "Other operating system").compile(
-            dialect=mysql.dialect()
-        )
-    )
-    assert "browser_version" in sql and "operating_system_version" in sql

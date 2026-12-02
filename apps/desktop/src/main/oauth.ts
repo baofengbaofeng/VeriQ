@@ -2,6 +2,7 @@ import * as oidc from "openid-client";
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
 import { diagnosticFetch } from "../../../runtime/src/diagnostics.ts";
+import { isTransientGateway, isTransientNetworkError } from "./transport";
 
 /**
  * 员工访问凭据只在可信宿主持有，业务传输只能取得访问令牌；取消和退出不改变独立后台的设备注册身份。
@@ -24,6 +25,13 @@ export interface OAuthStore {
 }
 
 type PublicConfig = { issuer: string; clientId: string; audience: string; scope: string };
+
+// openid-client 将自定义 fetch 的 TypeError 原样传回，保留传输故障与授权拒绝的区分。
+export class OAuthTransportUnavailable extends TypeError {
+    constructor() {
+        super("OAUTH_TRANSPORT_UNAVAILABLE");
+    }
+}
 
 /**
  * 原生授权使用系统浏览器和一次性 loopback 回调，PKCE、state、nonce、令牌兑换与签名检查均交给标准客户端库。
@@ -51,7 +59,14 @@ export class NativeOAuth implements NativeAuthorization {
     private async configure(): Promise<oidc.Configuration> {
         if (this.configuration) return this.configuration;
         const response = await this.network(this.origin + "/api/v1/auth/oauth/config", { method: "GET" });
-        if (!response.ok) throw new Error("OAUTH_NOT_CONFIGURED");
+        if (!response.ok) {
+            if (
+                isTransientGateway(response.status) &&
+                (await response.json().catch(() => undefined))?.code !== "OAUTH_NOT_CONFIGURED"
+            )
+                throw new OAuthTransportUnavailable();
+            throw new Error("OAUTH_NOT_CONFIGURED");
+        }
         const cfg = (await response.json()).data as PublicConfig | undefined;
         if (
             !cfg ||
@@ -73,15 +88,18 @@ export class NativeOAuth implements NativeAuthorization {
             throw new Error("OAUTH_CONFIG_INVALID");
         this.publicConfig = cfg;
         this.configuration = await oidc.discovery(issuer, cfg.clientId, undefined, oidc.None(), {
-            [oidc.customFetch]: (url, init) =>
-                this.network(url, {
+            [oidc.customFetch]: async (url, init) => {
+                const response = await this.network(url, {
                     method: init.method,
                     headers: init.headers,
                     ...(init.signal ? { signal: init.signal } : {}),
                     ...(init.body === undefined
                         ? {}
                         : { body: init.body instanceof Uint8Array ? new Uint8Array(init.body).buffer : init.body }),
-                }),
+                });
+                if (isTransientGateway(response.status)) throw new OAuthTransportUnavailable();
+                return response;
+            },
             execute: [oidc.enableNonRepudiationChecks, ...(local ? [oidc.allowInsecureRequests] : [])],
         });
         return this.configuration;
@@ -93,6 +111,9 @@ export class NativeOAuth implements NativeAuthorization {
             credentials: "omit",
             redirect: "error",
             signal: AbortSignal.any([AbortSignal.timeout(15000), ...(init?.signal ? [init.signal] : [])]),
+        }).catch((error: unknown) => {
+            if (isTransientNetworkError(error)) throw new OAuthTransportUnavailable();
+            throw error;
         });
         const reader = response.body?.getReader();
         const chunks: Uint8Array[] = [];
@@ -106,8 +127,11 @@ export class NativeOAuth implements NativeAuthorization {
                     if (size > 1024 * 1024) throw new Error("OAUTH_RESPONSE_LIMIT");
                     chunks.push(part.value);
                 }
+        } catch (error) {
+            if (isTransientNetworkError(error)) throw new OAuthTransportUnavailable();
+            throw error;
         } finally {
-            await reader?.cancel();
+            await reader?.cancel().catch(() => undefined);
         }
         return new Response(Buffer.concat(chunks), { status: response.status, headers: response.headers });
     }
@@ -249,7 +273,9 @@ export class NativeOAuth implements NativeAuthorization {
                 } catch {
                     throw new Error("OAUTH_CREDENTIAL_CLEAR_FAILED");
                 }
-                throw error instanceof Error && /^OAUTH_[A-Z_]+$/.test(error.message)
+                throw error instanceof Error &&
+                    !(error instanceof OAuthTransportUnavailable) &&
+                    /^OAUTH_[A-Z_]+$/.test(error.message)
                     ? error
                     : new Error("OAUTH_AUTHORIZATION_FAILED");
             } finally {
@@ -277,8 +303,9 @@ export class NativeOAuth implements NativeAuthorization {
                     throw new Error("OAUTH_IDENTITY_CHANGED");
                 await this.accept(tokens, saved.subject, saved.refreshToken);
                 return this.access!.value;
-            } catch {
+            } catch (error) {
                 this.access = undefined;
+                if (error instanceof OAuthTransportUnavailable) throw error;
                 await this.store.clear();
                 throw new Error("OAUTH_SIGN_IN_REQUIRED");
             }

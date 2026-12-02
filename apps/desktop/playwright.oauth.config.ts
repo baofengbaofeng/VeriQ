@@ -5,7 +5,7 @@ import { defineConfig } from "@playwright/test";
  */
 export default defineConfig({
     testDir: "./tests",
-    testMatch: "oauth.e2e.ts",
+    testMatch: ["oauth.e2e.ts", "operation-audit.e2e.ts"],
     workers: 1,
     retries: 0,
     timeout: 60000,

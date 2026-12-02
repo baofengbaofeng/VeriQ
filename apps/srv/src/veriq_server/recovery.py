@@ -1,6 +1,6 @@
 """
 VeriQ 停机备份以 MySQL 全局读锁固定所有表的同一状态，同时保存真实制品和生效密钥配置；恢复仅面向已经显式迁移的空目标，
-版本、摘要、密钥和外键全部匹配才可解除失败标记。
+版本、摘要、密钥和业务引用全部匹配才可解除失败标记。
 """
 
 from contextlib import asynccontextmanager
@@ -19,8 +19,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from . import __version__
 from .db import Base, Database, Installation
 from .file_volume import check_volume
-from .handlers.static import load_published_site
+from .published_site import load_published_site
 from .migrate import _migration_lock_name
+from .migrations.logical_references_0040 import RESTORE_REFERENCE_VARIABLE
 from .outbound import s3_operation
 from .readiness import packaged_heads
 from .settings import Settings, operator_config_values
@@ -80,7 +81,7 @@ async def maintenance_connection(db: Database, *, freeze: bool) -> AsyncIterator
 
 async def installed_tables(connection: AsyncConnection) -> MetaData:
     """
-    读取目标已安装的真实表及外键并要求与当前程序完整匹配，恢复不会执行 DDL 或忽略未知平台表；迁移头必须精确一致，
+    读取目标已安装的真实表及列，恢复不会执行 DDL 或忽略未知平台表；迁移头必须精确一致，
     避免把新数据库交给旧软件进行猜测式回滚。
     """
     version = str((await connection.execute(text("SELECT VERSION()"))).scalar_one())
@@ -98,6 +99,30 @@ async def installed_tables(connection: AsyncConnection) -> MetaData:
     if set(metadata.tables) != set(Base.metadata.tables) | {"veriq_alembic_version"}:
         raise ValueError("SCHEMA_TABLE_SET_INCOMPATIBLE")
     return metadata
+
+
+async def _require_valid_snapshot_references(
+    connection: AsyncConnection, installed: MetaData, declared: MetaData
+) -> None:
+    """按当前应用声明验证业务引用，使用目标物理列名查询已恢复的数据。"""
+    for source in declared.tables.values():
+        table = installed.tables[source.name]
+        for constraint in source.foreign_key_constraints:
+            referenced = installed.tables[constraint.referred_table.name].alias()
+            columns = [
+                (table.c[element.parent.name], referenced.c[element.column.name])
+                for element in constraint.elements
+            ]
+            nonnull = and_(*(local.is_not(None) for local, _ in columns))
+            matched = and_(*(remote == local for local, remote in columns))
+            orphan = (
+                select(1)
+                .select_from(table)
+                .where(nonnull, ~exists(select(1).select_from(referenced).where(matched)))
+                .limit(1)
+            )
+            if (await connection.execute(orphan)).first():
+                raise ValueError("BACKUP_FOREIGN_KEY_INVALID")
 
 
 async def require_quiescent(connection: AsyncConnection, metadata: MetaData) -> None:
@@ -489,9 +514,8 @@ async def restore(
                             Key=item["key"],
                             Body=raw,
                         )
-            # 循环外键无法简单按表排序恢复，因此仅在本恢复会话临时停用外键检查；全部写入之后逐条外键执行反向存在性校验，
-            # 任一悬空引用都回滚，绝不以重新启用检查冒充已有数据已经验证。
-            await connection.execute(text("SET FOREIGN_KEY_CHECKS=0"))
+            # 可选关系可能跨表环绕，暂缓本恢复会话的逻辑引用验证；命名锁和会话标识均由数据库触发器核对。
+            await connection.exec_driver_sql(f"SET {RESTORE_REFERENCE_VARIABLE}=1")
             try:
                 await connection.execute(metadata.tables["veriq_installation"].delete())
                 for name, table in metadata.tables.items():
@@ -523,7 +547,7 @@ async def restore(
                     for name, declared in Base.metadata.tables.items()
                     if declared.info.get("witness_source")
                 }
-                for table in metadata.tables.values():
+                for table in Base.metadata.tables.values():
                     for foreign in table.foreign_key_constraints:
                         if any(
                             element.column.table.name in witnesses and element.column.name == "id"
@@ -545,30 +569,9 @@ async def restore(
                                 sync, table, witness_rows, expected_rows=entry["rows"]
                             )
                         )
-                for table in metadata.tables.values():
-                    for constraint in table.foreign_key_constraints:
-                        referenced = constraint.referred_table.alias()
-                        nonnull = and_(
-                            *(element.parent.is_not(None) for element in constraint.elements)
-                        )
-                        matched = and_(
-                            *(
-                                referenced.c[element.column.name] == element.parent
-                                for element in constraint.elements
-                            )
-                        )
-                        orphan = (
-                            select(1)
-                            .select_from(table)
-                            .where(
-                                nonnull, ~exists(select(1).select_from(referenced).where(matched))
-                            )
-                            .limit(1)
-                        )
-                        if (await connection.execute(orphan)).first():
-                            raise ValueError("BACKUP_FOREIGN_KEY_INVALID")
+                await _require_valid_snapshot_references(connection, metadata, Base.metadata)
             finally:
-                await connection.execute(text("SET FOREIGN_KEY_CHECKS=1"))
+                await connection.exec_driver_sql(f"SET {RESTORE_REFERENCE_VARIABLE}=0")
             for path, raw in material_targets.items():
                 if not path.exists():
                     private_file(path, raw)

@@ -1,6 +1,4 @@
-"""设备提交尝试证明后才可解析秘密值。解析时核对租约期限、围栏代次、设备信任及凭据投递授权，
-并检查当前冻结的身份绑定。
-"""
+"""设备提交尝试证明后才可解析秘密值。解析时核对租约期限、围栏代次、设备信任及凭据投递授权，并检查当前冻结的身份绑定。"""
 
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -56,9 +54,7 @@ class CredentialProofTransport:
 @dataclass(frozen=True)
 class VerifiedAttempt:
     """已通过租约校验的 Attempt 证明快照：含信任态、凭据发放权、租约截止与当前 fence；由 AttemptProofVerifier 产出，供
-    resolve_verified 消费。VerifiedAttempt
-
-    必须坚持 Workspace 归属与成员授权，嵌套资源引用不得跨空间隐式放行。VerifiedAttempt 触及凭证材料：
+    resolve_verified 消费。VerifiedAttempt 触及凭证材料：
     管理面不得回传明文，日志与审计只能保留摘要或引用标识。
     """
 

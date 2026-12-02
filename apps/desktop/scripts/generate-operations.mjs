@@ -25,6 +25,7 @@ for (const [path, item] of Object.entries(document.paths)) {
     for (const [method, operation] of Object.entries(item)) {
         const name = operation.operationId;
         if (!operation.security?.some((security) => Object.hasOwn(security, "EmployeeOAuth"))) continue;
+        if (operation["x-veriq-host-only"]) continue;
         const parameters = (operation.parameters ?? []).map((parameter) =>
             parameter.$ref ? document.components.parameters[parameter.$ref.split("/").at(-1)] : parameter,
         );

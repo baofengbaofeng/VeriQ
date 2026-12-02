@@ -18,10 +18,12 @@ export async function tracedFetch(
     path: string,
     options: RequestInit,
 ): Promise<Response> {
-    const traceid = newId(16);
+    const headers = new Headers(options.headers);
+    const providedTrace = headers.get("x-trace-id");
+    const traceid =
+        providedTrace && /^(?!0{32}$)[0-9a-f]{32}$/i.test(providedTrace) ? providedTrace.toLowerCase() : newId(16);
     const spanid = newId(8);
     const cspanid = newId(8);
-    const headers = new Headers(options.headers);
     headers.set("x-trace-id", traceid);
     headers.set("x-cspanid", cspanid);
     const start = performance.now();

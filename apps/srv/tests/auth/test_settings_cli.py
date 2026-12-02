@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 from argparse import Namespace
+from contextlib import suppress
 from pathlib import Path
 
 import httpx
@@ -137,14 +138,18 @@ async def test_real_cli_init_migrate_create_admin_and_serve(site, tmp_path):
     try:
         # 回环验收直接连接本次启动的进程，系统代理可能在监听就绪前返回 502，不能用该响应冒充服务已启动。
         async with httpx.AsyncClient(base_url=public_url, trust_env=False) as other:
-            for _ in range(100):
-                try:
-                    response = await other.get("/api/v1/setup")
-                    break
-                except httpx.ConnectError:
-                    await asyncio.sleep(0.05)
-            else:
-                pytest.fail("CLI serve failed to start")
+            try:
+                async with asyncio.timeout(30):
+                    while p.returncode is None:
+                        try:
+                            response = await other.get("/api/v1/setup")
+                            break
+                        except httpx.ConnectError:
+                            await asyncio.sleep(0.05)
+                    else:
+                        pytest.fail(f"CLI serve exited before startup (code {p.returncode})")
+            except TimeoutError:
+                pytest.fail("CLI serve did not open its loopback port within 30 seconds")
             assert response.status_code == 200
             assert response.headers["content-type"].startswith("application/json")
             assert response.json()["data"]["initialized"] is True
@@ -160,7 +165,9 @@ async def test_real_cli_init_migrate_create_admin_and_serve(site, tmp_path):
             assert volume_id is not None
             assert (artifacts / ".veriq-volume").read_text() == volume_id
     finally:
-        p.terminate()
+        if p.returncode is None:
+            with suppress(ProcessLookupError):
+                p.terminate()
         await p.communicate()
 
 
@@ -314,6 +321,7 @@ async def test_init_resolves_all_effective_settings(tmp_path, monkeypatch, resum
     monkeypatch.setenv("VERIQ_SESSION_HOURS", "24")
     monkeypatch.setenv("VERIQ_MASTER_KEY", "c" * 64)
     monkeypatch.setenv("VERIQ_SIGNING_KEY", "d" * 64)
+    monkeypatch.setenv("VERIQ_AUDIT_SPOOL_DIRECTORY", str(tmp_path / "audit-spool"))
     monkeypatch.setenv("VERIQ_SMTP_HOST", "smtp.example.com")
     monkeypatch.setenv("VERIQ_SMTP_FROM", "sender@example.com")
     monkeypatch.setenv("VERIQ_SMTP_PASSWORD", "synthetic-password")

@@ -38,6 +38,8 @@ export { CloudAiAdapter } from "./features/ai/adapters";
 export { editorI18n } from "./features/resources/i18n";
 export { aiI18n } from "./features/ai/i18n";
 export { canExportWorkspaceTable, DataTable } from "./table-view";
+export { hasWorkspacePermission } from "./workspace-access";
+export { RolePolicy } from "./features/workspaces/RolePolicy";
 import "./style.css";
 import "./menu-focus";
 
@@ -46,7 +48,7 @@ import "./menu-focus";
  * BrowserRouter，也不会要求宿主加载远程 Web 页面。
  */
 export { AppLocaleProvider, LanguageControl } from "./locale-ui";
-export { appI18n, setAppLanguage, useAppLocale } from "./locale";
+export { appI18n, setAppLanguage, tx, useAppLocale } from "./locale";
 
 export { RecordingStepConfiguration } from "./features/cases/CaseEditor";
 export type { VersionOption as RecordingVersionOption } from "./features/resources/fields";

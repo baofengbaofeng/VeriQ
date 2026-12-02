@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from functools import cache
 from importlib.resources import files
 from pathlib import Path
@@ -22,11 +22,7 @@ MAX_SAFE_INTEGER = 9_007_199_254_740_991
 
 
 class ValidationIssue(TypedDict):
-    """单条契约校验问题：包含 JSON Pointer 路径、稳定错误码以及面向调用方的英文说明消息，ValidationIssue
-    的失败路径返回稳定错误。
-    ValidationIssue 实现于 apps/srv/src/veriq_server/contracts.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
-    """
+    """单条契约校验问题：包含 JSON Pointer 路径、稳定错误码以及面向调用方的英文说明消息。"""
 
     path: str
     code: str
@@ -52,11 +48,8 @@ def _validator(schema_name: str) -> Draft202012Validator:
     definitions = _schema()["$defs"]
     if schema_name not in definitions:
         raise ValueError(f"Unknown contract schema: {schema_name}")
-    return cast(
-        Draft202012Validator,
-        _FastValidator(
-            {"$ref": f"#/$defs/{schema_name}", "$defs": definitions}, format_checker=FormatChecker()
-        ),
+    return _FastValidator(
+        {"$ref": f"#/$defs/{schema_name}", "$defs": definitions}, format_checker=FormatChecker()
     )
 
 
@@ -233,7 +226,12 @@ def _portable_properties(
     )
 
 
-_FastValidator = extend(
+type _ValidatorExtension = Callable[
+    [type[Draft202012Validator], dict[str, Callable[..., Iterator[ValidationError]]]],
+    type[Draft202012Validator],
+]
+
+_FastValidator = cast(_ValidatorExtension, extend)(
     Draft202012Validator,
     {
         "anyOf": _portable_any_of,
@@ -245,11 +243,7 @@ _FastValidator = extend(
 
 
 def validate_schema(schema_name: str, value: Any) -> list[ValidationIssue]:
-    """先做可移植性检查再运行 schema，返回按路径排序的问题列表，空列表表示校验通过，validate_schema
-    的失败路径返回稳定错误。
-    validate_schema 实现于 apps/srv/src/veriq_server/contracts.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
-    """
+    """先做可移植性检查再运行 schema，返回按路径排序的问题列表，空列表表示校验通过。"""
     validator = _validator(schema_name)
     if not _portable_json(value, set()):
         return [
@@ -268,20 +262,12 @@ def validate_schema(schema_name: str, value: Any) -> list[ValidationIssue]:
 
 
 def validate_case_schema(value: Any) -> list[ValidationIssue]:
-    """校验 CaseDslV1 文档结构，供草稿保存与发布前的契约门禁流程复用同一套规则，validate_case_schema
-    的失败路径返回稳定错误。
-    validate_case_schema 实现于 apps/srv/src/veriq_server/contracts.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
-    """
+    """校验 CaseDslV1 文档结构，供草稿保存与发布前的契约门禁流程复用同一套规则。"""
     return validate_schema("CaseDslV1", value)
 
 
 def serialize_contract(schema_name: str, value: Any) -> str:
-    """校验通过后以紧凑且 allow_nan=False 的 JSON 文本序列化契约对象，拒绝非有限数值，serialize_contract
-    的失败路径返回稳定错误。
-    serialize_contract 实现于 apps/srv/src/veriq_server/contracts.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
-    """
+    """校验通过后以紧凑且 allow_nan=False 的 JSON 文本序列化契约对象，拒绝非有限数值。"""
     issues = validate_schema(schema_name, value)
     if issues:
         raise ValueError(issues)
@@ -289,11 +275,7 @@ def serialize_contract(schema_name: str, value: Any) -> str:
 
 
 def parse_contract(schema_name: str, text: str) -> Any:
-    """解析 JSON 文本并校验命名契约，同时拒绝 Infinity 与 NaN 等非标准 JSON 常量，parse_contract
-    的失败路径返回稳定错误。
-    parse_contract 实现于 apps/srv/src/veriq_server/contracts.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
-    """
+    """解析 JSON 文本并校验命名契约，同时拒绝 Infinity 与 NaN 等非标准 JSON 常量。"""
 
     def reject_constant(constant: str) -> None:
         raise ValueError(f"Non-JSON constant: {constant}")
@@ -342,10 +324,7 @@ def _native_canonical(value: Any, ancestors: set[int]) -> bool:
 
 
 def canonical_bytes(value: Any) -> bytes:
-    """使用 rfc8785 生成规范字节作为内容寻址哈希输入；遇到不可移植值时直接拒绝，canonical_bytes 的失败路径返回稳定错误。
-    canonical_bytes 实现于 apps/srv/src/veriq_server/contracts.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
-    """
+    """使用 rfc8785 生成规范字节作为内容寻址哈希输入；遇到不可移植值时直接拒绝。"""
     import rfc8785
 
     if _native_canonical(value, set()):
@@ -360,11 +339,7 @@ def canonical_bytes(value: Any) -> bytes:
 
 
 def asset_source_hash(snapshot: dict[str, Any]) -> str:
-    """对执行快照关键字段做规范哈希；authAdapters 按 versionId 排序后再纳入摘要计算，asset_source_hash
-    的失败路径返回稳定错误。
-    asset_source_hash 实现于 apps/srv/src/veriq_server/contracts.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
-    """
+    """对执行快照关键字段做规范哈希；authAdapters 按 versionId 排序后再纳入摘要计算。"""
     import hashlib
 
     return hashlib.sha256(

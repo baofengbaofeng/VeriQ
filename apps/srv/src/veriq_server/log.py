@@ -1,16 +1,13 @@
 """将服务端和依赖库的日志统一渲染到诊断流，关联当前链路并隔离敏感依赖的原始消息与异常内容。"""
 
-from contextlib import nullcontext
 from datetime import UTC, datetime
 import logging
 import os
 import re
 from typing import Any
 
-from tornado.web import RequestHandler
-
 from .log_format import render_log
-from .logging_context import current_trace, use_trace
+from .logging_context import current_trace
 
 NOTICE = logging.INFO
 STRACE = 27
@@ -33,6 +30,7 @@ _SENSITIVE_SOURCES = {
     "asyncmy",
     "boto3",
     "botocore",
+    "django",
     "httpcore",
     "httpx",
     "mcp",
@@ -126,16 +124,3 @@ def configure_logging() -> None:
         for existing in dependency.handlers[:]:
             dependency.removeHandler(existing)
         dependency.propagate = True
-
-
-def request_log(handler: RequestHandler) -> None:
-    """响应完成后在请求自身的链路上下文中记录状态码和耗时，路径字段使用路由动作以免泄漏原始请求地址。"""
-    trace = getattr(handler, "trace", None)
-    with use_trace(trace) if trace is not None else nullcontext():
-        log(
-            "_com_request_out",
-            "request.finished",
-            uri=getattr(handler, "action", "") or "unknown",
-            errno=handler.get_status(),
-            proc_time=round(handler.request.request_time(), 6),
-        )

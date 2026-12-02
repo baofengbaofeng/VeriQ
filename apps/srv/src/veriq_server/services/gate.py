@@ -4,8 +4,10 @@
 凭据投递事后吊销会追加失败原因。
 """
 
+from __future__ import annotations
+
 import json
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, TYPE_CHECKING
 from ..auth.authorization import WorkspaceScope
 from ..repositories.resource import ResourceRepository
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,14 +16,14 @@ from ..db import Attempt, Job, Runtime, RuntimeBinding, CaseExecution, RuntimeGr
 from ..service import Problem
 from .execution_principal import require_requester
 
+if TYPE_CHECKING:
+    from ..control_orm import AttemptRow
+
 
 def gate(
     outcome: str | None, provenance: dict[str, Any] | None, *, current: bool = True
 ) -> dict[str, Any]:
-    """汇总 outcome、provenance、current 为 passed/reasons 供报告门禁，gate 路径必须遵守 Workspace 作用域。
-    gate 实现于 apps/srv/src/veriq_server/services/gate.py：请按该符号的输入校验、错误码与调用方契约阅读，
-    勿假设通用成功默认值。
-    """
+    """汇总结果、执行溯源和当前资格，列出未通过门禁的原因。"""
     reasons = []
     if outcome != "PASSED":
         reasons.append("OUTCOME_NOT_PASSED")
@@ -37,10 +39,7 @@ def gate(
 async def activation_provenance(
     session: AsyncSession, job: Job, runtime: Runtime, binding: RuntimeBinding
 ) -> dict[str, Any]:
-    """激活时采集信任、共享、凭据许可与正式资格写入 Attempt，activation_provenance 路径必须遵守 Workspace 作用域。
-    activation_provenance 实现于 apps/srv/src/veriq_server/services/gate.py：请按该符号的输入校验、
-    错误码与调用方契约阅读，勿假设通用成功默认值。
-    """
+    """采集激活时的设备信任、共享、凭据许可和正式资格。"""
     case = (
         await session.get(CaseExecution, job.case_execution_id) if job.case_execution_id else None
     )
@@ -132,7 +131,7 @@ async def report_authorities(
     return result
 
 
-def current_gate(attempt: Attempt, authority: RuntimeAuthority) -> dict[str, Any]:
+def current_gate(attempt: Attempt | AttemptRow, authority: RuntimeAuthority) -> dict[str, Any]:
     """使用本次读取的权威资格和绑定投递许可，按每个 Attempt 自己的冻结溯源计算当前门禁。"""
     result = gate(attempt.outcome, attempt.execution_provenance, current=authority.current)
     provenance = attempt.execution_provenance or {}

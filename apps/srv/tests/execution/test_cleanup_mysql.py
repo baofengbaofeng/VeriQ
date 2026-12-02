@@ -107,7 +107,8 @@ async def test_cleanup_uses_same_queue_scoped_actor_and_waits_for_unknown_proces
     async with db.sessions.begin() as session:
         await session.execute(
             text(
-                "UPDATE veriq_attempts SET lease_expires_at=UTC_TIMESTAMP(6)-INTERVAL 1 SECOND WHERE id=:id"
+                "UPDATE veriq_attempts SET lease_expires_at=UTC_TIMESTAMP(6)-INTERVAL 1 SECOND "
+                "WHERE business_id=:id"
             ),
             {"id": claim["attemptId"]},
         )

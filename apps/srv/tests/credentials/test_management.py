@@ -1,5 +1,7 @@
 """通过工作区端点创建、轮换和撤销凭据版本，并检查编辑者的权限、适配器引用的归属和身份筛选结果。"""
 
+from uuid import uuid4
+
 from sqlalchemy import text
 from test_auth import setup, login
 from test_workspace import workspace, new_member, client
@@ -11,8 +13,15 @@ async def test_version_management_encrypts_never_echoes_and_revokes(site):
     await setup(c)
     await login(c)
     ws = await workspace(c)
+
     base = f"/api/v1/workspaces/{ws}/credentials"
     value = {"token": "synthetic-super-secret-token"}
+    denied = await c.post(
+        base,
+        json={"secretRef": "business", "value": value, "allowedIdentityIds": ["editor"]},
+        headers={"X-VeriQ-Agent-Form": str(uuid4())},
+    )
+    assert denied.status_code == 404 and denied.json()["code"] == "AGENT_FORM_NOT_FOUND"
     first = await c.post(
         base, json={"secretRef": "business", "value": value, "allowedIdentityIds": ["editor"]}
     )
@@ -25,7 +34,9 @@ async def test_version_management_encrypts_never_echoes_and_revokes(site):
     async with db.sessions() as session:
         row = (
             await session.execute(
-                text("SELECT ciphertext, nonce, key_id FROM veriq_secret_versions WHERE id=:id"),
+                text(
+                    "SELECT ciphertext, nonce, key_id FROM veriq_secret_versions WHERE business_id=:id"
+                ),
                 {"id": version},
             )
         ).one()
@@ -112,6 +123,10 @@ async def test_adapter_registry_rejects_code_and_cross_workspace_references(site
     assert response.status_code == 201, response.text
     adapter = response.json()["data"]
     assert len(adapter["contentHash"]) == 64
+    found = (
+        await c.get(base + "/auth-adapters", params={"kind": "HTTP_BEARER", "q": "/me"})
+    ).json()["data"]
+    assert found["items"] == [adapter]
     assert (
         await c.post(
             base + "/auth-adapters", json={"configuration": {"kind": "SCRIPT", "source": "evil()"}}
@@ -138,6 +153,11 @@ async def test_adapter_registry_rejects_code_and_cross_workspace_references(site
     async with db.sessions() as session:
         with pytest.raises(Problem, match="revoked"):
             await IdentityRegistry().require_role(session, WorkspaceScope(ws), role)
+    href = f"/auth-adapters/{adapter['versionId']}/revoke"
+    crossed = await c.post(f"/api/v1/workspaces/{other}" + href, json={})
+    assert crossed.status_code == 404 and crossed.json()["code"] == "AUTH_ADAPTER_NOT_FOUND"
+    disabled = await c.post(base + href, json={})
+    assert disabled.json()["data"] == {**adapter, "revoked": True}
 
 
 async def test_management_actions_reject_unsupported_methods_before_dispatch(site):

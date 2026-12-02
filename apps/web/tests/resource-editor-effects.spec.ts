@@ -68,7 +68,7 @@ test("resources restore workspace focus on selection and retain unsaved values a
     for (const name of ["Alpha", "Beta"]) {
         const response = await page.request.post("/api/v1/workspaces", {
             headers: { Origin: origin, "X-CSRF-Token": session.csrfToken },
-            data: { key: `resource-${randomUUID()}`, name: `Resource ${name}` },
+            data: { key: `aaa-resource-${randomUUID()}`, name: `Resource ${name}` },
         });
         expect(response.status()).toBe(201);
         ids.push((await response.json()).data.id);
@@ -78,7 +78,7 @@ test("resources restore workspace focus on selection and retain unsaved values a
         url.origin === origin &&
         url.pathname === "/api/v1/workspaces" &&
         url.searchParams.get("page") === "1" &&
-        url.searchParams.get("size") === "25";
+        url.searchParams.get("size") === "100";
     const queried: string[] = [];
     page.on("request", (request) => {
         if (request.method() === "GET" && /\/workspaces\/[^/]+\/resources$/.test(new URL(request.url()).pathname))
@@ -99,9 +99,7 @@ test("resources restore workspace focus on selection and retain unsaved values a
     await openWorkspaceMenu(page);
     const seenIds = new Set<string>(firstPage.items.map((row: { id: string }) => row.id));
     while (!seenIds.has(alpha) || !seenIds.has(beta)) {
-        const more = page
-            .getByRole("navigation", { name: "Select Workspace" })
-            .getByRole("button", { name: "Next", exact: true });
+        const more = page.getByRole("button", { name: "Load more", exact: true });
         await expect(more).toBeVisible();
         const nextPage = page.waitForResponse(
             (response) =>
@@ -141,7 +139,7 @@ test("resources restore workspace focus on selection and retain unsaved values a
             url.origin === origin &&
             url.pathname === "/api/v1/workspaces" &&
             Number(url.searchParams.get("page")) >= 1 &&
-            url.searchParams.get("size") === "25"
+            url.searchParams.get("size") === "100"
         );
     });
     await page.getByRole("link", { name: "Workspace settings", exact: true }).click();
@@ -213,7 +211,7 @@ test("resources restore workspace focus on selection and retain unsaved values a
         expect((await refreshedPage.json()).data.items).toContainEqual(
             expect.objectContaining({ id: beta, name: "Resource Beta refreshed" }),
         );
-        await expect(selector).toHaveText("Resource Beta refreshed");
+        await expect(selector).toHaveValue("Resource Beta refreshed");
         await expect(selector).toHaveAttribute("data-workspace-id", beta);
         await expect(format).toContainText("Static tree");
         await expect(key).toHaveValue("unsaved_beta");
