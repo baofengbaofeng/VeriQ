@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import text
 from sqlalchemy.engine import URL, make_url
 
-from veriq_server.migrations.logical_references_0040 import current_schema_shapes
+from veriq_server.migrations.relational_standard_0041 import current_schema_shapes
 
 if TYPE_CHECKING:
     from veriq_server.db import Database

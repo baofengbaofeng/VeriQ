@@ -4,7 +4,11 @@ import type { DatabaseSync } from "node:sqlite";
 /**
  * 从实际文件读取主键、默认值和索引，单独观测 SQLite 内部行号和原业务唯一键。
  */
-export function assertAuditedSqliteTables(db: DatabaseSync, expected: string[]): void {
+export function assertAuditedSqliteTables(
+    db: DatabaseSync,
+    expected: string[],
+    references: ReadonlySet<string> = new Set(),
+): void {
     const tables = db
         .prepare("SELECT name,sql FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*'")
         .all();
@@ -12,8 +16,14 @@ export function assertAuditedSqliteTables(db: DatabaseSync, expected: string[]):
     for (const { name, sql } of tables) {
         const table = String(name);
         assert.match(String(sql), /\bid INTEGER PRIMARY KEY AUTOINCREMENT\b/, table);
-        assert.deepEqual(db.prepare(`PRAGMA foreign_key_list(${table})`).all(), [], table);
+        const links = db.prepare(`PRAGMA foreign_key_list(${table})`).all();
+        assert.equal(new Set(links.map(({ id }) => id)).size, references.has(table) ? 1 : 0, table);
+        if (links.length) assert.match(String(sql), /CONSTRAINT fk_/);
         const columns = db.prepare(`PRAGMA table_info(${table})`).all();
+        const names = columns.map(({ name }) => name);
+        assert.equal(names[0], "id", table);
+        assert.deepEqual(names.slice(-5), ["deleted", "created_by", "created_at", "updated_by", "updated_at"], table);
+        assert.equal(String(sql).match(/\/\* [A-Z][^*]+\. \*\//g)?.length, names.length + 1, table);
         assert.deepEqual(
             columns.filter(({ pk }) => pk !== 0).map(({ name }) => name),
             ["id"],

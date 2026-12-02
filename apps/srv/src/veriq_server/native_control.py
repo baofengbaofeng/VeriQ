@@ -159,7 +159,7 @@ def orm_alias(config: Settings) -> str:
             raise ValueError("Duplicate MySQL connection options are unsupported")
         options: dict[str, Any] = {
             "charset": "utf8mb4",
-            "init_command": "SET time_zone = '+00:00'",
+            "init_command": "SET time_zone = '+00:00', foreign_key_checks = 1",
             "isolation_level": "repeatable read",
             "connect_timeout": 10,
         }

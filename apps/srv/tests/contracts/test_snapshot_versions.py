@@ -9,20 +9,22 @@ from sqlalchemy import Column, DateTime, Integer, MetaData, String, Table, creat
 from veriq_server.snapshot_io import encode_value, private_file
 from veriq_server.snapshot_versions import decode_version_rows, restore_version_rows
 
-_HEAD = "0040_logical_references"
+_HEAD = "0041_relational_standard"
 _FILE = "tables/veriq_alembic_version.jsonl"
-_COLUMNS = ["id", "version_num", "created_at", "created_by", "updated_at", "updated_by"]
+_COLUMNS = ["id", "version_num", "deleted", "created_by", "created_at", "updated_by", "updated_at"]
 _ARCHIVED = {
     "id": 71,
     "version_num": _HEAD,
+    "deleted": 1,
     "created_at": datetime(2025, 8, 6, 12, 34, 56, 123456),
     "created_by": "SYSTEM:UNKNOWN_LEGACY",
     "updated_at": datetime(2026, 11, 7, 13, 35, 57, 234567),
-    "updated_by": "SYSTEM:ALEMBIC",
+    "updated_by": "SYSTEM:" + "a" * 93,
 }
 _FRESH = {
     **_ARCHIVED,
     "id": 1,
+    "deleted": 0,
     "created_at": datetime(2026, 12, 1),
     "created_by": "SYSTEM:ALEMBIC",
     "updated_at": datetime(2026, 12, 1),
@@ -50,11 +52,12 @@ def version_store():
         "veriq_alembic_version",
         MetaData(),
         Column("id", Integer, primary_key=True),
-        Column("version_num", String(32), nullable=False, unique=True),
+        Column("version_num", String(45), nullable=False, unique=True),
+        Column("deleted", Integer, nullable=False),
+        Column("created_by", String(100), nullable=False),
         Column("created_at", DateTime(), nullable=False),
-        Column("created_by", String(96), nullable=False),
+        Column("updated_by", String(100), nullable=False),
         Column("updated_at", DateTime(), nullable=False),
-        Column("updated_by", String(96), nullable=False),
     )
     with engine.begin() as connection:
         table.create(connection)
@@ -140,10 +143,13 @@ def test_version_restore_rejects_inconsistent_row_fields_heads_or_count(tmp_path
         ("id", True),
         ("id", 0),
         ("id", 2**63),
+        ("deleted", True),
+        ("deleted", -1),
+        ("deleted", 2),
         ("created_at", "2025-08-06T12:34:56.123456"),
         ("updated_at", datetime.fromisoformat("2026-11-07T13:35:57.234567+00:00")),
         ("created_by", "é"),
-        ("updated_by", "a" * 97),
+        ("updated_by", "a" * 101),
         ("updated_by", 5),
     ],
 )

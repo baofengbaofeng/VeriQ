@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { createHash } from "node:crypto";
 import { AuditOutbox, auditAction } from "../src/main/operation-audit.ts";
 import { HostSession } from "../src/main/session.ts";
 import { employeeAuthorization } from "./support/employee-authorization.ts";
@@ -15,7 +16,18 @@ test("offline audit survives reopen and never replays another identity or origin
     const path = join(directory, "audit.sqlite");
     try {
         const initial = new AuditOutbox(path);
-        initial.finish(initial.begin(scope, "recordingDraftSave"), "success");
+        const first = initial.begin(scope, "recordingDraftSave");
+        const connection: DatabaseSync = Reflect.get(initial, "db");
+        const pendingColumns = connection.prepare("PRAGMA temp.table_info(desktop_audit_running)").all();
+        assert.deepEqual(
+            pendingColumns.map(({ name }) => name),
+            ["id", "event_id", "deleted", "created_by", "created_at", "updated_by", "updated_at"],
+        );
+        assert.equal(
+            connection.prepare("SELECT id FROM temp.desktop_audit_running WHERE event_id=?").get(first)?.id,
+            10000,
+        );
+        initial.finish(first, "success");
         initial.finish(initial.begin({ ...scope, origin: "https://other.test" }, "recordingDraftSave"), "failure");
         const otherUser = { ...scope, userId: "fbfea13c-5070-488b-9d2b-3c34416ae24a" };
         initial.finish(initial.begin(otherUser, "localTableRead"), "success");
@@ -43,11 +55,58 @@ test("offline audit survives reopen and never replays another identity or origin
         const physical = new DatabaseSync(path, { readOnly: true });
         try {
             assert.deepEqual(physical.prepare("PRAGMA foreign_key_list(desktop_audit_events)").all(), []);
+            assert.equal(physical.prepare("SELECT MIN(id) id FROM desktop_audit_events").get()?.id, 10000);
+            const columns = physical
+                .prepare("PRAGMA table_info(desktop_audit_events)")
+                .all()
+                .map(({ name }) => name);
+            assert.equal(columns[0], "id");
+            assert.deepEqual(columns.slice(-5), ["deleted", "created_by", "created_at", "updated_by", "updated_at"]);
+            const definition = physical
+                .prepare("SELECT sql FROM sqlite_schema WHERE name='desktop_audit_events'")
+                .get();
+            assert.equal(String(definition?.sql).match(/\/\* [A-Z][^*]+\. \*\//g)?.length, columns.length + 1);
         } finally {
             physical.close();
         }
     } finally {
         await rm(directory, { recursive: true, force: true });
+    }
+});
+
+test("version one audit migration retains pending events, audit values and old physical IDs", async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), "veriq-desktop-audit-v1-"));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const file = join(directory, "audit.sqlite");
+    const fixture = new URL("./fixtures/desktop-audit-v1.json", import.meta.url);
+    const release: string[] = JSON.parse(await readFile(fixture, "utf8"));
+    const businessId = "c4f7e86d-fb3b-4cb2-bc71-1c2e6912272c";
+    const observed = "2024-02-03T04:05:06.123Z";
+    const key = createHash("sha256")
+        .update(JSON.stringify([scope.origin, scope.userId]))
+        .digest("hex");
+    {
+        using old = new DatabaseSync(file);
+        old.exec(release.join("\n"));
+        old.prepare(
+            `INSERT INTO desktop_audit_events
+            (id,business_id,owner_key,action,outcome,occurred_at,created_by,updated_at,updated_by)
+            VALUES(53,?,?,'recordingDraftSave','success',?,'SYSTEM:HISTORY',?,'SYSTEM:REVIEW')`,
+        ).run(businessId, key, observed, observed);
+    }
+    const migrated = new AuditOutbox(file);
+    try {
+        assert.equal(migrated.pending(scope)[0]?.id, businessId);
+        migrated.finish(migrated.begin(scope, "recordingDraftList"), "success");
+        using db = new DatabaseSync(file);
+        assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 2);
+        const saved = db
+            .prepare("SELECT id,created_by,updated_by,updated_at FROM desktop_audit_events WHERE business_id=?")
+            .get(businessId);
+        assert.deepEqual(Object.values(saved ?? {}), [53, "SYSTEM:HISTORY", "SYSTEM:REVIEW", observed]);
+        assert.equal(db.prepare("SELECT MAX(id) AS id FROM desktop_audit_events").get()?.id, 10000);
+    } finally {
+        migrated.close();
     }
 });
 

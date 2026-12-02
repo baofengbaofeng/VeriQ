@@ -1,4 +1,4 @@
-"""在独立 MySQL 从真实迁移头验证 Django 只读投影和零物理外键。"""
+"""在独立 MySQL 从真实迁移头验证 Django 只读投影和命名物理外键。"""
 
 import asyncio
 import json
@@ -24,7 +24,7 @@ _OTHER = "6bb7f984-3528-43f0-b081-82df7306dea6"
 _POLICY = RolePolicy.load({}).storage()
 
 
-async def test_django_reads_existing_0040_without_creating_tables(
+async def test_django_reads_existing_0041_without_creating_tables(
     migration_database, site_environment
 ):
     pytest.importorskip("django")
@@ -92,7 +92,7 @@ async def test_django_reads_existing_0040_without_creating_tables(
 
     env = os.environ.copy()
     env.pop("DJANGO_SETTINGS_MODULE", None)
-    env["VERIQ_TEST_DJANGO_0040_URL"] = settings.database_url.get_secret_value()
+    env["VERIQ_TEST_DJANGO_0041_URL"] = settings.database_url.get_secret_value()
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-B",
@@ -114,9 +114,9 @@ def _verify_projections():
     # 新进程隔离 Django 设置和应用注册表，已启用的 pytest-django 候选设置不会被重写。
     import django
     from django.conf import settings
-    from django.db import DEFAULT_DB_ALIAS, connection, models
+    from django.db import DEFAULT_DB_ALIAS, connection, connections, models
 
-    url = make_url(os.environ["VERIQ_TEST_DJANGO_0040_URL"])
+    url = make_url(os.environ["VERIQ_TEST_DJANGO_0041_URL"])
     settings.configure(
         INSTALLED_APPS=[],
         DATABASES={
@@ -134,6 +134,26 @@ def _verify_projections():
         TIME_ZONE="UTC",
     )
     django.setup()
+
+    from veriq_server.native_control import orm_alias
+
+    native = connections[
+        orm_alias(
+            Settings(
+                database_url=os.environ["VERIQ_TEST_DJANGO_0041_URL"],
+                public_url="http://127.0.0.1:18889",
+                master_key="a" * 64,
+                signing_key="b" * 64,
+                environment="development",
+            )
+        )
+    ]
+    try:
+        with native.cursor() as cursor:
+            cursor.execute("SELECT @@SESSION.foreign_key_checks")
+            assert cursor.fetchone() == (1,)
+    finally:
+        native.close()
 
     class Projection(models.Model):
         id = models.BigAutoField(primary_key=True)
@@ -211,7 +231,7 @@ def _verify_projections():
             "SELECT COUNT(*) FROM information_schema.referential_constraints "
             "WHERE constraint_schema=DATABASE()"
         )
-        assert cursor.fetchone() == (0,)
+        assert cursor.fetchone() == (136,)
         keys = connection.introspection.get_constraints(cursor, MemberRow._meta.db_table)
         assert keys["PRIMARY"]["columns"] == ["id"]
         assert any(

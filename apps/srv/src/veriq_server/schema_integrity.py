@@ -1,13 +1,16 @@
-"""核对业务唯一键、无外键结构及事务关系触发器。"""
+"""核对真实表结构、命名外键与派生关系触发器。"""
 
 from sqlalchemy.engine import Connection
 
 from .migrations.logical_references_0040 import (
     RESTORE_REFERENCE_VARIABLE,
-    current_schema_shapes,
     expected_trigger_definition,
     installed_trigger_definitions,
-    reference_triggers,
+)
+from .migrations.relational_standard_0041 import (
+    current_schema_shapes,
+    layout_violations,
+    physical_foreign_keys,
 )
 from .schema_inspection import SchemaViolation
 
@@ -30,6 +33,8 @@ def inspect_schema_integrity(
         != 0
     ):
         issues.add(SchemaViolation("database", 8, "restore_references"))
+    if connection.exec_driver_sql("SELECT @@SESSION.foreign_key_checks").scalar_one() != 1:
+        issues.add(SchemaViolation("database", 8, "foreign_key_checks"))
     optional_check_gate = connection.exec_driver_sql(
         "SHOW SESSION VARIABLES LIKE 'check_constraint_checks'"
     ).first()
@@ -38,6 +43,9 @@ def inspect_schema_integrity(
 
     signatures, witnesses = _head_shapes()
     shapes = read_shapes(connection)
+    foreign = physical_foreign_keys()
+    for table in layout_violations(connection):
+        issues.add(SchemaViolation(table, 8, "column_layout"))
     for name in expected_tables ^ shapes.keys():
         issues.add(SchemaViolation(name, 0, "table_set"))
     for name in expected_tables ^ signatures.keys():
@@ -47,11 +55,13 @@ def inspect_schema_integrity(
         if (
             shape is None
             or "definition" not in shape["tables"]
-            or shape_digest(shape, retain_table_collation=name in witnesses) != signatures.get(name)
+            or shape_digest({**shape, "foreign_keys": {}}, retain_table_collation=name in witnesses)
+            != signatures.get(name)
+            or shape["foreign_keys"] != foreign.get(name, {})
         ):
             issues.add(SchemaViolation(name, 8, "physical_definition"))
 
-    expected = {**expected_optional_triggers(), **reference_triggers()}
+    expected = expected_optional_triggers()
     actual = {
         name: spec
         for name, spec in installed_trigger_definitions(connection).items()

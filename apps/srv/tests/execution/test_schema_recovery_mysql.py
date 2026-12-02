@@ -12,10 +12,16 @@ from database_safety import reset_isolated_tables
 from moto.server import ThreadedMotoServer
 from sqlalchemy import MetaData, text
 
+from test_physical_schema_migration_mysql import _change_revision
 from veriq_server.auth.role_policy import RolePolicy
 from veriq_server.db import Base, Database
 from veriq_server.migrate import migrate
-from veriq_server.recovery import _require_valid_snapshot_references, backup, restore
+from veriq_server.recovery import (
+    _require_valid_snapshot_references,
+    backup,
+    installed_tables,
+    restore,
+)
 from veriq_server.settings import Settings
 from veriq_server.snapshot_io import encode_value, file_digest
 
@@ -37,6 +43,12 @@ _TOMBSTONE_KEY = f"{_WORKSPACE}/{_TOMBSTONE_HASH}"
 _SOURCE_BUCKET = "veriq-recovery-source"
 _TARGET_BUCKET = "veriq-recovery-target"
 _REJECTED_BUCKET = "veriq-recovery-rejected"
+_SOURCE_NEXT_IDS = {
+    "veriq_alembic_version": 21000,
+    "veriq_users": 22000,
+    "veriq_runtime_user_owners": 23000,
+}
+_TARGET_USER_NEXT_ID = 24000
 
 
 @pytest.fixture
@@ -88,7 +100,7 @@ async def _seed_snapshot(connection):
     await connection.execute(
         text(
             "UPDATE veriq_runtime_user_owners "
-            "SET id=721, created_at=:created, updated_at=:updated, "
+            "SET id=721, deleted=1, created_at=:created, updated_at=:updated, "
             "created_by='SYSTEM:WITNESS_CREATED', updated_by='SYSTEM:WITNESS_REPAIRED' "
             "WHERE source_row_id=419"
         ),
@@ -133,6 +145,18 @@ async def _read_row(connection, statement):
     return dict((await connection.execute(text(statement))).mappings().one())
 
 
+async def _read_next_ids(connection):
+    await connection.exec_driver_sql("SET SESSION information_schema_stats_expiry=0")
+    return dict(
+        (
+            await connection.exec_driver_sql(
+                "SELECT TABLE_NAME,AUTO_INCREMENT FROM INFORMATION_SCHEMA.TABLES "
+                "WHERE TABLE_SCHEMA=DATABASE()"
+            )
+        ).all()
+    )
+
+
 def _archive_with_inconsistent_owner(source, target):
     """产生一份字节完整、关系载荷与 Runtime 来源不一致的独立测试归档。"""
     shutil.copytree(source, target)
@@ -148,20 +172,15 @@ def _archive_with_inconsistent_owner(source, target):
     return file_digest(manifest_path)
 
 
-async def test_restored_data_checks_business_references_without_reflected_fk(
-    migration_database, site_environment
-):
+@pytest.mark.parametrize("physical", [False, True])
+async def test_restored_data_checks_logical_and_physical_references(migration_database, physical):
     connection = migration_database
-    await migrate(
-        Settings(
-            database_url=site_environment["mysql_dsn"],
-            public_url="http://127.0.0.1:18889",
-            master_key="a" * 64,
-            signing_key="b" * 64,
-            environment="development",
-        )
-    )
-    await connection.execute(text("DROP TRIGGER trg_ref_runtime_bindings_bi"))
+    if physical:
+        await _change_revision(connection, "0041_relational_standard")
+        await connection.exec_driver_sql("SET SESSION foreign_key_checks=0")
+    else:
+        await _change_revision(connection, "0040_logical_references")
+        await connection.execute(text("DROP TRIGGER trg_ref_runtime_bindings_bi"))
     await connection.execute(
         text("INSERT INTO veriq_workspaces (business_id, `key`) VALUES (:workspace, 'scope')"),
         {"workspace": _WORKSPACE},
@@ -172,11 +191,21 @@ async def test_restored_data_checks_business_references_without_reflected_fk(
         ),
         {"runtime": _RUNTIME, "workspace": _WORKSPACE},
     )
+    if physical:
+        await connection.exec_driver_sql("SET SESSION foreign_key_checks=1")
     installed = MetaData()
     await connection.run_sync(installed.reflect)
+    declared = MetaData() if physical else Base.metadata
     with pytest.raises(ValueError, match="BACKUP_FOREIGN_KEY_INVALID"):
-        await _require_valid_snapshot_references(connection, installed, Base.metadata)
+        await _require_valid_snapshot_references(connection, installed, declared)
     await connection.rollback()
+    if physical:
+        # 临时表外键来自冻结迁移目录，未登记在 SQLAlchemy 的业务模型上。
+        await connection.exec_driver_sql(
+            "ALTER TABLE veriq_table_queries DROP FOREIGN KEY fk_table_queries_user_id"
+        )
+        with pytest.raises(ValueError, match="SCHEMA_DEFINITION_INCOMPATIBLE"):
+            await installed_tables(connection)
 
 
 async def test_recovery_preserves_version_runtime_relationship_and_s3_history(
@@ -201,11 +230,14 @@ async def test_recovery_preserves_version_runtime_relationship_and_s3_history(
     try:
         await migrate(settings)
         await _seed_snapshot(connection)
+        for table, next_id in _SOURCE_NEXT_IDS.items():
+            await connection.exec_driver_sql(f"ALTER TABLE {table} AUTO_INCREMENT={next_id}")
         archived_version = await _read_row(connection, "SELECT * FROM veriq_alembic_version")
         archived_owner = await _read_row(connection, "SELECT * FROM veriq_runtime_user_owners")
         assert archived_version == {
             "id": 823,
-            "version_num": "0040_logical_references",
+            "version_num": "0041_relational_standard",
+            "deleted": 0,
             "created_at": _CREATED,
             "updated_at": _UPDATED,
             "created_by": "SYSTEM:UNKNOWN_LEGACY",
@@ -215,6 +247,7 @@ async def test_recovery_preserves_version_runtime_relationship_and_s3_history(
             "id": 721,
             "source_row_id": 419,
             "owner_user_id": _USER,
+            "deleted": 1,
             "created_at": _CREATED,
             "updated_at": _UPDATED,
             "created_by": "SYSTEM:WITNESS_CREATED",
@@ -231,6 +264,9 @@ async def test_recovery_preserves_version_runtime_relationship_and_s3_history(
             database, settings, archive, services_stopped=True, configuration_path=configuration
         )
         manifest = json.loads((archive / "manifest.json").read_text(encoding="utf-8"))
+        assert {
+            table: manifest["tables"][table]["nextId"] for table in _SOURCE_NEXT_IDS
+        } == _SOURCE_NEXT_IDS
         assert [entry["key"] for entry in manifest["s3Objects"]] == [_LIVE_KEY]
         assert manifest["s3Tombstones"] == [_TOMBSTONE_KEY]
 
@@ -265,6 +301,8 @@ async def test_recovery_preserves_version_runtime_relationship_and_s3_history(
                 **restore_options,
             )
         assert (rejected_files / ".veriq-restore-incomplete").is_file()
+        async with database.engine.connect() as restore_connection:
+            assert await restore_connection.scalar(text("SELECT @@SESSION.foreign_key_checks")) == 1
         assert await _read_row(connection, "SELECT * FROM veriq_alembic_version") == fresh_version
         for table in (
             "veriq_users",
@@ -273,7 +311,12 @@ async def test_recovery_preserves_version_runtime_relationship_and_s3_history(
             "veriq_artifacts",
         ):
             assert await connection.scalar(text(f"SELECT COUNT(*) FROM {table}")) == 0
+        failed_next_ids = await _read_next_ids(connection)
+        assert failed_next_ids["veriq_users"] >= _SOURCE_NEXT_IDS["veriq_users"]
         await connection.rollback()
+        await connection.exec_driver_sql(
+            f"ALTER TABLE veriq_users AUTO_INCREMENT={_TARGET_USER_NEXT_ID}"
+        )
 
         target_files = tmp_path / "target-files"
         target_settings = settings.model_copy(
@@ -282,6 +325,8 @@ async def test_recovery_preserves_version_runtime_relationship_and_s3_history(
         await restore(
             database, target_settings, archive, expected_digest=receipt, **restore_options
         )
+        async with database.engine.connect() as restore_connection:
+            assert await restore_connection.scalar(text("SELECT @@SESSION.foreign_key_checks")) == 1
         assert not (target_files / ".veriq-restore-incomplete").exists()
         assert (
             await _read_row(connection, "SELECT * FROM veriq_alembic_version") == archived_version
@@ -298,6 +343,15 @@ async def test_recovery_preserves_version_runtime_relationship_and_s3_history(
         recovered_owner = await _read_row(connection, "SELECT * FROM veriq_runtime_user_owners")
         assert recovered_owner.pop("id") != archived_owner.pop("id")
         assert recovered_owner == archived_owner
+        installed_next_ids = await _read_next_ids(connection)
+        assert installed_next_ids["veriq_users"] == _TARGET_USER_NEXT_ID
+        assert (
+            installed_next_ids["veriq_alembic_version"] == _SOURCE_NEXT_IDS["veriq_alembic_version"]
+        )
+        assert (
+            installed_next_ids["veriq_runtime_user_owners"]
+            > _SOURCE_NEXT_IDS["veriq_runtime_user_owners"]
+        )
         recovered_policy = json.loads(
             await connection.scalar(text("SELECT role_policy FROM veriq_workspaces"))
         )

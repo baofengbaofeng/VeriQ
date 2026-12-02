@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -66,17 +66,28 @@ test("old local SQLite history, indexes and ownership migrate atomically", async
     const store = await LocalStore.open(root);
     const db = new DatabaseSync(path);
     try {
-        assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 4);
-        assertAuditedSqliteTables(db, [
-            "veriq_local_runs",
-            "veriq_local_owner",
-            "veriq_local_events",
-            "veriq_local_stops",
-            "veriq_local_lifecycle",
-            "veriq_local_artifact_retirements",
-            "veriq_local_cache_lifecycle",
-            "veriq_local_retention_clock",
-        ]);
+        assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 5);
+        assertAuditedSqliteTables(
+            db,
+            [
+                "veriq_local_runs",
+                "veriq_local_owner",
+                "veriq_local_events",
+                "veriq_local_stops",
+                "veriq_local_lifecycle",
+                "veriq_local_artifact_retirements",
+                "veriq_local_cache_lifecycle",
+                "veriq_local_retention_clock",
+            ],
+            new Set([
+                "veriq_local_owner",
+                "veriq_local_events",
+                "veriq_local_stops",
+                "veriq_local_lifecycle",
+                "veriq_local_artifact_retirements",
+            ]),
+        );
+        assert.equal(db.prepare("SELECT id FROM veriq_local_runs").get()?.id, 10000);
         assert.equal(db.prepare("PRAGMA journal_mode").get()?.journal_mode, "wal");
         assert.equal(store.historyPage(workspaceId, { q: runId.toUpperCase() }).items[0]?.id, runId);
         assert.equal(store.historyPage(workspaceId, { page: 2 }).total, 1);
@@ -169,7 +180,14 @@ test("a v1 local store rolls back an invalid legacy reference and retries with g
             const owner = store.active();
             assert.equal(owner?.generation, 1);
             assert.equal(owner?.attemptId, attemptId);
-            assert.deepEqual(legacy.prepare("PRAGMA foreign_key_list(veriq_local_owner)").all(), []);
+            const links = legacy.prepare("PRAGMA foreign_key_list(veriq_local_owner)").all();
+            assert.deepEqual(
+                links.map(({ from, table, to }) => [from, table, to]),
+                [
+                    ["run_id", "veriq_local_runs", "run_id"],
+                    ["workspace_id", "veriq_local_runs", "workspace_id"],
+                ],
+            );
         } finally {
             store.close();
         }
@@ -178,82 +196,118 @@ test("a v1 local store rolls back an invalid legacy reference and retries with g
     }
 });
 
-test("v3 foreign keys disappear while rows, audit columns and autoincrement history are preserved", async (t) => {
-    const { LocalStore } = await import("../src/offline/store.ts");
-    const root = await mkdtemp(join(tmpdir(), "veriq-local-v3-"));
-    t.after(() => rm(root, { recursive: true, force: true }));
-    const file = join(root, "veriq.sqlite");
-    const tables = [
-        "veriq_local_owner",
-        "veriq_local_events",
-        "veriq_local_stops",
-        "veriq_local_lifecycle",
-        "veriq_local_artifact_retirements",
-    ];
-    const runId = randomUUID();
-    const workspaceId = randomUUID();
-    const attemptId = randomUUID();
-    const store = await LocalStore.open(root);
-    const owner = store.reserve(workspaceId, runId, attemptId);
-    store.close();
-
-    let prior: ReturnType<StatementSync["all"]>[];
-    {
-        using old = new DatabaseSync(file);
-        // v3 与 v4 共用列和索引。用旧外键声明重建测试夹具，再通过真实文件重开验证。
-        for (const table of tables) {
-            const ddl = old
-                .prepare("SELECT type,sql FROM sqlite_schema WHERE tbl_name=? ORDER BY type='table' DESC, name")
-                .all(table);
-            old.exec(`CREATE TEMP TABLE previous AS SELECT * FROM ${table}; DROP TABLE ${table}`);
-            for (const { type, sql } of ddl) {
-                assert.equal(typeof sql, "string");
-                old.exec(
-                    type === "table"
-                        ? String(sql).replace(
-                              "run_id TEXT NOT NULL",
-                              "run_id TEXT NOT NULL REFERENCES veriq_local_runs(run_id)",
-                          )
-                        : String(sql),
+test("v3 and v4 retain rows, audit and high sequences when adding foreign keys", async (t) => {
+    for (const legacyVersion of [3, 4])
+        await t.test(`version ${legacyVersion}`, async (t) => {
+            const { LocalStore } = await import("../src/offline/store.ts");
+            const root = await mkdtemp(join(tmpdir(), "veriq-local-v3-"));
+            t.after(() => rm(root, { recursive: true, force: true }));
+            const file = join(root, "veriq.sqlite");
+            const tables = [
+                "veriq_local_owner",
+                "veriq_local_events",
+                "veriq_local_stops",
+                "veriq_local_lifecycle",
+                "veriq_local_artifact_retirements",
+            ];
+            const runId = randomUUID();
+            const workspaceId = randomUUID();
+            const attemptId = randomUUID();
+            const owner = { workspaceId, runId, attemptId, state: "ALLOCATED", generation: 1 };
+            let prior: ReturnType<StatementSync["all"]>[];
+            {
+                using old = new DatabaseSync(file);
+                const fixture = new URL("./fixtures/offline-store-v4.json", import.meta.url);
+                const release: string[] = JSON.parse(await readFile(fixture, "utf8"));
+                old.exec(release.join("\n"));
+                old.prepare("INSERT INTO veriq_local_runs(run_id,workspace_id,state) VALUES(?,?,'RUNNING')").run(
+                    runId,
+                    workspaceId,
                 );
+                old.prepare(
+                    "INSERT INTO veriq_local_owner(run_id,workspace_id,attempt_id,state) VALUES(?,?,?,'ALLOCATED')",
+                ).run(runId, workspaceId, attemptId);
+                old.prepare("INSERT INTO veriq_local_lifecycle(run_id) VALUES(?)").run(runId);
+                // v3 与 v4 共用列和索引，从已发布的 v4 表定义恢复 v3 内联引用。
+                for (const table of legacyVersion === 3 ? tables : []) {
+                    const ddl = old
+                        .prepare("SELECT type,sql FROM sqlite_schema WHERE tbl_name=? ORDER BY type='table' DESC, name")
+                        .all(table);
+                    old.exec(`CREATE TEMP TABLE previous AS SELECT * FROM ${table}; DROP TABLE ${table}`);
+                    for (const { type, sql } of ddl) {
+                        assert.equal(typeof sql, "string");
+                        old.exec(
+                            type === "table"
+                                ? String(sql).replace(
+                                      "run_id TEXT NOT NULL",
+                                      "run_id TEXT NOT NULL REFERENCES veriq_local_runs(run_id)",
+                                  )
+                                : String(sql),
+                        );
+                    }
+                    old.exec(`INSERT INTO ${table} SELECT * FROM previous; DROP TABLE previous`);
+                    assert.equal(old.prepare(`PRAGMA foreign_key_list(${table})`).all().length, 1);
+                }
+                old.exec(`PRAGMA user_version=${legacyVersion}`);
+                old.prepare(
+                    "INSERT INTO veriq_local_events(id,run_id,attempt_id,sequence,document) VALUES(20,?,?,1,'{}')",
+                ).run(runId, attemptId);
+                old.prepare("INSERT INTO veriq_local_stops(attempt_id,run_id,receipt) VALUES(?,?,'{}')").run(
+                    attemptId,
+                    runId,
+                );
+                old.prepare(
+                    `INSERT INTO veriq_local_artifact_retirements(run_id,attempt_id,path,sha256,size_bytes)
+                    VALUES(?,?,?,?,4)`,
+                ).run(runId, attemptId, "result", "a".repeat(64));
+                old.prepare("UPDATE sqlite_sequence SET seq=12000 WHERE name='veriq_local_events'").run();
+                prior = tables.map((table) => old.prepare(`SELECT * FROM ${table} ORDER BY id`).all());
             }
-            old.exec(`INSERT INTO ${table} SELECT * FROM previous; DROP TABLE previous`);
-            assert.equal(old.prepare(`PRAGMA foreign_key_list(${table})`).all().length, 1);
-        }
-        old.exec("PRAGMA user_version=3");
-        old.prepare("INSERT INTO veriq_local_events(id,run_id,attempt_id,sequence,document) VALUES(20,?,?,1,'{}')").run(
-            runId,
-            attemptId,
-        );
-        old.prepare("INSERT INTO veriq_local_stops(attempt_id,run_id,receipt) VALUES(?,?,'{}')").run(attemptId, runId);
-        old.prepare(
-            "INSERT INTO veriq_local_artifact_retirements(run_id,attempt_id,path,sha256,size_bytes) VALUES(?,?,?,?,4)",
-        ).run(runId, attemptId, "result", "a".repeat(64));
-        old.prepare("UPDATE sqlite_sequence SET seq=21 WHERE name='veriq_local_events'").run();
-        prior = tables.map((table) => old.prepare(`SELECT * FROM ${table} ORDER BY id`).all());
-    }
 
-    const migrated = await LocalStore.open(root);
-    try {
-        using db = new DatabaseSync(file);
-        assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 4);
-        for (const [index, table] of tables.entries()) {
-            assert.deepEqual(db.prepare(`PRAGMA foreign_key_list(${table})`).all(), [], table);
-            assert.deepEqual(db.prepare(`SELECT * FROM ${table} ORDER BY id`).all(), prior[index]);
-        }
-        assert.equal(db.prepare("SELECT seq FROM sqlite_sequence WHERE name='veriq_local_events'").get()?.seq, 21);
-        assert.deepEqual(migrated.active(), owner);
-        assert.equal(migrated.claimRecovery({ ...owner, workspaceId: randomUUID() }), undefined);
+            const migrated = await LocalStore.open(root);
+            try {
+                using db = new DatabaseSync(file);
+                assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 5);
+                for (const [index, table] of tables.entries()) {
+                    const links = db.prepare(`PRAGMA foreign_key_list(${table})`).all();
+                    assert.equal(new Set(links.map(({ id }) => id)).size, 1, table);
+                    assert.match(
+                        String(db.prepare("SELECT sql FROM sqlite_schema WHERE name=?").get(table)?.sql),
+                        /CONSTRAINT fk_/,
+                    );
+                    const previousRows = prior[index];
+                    const firstRow = previousRows?.[0];
+                    assert(firstRow);
+                    const fields = Object.keys(firstRow).join(",");
+                    assert.deepEqual(db.prepare(`SELECT ${fields} FROM ${table} ORDER BY id`).all(), previousRows);
+                }
+                assert.equal(
+                    db.prepare("SELECT seq FROM sqlite_sequence WHERE name='veriq_local_events'").get()?.seq,
+                    12000,
+                );
+                assert.deepEqual(migrated.active(), owner);
+                assert.equal(migrated.claimRecovery({ ...owner, workspaceId: randomUUID() }), undefined);
 
-        // 损坏文件中的占用必须阻止接管及新的写入，不能当作空闲。
-        db.prepare("DELETE FROM veriq_local_runs WHERE run_id=?").run(runId);
-        assert.throws(() => migrated.active(), /LOCAL_STORE_REFERENCE_INVALID/);
-        assert.throws(() => migrated.claimRecovery(owner), /LOCAL_STORE_REFERENCE_INVALID/);
-        assert.throws(() => migrated.reserve(workspaceId, randomUUID(), randomUUID()), /LOCAL_STORE_REFERENCE_INVALID/);
-        assert.equal(db.prepare("SELECT COUNT(*) AS count FROM veriq_local_runs").get()?.count, 0);
-    } finally {
-        migrated.close();
-    }
+                const remove = db.prepare("DELETE FROM veriq_local_runs WHERE run_id=?");
+                assert.throws(() => remove.run(runId), /FOREIGN KEY/);
+                assert.throws(
+                    () => db.prepare("UPDATE veriq_local_owner SET workspace_id=?").run(randomUUID()),
+                    /FOREIGN KEY/,
+                );
+                // 模拟外部损坏时，当前读取仍须拒绝将孤儿占用当作空闲。
+                db.exec("PRAGMA foreign_keys=OFF");
+                remove.run(runId);
+                assert.throws(() => migrated.active(), /LOCAL_STORE_REFERENCE_INVALID/);
+                assert.throws(() => migrated.claimRecovery(owner), /LOCAL_STORE_REFERENCE_INVALID/);
+                assert.throws(
+                    () => migrated.reserve(workspaceId, randomUUID(), randomUUID()),
+                    /LOCAL_STORE_REFERENCE_INVALID/,
+                );
+                assert.equal(db.prepare("SELECT COUNT(*) AS count FROM veriq_local_runs").get()?.count, 0);
+            } finally {
+                migrated.close();
+            }
+        });
 });
 
 test("legacy SQLite rejects changed Run affinity before replacing the historical table", async (t) => {
@@ -285,7 +339,7 @@ test("LocalStore refuses a damaged current schema even before an authorized row 
     try {
         db.exec("ALTER TABLE veriq_local_runs RENAME COLUMN created_at TO damaged_created_at");
         await assert.rejects(() => LocalStore.open(root), /LOCAL_STORE_SCHEMA_UNSUPPORTED/);
-        assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 4);
+        assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 5);
     } finally {
         db.close();
     }

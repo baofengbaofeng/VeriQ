@@ -1,7 +1,7 @@
 """SQLAlchemy 模型与异步引擎：所有表以 veriq_ 为前缀，Workspace 作为资源与授权边界，会话隔离级别为 READ COMMITTED。
 
-uuid/hash 列使用 ascii_bin 校对，邮箱用 utf8mb4_0900_as_ci。0040 以同 Workspace 的逻辑引用和触发器保障归属，
-关系元数据供历史结构和恢复检查使用。正式 MySQL 表采用零物理外键基线。
+uuid/hash 列使用 ascii_bin 校对，邮箱用 utf8mb4_0900_as_ci。0041 以同 Workspace 的命名外键及派生关系触发器保障归属，
+ORM 关联元数据供查询和恢复验证使用，物理约束由独立迁移管理。
 Job/Attempt/容量与发布围栏相关约束在表级 CheckConstraint 固化，防止服务层遗漏破坏不变量。
 Database 隐藏连接参数并启用 pool_pre_ping，连接时固定 UTC 时区。"""
 
@@ -1411,7 +1411,7 @@ class AiProvider(Base):
     )
     revision: Mapped[int] = mapped_column(Integer)
     config: Mapped[dict[str, Any]] = mapped_column(JSON)
-    public_base_url_value: Mapped[str] = stored_value("public_base_url", String(2048), "")
+    public_base_url_value: Mapped[str] = stored_value("public_base_url", Text, "")
     has_public_base_url: Mapped[bool] = presence_flag()
     public_base_url = optional_value("public_base_url", "")
     enabled: Mapped[bool] = mapped_column(Boolean)

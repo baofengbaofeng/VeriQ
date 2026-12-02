@@ -1,4 +1,4 @@
-"""在现行 0040 表上实现首次安装、认证、会话探测和密码重置。"""
+"""在现行控制面表上实现首次安装、认证、会话探测和密码重置。"""
 
 from collections.abc import Callable
 from datetime import UTC, timedelta

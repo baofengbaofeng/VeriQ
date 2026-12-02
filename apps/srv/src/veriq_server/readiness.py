@@ -20,7 +20,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from .logging_context import new_trace, use_trace
 from .db import Database, Installation
 from .file_volume import check_volume
-from .migrations.logical_references_0040 import current_schema_shapes
+from .migrations.relational_standard_0041 import current_schema_shapes
 from .outbound import s3_operation
 from .service import Problem
 from .published_site import PublishedSite, load_published_site

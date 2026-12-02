@@ -179,7 +179,7 @@ export class WindowsAttemptJournal {
             const version = Number(db.prepare("PRAGMA user_version").get()?.user_version);
             if (!(allowEmptyArchive && version === 0 && !db.prepare("SELECT 1 FROM sqlite_schema LIMIT 1").get())) {
                 if (
-                    (version !== 1 && version !== 2 && version !== windowsJournalVersion) ||
+                    (version !== 1 && version !== 2 && version !== 3 && version !== windowsJournalVersion) ||
                     String(db.prepare("PRAGMA journal_mode").get()?.journal_mode).toLowerCase() !== "wal" ||
                     db.prepare("PRAGMA quick_check(1)").get()?.quick_check !== "ok"
                 )

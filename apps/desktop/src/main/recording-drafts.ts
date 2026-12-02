@@ -2,10 +2,15 @@ import { DatabaseSync } from "node:sqlite";
 import { validateSchema } from "@veriq/contracts";
 import { object } from "./policy";
 import { openPrivateSqlite } from "./private-sqlite";
+import {
+    ensureSqliteSequenceFloors,
+    rebuildAuditedSqliteTables,
+    sqliteAuditedColumns,
+} from "../../../runtime/src/sqlite-audit.ts";
 import { localPageQuery } from "../../../runtime/src/offline/page-query.ts";
 import { recordingDraft, parseRecordingDraft } from "../shared/recording-draft";
 
-const schemaVersion = 1;
+const schemaVersion = 2;
 const legacyActor = "SYSTEM:UNKNOWN_LEGACY";
 const auditColumns = `
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -58,19 +63,65 @@ const catalogTables = `
     ON recording_migration_issues(owner_key,business_id);
 `;
 // 触发器允许维护时指定时间，并在更新时间与当前值相同的情况下退出，避免连接开启递归触发器时循环更新。
-const currentDdl =
-    catalogTables +
-    legacyCopies
-        .map(
-            ({ table }) => `
+const auditTriggers = legacyCopies
+    .map(
+        ({ table }) => `
     CREATE TRIGGER trg_${table}_updated_at AFTER UPDATE ON ${table}
     WHEN NEW.updated_at = OLD.updated_at AND NEW.updated_at <> CURRENT_TIMESTAMP
     BEGIN
         UPDATE ${table} SET updated_at=CURRENT_TIMESTAMP WHERE id=NEW.id;
     END;
 `,
-        )
-        .join("");
+    )
+    .join("");
+const versionOneDdl = catalogTables + auditTriggers;
+const currentTables = `
+    CREATE TABLE recording_drafts (
+        /* Local recording drafts for an authenticated owner. */
+        /* Internal row identifier. */
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        /* Owner scope of the recording draft. */
+        owner_key TEXT,
+        /* Stable draft identifier used by the editor. */
+        business_id TEXT,
+        /* Display title of the recording draft. */
+        title TEXT,
+        /* Serialized recording draft. */
+        body TEXT,
+        /* Unicode lowercase title used for SQLite search. */
+        title_search TEXT NOT NULL DEFAULT '',
+        ${sqliteAuditedColumns("CURRENT_TIMESTAMP")}
+    );
+    CREATE UNIQUE INDEX unq_recording_drafts_owner_business_id ON recording_drafts(owner_key,business_id);
+    CREATE INDEX idx_recording_drafts_owner_title ON recording_drafts(owner_key,title,business_id);
+    CREATE TABLE recording_migrations (
+        /* Completion checkpoints for legacy draft imports. */
+        /* Internal row identifier. */
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        /* Owner scope of the checkpoint. */
+        owner_key TEXT,
+        /* Most recent completed import version. */
+        version INTEGER NOT NULL DEFAULT 0,
+        ${sqliteAuditedColumns("CURRENT_TIMESTAMP")}
+    );
+    CREATE UNIQUE INDEX unq_recording_migrations_owner ON recording_migrations(owner_key);
+    CREATE TABLE recording_migration_issues (
+        /* Unreadable legacy drafts found during import. */
+        /* Internal row identifier. */
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        /* Owner scope of the unresolved issue. */
+        owner_key TEXT,
+        /* Stable identifier of the unreadable draft. */
+        business_id TEXT,
+        /* Categorized import error. */
+        code TEXT NOT NULL,
+        ${sqliteAuditedColumns("CURRENT_TIMESTAMP")}
+    );
+    CREATE UNIQUE INDEX unq_recording_migration_issues_owner_business_id
+    ON recording_migration_issues(owner_key,business_id);
+`;
+const currentDdl = currentTables + auditTriggers;
+const recordingTables = legacyCopies.map(({ table }) => table);
 
 function schemaObjects(db: DatabaseSync, limit: number) {
     return db.prepare("SELECT name,type,tbl_name,sql FROM sqlite_schema ORDER BY name LIMIT ?").all(limit);
@@ -89,6 +140,7 @@ function expectedSchema(ddl: string) {
 
 let legacySchema: ReturnType<typeof expectedSchema> | undefined;
 let currentSchema: ReturnType<typeof expectedSchema> | undefined;
+let versionOneSchema: ReturnType<typeof expectedSchema> | undefined;
 
 function requireCurrentSchema(db: DatabaseSync) {
     currentSchema ??= expectedSchema(currentDdl);
@@ -106,6 +158,21 @@ function requireLegacySchema(db: DatabaseSync) {
     return legacyCopies.filter(({ table }) => tables.has(table));
 }
 
+function backfillSearchTitles(db: DatabaseSync): void {
+    const first = db.prepare("SELECT id,title FROM recording_drafts ORDER BY id LIMIT 256");
+    const find = db.prepare("SELECT id,title FROM recording_drafts WHERE id>? ORDER BY id LIMIT 256");
+    first.setReadBigInts(true);
+    find.setReadBigInts(true);
+    const save = db.prepare("UPDATE recording_drafts SET title_search=? WHERE id=?");
+    let after = 0n;
+    for (let rows = first.all(); rows.length; rows = find.all(after)) {
+        for (const row of rows) {
+            after = row.id as bigint;
+            save.run(String(row.title ?? "").toLowerCase(), after);
+        }
+    }
+}
+
 function upgradeRecordingSchema(db: DatabaseSync) {
     const versionQuery = db.prepare("PRAGMA user_version");
     if (versionQuery.get()?.user_version === schemaVersion) {
@@ -119,17 +186,28 @@ function upgradeRecordingSchema(db: DatabaseSync) {
         if (version === 0) {
             const copies = requireLegacySchema(db);
             for (const { table } of copies) db.exec(`ALTER TABLE ${table} RENAME TO ${table}_legacy`);
-            db.exec(currentDdl);
+            db.exec(currentTables);
+            ensureSqliteSequenceFloors(db, recordingTables);
             // 旧目录没有审计主体和时间，保留原正文并记录历史主体未知，时间取本次升级时的数据库默认值。
             for (const { table, sql } of copies) {
                 db.prepare(sql).run(legacyActor, legacyActor);
                 db.exec(`DROP TABLE ${table}_legacy`);
             }
+        } else if (version === 1) {
+            versionOneSchema ??= expectedSchema(versionOneDdl);
+            if (JSON.stringify(schemaObjects(db, versionOneSchema.length + 1)) !== JSON.stringify(versionOneSchema))
+                throw new Error("UNSUPPORTED_RECORDING_SCHEMA");
+            rebuildAuditedSqliteTables(db, recordingTables, currentTables);
         } else if (version !== schemaVersion) {
             throw new Error("UNSUPPORTED_RECORDING_SCHEMA");
         }
+        if (version !== schemaVersion) {
+            backfillSearchTitles(db);
+            db.exec(auditTriggers);
+            ensureSqliteSequenceFloors(db, recordingTables);
+            db.exec(`PRAGMA user_version=${schemaVersion}`);
+        }
         requireCurrentSchema(db);
-        if (version === 0) db.exec(`PRAGMA user_version=${schemaVersion}`);
         db.exec("COMMIT");
     } catch (error) {
         db.exec("ROLLBACK");
@@ -157,7 +235,6 @@ export class RecordingDrafts {
     constructor(file: string) {
         this.db = openPrivateSqlite(file);
         try {
-            this.db.function("fold", { deterministic: true }, (value) => String(value ?? "").toLowerCase());
             upgradeRecordingSchema(this.db);
         } catch (error) {
             this.db.close();
@@ -239,20 +316,21 @@ export class RecordingDrafts {
             const actor = recordingActor(owner);
             const onConflict =
                 action === "put"
-                    ? "DO UPDATE SET title=excluded.title,body=excluded.body,updated_by=excluded.updated_by"
+                    ? `DO UPDATE SET title=excluded.title,body=excluded.body,
+                    updated_by=excluded.updated_by,title_search=excluded.title_search`
                     : "DO NOTHING";
             this.db
                 .prepare(
-                    `INSERT INTO recording_drafts(owner_key,business_id,title,body,created_by,updated_by)
-                    VALUES(?,?,?,?,?,?) ON CONFLICT(owner_key,business_id) ${onConflict}`,
+                    `INSERT INTO recording_drafts(owner_key,business_id,title,body,title_search,created_by,updated_by)
+                    VALUES(?,?,?,?,?,?,?) ON CONFLICT(owner_key,business_id) ${onConflict}`,
                 )
-                .run(owner, draft.id, draft.title, json, actor, actor);
+                .run(owner, draft.id, draft.title, json, draft.title.toLowerCase(), actor, actor);
             return;
         }
         const { page, size, q } = localPageQuery(object(raw.query));
         const where =
             " FROM recording_drafts WHERE owner_key=? AND " +
-            "(instr(fold(title),?)>0 OR instr(lower(business_id),?)>0)";
+            "(instr(title_search,?)>0 OR instr(lower(business_id),?)>0)";
         this.db.exec("BEGIN");
         try {
             const total = Number(this.db.prepare(`SELECT count(*) AS n${where}`).get(owner, q, q)?.n ?? 0);

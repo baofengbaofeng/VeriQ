@@ -5,7 +5,7 @@ VeriQ 停机备份以 MySQL 全局读锁固定所有表的同一状态，同时�
 
 from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator, Callable
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 from hashlib import sha256
 import json
 import os
@@ -21,9 +21,9 @@ from .db import Base, Database, Installation
 from .file_volume import check_volume
 from .published_site import load_published_site
 from .migrate import _migration_lock_name
-from .migrations.logical_references_0040 import RESTORE_REFERENCE_VARIABLE
 from .outbound import s3_operation
 from .readiness import packaged_heads
+from .schema_integrity import inspect_schema_integrity
 from .settings import Settings, operator_config_values
 from .witness_restore import restore_witness_rows
 from .snapshot_queries import live_s3_artifacts, optional_snapshot_value
@@ -81,8 +81,7 @@ async def maintenance_connection(db: Database, *, freeze: bool) -> AsyncIterator
 
 async def installed_tables(connection: AsyncConnection) -> MetaData:
     """
-    读取目标已安装的真实表及列，恢复不会执行 DDL 或忽略未知平台表；迁移头必须精确一致，
-    避免把新数据库交给旧软件进行猜测式回滚。
+    读取目标的真实表列并核对迁移头、外键及触发器。备份和恢复使用同一冻结结构，避免把新数据库交给旧软件进行猜测式回滚。
     """
     version = str((await connection.execute(text("SELECT VERSION()"))).scalar_one())
     if not version.startswith("8.4.") or "mariadb" in version.lower():
@@ -98,31 +97,96 @@ async def installed_tables(connection: AsyncConnection) -> MetaData:
     await connection.run_sync(lambda conn: metadata.reflect(bind=conn))
     if set(metadata.tables) != set(Base.metadata.tables) | {"veriq_alembic_version"}:
         raise ValueError("SCHEMA_TABLE_SET_INCOMPATIBLE")
+    if await connection.run_sync(inspect_schema_integrity, set(metadata.tables)):
+        raise ValueError("SCHEMA_DEFINITION_INCOMPATIBLE")
     return metadata
+
+
+def _next_id(value: object, error: str) -> int:
+    """备份和物理表的下一个 ID 必须在有符号 BIGINT 的有效正值范围内。"""
+    if type(value) is not int or not 1 <= value < 2**63:
+        raise ValueError(error)
+    return value
+
+
+async def _current_auto_increments(connection: AsyncConnection, tables: set[str]) -> dict[str, int]:
+    """读取同一数据库会话的真实自增边界，避开 MySQL 的表统计缓存。"""
+    expiry = (
+        await connection.exec_driver_sql("SELECT @@SESSION.information_schema_stats_expiry")
+    ).scalar_one()
+    await connection.exec_driver_sql("SET SESSION information_schema_stats_expiry=0")
+    try:
+        rows = (
+            await connection.exec_driver_sql(
+                "SELECT TABLE_NAME,AUTO_INCREMENT FROM INFORMATION_SCHEMA.TABLES "
+                "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_TYPE='BASE TABLE'"
+            )
+        ).all()
+    finally:
+        if not connection.invalidated and not connection.closed:
+            await connection.exec_driver_sql(
+                "SET SESSION information_schema_stats_expiry=%s", (expiry,)
+            )
+    if {name for name, _ in rows} != tables:
+        raise ValueError("SCHEMA_TABLE_SET_INCOMPATIBLE")
+    return {name: _next_id(value, "SCHEMA_AUTO_INCREMENT_INVALID") for name, value in rows}
+
+
+def _snapshot_auto_increments(entries: object) -> dict[str, int]:
+    """在建立目标连接前验证每个归档表的自增边界。"""
+    if not isinstance(entries, dict) or any(
+        not isinstance(entry, dict) for entry in entries.values()
+    ):
+        raise ValueError("BACKUP_AUTO_INCREMENT_INVALID")
+    return {
+        name: _next_id(entry.get("nextId"), "BACKUP_AUTO_INCREMENT_INVALID")
+        for name, entry in entries.items()
+    }
+
+
+async def _raise_auto_increment_floors(
+    connection: AsyncConnection, archived: dict[str, int]
+) -> None:
+    """
+    持维护锁提高空库的自增计数，保留已有更高值。ALTER 会隐式提交，所以在恢复业务行前执行，避免影响数据事务的原子性。
+    """
+    current = await _current_auto_increments(connection, set(archived))
+    quote = connection.dialect.identifier_preparer.quote_identifier
+    for name, next_id in sorted(archived.items()):
+        if next_id > current[name]:
+            await connection.exec_driver_sql(
+                f"ALTER TABLE {quote(name)} AUTO_INCREMENT=%s", (next_id,)
+            )
 
 
 async def _require_valid_snapshot_references(
     connection: AsyncConnection, installed: MetaData, declared: MetaData
 ) -> None:
-    """按当前应用声明验证业务引用，使用目标物理列名查询已恢复的数据。"""
-    for source in declared.tables.values():
-        table = installed.tables[source.name]
-        for constraint in source.foreign_key_constraints:
-            referenced = installed.tables[constraint.referred_table.name].alias()
-            columns = [
-                (table.c[element.parent.name], referenced.c[element.column.name])
-                for element in constraint.elements
-            ]
-            nonnull = and_(*(local.is_not(None) for local, _ in columns))
-            matched = and_(*(remote == local for local, remote in columns))
-            orphan = (
-                select(1)
-                .select_from(table)
-                .where(nonnull, ~exists(select(1).select_from(referenced).where(matched)))
-                .limit(1)
-            )
-            if (await connection.execute(orphan)).first():
-                raise ValueError("BACKUP_FOREIGN_KEY_INVALID")
+    """重查实际物理外键和应用关联，启用 FOREIGN_KEY_CHECKS 不会回溯验证恢复数据。"""
+    references = {
+        (
+            table.name,
+            constraint.referred_table.name,
+            tuple((element.parent.name, element.column.name) for element in constraint.elements),
+        )
+        for metadata in (installed, declared)
+        for table in metadata.tables.values()
+        for constraint in table.foreign_key_constraints
+    }
+    for source, target, fields in sorted(references):
+        table = installed.tables[source]
+        referenced = installed.tables[target].alias()
+        columns = [(table.c[local], referenced.c[remote]) for local, remote in fields]
+        nonnull = and_(*(local.is_not(None) for local, _ in columns))
+        matched = and_(*(remote == local for local, remote in columns))
+        orphan = (
+            select(1)
+            .select_from(table)
+            .where(nonnull, ~exists(select(1).select_from(referenced).where(matched)))
+            .limit(1)
+        )
+        if (await connection.execute(orphan)).first():
+            raise ValueError("BACKUP_FOREIGN_KEY_INVALID")
 
 
 async def require_quiescent(connection: AsyncConnection, metadata: MetaData) -> None:
@@ -197,7 +261,6 @@ async def backup(
     artifact_root = Path(settings.artifact_directory).absolute()
     if artifact_root == destination or artifact_root in destination.parents:
         raise ValueError("BACKUP_DESTINATION_INSIDE_ARTIFACT_ROOT")
-    destination.mkdir(mode=0o700, parents=False)
     async with maintenance_connection(db, freeze=True) as connection:
         metadata = await installed_tables(connection)
         await require_quiescent(connection, metadata)
@@ -206,6 +269,8 @@ async def backup(
         )
         if volume:
             check_volume(artifact_root, volume)
+        next_ids = await _current_auto_increments(connection, set(metadata.tables))
+        destination.mkdir(mode=0o700, parents=False)
         tables = {}
         for name, table in metadata.tables.items():
             path = destination / "tables" / (name + ".jsonl")
@@ -234,6 +299,7 @@ async def backup(
                 "file": path.relative_to(destination).as_posix(),
                 "rows": count,
                 "columns": list(table.c.keys()),
+                "nextId": next_ids[name],
             }
         table_directory = os.open(destination / "tables", os.O_RDONLY | os.O_DIRECTORY)
         try:
@@ -420,6 +486,7 @@ async def restore(
         != manifest["signingKeyFingerprint"]
     ):
         raise ValueError("BACKUP_KEY_MATERIAL_MISMATCH")
+    next_ids = _snapshot_auto_increments(manifest["tables"])
     version_entry = manifest["tables"]["veriq_alembic_version"]
     version_rows = await asyncio.to_thread(
         decode_version_rows, source, version_entry, manifest["schemaHeads"]
@@ -468,9 +535,22 @@ async def restore(
                 raise ValueError("RESTORE_S3_TARGET_NOT_EMPTY")
         async with maintenance_connection(db, freeze=False) as connection:
             metadata = await installed_tables(connection)
+            if (
+                await connection.exec_driver_sql("SELECT @@SESSION.foreign_key_checks")
+            ).scalar_one() != 1:
+                raise ValueError("RESTORE_FOREIGN_KEY_CHECKS_DISABLED")
             if set(manifest["tables"]) != set(metadata.tables):
                 raise ValueError("BACKUP_TABLE_SET_MISMATCH")
             for name, table in metadata.tables.items():
+                entry: dict[str, Any] = manifest["tables"][name]
+                if entry.get("columns") != list(table.c.keys()):
+                    raise ValueError("BACKUP_COLUMNS_INCOMPATIBLE")
+                filename = f"tables/{name}.jsonl"
+                if entry.get("file") != filename or filename not in manifest["files"]:
+                    raise ValueError("BACKUP_TABLE_FILE_INVALID")
+                count = entry.get("rows")
+                if type(count) is not int or count < 0:
+                    raise ValueError("BACKUP_ROW_COUNT_MISMATCH")
                 if name == "veriq_alembic_version":
                     continue
                 if name == "veriq_installation":
@@ -486,6 +566,7 @@ async def restore(
                     await connection.execute(select(func.count()).select_from(table))
                 ).scalar_one():
                     raise ValueError("RESTORE_DATABASE_NOT_EMPTY")
+            await _raise_auto_increment_floors(connection, next_ids)
             await connection.run_sync(
                 restore_version_rows, metadata.tables["veriq_alembic_version"], version_rows
             )
@@ -514,8 +595,8 @@ async def restore(
                             Key=item["key"],
                             Body=raw,
                         )
-            # 可选关系可能跨表环绕，暂缓本恢复会话的逻辑引用验证；命名锁和会话标识均由数据库触发器核对。
-            await connection.exec_driver_sql(f"SET {RESTORE_REFERENCE_VARIABLE}=1")
+            # 关系可能跨表环绕。仅关闭持维护锁的恢复连接的外键检查，随后显式核验全部关系。
+            await connection.exec_driver_sql("SET SESSION foreign_key_checks=0")
             try:
                 await connection.execute(metadata.tables["veriq_installation"].delete())
                 for name, table in metadata.tables.items():
@@ -525,8 +606,6 @@ async def restore(
                     if declared is not None and declared.info.get("witness_source"):
                         continue
                     entry = manifest["tables"][name]
-                    if set(entry["columns"]) != set(table.c.keys()):
-                        raise ValueError("BACKUP_COLUMNS_INCOMPATIBLE")
                     count = 0
                     with safe_snapshot_file(source, entry["file"]).open(encoding="utf-8") as stream:
                         for line in stream:
@@ -557,8 +636,6 @@ async def restore(
                 for name in sorted(witnesses):
                     table = metadata.tables[name]
                     entry = manifest["tables"][name]
-                    if set(entry["columns"]) != set(table.c.keys()):
-                        raise ValueError("BACKUP_COLUMNS_INCOMPATIBLE")
                     with safe_snapshot_file(source, entry["file"]).open(encoding="utf-8") as stream:
                         witness_rows = (
                             {key: decode_value(value) for key, value in json.loads(line).items()}
@@ -571,7 +648,12 @@ async def restore(
                         )
                 await _require_valid_snapshot_references(connection, metadata, Base.metadata)
             finally:
-                await connection.exec_driver_sql(f"SET {RESTORE_REFERENCE_VARIABLE}=0")
+                if not connection.invalidated and not connection.closed:
+                    try:
+                        await connection.exec_driver_sql("SET SESSION foreign_key_checks=1")
+                    except BaseException:
+                        await connection.invalidate()
+                        raise
             for path, raw in material_targets.items():
                 if not path.exists():
                     private_file(path, raw)

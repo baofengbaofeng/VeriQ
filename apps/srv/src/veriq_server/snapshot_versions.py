@@ -12,7 +12,7 @@ from sqlalchemy.engine import Connection
 from .snapshot_io import decode_value, safe_snapshot_file
 
 _VERSION_COLUMNS = frozenset(
-    {"id", "version_num", "created_at", "created_by", "updated_at", "updated_by"}
+    {"id", "version_num", "deleted", "created_at", "created_by", "updated_at", "updated_by"}
 )
 
 
@@ -38,6 +38,9 @@ def _decode_row(line: str) -> dict[str, Any]:
     identifier = row["id"]
     if type(identifier) is not int or not 1 <= identifier < 2**63:
         raise ValueError("BACKUP_SCHEMA_PAYLOAD_MISMATCH")
+    deleted = row["deleted"]
+    if type(deleted) is not int or deleted not in (0, 1):
+        raise ValueError("BACKUP_SCHEMA_PAYLOAD_MISMATCH")
     if not isinstance(row["version_num"], str):
         raise ValueError("BACKUP_SCHEMA_PAYLOAD_MISMATCH")
     for name in ("created_at", "updated_at"):
@@ -46,7 +49,7 @@ def _decode_row(line: str) -> dict[str, Any]:
             raise ValueError("BACKUP_SCHEMA_PAYLOAD_MISMATCH")
     for name in ("created_by", "updated_by"):
         value = row[name]
-        if not isinstance(value, str) or len(value) > 96 or not value.isascii():
+        if not isinstance(value, str) or len(value) > 100 or not value.isascii():
             raise ValueError("BACKUP_SCHEMA_PAYLOAD_MISMATCH")
     return row
 

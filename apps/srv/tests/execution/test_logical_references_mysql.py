@@ -141,12 +141,13 @@ async def test_0040_rejects_missing_witness_before_dropping_any_physical_key(mig
 
 
 @pytest.mark.parametrize("child_first", [True, False])
-async def test_0040_concurrent_child_insert_and_parent_delete_are_serialized(
-    legacy_database, child_first
+@pytest.mark.parametrize("revision", [_CURRENT, "0041_relational_standard"])
+async def test_concurrent_child_insert_and_parent_delete_are_serialized(
+    legacy_database, child_first, revision
 ):
     database = legacy_database
     async with database.engine.connect() as first, database.engine.connect() as second:
-        await _change_revision(first, _CURRENT)
+        await _change_revision(first, revision)
         workspace = await _workspace(first, "serial")
         person = await _user(first, "member")
         await first.commit()

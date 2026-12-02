@@ -38,7 +38,15 @@ _DIFFERENT = "47" * 32
 _ARTIFACT = "file-artifacts/example/payload.bin"
 _ARTIFACT_BYTES = b"synthetic FILE payload\x00"
 _HEAD_FILE = "tables/veriq_alembic_version.jsonl"
-_HEAD_COLUMNS = ["id", "version_num", "created_at", "created_by", "updated_at", "updated_by"]
+_HEAD_COLUMNS = [
+    "id",
+    "version_num",
+    "deleted",
+    "created_by",
+    "created_at",
+    "updated_by",
+    "updated_at",
+]
 _MATERIAL_BYTES = b"synthetic issuer material\n"
 
 
@@ -120,10 +128,11 @@ def _head_bytes(head: str) -> bytes:
     row = {
         "id": {"kind": "json", "value": 71},
         "version_num": {"kind": "json", "value": head},
-        "created_at": {"kind": "datetime", "value": "2025-08-06T12:34:56.123456"},
+        "deleted": {"kind": "json", "value": 0},
         "created_by": {"kind": "json", "value": "SYSTEM:UNKNOWN_LEGACY"},
-        "updated_at": {"kind": "datetime", "value": "2026-11-07T13:35:57.234567"},
+        "created_at": {"kind": "datetime", "value": "2025-08-06T12:34:56.123456"},
         "updated_by": {"kind": "json", "value": "SYSTEM:ALEMBIC"},
+        "updated_at": {"kind": "datetime", "value": "2026-11-07T13:35:57.234567"},
     }
     return (json.dumps(row) + "\n").encode()
 
@@ -216,7 +225,12 @@ def _recovery_case(
         "schemaHeads": list(heads),
         "buildInfo": published.build_info,
         "tables": {
-            "veriq_alembic_version": {"file": _HEAD_FILE, "rows": 1, "columns": _HEAD_COLUMNS}
+            "veriq_alembic_version": {
+                "file": _HEAD_FILE,
+                "rows": 1,
+                "columns": _HEAD_COLUMNS,
+                "nextId": 10000,
+            }
         },
         "materials": {"issuer": "issuer.json"},
         "keyFingerprints": {
@@ -615,6 +629,23 @@ async def test_restore_rejects_rehashed_wrong_archived_head(
     """
     changed = _replace_payload(recovery_case, _HEAD_FILE, _head_bytes("0000_synthetic"))
     await _assert_restore_refused(changed, database_trap, "BACKUP_SCHEMA_PAYLOAD_MISMATCH")
+
+
+@pytest.mark.parametrize("value", [None, True, 0, -1, 2**63, "10000"])
+async def test_restore_rejects_invalid_auto_increment_before_connecting(
+    recovery_case: _RecoveryCase, database_trap: _DatabaseTrap, value: object
+) -> None:
+    """未提供有效自增边界的归档不能接触数据库或目标制品。"""
+    manifest = _archive_manifest(recovery_case)
+    entry = manifest["tables"]["veriq_alembic_version"]
+    if value is None:
+        entry.pop("nextId")
+    else:
+        entry["nextId"] = value
+    changed = dataclasses.replace(
+        recovery_case, digest=_write_manifest(recovery_case.source, manifest)
+    )
+    await _assert_restore_refused(changed, database_trap, "BACKUP_AUTO_INCREMENT_INVALID")
 
 
 @pytest.mark.parametrize("layout", ["occupied", "source", "inside-source", "source-parent", "link"])

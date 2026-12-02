@@ -2,7 +2,13 @@ import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { PlatformComponents } from "@veriq/contracts";
 import { localPageQuery, type LocalPageQuery } from "../../../runtime/src/offline/page-query.ts";
-import { sqliteAuditColumns, sqliteAuditTrigger } from "../../../runtime/src/sqlite-audit.ts";
+import {
+    ensureSqliteSequenceFloors,
+    rebuildAuditedSqliteTables,
+    sqliteAuditColumns,
+    sqliteAuditedColumns,
+    sqliteAuditTrigger,
+} from "../../../runtime/src/sqlite-audit.ts";
 import { legacySqliteObjects, releasedSqliteObjects } from "../../../runtime/src/sqlite-legacy-schema.ts";
 import { openPrivateSqlite } from "./private-sqlite";
 
@@ -13,8 +19,8 @@ type EventRow = Event & { delivered: number };
 
 const table = "desktop_audit_events";
 const running = "desktop_audit_running";
-const completed = `business_id NOT IN (SELECT id FROM ${running})`;
-const schema = [
+const completed = `business_id NOT IN (SELECT event_id FROM ${running})`;
+const versionOne = [
     `CREATE TABLE ${table} (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         business_id TEXT NOT NULL DEFAULT '',
@@ -30,6 +36,37 @@ const schema = [
     `CREATE INDEX idx_desktop_audit_owner_time ON ${table}(owner_key,occurred_at,id)`,
     sqliteAuditTrigger(table),
 ];
+const schema = [
+    `CREATE TABLE ${table} (
+        /* Local operation outcomes awaiting server delivery. */
+        /* Internal row identifier. */
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        /* Stable audit event identifier. */
+        business_id TEXT NOT NULL DEFAULT '',
+        /* Digest of the authorized event owner. */
+        owner_key TEXT NOT NULL DEFAULT '',
+        /* Public operation code. */
+        action TEXT NOT NULL DEFAULT '',
+        /* Observable result of the operation. */
+        outcome TEXT NOT NULL DEFAULT 'failure' CHECK (outcome IN ('success','failure','denied','aborted')),
+        /* UTC event time recorded by the host. */
+        occurred_at TEXT NOT NULL DEFAULT '',
+        /* Whether the server accepted the event. */
+        delivered INTEGER NOT NULL DEFAULT 0 CHECK (delivered IN (0,1)),
+        ${sqliteAuditedColumns()}
+    )`,
+    ...versionOne.slice(1),
+];
+const ddl = schema.join(";\n");
+const activeDdl = `CREATE TEMP TABLE ${running} (
+    /* Connection-local markers for unfinished operations. */
+    /* Internal row identifier. */
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    /* Stable identifier of the unfinished event. */
+    event_id TEXT NOT NULL,
+    ${sqliteAuditedColumns()}
+);
+CREATE UNIQUE INDEX temp.unq_desktop_audit_running_event_id ON ${running}(event_id)`;
 const draftActions = {
     page: "recordingDraftList",
     get: "recordingDraftGet",
@@ -101,14 +138,26 @@ function principal(scope: AuditScope): string {
 }
 
 let expectedSchema: ReturnType<typeof releasedSqliteObjects> | undefined;
+let versionOneSchema: ReturnType<typeof releasedSqliteObjects> | undefined;
 
 function initialize(db: DatabaseSync) {
     db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; BEGIN IMMEDIATE");
     try {
         const version = db.prepare("PRAGMA user_version").get()?.user_version;
-        if (version === 0 && legacySqliteObjects(db, 1).length === 0)
-            db.exec(schema.join(";\n") + "; PRAGMA user_version=1");
-        else if (version !== 1) throw new Error("UNSUPPORTED_DESKTOP_AUDIT_SCHEMA");
+        if (version === 0 && legacySqliteObjects(db, 1).length === 0) db.exec(ddl);
+        else if (version === 1) {
+            versionOneSchema ??= releasedSqliteObjects(versionOne);
+            if (
+                JSON.stringify(legacySqliteObjects(db, versionOneSchema.length + 1)) !==
+                JSON.stringify(versionOneSchema)
+            )
+                throw new Error("UNSUPPORTED_DESKTOP_AUDIT_SCHEMA");
+            rebuildAuditedSqliteTables(db, [table], ddl);
+        } else if (version !== 2) throw new Error("UNSUPPORTED_DESKTOP_AUDIT_SCHEMA");
+        if (version !== 2) {
+            ensureSqliteSequenceFloors(db, [table]);
+            db.exec("PRAGMA user_version=2");
+        }
         expectedSchema ??= releasedSqliteObjects(schema);
         if (JSON.stringify(legacySqliteObjects(db, expectedSchema.length + 1)) !== JSON.stringify(expectedSchema))
             throw new Error("UNSUPPORTED_DESKTOP_AUDIT_SCHEMA");
@@ -129,7 +178,8 @@ export class AuditOutbox {
         this.db = openPrivateSqlite(file);
         try {
             initialize(this.db);
-            this.db.exec(`CREATE TEMP TABLE ${running} (id TEXT PRIMARY KEY) WITHOUT ROWID`);
+            this.db.exec(activeDdl);
+            ensureSqliteSequenceFloors(this.db, [running], "temp");
         } catch (error) {
             this.db.close();
             throw error;
@@ -148,7 +198,9 @@ export class AuditOutbox {
         const actor = scope ? `USER:${scope.userId}` : "SYSTEM:DESKTOP";
         this.db.exec("BEGIN IMMEDIATE");
         try {
-            this.db.prepare(`INSERT INTO ${running}(id) VALUES (?)`).run(id);
+            this.db
+                .prepare(`INSERT INTO ${running}(event_id,created_by,updated_by) VALUES (?,?,?)`)
+                .run(id, actor, actor);
             this.db
                 .prepare(
                     `INSERT INTO ${table}(business_id,owner_key,action,outcome,occurred_at,created_by,updated_by)
@@ -166,7 +218,7 @@ export class AuditOutbox {
     finish(id: string, outcome: Event["outcome"]) {
         this.db.exec("BEGIN IMMEDIATE");
         try {
-            const removed = this.db.prepare(`DELETE FROM ${running} WHERE id=?`).run(id);
+            const removed = this.db.prepare(`DELETE FROM ${running} WHERE event_id=?`).run(id);
             if (removed.changes !== 1) throw new Error("DESKTOP_AUDIT_ATTEMPT_NOT_RUNNING");
             this.db.prepare(`UPDATE ${table} SET outcome=? WHERE business_id=?`).run(outcome, id);
             this.db.exec("COMMIT");

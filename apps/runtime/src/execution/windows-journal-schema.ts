@@ -1,8 +1,16 @@
 import type { DatabaseSync } from "node:sqlite";
-import { legacySqliteActor, sqliteAuditColumns, sqliteAuditTimestamp, sqliteAuditTrigger } from "../sqlite-audit.ts";
+import {
+    ensureSqliteSequenceFloors,
+    legacySqliteActor,
+    rebuildAuditedSqliteTables,
+    sqliteAuditColumns,
+    sqliteAuditedColumns,
+    sqliteAuditTimestamp,
+    sqliteAuditTrigger,
+} from "../sqlite-audit.ts";
 import { legacySqliteObjects, releasedSqliteObjects } from "../sqlite-legacy-schema.ts";
 
-export const windowsJournalVersion = 3;
+export const windowsJournalVersion = 4;
 const attempts = "veriq_online_attempts";
 const requests = "veriq_claim_requests";
 const releasedJournalDdl = [
@@ -12,7 +20,7 @@ const releasedJournalDdl = [
     `CREATE TABLE ${requests} (key TEXT PRIMARY KEY, document TEXT NOT NULL CHECK(length(document)<=65536))`,
 ];
 let releasedJournalSchema: ReturnType<typeof releasedSqliteObjects> | undefined;
-const schema = {
+const versionThree = {
     [attempts]: {
         type: "table",
         table: attempts,
@@ -44,6 +52,44 @@ const schema = {
     trg_veriq_claim_requests_updated_at: { type: "trigger", table: requests, sql: sqliteAuditTrigger(requests) },
 };
 
+const schema: Record<string, { type: string; table: string; sql: string }> = {
+    [attempts]: {
+        ...versionThree[attempts],
+        sql: `CREATE TABLE ${attempts} (
+            /* Durable attempts and their local execution state. */
+            /* Internal row identifier. */
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            /* Stable attempt identifier. */
+            attempt_id TEXT NOT NULL,
+            /* Validated claim document. */
+            claim TEXT NOT NULL CHECK(length(claim)<=65536),
+            /* Serialized execution attempt state. */
+            document TEXT NOT NULL CHECK(length(document)<=65536),
+            /* Current local execution phase. */
+            state TEXT NOT NULL,
+            ${sqliteAuditedColumns()})`,
+    },
+    [requests]: {
+        ...versionThree[requests],
+        sql: `CREATE TABLE ${requests} (
+            /* Persisted claim requests awaiting settlement. */
+            /* Internal row identifier. */
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            /* Request slot in the local journal. */
+            key TEXT NOT NULL,
+            /* Serialized claim request and recovery state. */
+            document TEXT NOT NULL CHECK(length(document)<=65536),
+            ${sqliteAuditedColumns()})`,
+    },
+    unq_veriq_online_attempts_attempt_id: versionThree.unq_veriq_online_attempts_attempt_id,
+    unq_veriq_claim_requests_key: versionThree.unq_veriq_claim_requests_key,
+    trg_veriq_online_attempts_updated_at: versionThree.trg_veriq_online_attempts_updated_at,
+    trg_veriq_claim_requests_updated_at: versionThree.trg_veriq_claim_requests_updated_at,
+};
+const currentDdl = Object.values(schema)
+    .map(({ sql }) => sql)
+    .join(";\n");
+
 function unsupported(): never {
     throw new Error("WINDOWS_JOURNAL_SCHEMA_UNSUPPORTED");
 }
@@ -52,13 +98,14 @@ function unsupported(): never {
  * 旧版按已发布的表和完整约束检查。当前版只接收固定表、索引和审计触发器。
  */
 export function requireJournalSchema(db: DatabaseSync, version: number): void {
-    if (version === windowsJournalVersion) {
+    if (version === 3 || version === windowsJournalVersion) {
+        const expectedSchema = version === 3 ? versionThree : schema;
         const entries = db
             .prepare("SELECT name,type,tbl_name,sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' LIMIT 7")
             .all();
-        if (entries.length !== Object.keys(schema).length) unsupported();
+        if (entries.length !== Object.keys(expectedSchema).length) unsupported();
         for (const entry of entries) {
-            const expected = schema[entry.name as keyof typeof schema];
+            const expected = expectedSchema[entry.name as keyof typeof expectedSchema];
             if (
                 !expected ||
                 entry.type !== expected.type ||
@@ -85,18 +132,17 @@ export function upgradeJournal(db: DatabaseSync, directory: { validate(): void }
     db.exec("BEGIN IMMEDIATE");
     try {
         const version = Number(db.prepare("PRAGMA user_version").get()?.user_version);
-        if (version !== 0 && version !== 1 && version !== 2 && version !== windowsJournalVersion)
+        if (version !== 0 && version !== 1 && version !== 2 && version !== 3 && version !== windowsJournalVersion)
             throw new Error("WINDOWS_JOURNAL_VERSION_UNSUPPORTED");
         requireJournalSchema(db, version);
-        if (version !== windowsJournalVersion) {
+        if (version === 3) {
+            rebuildAuditedSqliteTables(db, [attempts, requests], currentDdl);
+        } else if (version !== windowsJournalVersion) {
             const hasAttempts = version !== 0 || db.prepare("SELECT 1 FROM sqlite_schema WHERE name=?").get(attempts);
             if (hasAttempts) db.exec(`ALTER TABLE ${attempts} RENAME TO ${attempts}_legacy`);
             if (version === 2) db.exec(`ALTER TABLE ${requests} RENAME TO ${requests}_legacy`);
-            db.exec(
-                Object.values(schema)
-                    .map(({ sql }) => sql)
-                    .join(";\n"),
-            );
+            db.exec(currentDdl);
+            ensureSqliteSequenceFloors(db, [attempts, requests]);
             if (hasAttempts) {
                 db.prepare(
                     `INSERT INTO ${attempts}(attempt_id,claim,document,state,updated_at,created_by,updated_by)
@@ -112,6 +158,9 @@ export function upgradeJournal(db: DatabaseSync, directory: { validate(): void }
                 ).run(legacySqliteActor, legacySqliteActor);
                 db.exec(`DROP TABLE ${requests}_legacy`);
             }
+        }
+        if (version !== windowsJournalVersion) {
+            ensureSqliteSequenceFloors(db, [attempts, requests]);
             requireJournalSchema(db, windowsJournalVersion);
             db.exec(`PRAGMA user_version=${windowsJournalVersion}`);
         }

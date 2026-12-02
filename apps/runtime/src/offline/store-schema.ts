@@ -1,14 +1,17 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
+    ensureSqliteSequenceFloors,
     legacySqliteActor,
+    rebuildAuditedSqliteTables,
     sqliteAuditColumns,
+    sqliteAuditedColumns,
     sqliteAuditNow,
     sqliteAuditTimestamp,
     sqliteAuditTrigger,
 } from "../sqlite-audit.ts";
 import { legacySqliteObjects, releasedSqliteObjects, sqliteDdlTokens } from "../sqlite-legacy-schema.ts";
 
-const schemaVersion = 4;
+const schemaVersion = 5;
 const runReferenceTables = [
     "veriq_local_owner",
     "veriq_local_events",
@@ -145,11 +148,140 @@ const legacyTables = [
     },
 ];
 
-const currentSchema = [...schema, ...legacyTables.map(({ table }) => sqliteAuditTrigger(table))];
+const versionFourSchema = [...schema, ...legacyTables.map(({ table }) => sqliteAuditTrigger(table))];
+const versionFourSql = new Set(versionFourSchema);
+const reference = (table: string) => `CONSTRAINT fk_${table}_run REFERENCES veriq_local_runs(run_id)`;
+const internalId = `/* Internal row identifier. */
+        id INTEGER PRIMARY KEY AUTOINCREMENT`;
+const currentTables = [
+    `CREATE TABLE veriq_local_runs (
+        /* Offline runs and their upload state. */
+        ${internalId},
+        /* Stable run identifier. */
+        run_id TEXT NOT NULL,
+        /* Workspace that owns the run. */
+        workspace_id TEXT NOT NULL,
+        /* Time when execution was requested. */
+        run_created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+        /* Current local run phase. */
+        state TEXT NOT NULL DEFAULT 'RETIRED',
+        /* Serialized offline execution result. */
+        result TEXT,
+        /* Current upload phase. */
+        upload_state TEXT NOT NULL DEFAULT 'PENDING',
+        /* Server receipt for a completed upload. */
+        upload_receipt TEXT,
+        /* Last categorized upload failure. */
+        upload_error TEXT,
+        /* Whether cancellation was requested. */
+        cancel_requested INTEGER NOT NULL DEFAULT 0,
+        ${sqliteAuditedColumns()})`,
+    `CREATE TABLE veriq_local_owner (
+        /* Exclusive local execution ownership. */
+        ${internalId},
+        /* Constant enforcing a single ownership row. */
+        singleton INTEGER NOT NULL DEFAULT 1 CHECK(singleton=1),
+        /* Run currently holding local capacity. */
+        run_id TEXT NOT NULL,
+        /* Workspace that owns the run. */
+        workspace_id TEXT NOT NULL,
+        /* Attempt currently holding local capacity. */
+        attempt_id TEXT NOT NULL,
+        /* Current ownership phase. */
+        state TEXT NOT NULL,
+        /* Generation fencing obsolete owners. */
+        generation INTEGER NOT NULL DEFAULT 1,
+        ${sqliteAuditedColumns()},
+        CONSTRAINT fk_veriq_local_owner_run_workspace
+        FOREIGN KEY(run_id,workspace_id) REFERENCES veriq_local_runs(run_id,workspace_id))`,
+    `CREATE TABLE veriq_local_events (
+        /* Ordered events emitted by offline execution. */
+        ${internalId},
+        /* Run that produced the event. */
+        run_id TEXT NOT NULL ${reference("veriq_local_events")},
+        /* Attempt that produced the event. */
+        attempt_id TEXT NOT NULL,
+        /* Monotonic sequence number within the attempt. */
+        sequence INTEGER NOT NULL DEFAULT 0,
+        /* Serialized execution event. */
+        document TEXT NOT NULL,
+        ${sqliteAuditedColumns()})`,
+    `CREATE TABLE veriq_local_stops (
+        /* Durable evidence of attempt shutdown. */
+        ${internalId},
+        /* Attempt covered by the stop receipt. */
+        attempt_id TEXT NOT NULL,
+        /* Run owning the stopped attempt. */
+        run_id TEXT NOT NULL ${reference("veriq_local_stops")},
+        /* Serialized stop and cleanup evidence. */
+        receipt TEXT NOT NULL,
+        ${sqliteAuditedColumns()})`,
+    `CREATE TABLE veriq_local_lifecycle (
+        /* Access and retention state for each run. */
+        ${internalId},
+        /* Run governed by this lifecycle. */
+        run_id TEXT NOT NULL ${reference("veriq_local_lifecycle")},
+        /* First local observation in Unix milliseconds. */
+        first_observed INTEGER NOT NULL DEFAULT (${currentMilliseconds}),
+        /* Last access in Unix milliseconds. */
+        last_access INTEGER NOT NULL DEFAULT (${currentMilliseconds}),
+        /* Whether raw evidence has been retired. */
+        raw_retired INTEGER NOT NULL DEFAULT 0,
+        /* Whether detailed metadata has been retired. */
+        metadata_retired INTEGER NOT NULL DEFAULT 0,
+        /* Last retention check in Unix milliseconds. */
+        last_checked INTEGER NOT NULL DEFAULT 0,
+        ${sqliteAuditedColumns()})`,
+    `CREATE TABLE veriq_local_artifact_retirements (
+        /* Artifacts recorded during an interrupted or partial retirement. */
+        ${internalId},
+        /* Run owning the artifact. */
+        run_id TEXT NOT NULL ${reference("veriq_local_artifact_retirements")},
+        /* Attempt that produced the artifact. */
+        attempt_id TEXT NOT NULL,
+        /* Relative path of the retired artifact. */
+        path TEXT NOT NULL,
+        /* SHA-256 digest of the artifact. */
+        sha256 TEXT NOT NULL,
+        /* Artifact size in bytes. */
+        size_bytes INTEGER NOT NULL DEFAULT 0,
+        ${sqliteAuditedColumns()})`,
+    `CREATE TABLE veriq_local_cache_lifecycle (
+        /* Retention state of locally cached bundles. */
+        ${internalId},
+        /* Stable identifier of the cached bundle. */
+        bundle_id TEXT NOT NULL,
+        /* Workspace that owns the bundle. */
+        workspace_id TEXT NOT NULL,
+        /* First local observation in Unix milliseconds. */
+        first_observed INTEGER NOT NULL DEFAULT (${currentMilliseconds}),
+        /* Last access in Unix milliseconds. */
+        last_access INTEGER NOT NULL DEFAULT (${currentMilliseconds}),
+        /* Serialized evidence of bundle retirement. */
+        retirement TEXT,
+        /* Whether a retirement time is present. */
+        has_retired_at INTEGER NOT NULL DEFAULT 0 CHECK(has_retired_at IN (0,1)),
+        /* Retirement time in Unix milliseconds. */
+        retired_at INTEGER NOT NULL DEFAULT 0 CHECK(has_retired_at=1 OR retired_at=0),
+        ${sqliteAuditedColumns()})`,
+    `CREATE TABLE veriq_local_retention_clock (
+        /* Monotonic checkpoint for local retention. */
+        ${internalId},
+        /* Constant enforcing a single clock row. */
+        singleton INTEGER NOT NULL DEFAULT 1 CHECK(singleton=1),
+        /* Greatest retention time observed in Unix milliseconds. */
+        high_water INTEGER NOT NULL DEFAULT 0,
+        ${sqliteAuditedColumns()})`,
+];
+const currentSchema = [
+    ...currentTables,
+    ...versionFourSchema.filter((sql) => !sql.startsWith("CREATE TABLE")),
+    "CREATE UNIQUE INDEX unq_veriq_local_runs_run_workspace ON veriq_local_runs(run_id,workspace_id)",
+];
 const expectedSql = new Set(currentSchema);
 // v3 和 v4 的唯一结构差异是这五张表的物理外键。
 const versionThreeSql = new Set(
-    currentSchema.map((sql) =>
+    versionFourSchema.map((sql) =>
         runReferenceTables.some((table) => sql.startsWith(`CREATE TABLE ${table} (`))
             ? sql.replace("run_id TEXT NOT NULL", "run_id TEXT NOT NULL REFERENCES veriq_local_runs(run_id)")
             : sql,
@@ -238,7 +370,7 @@ export function upgradeLocalStore(db: DatabaseSync, nativeDirectory?: { validate
     const version = versionQuery.get()?.user_version;
     if (typeof version !== "number" || version < 0 || version > schemaVersion)
         throw new Error("LOCAL_STORE_VERSION_UNSUPPORTED");
-    db.exec("PRAGMA trusted_schema=OFF; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL");
+    db.exec("PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL");
     if (version === schemaVersion) {
         requireLocalSchema(db);
         return;
@@ -250,11 +382,19 @@ export function upgradeLocalStore(db: DatabaseSync, nativeDirectory?: { validate
         if (current !== schemaVersion) {
             if (current === 3) {
                 upgradeVersionThree(db);
+            } else if (current === 4) {
+                requireLocalSchema(db, versionFourSql);
+                requireRunReferences(db);
             } else {
                 if (current !== 0 && current !== 1 && current !== 2) throw new Error("LOCAL_STORE_VERSION_UNSUPPORTED");
                 const { copies, hasGeneration } = requireLegacyLocalSchema(db);
+                db.exec("PRAGMA defer_foreign_keys=ON");
                 for (const { table } of copies) db.exec(`ALTER TABLE ${table} RENAME TO ${table}_legacy`);
                 db.exec(currentSchema.join(";\n"));
+                ensureSqliteSequenceFloors(
+                    db,
+                    legacyTables.map(({ table }) => table),
+                );
                 for (const { table, columns, target, values } of copies) {
                     let source = values ?? columns;
                     if (table === "veriq_local_owner" && !hasGeneration)
@@ -267,6 +407,10 @@ export function upgradeLocalStore(db: DatabaseSync, nativeDirectory?: { validate
                 requireRunReferences(db);
                 for (const { table } of copies.reverse()) db.exec(`DROP TABLE ${table}_legacy`);
             }
+            const tables = legacyTables.map(({ table }) => table);
+            if (current === 3 || current === 4) rebuildAuditedSqliteTables(db, tables, currentSchema.join(";\n"));
+            ensureSqliteSequenceFloors(db, tables);
+            if (db.prepare("PRAGMA foreign_key_check").get()) throw new Error("LOCAL_STORE_REFERENCE_INVALID");
             db.exec(`PRAGMA user_version=${schemaVersion}`);
         }
         requireLocalSchema(db);

@@ -1052,7 +1052,7 @@ class AiProviderRow(AttributedRow):
     workspace_id: models.CharField[str, str] = models.CharField(max_length=36)
     revision: models.IntegerField[int, int] = models.IntegerField()
     config = models.JSONField()
-    public_base_url: models.CharField[str, str] = models.CharField(max_length=2048)
+    public_base_url: models.TextField[str, str] = models.TextField()
     has_public_base_url: models.BooleanField[bool, bool] = models.BooleanField()
     enabled: models.BooleanField[bool, bool] = models.BooleanField()
     deleted: models.BooleanField[bool, bool] = models.BooleanField(default=False)

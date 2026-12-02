@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -42,6 +42,9 @@ test("recording tables use generated physical IDs, named indexes and database au
     for (const table of tables) {
         assert.deepEqual(db.prepare(`PRAGMA foreign_key_list(${table})`).all(), [], table);
         const columns = db.prepare(`PRAGMA table_info(${table})`).all();
+        const names = columns.map(({ name }) => name);
+        assert.equal(names[0], "id", table);
+        assert.deepEqual(names.slice(-5), ["deleted", "created_by", "created_at", "updated_by", "updated_at"], table);
         const primary = columns.filter((column) => column.pk);
         assert.deepEqual(
             primary.map((column) => [column.name, column.type]),
@@ -50,6 +53,7 @@ test("recording tables use generated physical IDs, named indexes and database au
         );
         const schema = db.prepare("SELECT sql FROM sqlite_schema WHERE name=?").get(table);
         assert.match(String(schema?.sql), /INTEGER PRIMARY KEY AUTOINCREMENT/i);
+        assert.equal(String(schema?.sql).match(/\/\* [A-Z][^*]+\. \*\//g)?.length, names.length + 1, table);
         const indexes = db.prepare(`PRAGMA index_list(${table})`).all();
         assert.equal(indexes.filter((index) => index.unique).length, 1);
         for (const index of indexes) assert.match(String(index.name), index.unique ? /^unq_/ : /^idx_/);
@@ -70,7 +74,7 @@ test("recording tables use generated physical IDs, named indexes and database au
             assert.equal(column.dflt_value, "'SYSTEM:UNATTRIBUTED'");
         }
     }
-    assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 1);
+    assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 2);
 });
 
 test("database ownership keys prevent duplicates and allow the same draft ID under another owner", (t) => {
@@ -93,17 +97,54 @@ test("database ownership keys prevent duplicates and allow the same draft ID und
     assert.deepEqual(
         rows.map((row) => [row.id, row.business_id]),
         [
-            [1, draftId],
-            [2, draftId],
+            [10000, draftId],
+            [10001, draftId],
         ],
     );
     db.prepare("DELETE FROM recording_drafts WHERE owner_key=?").run(otherOwner);
-    assert.equal(draft.run(otherOwner, draftId).lastInsertRowid, 3);
+    assert.equal(draft.run(otherOwner, draftId).lastInsertRowid, 10002);
+});
+
+test("version one drafts retain historical audits and search Unicode without a connection function", (t) => {
+    const file = databaseFile(t);
+    const fixture = new URL("./fixtures/recording-catalog-v1.json", import.meta.url);
+    const release: string[] = JSON.parse(readFileSync(fixture, "utf8"));
+    const draft = { ...newRecordingDraft(), id: draftId, title: "ÉCOLE" };
+    {
+        using old = new DatabaseSync(file);
+        old.exec(release.join("\n"));
+        old.prepare(
+            `INSERT INTO recording_drafts(id,owner_key,business_id,title,body,created_by,updated_at,updated_by)
+            VALUES(42,?,?,?,?,'SYSTEM:HISTORY',?,'SYSTEM:REVIEW')`,
+        ).run(owner, draftId, draft.title, JSON.stringify(draft), oldTime);
+        old.exec("UPDATE sqlite_sequence SET seq=12000 WHERE name='recording_drafts'");
+    }
+    const catalog = new RecordingDrafts(file);
+    try {
+        const page = catalog.dispatch(owner, { action: "page", query: { q: "école" } }) as { total: number };
+        assert.equal(page.total, 1);
+        const connection: DatabaseSync = Reflect.get(catalog, "db");
+        assert.equal(connection.prepare("SELECT 1 FROM pragma_function_list WHERE name='fold'").get(), undefined);
+        const newDraft = { ...newRecordingDraft(), title: "ÜBER" };
+        catalog.dispatch(owner, { action: "put", draft: newDraft });
+        const latest = catalog.dispatch(owner, { action: "page", query: { q: "über" } }) as { total: number };
+        assert.equal(latest.total, 1);
+        const saved = connection
+            .prepare("SELECT id,created_by,updated_by,updated_at FROM recording_drafts WHERE business_id=?")
+            .get(draftId);
+        assert.deepEqual(Object.values(saved ?? {}), [42, "SYSTEM:HISTORY", "SYSTEM:REVIEW", oldTime]);
+        assert.equal(
+            connection.prepare("SELECT id FROM recording_drafts WHERE business_id=?").get(newDraft.id)?.id,
+            12001,
+        );
+    } finally {
+        catalog.close();
+    }
 });
 
 test("version zero upgrades preserve stored drafts and migration status across reopens", (t) => {
     const file = databaseFile(t);
-    const draft = { ...newRecordingDraft(), id: draftId, title: "旧录制" };
+    const draft = { ...newRecordingDraft(), id: draftId, title: "旧录制 ÉCOLE" };
     const originalBody = JSON.stringify(draft, null, 2);
     {
         using db = new DatabaseSync(file);
@@ -124,9 +165,9 @@ test("version zero upgrades preserve stored drafts and migration status across r
         const catalog = new RecordingDrafts(file);
         try {
             assert.deepEqual(catalog.dispatch(owner, { action: "get", id: draftId }), draft);
-            const page = catalog.dispatch(owner, { action: "page", query: { q: "旧录制" } });
+            const page = catalog.dispatch(owner, { action: "page", query: { q: "école" } });
             assert.deepEqual(structuredClone(page), {
-                items: [{ id: draftId, label: "旧录制" }],
+                items: [{ id: draftId, label: draft.title }],
                 page: 1,
                 size: 25,
                 total: 1,
@@ -167,7 +208,7 @@ test("a missing column prevents migration until the released legacy shape is res
     db.exec("DROP TABLE recording_migrations");
     oldSchema(db);
     new RecordingDrafts(file).close();
-    assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 1);
+    assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 2);
     assert.equal(
         db.prepare("SELECT business_id FROM recording_drafts WHERE owner_key=?").get(owner)?.business_id,
         draftId,
@@ -236,7 +277,7 @@ for (const [label, change] of [
         const objects = schemaObjects(db);
         const record = db.prepare("SELECT * FROM recording_drafts").get();
         assert.throws(() => new RecordingDrafts(file).close(), /UNSUPPORTED_RECORDING_SCHEMA/);
-        assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 1);
+        assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 2);
         assert.deepEqual(schemaObjects(db), objects);
         assert.deepEqual(db.prepare("SELECT * FROM recording_drafts").get(), record);
     });
