@@ -5,7 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
-from secrets import token_urlsafe
+from secrets import token_hex, token_urlsafe
 import subprocess
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
@@ -26,39 +26,42 @@ import shutil
 import sys
 
 import MySQLdb
-from sqlalchemy.engine import make_url
-from veriq_server.db import Database
-from veriq_server.service import lock_installation
-from veriq_server.services.artifact import artifact_store
-from veriq_server.settings import load_settings
+from django.db import connections
+from srv.config.settings import load_settings
+from srv.persistence.django_orm import orm_alias, run_orm_transaction
+from srv.persistence.schema_integrity import installed_heads, packaged_heads
 
 settings = load_settings(Path("/etc/veriq/veriq.json"))
-url = make_url(settings.database_url.get_secret_value())
-with MySQLdb.connect(
-    host=url.host, port=url.port, user=url.username, passwd=url.password, db=url.database,
-) as native:
-    with native.cursor() as cursor:
-        cursor.execute("SELECT VERSION()")
-        assert cursor.fetchone()[0].startswith("8.4.")
+alias = orm_alias(settings)
+
+def inspect_installation():
+    from srv.reports.artifact_orm import native_artifact_store
+    from srv.reports.services.artifact import FileArtifactStore
+
+    connection = connections[alias]
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT VERSION(), DATABASE()")
+        version, database = cursor.fetchone()
+        assert version.startswith("8.4.") and database == "veriq"
+    heads = installed_heads(connection)
+    assert heads == packaged_heads()
+    store = native_artifact_store(
+        alias, settings, "FILE", bind_actor="SYSTEM:COMPOSE-SMOKE" if sys.argv[1] == "write" else None,
+    )
+    assert isinstance(store, FileArtifactStore) and store.volume_id
+    return store, heads
 
 async def main():
     assert all(shutil.which(name) is None for name in ("node", "chromium", "google-chrome"))
     payload = b"veriq-compose-artifact-fixture"
     workspace = "11111111-1111-4111-8111-111111111111"
     digest = sha256(payload).hexdigest()
-    database = Database(settings)
-    try:
-        async with database.sessions.begin() as session:
-            installation = await lock_installation(session)
-            store = await artifact_store(session, installation, settings, "FILE")
-            if sys.argv[1] == "write":
-                await store.put(workspace, digest, payload)
-            assert await store.read(workspace, digest, len(payload)) == payload
-            assert installation.file_volume_id
-            print(json.dumps({"volumeId": installation.file_volume_id, "sha256": digest,
-                              "mysqlClientVersion": MySQLdb.get_client_info()}))
-    finally:
-        await database.close()
+    store, heads = await run_orm_transaction(alias, inspect_installation, lock_installation=True)
+    if sys.argv[1] == "write":
+        await store.put(workspace, digest, payload)
+    assert await store.read(workspace, digest, len(payload)) == payload
+    print(json.dumps({"volumeId": store.volume_id, "sha256": digest,
+                      "mysqlClientVersion": MySQLdb.get_client_info(), "schemaHeads": heads}))
 
 asyncio.run(main())
 """
@@ -123,7 +126,16 @@ class _Compose:
     def artifact(self, mode: str) -> dict[str, Any]:
         """在实际安装的服务镜像内调用制品存储实现，按数据库绑定的卷标识写入或复验固定合成字节。"""
         result = self.run(
-            "exec", "-T", "api", "python", "-I", "-B", "-c", _ARTIFACT_PROBE, mode, capture=True
+            "exec",
+            "-T",
+            "api",
+            "python",
+            "-I",
+            "-B",
+            "-c",
+            _ARTIFACT_PROBE,
+            mode,
+            capture=True,
         )
         return cast(dict[str, Any], json.loads(result))
 
@@ -142,8 +154,9 @@ class _Compose:
 def _fixture_environment(private: Path) -> dict[str, str]:
     """用私有临时目录保存合成配置和数据库口令，容器服务账户仅能通过已声明挂载使用本次配置。"""
     password = token_urlsafe(24)
+    migration_password = token_urlsafe(24)
     paths = {}
-    for name, value in (("password", password), ("root-password", token_urlsafe(24))):
+    for name, value in (("password", password), ("root-password", migration_password)):
         path = private / name
         path.write_text(value + "\n", encoding="utf-8")
         path.chmod(0o600)
@@ -151,24 +164,29 @@ def _fixture_environment(private: Path) -> dict[str, str]:
     config = private / "configuration"
     config.mkdir()
     config.chmod(0o777)
+    values = {
+        "database_url": f"mysql://veriq:{password}@database:3306/veriq",
+        "public_url": "https://veriq.example.com",
+        "host": "0.0.0.0",
+        "master_key": token_hex(32),
+        "signing_key": token_hex(32),
+        "artifact_directory": "/var/lib/veriq/artifacts",
+    }
     path = config / "veriq.json"
-    path.write_text(
-        json.dumps(
-            {
-                "database_url": f"mysql+asyncmy://veriq:{password}@database:3306/veriq",
-                "public_url": "https://veriq.example.com",
-                "host": "0.0.0.0",
-                "artifact_directory": "/var/lib/veriq/artifacts",
-            }
-        ),
-        encoding="utf-8",
-    )
+    path.write_text(json.dumps(values), encoding="utf-8")
     path.chmod(0o644)
+    migration = private / "migration"
+    migration.mkdir(mode=0o755)
+    migrate_config = migration / "veriq.json"
+    values["database_url"] = f"mysql://root:{migration_password}@database:3306/veriq"
+    migrate_config.write_text(json.dumps(values), encoding="utf-8")
+    migrate_config.chmod(0o444)
     return {
         **os.environ,
         "COMPOSE_DISABLE_ENV_FILE": "1",
         "COMPOSE_PROFILES": "",
         "VERIQ_CONFIG_DIRECTORY": str(config),
+        "VERIQ_MIGRATION_CONFIG_DIRECTORY": str(migration),
         "VERIQ_DB_PASSWORD_FILE": paths["password"],
         "VERIQ_DB_ROOT_PASSWORD_FILE": paths["root-password"],
     }
@@ -231,6 +249,7 @@ def _exercise(project: _Compose, build: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Compose database must use a pinned MySQL 8.4 image")
     project.run("build", "api")
     project.run("up", "--wait", "--wait-timeout", "120", "database")
+    project.run("run", "--no-deps", "--rm", "-T", "migrate")
     project.run("run", "--no-deps", "--rm", "-T", "bootstrap")
     password = token_urlsafe(24)
     project.run(
@@ -266,6 +285,7 @@ def _exercise(project: _Compose, build: dict[str, Any]) -> dict[str, Any]:
         "mysqlImage": mysql,
         "mysqlVersion": project.run("exec", "-T", "database", "mysqld", "--version", capture=True),
         "mysqlClientVersion": artifact["mysqlClientVersion"],
+        "schemaHeads": artifact["schemaHeads"],
         "readiness": checks,
         "artifactSha256": artifact["sha256"],
         "apiRestarted": True,

@@ -1,27 +1,32 @@
 """VeriQ 受控示例通过真实业务认证、SQLite 事务与独立夹具身份演示完整生命周期，数据仅写入显式配置的私有路径，
 禁止连接生产业务数据库。
 
-示例沿用控制服务已有的 Tornado 环境，不增加框架或依赖锁。令牌由外部环境注入，夹具准备与普通业务写入采用不同身份。
+示例沿用控制服务已有的 Uvicorn 和 Django HTTP 响应组件。令牌由外部环境注入，夹具准备与业务写入采用不同身份。
 外部调用维护接口完成 TTL 补偿，进程内部不启动定时器。
 """
 
 import asyncio
+from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 import hashlib
 import hmac
+from http import HTTPStatus
+from http.cookies import SimpleCookie
 import json
 import os
 import secrets
 import sqlite3
-import ssl
 import stat
 import time
 from pathlib import Path
-from urllib.parse import urlencode, urlsplit
+from socket import socket
+from urllib.parse import parse_qs, urlencode, urlsplit
 from uuid import uuid4
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
-from tornado.web import Application, RequestHandler, HTTPError
+from django.http import HttpResponse
+from httpx import Headers
+from uvicorn import Config, Server
 
 _SSO_STATE_COOKIE = "__Host-veriq_sso_state"
 _SSO_SESSION_COOKIE = "__Host-veriq_sso_session"
@@ -29,6 +34,207 @@ _SSO_ATTEMPT_TTL = 60
 _SSO_SESSION_TTL = 1800
 _SSO_RECORD_LIMIT = 1024
 _SSO_PASSWORD_HASHER = PasswordHasher()
+_MISSING = object()
+
+
+class HTTPError(Exception):
+    """把演示业务拒绝携带的固定 HTTP 状态交给同一响应边界，测试请求的参数和凭据不进入错误正文或访问日志。"""
+
+    def __init__(self, status):
+        super().__init__(status)
+        self.status = status
+
+
+class DemoRequest:
+    """读取真实 ASGI 请求的独立来源、原始正文和头字段，为演示业务保留重复参数检查与分站 Cookie 作用域。"""
+
+    def __init__(self, scope, body):
+        self.headers = Headers(scope["headers"])
+        self.path = scope["raw_path"].decode("ascii")
+        self.method = scope["method"]
+        self.scheme = scope["scheme"]
+        self.origin = f"{self.scheme}://{self.headers.get('host', '')}"
+        self.body = body
+        self.query = parse_qs(
+            scope["query_string"].decode(), keep_blank_values=True, errors="strict"
+        )
+        self.cookies = SimpleCookie()
+        for header in self.headers.get_list("Cookie"):
+            self.cookies.load(header)
+
+    def form(self):
+        """登录只读取浏览器提交的表单格式和原始字段列表，调用方继续独立核对缺失字段、未知字段与重复参数。"""
+        media = self.headers.get("Content-Type", "").split(";", maxsplit=1)[0].strip().lower()
+        if media != "application/x-www-form-urlencoded":
+            return {}
+        return parse_qs(self.body.decode(), keep_blank_values=True, errors="strict")
+
+
+class DemoEndpoint:
+    """为每个演示请求创建独占响应，结束时按原顺序交出响应头与独立 Cookie，业务方法保留原有权限及事务。"""
+
+    def __init__(self, request, settings, options):
+        self.request, self.settings = request, settings
+        self.response = HttpResponse(content_type="text/html; charset=UTF-8", charset="utf-8")
+        self.set_default_headers()
+        self.initialize(**options)
+
+    def initialize(self):
+        """实例化后由普通业务处理器保存本案的存储和令牌，身份站仅从实例应用配置读取自己的生命周期记录。"""
+
+    def prepare(self):
+        """演示默认业务站允许配置的监听来源，登录相关子类在分派动作之前复核站点协议和准确主机名。"""
+
+    def set_default_headers(self):
+        """由演示业务处理器附上私有缓存与内容类型约束，独立身份站会在验证来源后设置自己的响应约束。"""
+
+    def set_header(self, name, value):
+        self.response[name] = value
+
+    def finish(self, content):
+        if isinstance(content, dict):
+            self.set_header("Content-Type", "application/json; charset=UTF-8")
+            content = json.dumps(content).replace("</", "<\\/")
+        self.response.content = content
+
+    def get_query_arguments(self, name):
+        return [value.strip() for value in self.request.query.get(name, [])]
+
+    def get_query_argument(self, name, default=_MISSING):
+        values = self.get_query_arguments(name)
+        if values:
+            return values[-1]
+        if default is _MISSING:
+            raise HTTPError(400)
+        return default
+
+    def get_cookie(self, name):
+        value = self.request.cookies.get(name)
+        return value.value if value is not None else None
+
+    def redirect(self, location, status=302):
+        self.response.status_code = status
+        self.set_header("Location", location)
+
+    def write_error(self, status):
+        phrase = HTTPStatus(status).phrase
+        self.finish(
+            f"<html><title>{status}: {phrase}</title><body>{status}: {phrase}</body></html>"
+        )
+
+
+class DemoApplication:
+    """用实际 ASGI 消息隔离请求和响应，只有完整且在上限内的正文进入示例，分站路由直接拒绝其它路径。"""
+
+    def __init__(
+        self, handler, *, options=None, paths=None, max_body=100 * 1024 * 1024, **settings
+    ):
+        self.handler = handler
+        self.options = options or {}
+        self.paths = paths
+        self.max_body = max_body
+        self.settings = settings
+
+    async def __call__(self, scope, receive, send):
+        body = bytearray()
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            body.extend(message.get("body", b""))
+            if len(body) > self.max_body:
+                response = HttpResponse(status=413, charset="utf-8")
+                break
+            if not message.get("more_body"):
+                response = await self.handle(scope, bytes(body))
+                break
+        headers = [
+            (name.lower().encode("ascii"), value.encode("latin-1"))
+            for name, value in response.items()
+        ]
+        headers.extend(
+            (b"set-cookie", cookie.OutputString().encode("latin-1"))
+            for cookie in response.cookies.values()
+        )
+        await send(
+            {"type": "http.response.start", "status": response.status_code, "headers": headers}
+        )
+        await send({"type": "http.response.body", "body": response.content})
+
+    async def handle(self, scope, body):
+        try:
+            request = DemoRequest(scope, body)
+        except UnicodeDecodeError:
+            return HttpResponse(status=400, charset="utf-8")
+        if self.paths is not None and request.path not in self.paths:
+            return HttpResponse(status=404, charset="utf-8")
+        endpoint = self.handler(request, self.settings, self.options)
+        try:
+            method = request.method.lower()
+            action = (
+                getattr(endpoint, method, None) if method in {"get", "post", "delete"} else None
+            )
+            if action is None:
+                raise HTTPError(405)
+            endpoint.prepare()
+            await action(*(self.paths[request.path] if self.paths is not None else ()))
+        except (HTTPError, UnicodeDecodeError) as error:
+            status = error.status if isinstance(error, HTTPError) else 400
+            endpoint.response = HttpResponse(
+                status=status, content_type="text/html; charset=UTF-8", charset="utf-8"
+            )
+            endpoint.set_default_headers()
+            endpoint.write_error(status)
+        return endpoint.response
+
+
+class DemoServer(Server):
+    @contextmanager
+    def capture_signals(self):
+        """多个独立监听由同一演示进程管理，监听器共享调度循环，终端信号仍由外层命令负责处理或结束进程。"""
+        yield
+
+
+def bind_listener(port=0, address="127.0.0.1"):
+    """先占用本次演示的监听地址，让 SSO 两端可用已绑定的真实端口记录完整 HTTPS 来源再启动服务器。"""
+    listener = socket()
+    try:
+        listener.bind((address, port))
+    except OSError:
+        listener.close()
+        raise
+    return listener
+
+
+@asynccontextmanager
+async def listen(app, listener, *, tls=None):
+    """启动本演示拥有的 Uvicorn 套接字并等待内核接受连接，退出时关闭监听与在途请求，访问日志不记录回调参数。"""
+    with listener:
+        cert, key = tls if tls is not None else (None, None)
+        server = DemoServer(
+            Config(
+                app,
+                lifespan="off",
+                ws="none",
+                access_log=False,
+                log_config=None,
+                proxy_headers=False,
+                ssl_certfile=cert,
+                ssl_keyfile=key,
+            )
+        )
+        task = asyncio.create_task(server.serve(sockets=[listener]))
+        try:
+            async with asyncio.timeout(10):
+                while not server.started:
+                    if task.done():
+                        await task
+                        raise RuntimeError("Demo HTTP listener did not start")
+                    await asyncio.sleep(0.01)
+            yield
+        finally:
+            server.should_exit = True
+            await task
 
 
 def _loopback_https_origin(origin):
@@ -120,13 +326,7 @@ class DemoSso:
         return record is not None and record[0] > self.clock()
 
 
-def _ignore_sso_access_log(handler):
-    # 本地两站跳转查询携带短期授权材料；停用框架默认访问摘要以免记录请求地址及其完整回跳参数。
-    del handler
-
-
-# Tornado 默认先收齐表单正文，该处理器没有使用流式接收装饰器，因而不会通过框架调用 data_received。
-class DemoIdpHandler(RequestHandler):  # pylint: disable=abstract-method
+class DemoIdpHandler(DemoEndpoint):
     """独立身份站只展示一份同页登录表单和固定提交接口，回跳地址来自业务实例配置，不接收浏览器提供的目标。"""
 
     @property
@@ -136,12 +336,12 @@ class DemoIdpHandler(RequestHandler):  # pylint: disable=abstract-method
 
     def prepare(self):
         """在读取表单前核对请求到达登记的身份站 HTTPS 来源，拒绝不匹配的主机名或协议进入身份站处理路径。"""
-        if f"{self.request.protocol}://{self.request.host}" != self.sso.idp_origin:
+        if self.request.origin != self.sso.idp_origin:
             raise HTTPError(403)
         self.set_header("Cache-Control", "no-store")
         self.set_header("Referrer-Policy", "same-origin")
 
-    def get(self, path):
+    async def get(self, path):
         """登录页只接受唯一、服务器已登记的待登录状态，验证后嵌入随机状态令牌以关联随后提交的账号密码。"""
         if path != "sign-in":
             raise HTTPError(405)
@@ -160,21 +360,21 @@ class DemoIdpHandler(RequestHandler):  # pylint: disable=abstract-method
             "<button type='submit'>Sign in</button></form></html>"
         )
 
-    def post(self, path):
+    async def post(self, path):
         """拒绝其它来源或重复表单字段，验证合成凭据后使用固定业务回调地址发起浏览器跳转，而非重送登录正文。"""
         if path != "login":
             raise HTTPError(405)
         if self.request.headers.get("Origin") != self.sso.idp_origin:
             raise HTTPError(403)
-        arguments = self.request.body_arguments
+        arguments = self.request.form()
         if set(arguments) != {"state", "username", "password"} or any(
             len(values) != 1 for values in arguments.values()
         ):
             raise HTTPError(400)
-        state = self.get_body_argument("state")
-        code = self.sso.authorize(
-            state, self.get_body_argument("username"), self.get_body_argument("password")
+        state, username, password = (
+            arguments[key][0].strip() for key in ("state", "username", "password")
         )
+        code = self.sso.authorize(state, username, password)
         self.redirect(
             self.sso.app_origin + "/sso/callback?" + urlencode({"state": state, "code": code}),
             status=303,
@@ -302,7 +502,7 @@ class Store:
         raise HTTPError(404)
 
 
-class Handler(RequestHandler):
+class Handler(DemoEndpoint):
     def initialize(
         self, store, business_token, fixture_token, maintenance_token, build_sha="development"
     ):
@@ -345,7 +545,7 @@ class Handler(RequestHandler):
         except (ValueError, TypeError):
             raise HTTPError(400) from None
 
-    def write_error(self, status_code, **kwargs):
+    def write_error(self, status_code):
         self.finish(
             {
                 "code": {
@@ -420,12 +620,12 @@ class Handler(RequestHandler):
                 raise HTTPError(400)
             if not isinstance(token, str) or token not in self.tokens.values():
                 raise HTTPError(401)
-            self.set_cookie(
+            self.response.set_cookie(
                 "demo_session",
                 hashlib.sha256(token.encode()).hexdigest(),
                 httponly=True,
                 samesite="Strict",
-                secure=self.request.protocol == "https",
+                secure=self.request.scheme == "https",
             )
             self.finish({"status": "AUTHENTICATED"})
         elif path in {"/prepare", "/cleanup"}:
@@ -505,8 +705,7 @@ class Handler(RequestHandler):
         await self.post()
 
 
-# 业务站仍使用 Tornado 默认的完整正文接收方式，流式 data_received 不参与这里处理的页面、回调和 API 请求。
-class SsoEmployeeHandler(Handler):  # pylint: disable=abstract-method
+class SsoEmployeeHandler(Handler):
     """仅在显式启用的业务站保护页面入口和处理回跳，员工接口与隔离夹具继续使用既有事务及角色权限规则。"""
 
     @property
@@ -516,7 +715,7 @@ class SsoEmployeeHandler(Handler):  # pylint: disable=abstract-method
 
     def prepare(self):
         """业务站在任何身份或业务操作之前核对 HTTPS 来源，拒绝同一监听端口收到的不匹配主机名和协议。"""
-        if f"{self.request.protocol}://{self.request.host}" != self.sso.app_origin:
+        if self.request.origin != self.sso.app_origin:
             raise HTTPError(403)
 
     def identity(self):
@@ -538,7 +737,7 @@ class SsoEmployeeHandler(Handler):  # pylint: disable=abstract-method
     def _start_sso(self):
         # 入口只接受当前业务来源并设置不含域属性的安全 Cookie；浏览器前往身份站时不会把业务状态 Cookie 一同发送。
         state = self.sso.start()
-        self.set_cookie(
+        self.response.set_cookie(
             _SSO_STATE_COOKIE, state, path="/", secure=True, httponly=True, samesite="Lax"
         )
         self.redirect(self.sso.idp_origin + "/sso/sign-in?" + urlencode({"state": state}))
@@ -551,8 +750,10 @@ class SsoEmployeeHandler(Handler):  # pylint: disable=abstract-method
         if len(states) != 1 or len(codes) != 1:
             raise HTTPError(400)
         session = self.sso.finish(states[0], codes[0], self.get_cookie(_SSO_STATE_COOKIE))
-        self.clear_cookie(_SSO_STATE_COOKIE, path="/", secure=True, httponly=True, samesite="Lax")
-        self.set_cookie(
+        self.response.set_cookie(
+            _SSO_STATE_COOKIE, path="/", max_age=0, secure=True, httponly=True, samesite="Lax"
+        )
+        self.response.set_cookie(
             _SSO_SESSION_COOKIE, session, path="/", secure=True, httponly=True, samesite="Lax"
         )
         self.redirect("/", status=303)
@@ -565,54 +766,47 @@ def application(
     maintenance_token,
     handler=Handler,
     build_sha="development",
+    *,
+    paths=None,
+    **settings,
 ):
     if len({business_token, fixture_token, maintenance_token}) != 3 or any(
         len(t) < 24 for t in [business_token, fixture_token, maintenance_token]
     ):
         raise ValueError("Three distinct strong tokens are required")
-    return Application(
-        [
-            (
-                r"/.*",
-                handler,
-                dict(
-                    store=store,
-                    business_token=business_token,
-                    fixture_token=fixture_token,
-                    maintenance_token=maintenance_token,
-                    build_sha=build_sha,
-                ),
-            )
-        ],
+    return DemoApplication(
+        handler,
+        options={
+            "store": store,
+            "business_token": business_token,
+            "fixture_token": fixture_token,
+            "maintenance_token": maintenance_token,
+            "build_sha": build_sha,
+        },
+        paths=paths,
+        **settings,
     )
 
 
 def sso_applications(store, tokens, sso, *, build_sha="development"):
     """创建两个单独监听的员工业务和测试身份站应用，独立夹具仍沿用原有令牌和接口，二者仅共享当前次受控的授权记录。"""
-    business = application(store, *tokens, handler=SsoEmployeeHandler, build_sha=build_sha)
-    business.settings.update(sso=sso, log_function=_ignore_sso_access_log)
-    idp = Application(
-        [(r"/sso/(sign-in|login)", DemoIdpHandler)],
+    business = application(store, *tokens, handler=SsoEmployeeHandler, build_sha=build_sha, sso=sso)
+    idp = DemoApplication(
+        DemoIdpHandler,
+        paths={"/sso/sign-in": ("sign-in",), "/sso/login": ("login",)},
+        max_body=8192,
         sso=sso,
-        log_function=_ignore_sso_access_log,
     )
     return business, idp
 
 
-def _tls_context(certificate, private_key):
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(certificate, private_key)
-    return context
-
-
-def _listen_sso(store, tokens, build_sha):
+async def _listen_sso(stack, store, tokens, build_sha):
     app_origin = os.environ["VERIQ_DEMO_SSO_APP_ORIGIN"]
     idp_origin = os.environ["VERIQ_DEMO_SSO_IDP_ORIGIN"]
     cert = os.environ["VERIQ_DEMO_SSO_CERT"]
     key = os.environ["VERIQ_DEMO_SSO_KEY"]
     # 本地 SSO 的回环绑定固定在启动器内，两个端口从各自的 HTTPS 来源读取，证书可以按独立站点配置。
-    app_context = _tls_context(cert, key)
-    idp_context = _tls_context(
+    idp_files = (
         os.environ.get("VERIQ_DEMO_SSO_IDP_CERT", cert),
         os.environ.get("VERIQ_DEMO_SSO_IDP_KEY", key),
     )
@@ -621,28 +815,24 @@ def _listen_sso(store, tokens, build_sha):
         raise ValueError("SSO password must differ from every demo API token")
     sso = DemoSso(app_origin, idp_origin, os.environ["VERIQ_DEMO_SSO_USERNAME"], password)
     business, idp = sso_applications(store, tokens, sso, build_sha=build_sha)
-    business.listen(urlsplit(app_origin).port, address="127.0.0.1", ssl_options=app_context)
-    idp.listen(
-        urlsplit(idp_origin).port, address="127.0.0.1", ssl_options=idp_context, max_body_size=8192
+    await stack.enter_async_context(
+        listen(business, bind_listener(urlsplit(app_origin).port), tls=(cert, key))
+    )
+    await stack.enter_async_context(
+        listen(idp, bind_listener(urlsplit(idp_origin).port), tls=idp_files)
     )
     if fixture_port := os.environ.get("VERIQ_DEMO_SSO_FIXTURE_PORT"):
         # 仅本地隔离验收可额外绑定独立 HTTP 夹具来源；该监听不运行身份站，也不提供员工页面或员工数据接口。
-        fixture = Application(
-            [
-                (
-                    r"/(?:me|prepare|query|cleanup|maintenance|build-info)",
-                    Handler,
-                    {
-                        "store": store,
-                        "business_token": tokens[0],
-                        "fixture_token": tokens[1],
-                        "maintenance_token": tokens[2],
-                        "build_sha": build_sha,
-                    },
-                )
-            ]
+        fixture = application(
+            store,
+            *tokens,
+            build_sha=build_sha,
+            paths={
+                "/" + name: ()
+                for name in ("me", "prepare", "query", "cleanup", "maintenance", "build-info")
+            },
         )
-        fixture.listen(int(fixture_port), address="127.0.0.1")
+        await stack.enter_async_context(listen(fixture, bind_listener(int(fixture_port))))
 
 
 async def main():
@@ -665,15 +855,18 @@ async def main():
         os.environ["VERIQ_DEMO_MAINTENANCE_TOKEN"],
     )
     build_sha = os.environ.get("VERIQ_DEMO_BUILD_SHA", "development")
-    if any(name.startswith("VERIQ_DEMO_SSO_") for name in os.environ):
-        _listen_sso(store, tokens, build_sha)
-    else:
-        app = application(store, *tokens, build_sha=build_sha)
-        app.listen(
-            int(os.environ.get("VERIQ_DEMO_PORT", "8090")),
-            address=os.environ.get("VERIQ_DEMO_BIND", "127.0.0.1"),
-        )
-    await asyncio.Event().wait()
+    async with AsyncExitStack() as stack:
+        stack.callback(store.db.close)
+        if any(name.startswith("VERIQ_DEMO_SSO_") for name in os.environ):
+            await _listen_sso(stack, store, tokens, build_sha)
+        else:
+            app = application(store, *tokens, build_sha=build_sha)
+            listener = bind_listener(
+                int(os.environ.get("VERIQ_DEMO_PORT", "8090")),
+                os.environ.get("VERIQ_DEMO_BIND", "127.0.0.1"),
+            )
+            await stack.enter_async_context(listen(app, listener))
+        await asyncio.Event().wait()
 
 
 if __name__ == "__main__":

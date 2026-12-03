@@ -176,7 +176,8 @@ def _expected_walk(windows: range) -> list[_Call]:
         ),
         pytest.param(
             _Scenario(
-                ownership={120: 41}, parents={window: window + 1 for window in range(100, 120)}
+                ownership={120: 41},
+                parents={window: window + 1 for window in range(100, 120)},
             ),
             _expected_walk(range(100, 120)),
             id="owned-window-after-bound",
@@ -184,7 +185,10 @@ def _expected_walk(windows: range) -> list[_Call]:
     ],
 )
 def test_unowned_focus_stops_without_key_events(
-    monkeypatch: pytest.MonkeyPatch, optimize: int, scenario: _Scenario, walk: list[_Call]
+    monkeypatch: pytest.MonkeyPatch,
+    optimize: int,
+    scenario: _Scenario,
+    walk: list[_Call],
 ) -> None:
     """核对拒绝路径查询过的窗口与清理顺序，越界目标和无法继续搜索的窗口都只允许关闭已打开的显示连接。"""
     calls, problem = _run_helper(monkeypatch, optimize, scenario)

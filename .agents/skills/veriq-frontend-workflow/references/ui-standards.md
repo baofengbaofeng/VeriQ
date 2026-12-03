@@ -98,15 +98,15 @@
   会清除拖动宽度。现有调用可能采用其它初始尺寸，核对本次涉及的场景。[抽屉入口][Sheet]
 
 [组件]: component-catalog.md
-[Field]: ../../../../apps/web/src/components/Field.tsx
-[成员工具栏]: ../../../../apps/web/src/features/workspaces/WorkspacePage.tsx
+[Field]: ../../../../web/src/components/Field.tsx
+[成员工具栏]: ../../../../web/src/features/workspaces/WorkspacePage.tsx
 [Data Table 3]: https://react-demo.tailadmin.com/data-tables
 [Basic Table 5]: https://react-demo.tailadmin.com/basic-tables
-[DataTable]: ../../../../apps/web/src/table-view.tsx
-[Sheet]: ../../../../apps/web/src/components/Sheet.tsx
-[Web 样式]: ../../../../apps/web/src/admin.css
-[桌面样式]: ../../../../apps/desktop/src/renderer/style.css
-[Web 本地化]: ../../../../apps/web/src/locale.ts
-[Electron 文案]: ../../../../apps/desktop/src/renderer/App.tsx
-[Electron 窗口]: ../../../../apps/desktop/src/main/index.ts
+[DataTable]: ../../../../web/src/components/table-view.tsx
+[Sheet]: ../../../../web/src/components/Sheet.tsx
+[Web 样式]: ../../../../web/src/styles/admin.css
+[桌面样式]: ../../../../desktop/src/renderer/style.css
+[Web 本地化]: ../../../../web/src/i18n/locale.ts
+[Electron 文案]: ../../../../desktop/src/renderer/app/App.tsx
+[Electron 窗口]: ../../../../desktop/src/main/index.ts
 [公共契约]: ../../../../docs/公共契约.md

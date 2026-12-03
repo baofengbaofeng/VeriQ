@@ -1,0 +1,1006 @@
+import { ErrorState, requestErrorMessage } from "../../components/ErrorState";
+import { canExportWorkspaceTable } from "../workspaces/workspace-access";
+import { useCollectionPage } from "../../components/collection-page";
+import { TemporaryTableScope } from "../temporary-tables/temporary-table";
+import { ResourceSelectItem, ResourceSelect } from "./ResourceSelect";
+import { tx, useAppLocale } from "../../i18n/locale";
+import { useId, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { Link } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
+import { useReactTable, getCoreRowModel, flexRender, type ColumnDef } from "@tanstack/react-table";
+import { useTranslation } from "react-i18next";
+import * as Dialog from "@radix-ui/react-dialog";
+import { validateSchema, type ResourceKind } from "@veriq/contracts";
+import { Section } from "@veriq/ui";
+import { type Workspace } from "../workspaces/adapters";
+import { ApiError } from "../../transport/api";
+import { Button, Field, Select, SelectItem, Sheet } from "../../components";
+import { WorkspaceTableFilters } from "../workspaces/WorkspaceTableFilters";
+import { useOperationFeedback } from "../../components/operation-feedback";
+import { DataTable } from "../../components/table-view";
+import { type ResourceAdapter, type Resource } from "./adapters";
+import { resourceDetailHref } from "./resource-routes";
+import { type DatasetListPosition } from "./datasets/dataset-routes";
+import {
+    datasetCreationFormats,
+    defaultDatasetCreationFormat,
+    newDocument,
+    resourceKinds,
+    type DatasetCreationFormat,
+} from "./ResourceForms";
+import { useEditorTranslationOptions } from "./i18n";
+import "./resources.css";
+import "./resource-console.css";
+import { datasetDialogSelect, DatasetActionDialog, DatasetCopyForm } from "./datasets/DatasetCopyForm";
+import { ResourceTableValue } from "./ResourceTableValue";
+import { DraftLoader } from "./ResourceEditorView";
+import { editableRole, ResourceLifetime, resourceTitle, usesLocalizedHeading } from "./editor-support";
+
+const allResourceStatuses = "ALL";
+
+const resourceStatuses = ["DRAFT", "PUBLISHED", "ARCHIVED"] as const;
+
+type ResourceWorkspaceViewProps = {
+    workspace: Workspace;
+    adapter: ResourceAdapter;
+    signal?: AbortSignal;
+    library?: boolean;
+    workspaceControls?: React.ReactNode;
+    fixedKind?: ResourceKind;
+    webConsole?: boolean;
+    datasetPosition?: DatasetListPosition;
+    openDataset?: (id: string, position: DatasetListPosition) => void;
+};
+
+/**
+ * 按工作区读取资源表并管理创建和编辑。Web 专页绑定当前类型，元素目录和桌面入口继续使用行内创建与标识入口。
+ * 确认创建结果后打开新的编辑抽屉，退出时将焦点还给列表入口；桌面沿用宿主已有的抽屉档位与页面布局。
+ */
+export function ResourceWorkspaceView(props: ResourceWorkspaceViewProps) {
+    return (
+        <TemporaryTableScope workspaceId={props.workspace.id} transport={props.adapter.temporaryTables}>
+            <ResourceLifetime parent={props.signal}>
+                {(signal) => <ResourceWorkspaceContent {...props} signal={signal} />}
+            </ResourceLifetime>
+        </TemporaryTableScope>
+    );
+}
+
+function ResourceWorkspaceContent({
+    workspaceControls,
+    library = workspaceControls !== undefined,
+    workspace,
+    adapter,
+    signal,
+    fixedKind,
+    webConsole = false,
+    datasetPosition,
+    openDataset,
+}: ResourceWorkspaceViewProps & { signal: AbortSignal }) {
+    const { language } = useAppLocale();
+    const client = useQueryClient(),
+        { t } = useTranslation(undefined, useEditorTranslationOptions);
+    const { showSuccess, showFailure, showPending } = useOperationFeedback();
+    const [creating, setCreating] = useState(false);
+    const catalog = webConsole && fixedKind === "ELEMENT_CATALOG";
+    const datasetToolbar = webConsole && fixedKind === "DATASET";
+    const modernToolbar = webConsole && !!fixedKind;
+    const createInDialog = library && modernToolbar;
+    const creatingPage = creating && !createInDialog;
+    const heading = useRef<HTMLHeadingElement>(null);
+    const newResource = useRef<HTMLButtonElement>(null);
+    const copyDatasetButton = useRef<HTMLButtonElement>(null);
+    const createName = useRef<HTMLInputElement>(null);
+    const createRequest = useRef(false);
+    const copyRequest = useRef(false);
+    const listReadAllowed = useRef(true);
+    const [readDeniedAt, setReadDeniedAt] = useState(0);
+    const createdDataset = useRef<Resource | null>(null);
+    const copiedResource = useRef<Resource | null>(null);
+    const writeScope = useRef({ workspace, adapter, signal });
+    // 工作区归档或角色变化可能保留同一个页面实例，操作确认及复制抽屉关闭时必须读取最新提交的页面权限。
+    useLayoutEffect(() => {
+        writeScope.current = { workspace, adapter, signal };
+    }, [workspace, adapter, signal]);
+    function canWrite(kind: ResourceKind) {
+        const current = writeScope.current;
+        return (
+            !signal.aborted &&
+            current.signal === signal &&
+            current.workspace.id === workspace.id &&
+            current.adapter === adapter &&
+            listReadAllowed.current &&
+            !current.adapter.readOnly &&
+            editableRole(current.workspace, kind)
+        );
+    }
+    // 主动返回时焦点交回新建按钮；提交成功紧接着打开编辑抽屉，避免在抽屉接管焦点后再次争抢。
+    const returnToList = useRef(false);
+    useLayoutEffect(() => {
+        if (creatingPage) heading.current?.focus();
+        else if (returnToList.current) {
+            returnToList.current = false;
+            newResource.current?.focus();
+        }
+    }, [creatingPage]);
+    const keyFieldId = useId();
+    const nameFieldId = useId();
+    const kindFieldId = useId();
+    const formatFieldId = useId();
+    const kindFilterId = useId();
+    const statusFilterId = useId();
+    const [filterKind, setFilterKind] = useState<ResourceKind | "">(""),
+        [datasetFormat, setDatasetFormat] = useState<DatasetCreationFormat>(defaultDatasetCreationFormat),
+        [selectedCreateKind, setSelectedCreateKind] = useState<ResourceKind>("CASE"),
+        [key, setKey] = useState(""),
+        [name, setName] = useState(""),
+        [copying, setCopying] = useState(false),
+        [copyBusy, setCopyBusy] = useState(false),
+        [selected, setSelected] = useState<Resource | null>(null),
+        [statusFilter, setStatusFilter] = useState<string>(
+            resourceStatuses.find((status) => status === datasetPosition?.status) ?? "",
+        ),
+        [busy, setBusy] = useState(false);
+    // 只有聚合入口允许筛选和切换新建类型；专页的查询键及提交正文均直接使用路由提供的固定类型。
+    const kind = fixedKind ?? filterKind;
+    const createKind = fixedKind ?? selectedCreateKind;
+    const resources = useCollectionPage({
+        queryKey: ["workspace", workspace.id, "resources", kind, statusFilter],
+        initial: datasetPosition,
+        queryFn: ({ pageParam, signal: request }) =>
+            adapter.list(
+                {
+                    ...pageParam,
+                    kind: kind || undefined,
+                    status: resourceStatuses.find((status) => status === statusFilter),
+                },
+                AbortSignal.any([signal, request]),
+            ),
+    });
+    const deniedError = resources.error instanceof ApiError && [401, 403, 404].includes(resources.error.status);
+    const accessDenied = deniedError || (readDeniedAt > 0 && resources.dataUpdatedAt <= readDeniedAt);
+    // 失去读取权限后立即移除旧列表及编辑入口，切换查询键也不能借旧缓存恢复权限，须等待服务端重新读取成功。
+    useLayoutEffect(() => {
+        listReadAllowed.current = !accessDenied;
+        if (deniedError) {
+            setReadDeniedAt(resources.errorUpdatedAt);
+            client.removeQueries({ queryKey: ["workspace", workspace.id], type: "inactive" });
+        }
+        if (accessDenied) {
+            setCreating(false);
+            setSelected(null);
+        }
+    }, [accessDenied, client, deniedError, resources.errorUpdatedAt, workspace.id]);
+    const view = {
+        ...resources.view,
+        page: accessDenied ? 1 : resources.view.page,
+        pageCount: accessDenied ? 1 : resources.view.pageCount,
+        filteredCount: accessDenied ? 0 : resources.view.filteredCount,
+        setSearch: (value: string) => resources.view.setSearch(Array.from(value).slice(0, 254).join("")),
+        rows: accessDenied ? [] : (resources.data?.items ?? []),
+    };
+    useEffect(() => {
+        if (catalog && resources.isSuccess && !resources.isFetching && view.page > view.pageCount)
+            view.setPage(view.pageCount);
+    }, [catalog, resources.isSuccess, resources.isFetching, view.page, view.pageCount, view.setPage]);
+    const listPosition = useMemo<DatasetListPosition>(
+        () => ({
+            workspaceId: workspace.id,
+            status: statusFilter,
+            search: view.search,
+            page: view.page,
+            pageSize: view.pageSize,
+        }),
+        [statusFilter, view.page, view.pageSize, view.search, workspace.id],
+    );
+    const selectStatus = (value: string) => {
+        setStatusFilter(value);
+        view.setPage(1);
+    };
+    const refresh = () => client.invalidateQueries({ queryKey: ["workspace", workspace.id] });
+    const datasetColumns = useMemo(() => {
+        // 表格和 CSV 共享同一套摘要文案与格式化规则，使下载始终与可见列对应，并沿用界面的语言和时区。
+        const locale = language === "zh" ? "zh-CN" : "en";
+        const number = new Intl.NumberFormat(locale);
+        const missing = "—";
+        return {
+            format: {
+                label: t("datasetList.format"),
+                value: ({ datasetSummary }: Resource) =>
+                    datasetSummary ? t(`datasetList.formats.${datasetSummary.format}`) : missing,
+            },
+            size: {
+                label: t("datasetList.size"),
+                value: ({ datasetSummary }: Resource) => {
+                    if (!datasetSummary) return missing;
+                    const { fieldCount, entryCount, format } = datasetSummary;
+                    const fields = t("datasetList.fields", { count: fieldCount, number: number.format(fieldCount) });
+                    // 动态来源显示声明字段数和动态标记，静态来源按表行或树节点显示数量，零条也使用相应计数。
+                    const entries =
+                        entryCount === undefined
+                            ? t("datasetList.dynamic")
+                            : t(format === "STATIC_TREE" ? "datasetList.nodes" : "datasetList.rows", {
+                                  count: entryCount,
+                                  number: number.format(entryCount),
+                              });
+                    return `${fields} · ${entries}`;
+                },
+            },
+            lastSaved: {
+                label: t("datasetList.lastSaved"),
+                value: ({ datasetSummary }: Resource) =>
+                    datasetSummary
+                        ? new Date(datasetSummary.lastSavedAt).toLocaleString(locale, { timeZone: "Asia/Shanghai" })
+                        : missing,
+            },
+            pending: t("datasetList.pending"),
+        };
+    }, [language, t]);
+    const catalogColumns = useMemo(() => {
+        const locale = language === "zh" ? "zh-CN" : "en";
+        const number = new Intl.NumberFormat(locale);
+        return {
+            elements: {
+                label: t("catalogList.elements"),
+                value: ({ catalogSummary }: Resource) =>
+                    catalogSummary ? number.format(catalogSummary.elementCount) : "—",
+            },
+            references: {
+                label: t("catalogList.references"),
+                value: ({ catalogSummary }: Resource) =>
+                    catalogSummary ? number.format(catalogSummary.referenceCount) : "—",
+            },
+            modifiedBy: {
+                label: t("catalogList.modifiedBy"),
+                value: ({ catalogSummary }: Resource) => catalogSummary?.lastModifiedBy.displayName ?? "—",
+            },
+            lastSaved: {
+                label: t("catalogList.lastSaved"),
+                value: ({ catalogSummary }: Resource) =>
+                    catalogSummary
+                        ? new Date(catalogSummary.lastSavedAt).toLocaleString(locale, { timeZone: "Asia/Shanghai" })
+                        : "—",
+            },
+        };
+    }, [language, t]);
+    const columns = useMemo<ColumnDef<Resource>[]>(() => {
+        const firstKey = library ? "name" : "key";
+        const secondKey = library ? "key" : "name";
+        const datasetActions = fixedKind === "DATASET" || (webConsole && !!fixedKind);
+        const cols: ColumnDef<Resource>[] = [
+            {
+                header: t(library ? "columnName" : "columnKey"),
+                accessorKey: firstKey,
+                cell: (info) => {
+                    const value = String(info.getValue());
+                    const open = datasetActions ? undefined : () => setSelected(info.row.original);
+                    if (webConsole)
+                        return (
+                            <ResourceTableValue
+                                value={value}
+                                label={t(library ? "columnName" : "columnKey")}
+                                open={open}
+                            />
+                        );
+                    return open ? (
+                        <Button tone="secondary" onClick={open}>
+                            {value}
+                        </Button>
+                    ) : (
+                        value
+                    );
+                },
+            },
+            {
+                header: t(library ? "columnKey" : "columnName"),
+                accessorKey: secondKey,
+                cell: (info) => {
+                    const value = String(info.getValue());
+                    return webConsole ? (
+                        <ResourceTableValue value={value} label={t(library ? "columnKey" : "columnName")} />
+                    ) : (
+                        value
+                    );
+                },
+            },
+        ];
+        if (!fixedKind)
+            cols.push({
+                header: t("columnKind"),
+                accessorKey: "kind",
+                cell: (info) => (webConsole || library ? t(`kinds.${info.row.original.kind}`) : info.row.original.kind),
+            });
+        if (catalog)
+            cols.push(
+                {
+                    id: "catalogElementCount",
+                    header: catalogColumns.elements.label,
+                    cell: ({ row }) => catalogColumns.elements.value(row.original),
+                },
+                {
+                    id: "catalogReferenceCount",
+                    header: catalogColumns.references.label,
+                    cell: ({ row }) => catalogColumns.references.value(row.original),
+                },
+            );
+        if (datasetToolbar)
+            cols.push(
+                {
+                    id: "datasetFormat",
+                    header: datasetColumns.format.label,
+                    cell: ({ row }) => datasetColumns.format.value(row.original),
+                },
+                {
+                    id: "datasetSize",
+                    header: datasetColumns.size.label,
+                    cell: ({ row }) => datasetColumns.size.value(row.original),
+                },
+            );
+        cols.push({
+            header: t("columnStatus"),
+            accessorKey: "status",
+            cell: (info) =>
+                webConsole || library ? (
+                    <>
+                        <span className="vq-state" data-status={info.row.original.status}>
+                            {t(`statuses.${info.row.original.status}`)}
+                        </span>
+                        {datasetToolbar && info.row.original.datasetSummary?.hasUnpublishedChanges && (
+                            <span className="vq-dataset-pending">{datasetColumns.pending}</span>
+                        )}
+                    </>
+                ) : (
+                    info.row.original.status
+                ),
+        });
+        if (datasetToolbar)
+            cols.push({
+                id: "datasetLastSaved",
+                header: datasetColumns.lastSaved.label,
+                cell: ({ row }) => {
+                    const text = datasetColumns.lastSaved.value(row.original);
+                    const savedAt = row.original.datasetSummary?.lastSavedAt;
+                    return savedAt ? <time dateTime={savedAt}>{text}</time> : text;
+                },
+            });
+        if (catalog)
+            cols.push(
+                {
+                    id: "catalogModifiedBy",
+                    header: catalogColumns.modifiedBy.label,
+                    cell: ({ row }) => catalogColumns.modifiedBy.value(row.original),
+                },
+                {
+                    id: "catalogLastSaved",
+                    header: catalogColumns.lastSaved.label,
+                    cell: ({ row }) => {
+                        const savedAt = row.original.catalogSummary?.lastSavedAt;
+                        const text = catalogColumns.lastSaved.value(row.original);
+                        return savedAt ? <time dateTime={savedAt}>{text}</time> : text;
+                    },
+                },
+            );
+        if (datasetActions)
+            cols.push({
+                id: "actions",
+                header: catalog
+                    ? () => <span className="vq-resource-actions-label">{tx("Actions")}</span>
+                    : tx("Actions"),
+                cell: ({ row }) => {
+                    const resource = row.original;
+                    if (openDataset)
+                        return (
+                            <Link
+                                className="vq-dataset-details-link"
+                                to={resourceDetailHref(resource.kind, resource.workspaceId, resource.id)}
+                                state={listPosition}
+                                aria-label={t("detailsLabel", { name: resource.name, key: resource.key })}
+                            >
+                                {tx("Details")}
+                            </Link>
+                        );
+                    return (
+                        <Button
+                            tone={webConsole ? "ghost" : "secondary"}
+                            size={webConsole ? "compact" : undefined}
+                            aria-label={t("detailsLabel", { name: resource.name, key: resource.key })}
+                            onClick={(event) => {
+                                // 点击时主动聚焦实际触发键，确保没有自动聚焦按钮的浏览器也能在抽屉关闭后回到同一行。
+                                event.currentTarget.focus({ preventScroll: true });
+                                setSelected(resource);
+                            }}
+                        >
+                            {tx("Details")}
+                        </Button>
+                    );
+                },
+            });
+        return cols;
+    }, [
+        catalog,
+        catalogColumns,
+        datasetColumns,
+        datasetToolbar,
+        fixedKind,
+        library,
+        listPosition,
+        openDataset,
+        t,
+        webConsole,
+    ]);
+    const table = useReactTable({
+        data: view.rows,
+        columns,
+        getCoreRowModel: getCoreRowModel(),
+        // 资源标识维持列表中每行的身份，刷新与重新排序后，关闭编辑抽屉仍能回到原来触发操作的那一行。
+        getRowId: (resource) => resource.id,
+    });
+    const filter = (
+        <label htmlFor={kindFilterId}>
+            {tx("筛选类型 / Filter kind")}
+            <ResourceSelect
+                id={kindFilterId}
+                value={filterKind}
+                onValueChange={(selection) => setFilterKind(selection as ResourceKind | "")}
+            >
+                <ResourceSelectItem value="">{tx("全部 / All")}</ResourceSelectItem>
+                {resourceKinds.map((k) => (
+                    <ResourceSelectItem key={k} value={k}>
+                        {library ? t(`kinds.${k}`) : k}
+                    </ResourceSelectItem>
+                ))}
+            </ResourceSelect>
+        </label>
+    );
+    const listFilters = (
+        <div className="vq-resource-filters">
+            {!fixedKind && filter}
+            <label htmlFor={statusFilterId}>
+                {t("filterStatus")}
+                <Select
+                    id={statusFilterId}
+                    aria-label={t("filterStatus")}
+                    appearance="default-dropdown"
+                    value={statusFilter || allResourceStatuses}
+                    onValueChange={(value) => selectStatus(value === allResourceStatuses ? "" : value)}
+                >
+                    <SelectItem value={allResourceStatuses}>{tx("全部 / All")}</SelectItem>
+                    {resourceStatuses.map((status) => (
+                        <SelectItem key={status} value={status}>
+                            {t(`statuses.${status}`)}
+                        </SelectItem>
+                    ))}
+                </Select>
+            </label>
+        </div>
+    );
+    // 首次读取成功后显示列标题，后台刷新失败时保留已有的可见缓存行，空态依据已经成功读取的结果呈现。
+    const rows = (
+        <>
+            {resources.isPending && <p role="status">{t("loading")}</p>}
+            {resources.error && <ErrorState error={resources.error} retry={() => void resources.refetch()} />}
+            {!accessDenied && (resources.isSuccess || view.filteredCount > 0) && (
+                <section
+                    className="table-scroll vq-resource-table-scroll"
+                    aria-label={t("resourceTable")}
+                    tabIndex={webConsole ? 0 : undefined}
+                >
+                    <table>
+                        <thead>
+                            {table.getHeaderGroups().map((group) => (
+                                <tr key={group.id}>
+                                    {group.headers.map((h) => (
+                                        <th
+                                            key={h.id}
+                                            scope="col"
+                                            className={
+                                                catalog && h.column.id === "actions"
+                                                    ? "vq-resource-actions-column"
+                                                    : undefined
+                                            }
+                                        >
+                                            {flexRender(h.column.columnDef.header, h.getContext())}
+                                        </th>
+                                    ))}
+                                </tr>
+                            ))}
+                        </thead>
+                        <tbody>
+                            {view.filteredCount === 0 && (
+                                <tr>
+                                    <td className="vq-table-empty" colSpan={table.getVisibleLeafColumns().length}>
+                                        {t(view.search || statusFilter ? "noMatches" : "empty")}
+                                    </td>
+                                </tr>
+                            )}
+                            {table.getRowModel().rows.map((row) => (
+                                <tr key={row.id}>
+                                    {row.getVisibleCells().map((cell) => (
+                                        <td
+                                            key={cell.id}
+                                            className={
+                                                catalog && cell.column.id === "actions"
+                                                    ? "vq-resource-actions-column"
+                                                    : undefined
+                                            }
+                                        >
+                                            {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                                        </td>
+                                    ))}
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </section>
+            )}
+        </>
+    );
+    const nameColumn = { label: t("columnName"), value: ({ name }: Resource) => name };
+    const keyColumn = { label: t("columnKey"), value: ({ key }: Resource) => key };
+    const exportColumns = library ? [nameColumn, keyColumn] : [keyColumn, nameColumn];
+    if (!fixedKind)
+        exportColumns.push({
+            label: t("columnKind"),
+            value: ({ kind }) => (webConsole || library ? t(`kinds.${kind}`) : kind),
+        });
+    if (catalog) exportColumns.push(catalogColumns.elements, catalogColumns.references);
+    if (datasetToolbar) exportColumns.push(datasetColumns.format, datasetColumns.size);
+    exportColumns.push({
+        label: t("columnStatus"),
+        value: ({ status, datasetSummary }) => {
+            const label = webConsole || library ? t(`statuses.${status}`) : status;
+            return datasetToolbar && datasetSummary?.hasUnpublishedChanges
+                ? `${label} · ${datasetColumns.pending}`
+                : label;
+        },
+    });
+    if (catalog) exportColumns.push(catalogColumns.modifiedBy, catalogColumns.lastSaved);
+    if (datasetToolbar) exportColumns.push(datasetColumns.lastSaved);
+    const kindField = (
+        <Field htmlFor={kindFieldId} label={tx("类型 / Kind")} required>
+            <ResourceSelect
+                id={kindFieldId}
+                required
+                value={selectedCreateKind}
+                onValueChange={(selection) => setSelectedCreateKind(selection as ResourceKind)}
+            >
+                {resourceKinds.map((k) => (
+                    <ResourceSelectItem key={k} value={k}>
+                        {library ? t(`kinds.${k}`) : k}
+                    </ResourceSelectItem>
+                ))}
+            </ResourceSelect>
+        </Field>
+    );
+    const datasetFormatField = createKind === "DATASET" && (
+        <Field htmlFor={formatFieldId} label={tx("Dataset format")} hint={t("datasetFormatHint")} required>
+            <ResourceSelect
+                id={formatFieldId}
+                required
+                value={datasetFormat}
+                disabled={createInDialog && busy}
+                contentClassName={createInDialog ? datasetDialogSelect : undefined}
+                onValueChange={(selection) => setDatasetFormat(selection as DatasetCreationFormat)}
+            >
+                {Object.entries(datasetCreationFormats).map(([value, { label }]) => (
+                    <ResourceSelectItem key={value} value={value}>
+                        {tx(label)}
+                    </ResourceSelectItem>
+                ))}
+            </ResourceSelect>
+        </Field>
+    );
+    const canCopyDataset =
+        !adapter.readOnly && editableRole(workspace, "DATASET") && (!fixedKind || fixedKind === "DATASET");
+    const copyButton = canCopyDataset && (
+        <Button
+            ref={copyDatasetButton}
+            tone="secondary"
+            size={webConsole ? "compact" : undefined}
+            aria-haspopup="dialog"
+            onClick={() => setCopying(true)}
+        >
+            {t("copyDataset")}
+        </Button>
+    );
+    const nameField = (
+        <Field
+            htmlFor={nameFieldId}
+            label={t("columnName")}
+            hint={catalog ? tx("Catalog name hint") : t(datasetToolbar ? "datasetNameHint" : "nameHint")}
+            required
+        >
+            <input
+                id={nameFieldId}
+                aria-label={t("columnName")}
+                ref={createName}
+                required
+                disabled={createInDialog && busy}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+            />
+        </Field>
+    );
+    const keyField = (
+        <Field
+            htmlFor={keyFieldId}
+            label={tx("Key")}
+            hint={catalog ? tx("Catalog key hint") : datasetToolbar ? t("datasetKeyHint") : undefined}
+            longHint={createInDialog ? undefined : tx("Resource key format")}
+            required
+        >
+            <input
+                id={keyFieldId}
+                aria-label={tx("Key")}
+                required
+                disabled={createInDialog && busy}
+                pattern={catalog ? String.raw`[A-Za-z_][A-Za-z0-9_.\-]*` : String.raw`[A-Za-z_][A-Za-z0-9_\-]*`}
+                value={key}
+                onChange={(e) => setKey(e.target.value)}
+            />
+        </Field>
+    );
+    const submit = (
+        <Button
+            type="submit"
+            size={webConsole ? "regular" : undefined}
+            disabled={busy || accessDenied || !editableRole(workspace, createKind)}
+        >
+            {t("create")}
+        </Button>
+    );
+    const resetCreateFields = () => {
+        setKey("");
+        setName("");
+        setDatasetFormat(defaultDatasetCreationFormat);
+    };
+    const leave = () => {
+        if (createRequest.current) return;
+        returnToList.current = !createInDialog;
+        setCreating(false);
+        resetCreateFields();
+    };
+    /**
+     * * 结果确认后重新检查目录权限及资源所属空间，再由专页或共享抽屉打开编辑器，防止旧操作跳到已离开的工作区。
+     */
+    function announceDraft(resource: Resource, kind: ResourceKind, opener: RefObject<HTMLElement>, message: string) {
+        showSuccess(message, () => {
+            if (resource.workspaceId !== workspace.id || !canWrite(kind)) return;
+            if (openDataset) {
+                openDataset(resource.id, listPosition);
+                return;
+            }
+            opener.current?.focus({ preventScroll: true });
+            setSelected(resource);
+        });
+    }
+    function setCopyPending(pending: boolean) {
+        copyRequest.current = pending;
+        setCopyBusy(pending);
+    }
+    // 页面、弹窗和桌面表单共用提交路径，当前请求完成前同步拒绝重复写入，只交付已经返回的新资源。
+    const form = (
+        <form
+            className={
+                createInDialog
+                    ? "vq-workspace-form vq-workspace-compact-form"
+                    : library
+                      ? "vq-library-form"
+                      : "vq-create"
+            }
+            aria-busy={createInDialog && busy ? true : undefined}
+            noValidate={catalog}
+            onSubmit={(e) => {
+                e.preventDefault();
+                if (createRequest.current || !canWrite(createKind)) return;
+                if (catalog && validateSchema("Key", key).length) {
+                    showFailure(tx("Catalog key validation"));
+                    return;
+                }
+                if (catalog && (!name.trim() || Array.from(name).length > 160)) {
+                    showFailure(tx("Catalog name validation"));
+                    return;
+                }
+                const pending =
+                    webConsole && !datasetToolbar
+                        ? showPending(tx(catalog ? "Creating element catalog…" : "Creating resource…"), {
+                              trigger: (e.nativeEvent as SubmitEvent).submitter as HTMLElement,
+                              dismissible: false,
+                              onClose() {},
+                          })
+                        : undefined;
+                createRequest.current = true;
+                setBusy(true);
+                void adapter
+                    .create(
+                        {
+                            kind: createKind,
+                            key,
+                            name,
+                            content: newDocument(createKind, key, name, datasetFormat),
+                        },
+                        signal,
+                    )
+                    .then((resource) => {
+                        signal.throwIfAborted();
+                        if (pending) {
+                            pending.complete("success", t("created"), undefined, () => {
+                                if (
+                                    resource.workspaceId !== workspace.id ||
+                                    resource.kind !== createKind ||
+                                    !canWrite(createKind)
+                                )
+                                    return;
+                                setCreating(false);
+                                resetCreateFields();
+                                openDataset?.(resource.id, listPosition);
+                            });
+                        } else {
+                            if (createInDialog) createdDataset.current = resource;
+                            else announceDraft(resource, createKind, newResource, t("created"));
+                            setCreating(false);
+                            resetCreateFields();
+                        }
+                        void refresh();
+                    })
+                    .catch((e) => {
+                        if (!signal.aborted) {
+                            if (pending) pending.complete("failure", requestErrorMessage(e));
+                            else showFailure(requestErrorMessage(e));
+                        } else pending?.dismiss();
+                    })
+                    .finally(() => {
+                        createRequest.current = false;
+                        if (!signal.aborted) setBusy(false);
+                    });
+            }}
+        >
+            {createInDialog ? (
+                <>
+                    {nameField}
+                    {datasetFormatField}
+                    {keyField}
+                    <div className="vq-workspace-form-actions">
+                        <Dialog.Close asChild>
+                            <Button tone="secondary" size="regular" disabled={busy}>
+                                {tx("Cancel")}
+                            </Button>
+                        </Dialog.Close>
+                        {submit}
+                    </div>
+                </>
+            ) : library ? (
+                <>
+                    <section className="vq-library-fields">
+                        <h2>{tx("Basic information")}</h2>
+                        <div>
+                            {nameField}
+                            {!fixedKind && kindField}
+                            {datasetFormatField}
+                            <div className="vq-resource-key">{keyField}</div>
+                        </div>
+                    </section>
+                    <div className="vq-create-actions">
+                        <Button
+                            tone="secondary"
+                            size={webConsole ? "regular" : undefined}
+                            disabled={busy}
+                            onClick={leave}
+                        >
+                            {tx("Back to list")}
+                        </Button>
+                        {submit}
+                    </div>
+                </>
+            ) : (
+                <>
+                    {datasetFormatField}
+                    {keyField}
+                    {nameField}
+                    {submit}
+                </>
+            )}
+        </form>
+    );
+    const title = t(resourceTitle(fixedKind));
+    const createLabel = catalog
+        ? tx("New element catalog")
+        : fixedKind && fixedKind !== "ELEMENT_CATALOG"
+          ? t(`newByKind.${fixedKind}`)
+          : tx("New resource");
+    const createTitle = usesLocalizedHeading(fixedKind) ? createLabel : tx("New resource");
+    const createButton = !adapter.readOnly && (
+        <Button
+            ref={newResource}
+            size={webConsole ? "compact" : undefined}
+            disabled={accessDenied || !editableRole(workspace, fixedKind ?? "CASE")}
+            aria-haspopup={createInDialog ? "dialog" : undefined}
+            aria-label={catalog ? createLabel : undefined}
+            title={catalog ? createLabel : undefined}
+            onClick={() => {
+                if (!fixedKind) setSelectedCreateKind(kind && editableRole(workspace, kind) ? kind : "CASE");
+                setCreating(true);
+            }}
+        >
+            <span aria-hidden="true">＋</span> {createLabel}
+        </Button>
+    );
+    const resourceTable = (
+        <DataTable
+            label={t("resourceTable")}
+            view={view}
+            searchLabel={t("searchResources")}
+            searchMaxLength={508}
+            paginationLabel={t("resourcePages")}
+            filters={modernToolbar ? undefined : listFilters}
+            beforeDownload={
+                modernToolbar && (
+                    <WorkspaceTableFilters
+                        filters={[
+                            {
+                                label: t("columnStatus"),
+                                value: statusFilter,
+                                choices: [
+                                    ["", tx("全部 / All")],
+                                    ...resourceStatuses.map((status) => [status, t(`statuses.${status}`)] as const),
+                                ],
+                                onChange: selectStatus,
+                            },
+                        ]}
+                        onReset={() => {
+                            setStatusFilter("");
+                            view.setSearch("");
+                        }}
+                    />
+                )
+            }
+            busy={resources.isFetching || resources.isError}
+            exportAllowed={canExportWorkspaceTable(workspace)}
+            exportColumns={exportColumns}
+        >
+            {rows}
+        </DataTable>
+    );
+    const copyForm = copying && (
+        <DatasetCopyForm
+            target={workspace.id}
+            adapter={adapter}
+            parent={signal}
+            webConsole={webConsole}
+            centered={createInDialog}
+            canCopy={() => canWrite("DATASET")}
+            onBusyChange={createInDialog ? setCopyPending : undefined}
+            onCopied={(resource) => {
+                copiedResource.current = resource;
+                setCopying(false);
+                void refresh();
+            }}
+        />
+    );
+    return (
+        <div className="vq-resources" data-console={webConsole || undefined}>
+            {library ? (
+                <>
+                    <div className="vq-page-heading">
+                        <h1 ref={heading} tabIndex={-1}>
+                            {creatingPage ? createTitle : title}
+                        </h1>
+                        {creatingPage && workspaceControls && (
+                            <div className="vq-workspace-context">{workspaceControls}</div>
+                        )}
+                        {!creatingPage &&
+                            (fixedKind === "DATASET" && canCopyDataset ? (
+                                <div className="vq-create-actions">
+                                    {copyButton}
+                                    {createButton}
+                                </div>
+                            ) : (
+                                createButton
+                            ))}
+                    </div>
+                    {creatingPage ? (
+                        form
+                    ) : (
+                        <>
+                            {(workspaceControls || (!fixedKind && copyButton)) && (
+                                <div className="vq-library-toolbar">
+                                    {workspaceControls}
+                                    {!fixedKind && copyButton}
+                                </div>
+                            )}
+                            <section className="vq-library-table">{resourceTable}</section>
+                        </>
+                    )}
+                </>
+            ) : (
+                <>
+                    {resourceTable}
+                    {copyButton}
+                    {!adapter.readOnly && <Section title={t("create")}>{form}</Section>}
+                </>
+            )}
+            {createInDialog && (
+                <DatasetActionDialog
+                    open={creating}
+                    title={createLabel}
+                    busy={busy}
+                    initialFocus={createName}
+                    onClose={leave}
+                    onAfterClose={() => {
+                        if (signal.aborted) return;
+                        newResource.current?.focus({ preventScroll: true });
+                        // 创建窗口先释放模态焦点，再显示操作结果，确认后由当前入口在正确的工作区打开刚创建的草稿。
+                        const resource = createdDataset.current;
+                        createdDataset.current = null;
+                        if (resource) announceDraft(resource, createKind, newResource, t("created"));
+                    }}
+                >
+                    {form}
+                </DatasetActionDialog>
+            )}
+            {createInDialog ? (
+                <DatasetActionDialog
+                    open={canCopyDataset && copying}
+                    title={t("copyDataset")}
+                    busy={copyBusy}
+                    onClose={() => {
+                        if (!copyRequest.current) setCopying(false);
+                    }}
+                    onAfterClose={() => {
+                        if (signal.aborted) return;
+                        const opener = copyDatasetButton.current ?? heading.current;
+                        opener?.focus({ preventScroll: true });
+                        const resource = copiedResource.current;
+                        copiedResource.current = null;
+                        // 复制权限变化也会关闭对话框，因此关闭后统一清除复制状态，防止重新获权时自动打开先前的表单。
+                        setCopying(false);
+                        if (resource) announceDraft(resource, "DATASET", copyDatasetButton, t("copied"));
+                    }}
+                >
+                    {canCopyDataset && copyForm}
+                </DatasetActionDialog>
+            ) : (
+                canCopyDataset && (
+                    <Sheet
+                        open={copying}
+                        onOpenChange={setCopying}
+                        title={t("copyDataset")}
+                        size={webConsole ? "third" : "default"}
+                        resizable={webConsole}
+                        onAfterClose={() => {
+                            // 复制窗先归还焦点并释放模态范围，再打开目标草稿，连续使用键盘时不会被退出的抽屉抢回焦点。
+                            const resource = copiedResource.current;
+                            copiedResource.current = null;
+                            if (resource?.workspaceId === workspace.id && canWrite("DATASET")) setSelected(resource);
+                        }}
+                    >
+                        {copyForm}
+                    </Sheet>
+                )
+            )}
+            <Sheet
+                open={!!selected}
+                fallbackFocus={library ? newResource : undefined}
+                onOpenChange={(open) => {
+                    if (!open) setSelected(null);
+                }}
+                title={selected?.name ?? t("resources")}
+                size={webConsole ? "third" : "wide"}
+                resizable={webConsole}
+            >
+                {selected && (
+                    <DraftLoader
+                        key={selected.id}
+                        resource={selected}
+                        adapter={adapter}
+                        workspace={workspace}
+                        signal={signal}
+                        refresh={refresh}
+                        onResource={setSelected}
+                        webConsole={webConsole}
+                    />
+                )}
+            </Sheet>
+        </div>
+    );
+}

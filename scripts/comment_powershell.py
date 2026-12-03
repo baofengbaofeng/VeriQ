@@ -70,9 +70,12 @@ def runtime_path() -> str:
         if not candidate.is_absolute() or not candidate.is_file():
             raise PowerShellError("PowerShell runtime unavailable")
         return str(candidate)
-    machine = {"x86_64": "x64", "AMD64": "x64", "arm64": "arm64", "aarch64": "arm64"}.get(
-        platform.machine()
-    )
+    machine = {
+        "x86_64": "x64",
+        "AMD64": "x64",
+        "arm64": "arm64",
+        "aarch64": "arm64",
+    }.get(platform.machine())
     system = {"Darwin": "darwin", "Linux": "linux", "Windows": "win32"}.get(platform.system())
     name = "pwsh.exe" if system == "win32" else "pwsh"
     if machine and system:
@@ -102,7 +105,14 @@ def _run(runtime: str, source: bytes) -> bytes:
         source_path.write_bytes(source)
         try:
             return run_parser(
-                [runtime, "-NoProfile", "-NonInteractive", "-File", str(helper), str(source_path)],
+                [
+                    runtime,
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-File",
+                    str(helper),
+                    str(source_path),
+                ],
                 directory,
                 TIMEOUT_SECONDS,
                 MAX_OUTPUT_BYTES,

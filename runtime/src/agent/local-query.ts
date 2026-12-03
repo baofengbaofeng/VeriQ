@@ -1,0 +1,28 @@
+import type { PlatformComponents, ResourceKind } from "@veriq/contracts";
+import type { LocalPageQuery } from "../host/page-query.ts";
+
+type S = PlatformComponents["schemas"];
+export type PageQuery = LocalPageQuery;
+export type ResourceQuery = PageQuery & {
+    kind?: ResourceKind;
+    status?: S["ResourceDTO"]["status"];
+    key?: string;
+    excludeKind?: string;
+    excludeStatus?: S["ResourceDTO"]["status"];
+};
+export type HistoryQuery = PageQuery & {
+    state?: "RUNNING" | "FINISHED" | "QUARANTINED";
+    uploadState?: "PENDING" | "COMPLETE";
+};
+export type ResourceRead =
+    | { collection: "resources"; query?: ResourceQuery | undefined }
+    | {
+          collection: "versionOptions";
+          query?: PageQuery & { kind?: ResourceKind; excludeArchived?: boolean; resourceId?: string };
+      }
+    | { collection: "versions" | "dependents"; resourceId: string; query?: PageQuery | undefined }
+    | { collection: "versionOption"; versionId: string }
+    | { collection: "resource" | "draft"; resourceId: string }
+    | { collection: "version" | "sourceFiles"; resourceId: string; versionId: string }
+    | { collection: "sourcePage"; resourceId: string; versionId: string; query?: PageQuery & { exactPath?: string } }
+    | { collection: "scope" };

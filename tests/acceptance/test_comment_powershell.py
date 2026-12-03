@@ -49,7 +49,11 @@ def test_official_powershell_parser_keeps_real_ranges(newline: str) -> None:
         newline.join(["<#正文首行", "正文续行😀", "#>"]),
         "#尾行",
     ]
-    assert [(span["start"], span["end"]) for span in spans] == [(1, 1), (9, 11), (12, 12)]
+    assert [(span["start"], span["end"]) for span in spans] == [
+        (1, 1),
+        (9, 11),
+        (12, 12),
+    ]
     for span in spans:
         assert source[span["offsetCodePoint"] : span["limitCodePoint"]] == span["text"]
         assert source.encode()[span["offsetByte"] : span["limitByte"]] == span["text"].encode()
@@ -85,7 +89,12 @@ def test_powershell_parse_api_does_not_execute_side_effects(tmp_path: Path) -> N
 
 @pytest.mark.parametrize(
     "source",
-    [b"#private\xff", b"#private\0", b"\xef\xbb\xbf#real\r\n", b" " * (4 * 1024 * 1024 + 1)],
+    [
+        b"#private\xff",
+        b"#private\0",
+        b"\xef\xbb\xbf#real\r\n",
+        b" " * (4 * 1024 * 1024 + 1),
+    ],
 )
 def test_powershell_invalid_input_is_rejected_before_tool(
     source: bytes, monkeypatch: pytest.MonkeyPatch
@@ -111,7 +120,9 @@ def test_powershell_runtime_unavailable_is_not_empty_success(
         syntax().comment_ranges(b"#real", "powershell", "a.ps1")
 
 
-def test_powershell_valid_json_cannot_hide_protocol_faults(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_powershell_valid_json_cannot_hide_protocol_faults(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """受控回包须绑定输入和真实范围，版本漂移、诊断、重复字段、代理中位、重叠或伪原文均不能靠合法 JSON 放行。"""
     adapter = importlib.import_module("comment_powershell")
     source = "'😀';#真实".encode()
@@ -180,7 +191,12 @@ def test_powershell_audit_and_block_consumer_keep_denominator(tmp_path: Path) ->
     assert [item["path"] for item in report["unsupportedPaths"]] == ["blocked.cpp"]
     assert report["ratio"] is None and report["passed"] is False
     spans = BLOCKS.comment_ranges(root, [Path("a.ps1")])["a.ps1"]
-    assert [item["text"] for item in spans] == ["#说明", "#尾行", "<#\n正文\n\n#>", "<##>"]
+    assert [item["text"] for item in spans] == [
+        "#说明",
+        "#尾行",
+        "<#\n正文\n\n#>",
+        "<##>",
+    ]
     assert not BLOCKS.replacements(source, spans)
 
 
@@ -207,7 +223,9 @@ def test_powershell_process_timeout_is_bounded(monkeypatch: pytest.MonkeyPatch) 
         syntax().comment_ranges(b"#real", "powershell", "a.ps1")
 
 
-def test_powershell_process_output_budget_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_powershell_process_output_budget_is_bounded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """真实运行时输出超限时必须终止且整份拒绝，进程输出预算与 JSON 解码前的回包预算均不能被合法输入产生的大回包绕过。"""
     adapter = importlib.import_module("comment_powershell")
     monkeypatch.setattr(adapter, "MAX_OUTPUT_BYTES", 128)
@@ -223,7 +241,10 @@ def test_powershell_process_output_budget_is_bounded(monkeypatch: pytest.MonkeyP
             b"#requires -Version 7.6\n#!/usr/bin/env pwsh\n",
             ["#requires -Version 7.6", "#!/usr/bin/env pwsh"],
         ),
-        (b'# {"protocol":1,"comments":[]} "quote"\n', ['# {"protocol":1,"comments":[]} "quote"']),
+        (
+            b'# {"protocol":1,"comments":[]} "quote"\n',
+            ['# {"protocol":1,"comments":[]} "quote"'],
+        ),
     ],
 )
 def test_powershell_raw_boundaries_and_protocol_text_remain_data(
@@ -328,7 +349,9 @@ def test_powershell_using_module_parse_does_not_execute_module(tmp_path: Path) -
     assert not marker.exists()
 
 
-def test_powershell_temporary_io_failure_stays_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_powershell_temporary_io_failure_stays_bounded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """临时文件系统故障也属于解析不确定性，异常中携带的任意路径或多行私有文字都不能穿过统一诊断进入审计进程日志。"""
     adapter = importlib.import_module("comment_powershell")
 

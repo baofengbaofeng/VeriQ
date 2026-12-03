@@ -12,11 +12,30 @@ import sys
 import sysconfig
 import os
 import json
+import tarfile
 import zipfile
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_compose_probe_supplies_valid_role_specific_configs(tmp_path: Path, monkeypatch) -> None:
+    """用生产配置解析器核对引导前两份 Compose 配置，确保独立迁移进程拥有同库维护身份和完整安装密钥。"""
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    from scripts.probe_container import _fixture_environment
+    from srv.config.settings import load_settings
+    from srv.persistence.mysql_url import parse_mysql_url
+
+    environment = _fixture_environment(tmp_path)
+    service = load_settings(Path(environment["VERIQ_CONFIG_DIRECTORY"]) / "veriq.json")
+    migration = load_settings(Path(environment["VERIQ_MIGRATION_CONFIG_DIRECTORY"]) / "veriq.json")
+    service_url = parse_mysql_url(service.database_url.get_secret_value())
+    migration_url = parse_mysql_url(migration.database_url.get_secret_value())
+    assert (service_url.host, service_url.database) == (migration_url.host, migration_url.database)
+    assert (service_url.username, migration_url.username) == ("veriq", "root")
+    assert service.master_key == migration.master_key
+    assert service.signing_key == migration.signing_key
 
 
 @pytest.fixture(name="checkout")
@@ -29,21 +48,23 @@ def checkout_fixture(tmp_path: Path) -> Path:
 
     """
     target = tmp_path / "checkout"
-    shutil.copytree(ROOT / "apps/srv/src", target / "apps/srv/src")
-    shutil.rmtree(target / "apps/srv/src/veriq_server/static", ignore_errors=True)
+    shutil.copytree(
+        ROOT / "srv",
+        target / "srv",
+        ignore=shutil.ignore_patterns(".*", "static", "tests", "__pycache__", "build", "src"),
+    )
     shutil.copytree(ROOT / "packages/contracts/schemas", target / "packages/contracts/schemas")
     shutil.copytree(ROOT / "packages/contracts/openapi", target / "packages/contracts/openapi")
-    for filename in ("pyproject.toml", "hatch_build.py", "release_support.py"):
-        source = ROOT / "apps/srv" / filename
-        if source.exists():
-            shutil.copy2(source, target / "apps/srv" / filename)
     shutil.copy2(ROOT / "LICENSE", target / "LICENSE")
     shutil.copy2(ROOT / "THIRD_PARTY_NOTICES.md", target / "THIRD_PARTY_NOTICES.md")
     (target / "deploy").mkdir()
     shutil.copy2(ROOT / "deploy/server.example.json", target / "deploy/server.example.json")
-    metadata = target / "apps/srv/src/veriq_server/release"
+    metadata = target / "srv/release"
     metadata.mkdir(exist_ok=True)
     (metadata / "engine-inventory.json").write_text('{"schemaVersion":"1.0","engines":[]}')
+    (target / "srv/.gitignore").write_text("local-only.py\n")
+    (target / "srv/core/local-only.py").write_text('marker = "IGNORED_CHECKOUT_ONLY"\n')
+    (target / "srv/core/local.log").write_text("LOCAL_CHECKOUT_LOG\n")
     return target
 
 
@@ -51,7 +72,7 @@ def test_standard_wheel_refuses_missing_frontend(checkout: Path) -> None:
     """正式 wheel 必须在缺少管理台时明确失败，而不能生成仅含 Python 的可安装空壳；此断言检查真实构建退出码及可操作诊断，
     并确认失败没有留下可误发的 wheel。
 
-    当前解释器来自 apps/srv 的冻结开发环境。不使用隔离环境下载来掩盖缺失的构建依赖。英文错误必须指出前端输入，
+    当前解释器来自 srv 的冻结开发环境。不使用隔离环境下载来掩盖缺失的构建依赖。英文错误必须指出前端输入，
     便于流水线定位失败阶段。
 
     """
@@ -62,7 +83,7 @@ def test_standard_wheel_refuses_missing_frontend(checkout: Path) -> None:
             "build",
             "--wheel",
             "--no-isolation",
-            "apps/srv",
+            "srv",
             "--outdir",
             "wheels",
         ],
@@ -95,7 +116,7 @@ def test_editable_install_does_not_require_frontend(checkout: Path) -> None:
             str(environment / "bin/python"),
             "--no-deps",
             "--editable",
-            "apps/srv",
+            "srv",
         ],
         cwd=checkout,
         capture_output=True,
@@ -109,7 +130,7 @@ def test_editable_install_does_not_require_frontend(checkout: Path) -> None:
 @pytest.fixture(name="server_wheel")
 def server_wheel_fixture(checkout: Path) -> Path:
     """使用最小但完整的前端库存构建正式服务端包，让启动探测和篡改检查共享相同的独立构建条件和包入口。"""
-    source = checkout / "apps/web/dist"
+    source = checkout / "web/dist"
     (source / ".vite").mkdir(parents=True)
     (checkout / "package.json").write_text('{"version":"0.1.0"}')
     (source / "index.html").write_text("<h1>VeriQ</h1>")
@@ -138,7 +159,7 @@ def server_wheel_fixture(checkout: Path) -> Path:
             "build",
             "--wheel",
             "--no-isolation",
-            "apps/srv",
+            "srv",
             "--outdir",
             "wheels",
         ],
@@ -190,22 +211,53 @@ def test_installed_wheel_serves_static_routes_without_external_services(
     assert evidence["externalDependenciesReady"] is False
 
 
-def test_wheel_verifier_checks_real_resources_and_rejects_tampering(server_wheel: Path) -> None:
+def test_sdist_rebuild_keeps_production_source_boundary(server_wheel: Path, tmp_path: Path) -> None:
+    """在没有原检出和 Git 的目录重建正式 wheel，验证源码归档保留正常业务文件且排除被忽略的本机数据。"""
+    source = server_wheel.parent.parent / "srv"
+    archives = tmp_path / "archives"
+    build = [sys.executable, "-m", "build", "--no-isolation"]
+    subprocess.run([*build, "--sdist", str(source), "--outdir", str(archives)], check=True)
+    extracted = tmp_path / "extracted"
+    with tarfile.open(next(archives.glob("*.tar.gz"))) as archive:
+        members = {name.partition("/")[2] for name in archive.getnames()}
+        assert {"core/local-only.py", "core/local.log"}.isdisjoint(members)
+        assert {
+            "ai/providers.py",
+            "migrations/apps.py",
+            "migrations/migrations/0001_initial.py",
+            "migrations/mysql_initial_inventory.json",
+            "migrations/mysql_initial_tables.sql",
+            "migrations/mysql_initial_triggers.sql",
+            "mcp_api/tools/workspaces.json",
+        } <= members
+        archive.extractall(extracted, filter="data")
+    subprocess.run(
+        [*build, "--wheel", str(next(extracted.iterdir())), "--outdir", str(archives)],
+        check=True,
+    )
+    with zipfile.ZipFile(next(archives.glob("*.whl"))) as rebuilt:
+        with zipfile.ZipFile(server_wheel) as original:
+            assert set(rebuilt.namelist()) == set(original.namelist())
+
+
+def test_wheel_verifier_checks_real_resources_and_rejects_tampering(
+    server_wheel: Path,
+) -> None:
     """真实 wheel 必须携带入口、图外资源、合同和迁移。独立验证器须拒绝缺少清单或保留旧库存的可解压篡改包。"""
     wheel = server_wheel
     with zipfile.ZipFile(wheel) as archive:
-        assert "veriq_server/static/dist/index.html" in archive.namelist()
-        assert "veriq_server/static/dist/worker.js" in archive.namelist()
-        assert any(
-            name.startswith("veriq_server/migrations/versions/") for name in archive.namelist()
-        )
-        assert "veriq_server/_openapi.json" in archive.namelist()
+        assert "srv/core/local-only.py" not in archive.namelist()
+        assert "srv/core/local.log" not in archive.namelist()
+        assert "srv/static/dist/index.html" in archive.namelist()
+        assert "srv/static/dist/worker.js" in archive.namelist()
+        assert "srv/migrations/migrations/0001_initial.py" in archive.namelist()
+        assert "srv/_openapi.json" in archive.namelist()
         assert len(archive.namelist()) == len(set(archive.namelist()))
         records = {name: archive.read(name) for name in archive.namelist()}
     command = [sys.executable, str(ROOT / "scripts/verify_wheel.py"), str(wheel)]
     result = subprocess.run(command, capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr
-    manifest = "veriq_server/mcp_api/tools/workspaces.json"
+    manifest = "srv/mcp_api/tools/workspaces.json"
     assert manifest in records
     record_path = next(name for name in records if name.endswith(".dist-info/RECORD"))
     stripped = {name: content for name, content in records.items() if name != manifest}
@@ -220,7 +272,7 @@ def test_wheel_verifier_checks_real_resources_and_rejects_tampering(server_wheel
     rejected = subprocess.run(command, capture_output=True, text=True, check=False)
     assert rejected.returncode != 0
     assert "Required server package resources are missing" in rejected.stderr
-    records["veriq_server/static/dist/worker.js"] = b"changed"
+    records["srv/static/dist/worker.js"] = b"changed"
     with zipfile.ZipFile(wheel, "w") as archive:
         for name, content in records.items():
             archive.writestr(name, content)

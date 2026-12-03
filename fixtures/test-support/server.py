@@ -7,8 +7,6 @@ import asyncio
 import importlib.util
 import os
 from pathlib import Path
-from tornado.httpserver import HTTPServer
-from tornado.netutil import bind_sockets
 
 spec = importlib.util.spec_from_file_location(
     "demo", Path(__file__).parents[1] / "demo-app" / "app.py"
@@ -51,11 +49,13 @@ async def main():
         os.environ["VERIQ_DEMO_MAINTENANCE_TOKEN"],
         ControlledHandler,
     )
-    sockets = bind_sockets(0, "127.0.0.1")
-    server = HTTPServer(app)
-    server.add_sockets(sockets)
-    print(sockets[0].getsockname()[1], flush=True)
-    await asyncio.Event().wait()
+    listener = demo.bind_listener()
+    try:
+        async with demo.listen(app, listener):
+            print(listener.getsockname()[1], flush=True)
+            await asyncio.Event().wait()
+    finally:
+        store.db.close()
 
 
 asyncio.run(main())

@@ -7,7 +7,7 @@ import { resolve } from "node:path";
  * 旧私有档案保留供诊断，只移除固定交接文件；当前轮完成真实工作流后才能写入与候选及本轮标识共同绑定的新清单。
  */
 export default async function prepareDesktopSuite(): Promise<void> {
-    const root = resolve("../..");
+    const root = resolve("..");
     const evidence = resolve(root, process.env.VERIQ_DESKTOP_EVIDENCE ?? ".superpowers/sdd/veriq-1/evidence/t19");
     await mkdir(evidence, { recursive: true });
     const suiteId = randomUUID();

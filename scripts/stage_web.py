@@ -16,12 +16,12 @@ import shutil
 import sys
 import tempfile
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps/srv"))
-from release_support import files, safe_path, validate_static
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from srv.release_support import files, safe_path, validate_static
 
 
 def stage_web(root: Path, commit: str, build_id: str, target: Path | None = None) -> dict[str, Any]:
-    """只允许 apps/web/dist 到固定包资源目录的暂存映射，完整候选通过检查后才移走旧目录，并在替换失败时恢复原目录；
+    """只允许 web/dist 到固定包资源目录的暂存映射，完整候选通过检查后才移走旧目录，并在替换失败时恢复原目录；
     目标覆盖参数仅能重复指定同一个白名单路径。
 
     root 必须是绝对规范路径，路径别名不能扩大清理范围。两份 metadata 由本次构建重写，不接受 Vite 目录内旧身份。
@@ -30,8 +30,8 @@ def stage_web(root: Path, commit: str, build_id: str, target: Path | None = None
     """
     root = root.absolute()
     safe_path(root)
-    source = root / "apps/web/dist"
-    expected = root / "apps/srv/src/veriq_server/static/dist"
+    source = root / "web/dist"
+    expected = root / "srv/static/dist"
     if target is not None and target.absolute() != expected:
         raise ValueError("Unsafe frontend staging target")
     safe_path(expected)

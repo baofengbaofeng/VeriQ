@@ -1,0 +1,243 @@
+/**
+ * 新增数据行在右侧推窗中维护临时字段值，确认时按字段定义解析并校验，取消后草稿保留原状。
+ */
+import { useId, useState } from "react";
+import { accepts, validateSchema, valueType, type DataFieldV2, type DataRowV2, type JsonValue } from "@veriq/contracts";
+import { Button } from "../../../components/Button";
+import { Field } from "../../../components/Field";
+import { Sheet } from "../../../components/Sheet";
+import { tx } from "../../../i18n/locale";
+import { ParentNodeCombobox } from "../catalog/ParentNodeCombobox";
+
+type ValueInput = { enabled: boolean; text: string; nullValue: boolean };
+function decode(field: DataFieldV2, input: ValueInput): JsonValue {
+    if (input.nullValue && field.nullable) return null;
+    const value =
+        field.type === "string"
+            ? input.text
+            : field.type === "boolean"
+              ? input.text === "true"
+              : field.type === "number" || field.type === "integer"
+                ? input.text.trim()
+                    ? Number(input.text)
+                    : NaN
+                : (JSON.parse(input.text) as JsonValue);
+    if (!accepts(field.type, valueType(value)) || validateSchema("JsonValue", value).length)
+        throw new Error("INVALID_VALUE");
+    return value;
+}
+
+export function DatasetRowDrawer({
+    open,
+    fields,
+    tree,
+    order: initialOrder,
+    shared,
+    duplicate,
+    confirm: apply,
+    close: dismiss,
+    afterClose,
+}: {
+    open: boolean;
+    fields: readonly [string, DataFieldV2][];
+    tree: boolean;
+    order: number;
+    shared: Parameters<typeof ParentNodeCombobox>[0]["shared"];
+    duplicate(key: string): boolean;
+    confirm(row: DataRowV2): boolean;
+    close(): void;
+    afterClose(): void;
+}) {
+    const id = useId();
+    const [key, setKey] = useState(() => `row_${crypto.randomUUID()}`);
+    const [parentKey, setParentKey] = useState<string | null>(null);
+    const [order, setOrder] = useState(String(initialOrder));
+    const [unavailable, setUnavailable] = useState(false);
+    const [inputs, setInputs] = useState<Record<string, ValueInput>>(() =>
+        Object.fromEntries(
+            fields.map(([name, field]) => [
+                name,
+                {
+                    enabled: field.required,
+                    nullValue: false,
+                    text:
+                        field.type === "string"
+                            ? ""
+                            : field.type === "boolean"
+                              ? "false"
+                              : field.type === "object"
+                                ? "{}"
+                                : field.type === "array"
+                                  ? "[]"
+                                  : "0",
+                },
+            ]),
+        ),
+    );
+    const entries: [string, JsonValue][] = [];
+    const invalid = new Set<string>();
+    for (const [name, field] of fields) {
+        const input = inputs[name];
+        if (!input?.enabled) continue;
+        try {
+            entries.push([name, decode(field, input)]);
+        } catch {
+            invalid.add(name);
+        }
+    }
+    const values = Object.fromEntries(entries);
+    const orderValid = !!order.trim() && !validateSchema("JsonValue", Number(order)).length;
+    const issue = validateSchema("Key", key).length
+        ? tx("Invalid dataset row key")
+        : duplicate(key)
+          ? tx("Duplicate dataset row key")
+          : invalid.size || (tree && !orderValid)
+            ? tx("Invalid dataset row value")
+            : unavailable
+              ? tx("Dataset row unavailable")
+              : undefined;
+    const patch = (name: string, change: Partial<ValueInput>) =>
+        setInputs((current) => {
+            const previous = current[name];
+            return previous ? { ...current, [name]: { ...previous, ...change } } : current;
+        });
+    return (
+        <Sheet
+            open={open}
+            size="third"
+            resizable
+            onOpenChange={(open) => {
+                if (!open) dismiss();
+            }}
+            title={tx("Add row")}
+            onAfterClose={afterClose}
+        >
+            <form
+                className="vq-workspace-form"
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (issue) return;
+                    const row = tree ? { key, values, parentKey, order: Number(order) } : { key, values };
+                    if (!apply(row)) setUnavailable(true);
+                }}
+            >
+                <Field label={tx("数据行 key / Row key")} required htmlFor={`${id}-key`}>
+                    <input
+                        id={`${id}-key`}
+                        value={key}
+                        required
+                        maxLength={160}
+                        onChange={(event) => {
+                            setKey(event.target.value);
+                            setUnavailable(false);
+                        }}
+                    />
+                </Field>
+                {tree && (
+                    <>
+                        <Field label={tx("Parent node")} htmlFor={`${id}-parent`}>
+                            <ParentNodeCombobox
+                                id={`${id}-parent`}
+                                value={parentKey}
+                                shared={shared}
+                                disabled={false}
+                                onChange={setParentKey}
+                            />
+                        </Field>
+                        <Field label={tx("Sibling order")} required htmlFor={`${id}-order`}>
+                            <input
+                                id={`${id}-order`}
+                                type="number"
+                                step="any"
+                                value={order}
+                                required
+                                onChange={(event) => setOrder(event.target.value)}
+                                aria-invalid={!orderValid}
+                            />
+                        </Field>
+                    </>
+                )}
+                {fields.map(([name, field], index) => {
+                    const input = inputs[name];
+                    if (!input) return null;
+                    const fieldId = `${id}-value-${index}`;
+                    const disabled = !input.enabled || input.nullValue;
+                    return (
+                        <div key={name}>
+                            <Field
+                                label={name}
+                                required={field.required}
+                                htmlFor={fieldId}
+                                hint={invalid.has(name) ? tx("Invalid dataset row value") : undefined}
+                            >
+                                {field.type === "boolean" ? (
+                                    <input
+                                        id={fieldId}
+                                        type="checkbox"
+                                        checked={input.text === "true"}
+                                        disabled={disabled}
+                                        onChange={(event) => patch(name, { text: String(event.target.checked) })}
+                                    />
+                                ) : field.type === "string" || field.type === "object" || field.type === "array" ? (
+                                    <textarea
+                                        id={fieldId}
+                                        rows={field.type === "string" ? 2 : 3}
+                                        value={input.text}
+                                        disabled={disabled}
+                                        aria-invalid={invalid.has(name)}
+                                        onChange={(event) => patch(name, { text: event.target.value })}
+                                    />
+                                ) : (
+                                    <input
+                                        id={fieldId}
+                                        type="number"
+                                        step={field.type === "integer" ? 1 : "any"}
+                                        value={input.text}
+                                        disabled={disabled}
+                                        aria-invalid={invalid.has(name)}
+                                        onChange={(event) => patch(name, { text: event.target.value })}
+                                    />
+                                )}
+                            </Field>
+                            {(!field.required || field.nullable) && (
+                                <div className="vq-dataset-row-flags">
+                                    {!field.required && (
+                                        <label className="vq-check">
+                                            <input
+                                                type="checkbox"
+                                                checked={input.enabled}
+                                                onChange={(event) => patch(name, { enabled: event.target.checked })}
+                                            />
+                                            {tx("Include value")}
+                                        </label>
+                                    )}
+                                    {field.nullable && (
+                                        <label className="vq-check">
+                                            <input
+                                                type="checkbox"
+                                                disabled={!input.enabled}
+                                                checked={input.nullValue}
+                                                onChange={(event) => patch(name, { nullValue: event.target.checked })}
+                                            />
+                                            {tx("Set to null")}
+                                        </label>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+                    );
+                })}
+                {issue && <p role="alert">{issue}</p>}
+                <div className="vq-workspace-form-actions">
+                    <Button tone="secondary" onClick={dismiss}>
+                        {tx("Cancel")}
+                    </Button>
+                    <Button type="submit" disabled={!!issue}>
+                        {tx("Add row")}
+                    </Button>
+                </div>
+            </form>
+        </Sheet>
+    );
+}

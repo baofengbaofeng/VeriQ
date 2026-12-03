@@ -23,7 +23,7 @@ jobs:
                     MYSQL_DATABASE: veriq_test
                 ports: ["13306:3306"]
                 options: >-
-                    --health-cmd="mysqladmin ping --silent"
+                    --health-cmd="mysqladmin ping --silent --protocol=tcp --host=127.0.0.1"
                     --health-interval=10s --health-timeout=5s --health-retries=12
         steps:
             - name: Admit a known regression or packaging purpose
@@ -39,6 +39,14 @@ jobs:
               with:
                   persist-credentials: false
                   fetch-depth: 0
+            - name: Prepare the dedicated MySQL test schema
+              env:
+                  MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+                  MYSQL_PWD: veriq-ci-only
+              run: |
+                  docker exec -e MYSQL_PWD "$MYSQL_CONTAINER" mysql \
+                      --protocol=tcp --host=127.0.0.1 --user=root --database=veriq_test \
+                      --execute='ALTER DATABASE `veriq_test` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_cs'
             - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
               with:
                   python-version: 3.12.14
@@ -125,7 +133,7 @@ jobs:
             - name: Prepare isolated test inputs and matched browsers
               run: |
                   mkdir -p "$VERIQ_SERVER_EVIDENCE"
-                  uv sync --project apps/srv --frozen --all-groups
+                  uv sync --project srv --frozen --all-groups
                   pnpm install --frozen-lockfile
                   pnpm --filter @veriq/runner-sdk exec playwright install --with-deps chromium
                   pnpm --filter @veriq/runner-sdk exec node --input-type=module <<'JS'
@@ -156,10 +164,10 @@ jobs:
                   from pathlib import Path
                   root = Path.cwd()
                   path = root / '.superpowers/sdd/veriq-1/test-env.json'
-                  path.write_text(json.dumps({'mysql_dsn': 'mysql+asyncmy://root:veriq-ci-only@127.0.0.1:13306/veriq_test', 'approved_engine_inventory_path': str(root / '.superpowers/sdd/veriq-1/state/approved-engine-inventory.json')}))
+                  path.write_text(json.dumps({'mysql_dsn': 'mysql://root:veriq-ci-only@127.0.0.1:13306/veriq_test', 'approved_engine_inventory_path': str(root / '.superpowers/sdd/veriq-1/state/approved-engine-inventory.json')}))
                   path.chmod(0o600)
                   PY
-                  node apps/web/tests/prepare-editor-agent.mjs
+                  node web/tests/prepare-editor-agent.mjs
                   cp .superpowers/cache/t11/release/inventory.json .superpowers/sdd/veriq-1/state/approved-engine-inventory.json
             - name: Prepare the pinned source-comment parser
               run: |
@@ -169,8 +177,8 @@ jobs:
                   python scripts/prepare_comment_tools.py --archive "$RUNNER_TEMP/powershell-parser.tar.gz"
             - name: Verify source-comment parser boundaries
               run: |
-                  uv run --project apps/srv --frozen --no-sync python -m pytest \
-                    -c apps/srv/pyproject.toml \
+                  uv run --project srv --frozen --no-sync python -m pytest \
+                    -c srv/pyproject.toml \
                     tests/acceptance/test_comment_powershell.py \
                     tests/acceptance/test_comment_syntax.py \
                     tests/acceptance/test_comment_audit.py \
@@ -180,8 +188,8 @@ jobs:
                     tests/acceptance/test_line_width.py --tb=short -q
             - name: Verify Windows harness restoration contract
               run: |
-                  uv run --project apps/srv --frozen --no-sync python -m pytest \
-                    -c apps/srv/pyproject.toml \
+                  uv run --project srv --frozen --no-sync python -m pytest \
+                    -c srv/pyproject.toml \
                     tests/acceptance/test_windows_native_harness.py --tb=short -q
             - name: Allow user namespaces only for this hosted server job's exact browsers
               env:
@@ -193,10 +201,10 @@ jobs:
             - name: Verify production database and CLI operator lifecycle
               if: inputs.suite == 'server'
               run: |
-                  uv run --project apps/srv --frozen --no-sync python -m pytest \
-                    -c apps/srv/pyproject.toml \
-                    apps/srv/tests/auth/test_auth.py::test_production_cookie_and_database_shape \
-                    apps/srv/tests/auth/test_settings_cli.py::test_real_cli_init_migrate_create_admin_and_serve
+                  uv run --project srv --frozen --no-sync python -m pytest \
+                    -c srv/pyproject.toml \
+                    srv/tests/auth/test_auth.py::test_production_cookie_and_database_shape \
+                    srv/tests/auth/test_settings_cli.py::test_real_cli_init_migrate_create_admin_and_serve
             - name: Run the complete acceptance regression
               if: inputs.suite == 'server'
               run: |
@@ -204,8 +212,8 @@ jobs:
                   umask 077
                   evidence="work/acceptance-regression-$GITHUB_SHA"
                   mkdir -p "$evidence"
-                  uv run --project apps/srv --frozen --no-sync python -m pytest \
-                    -c apps/srv/pyproject.toml tests/acceptance --tb=short -q \
+                  uv run --project srv --frozen --no-sync python -m pytest \
+                    -c srv/pyproject.toml tests/acceptance --tb=short -q \
                     --junitxml="$evidence/pytest.xml" 2>&1 | tee "$evidence/pytest.log"
             - name: Run the complete server regression
               if: inputs.suite == 'server'
@@ -214,8 +222,8 @@ jobs:
                   evidence="work/server-regression-$GITHUB_SHA"
                   mkdir -p "$evidence"
                   pnpm --filter @veriq/web build 2>&1 | tee "$evidence/web-build.log"
-                  uv run --project apps/srv --frozen --no-sync python -m pytest \
-                    -c apps/srv/pyproject.toml apps/srv/tests --tb=short -q \
+                  uv run --project srv --frozen --no-sync python -m pytest \
+                    -c srv/pyproject.toml srv/tests --tb=short -q \
                     --junitxml="$evidence/pytest.xml" 2>&1 | tee "$evidence/pytest.log"
                   python - "$evidence/pytest.xml" <<'PY'
                   import sys

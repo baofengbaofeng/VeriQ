@@ -15,24 +15,30 @@ on:
     push:
         branches: [master]
         paths:
-            - apps/runtime/scripts/runtime-assets-ci-process.mjs
-            - apps/runtime/tests/runtime-assets-ci-process.test.mjs
-            - apps/runtime/scripts/runtime-node-bootstrap.ts
-            - apps/runtime/scripts/prepare-macos-node-bootstrap.mjs
-            - apps/runtime/scripts/runtime-assets-observation.ts
-            - apps/runtime/scripts/runtime-assets-acquisition.ts
-            - apps/runtime/scripts/observe-macos-runtime-assets.mjs
-            - apps/runtime/scripts/acquire-macos-runtime-assets.mjs
-            - apps/runtime/scripts/runtime-payload-archive.ts
-            - apps/runtime/scripts/runtime-payload-tar.ts
-            - apps/runtime/scripts/runtime-payload-zip.ts
-            - apps/runtime/scripts/runtime-payload-transaction.ts
-            - apps/runtime/scripts/runtime-payload-inputs.ts
-            - apps/runtime/scripts/runtime-payload-tree.ts
-            - apps/runtime/scripts/runtime-payload-receipts.ts
-            - apps/runtime/scripts/runtime-payload-graph.ts
-            - apps/runtime/src/distribution-manifest-v2.ts
-            - apps/runtime/src/node-version.ts
+            - runtime/scripts/runtime-assets-ci-process.mjs
+            - runtime/tests/runtime-assets-ci-process.test.mjs
+            - runtime/scripts/runtime-node-bootstrap.ts
+            - runtime/scripts/prepare-macos-node-bootstrap.mjs
+            - runtime/scripts/runtime-assets-observation.ts
+            - runtime/scripts/runtime-assets-acquisition.ts
+            - runtime/scripts/observe-macos-runtime-assets.mjs
+            - runtime/scripts/acquire-macos-runtime-assets.mjs
+            - runtime/scripts/runtime-payload-archive.ts
+            - runtime/scripts/runtime-payload-tar.ts
+            - runtime/scripts/runtime-payload-zip.ts
+            - runtime/scripts/runtime-payload-transaction.ts
+            - runtime/scripts/runtime-payload-inputs.ts
+            - runtime/scripts/runtime-payload-tree.ts
+            - runtime/scripts/runtime-payload-receipts.ts
+            - runtime/scripts/runtime-payload-graph.ts
+            - runtime/scripts/runtime-dependency-layout.mjs
+            - runtime/scripts/runtime-payload-entries.ts
+            - runtime/runtime.vite.config.mjs
+            - runtime/src/agent/**
+            - .github/scripts/production-layout.mjs
+            - .github/scripts/runtime-entries.mjs
+            - runtime/src/distribution/manifest-v2.ts
+            - runtime/src/distribution/node-version.ts
             - packages/contracts/src/index.ts
             - packages/contracts/src/validators.ts
             - packages/contracts/schemas/platform-v1.schema.json
@@ -41,24 +47,30 @@ on:
     pull_request:
         branches: [master]
         paths:
-            - apps/runtime/scripts/runtime-assets-ci-process.mjs
-            - apps/runtime/tests/runtime-assets-ci-process.test.mjs
-            - apps/runtime/scripts/runtime-node-bootstrap.ts
-            - apps/runtime/scripts/prepare-macos-node-bootstrap.mjs
-            - apps/runtime/scripts/runtime-assets-observation.ts
-            - apps/runtime/scripts/runtime-assets-acquisition.ts
-            - apps/runtime/scripts/observe-macos-runtime-assets.mjs
-            - apps/runtime/scripts/acquire-macos-runtime-assets.mjs
-            - apps/runtime/scripts/runtime-payload-archive.ts
-            - apps/runtime/scripts/runtime-payload-tar.ts
-            - apps/runtime/scripts/runtime-payload-zip.ts
-            - apps/runtime/scripts/runtime-payload-transaction.ts
-            - apps/runtime/scripts/runtime-payload-inputs.ts
-            - apps/runtime/scripts/runtime-payload-tree.ts
-            - apps/runtime/scripts/runtime-payload-receipts.ts
-            - apps/runtime/scripts/runtime-payload-graph.ts
-            - apps/runtime/src/distribution-manifest-v2.ts
-            - apps/runtime/src/node-version.ts
+            - runtime/scripts/runtime-assets-ci-process.mjs
+            - runtime/tests/runtime-assets-ci-process.test.mjs
+            - runtime/scripts/runtime-node-bootstrap.ts
+            - runtime/scripts/prepare-macos-node-bootstrap.mjs
+            - runtime/scripts/runtime-assets-observation.ts
+            - runtime/scripts/runtime-assets-acquisition.ts
+            - runtime/scripts/observe-macos-runtime-assets.mjs
+            - runtime/scripts/acquire-macos-runtime-assets.mjs
+            - runtime/scripts/runtime-payload-archive.ts
+            - runtime/scripts/runtime-payload-tar.ts
+            - runtime/scripts/runtime-payload-zip.ts
+            - runtime/scripts/runtime-payload-transaction.ts
+            - runtime/scripts/runtime-payload-inputs.ts
+            - runtime/scripts/runtime-payload-tree.ts
+            - runtime/scripts/runtime-payload-receipts.ts
+            - runtime/scripts/runtime-payload-graph.ts
+            - runtime/scripts/runtime-dependency-layout.mjs
+            - runtime/scripts/runtime-payload-entries.ts
+            - runtime/runtime.vite.config.mjs
+            - runtime/src/agent/**
+            - .github/scripts/production-layout.mjs
+            - .github/scripts/runtime-entries.mjs
+            - runtime/src/distribution/manifest-v2.ts
+            - runtime/src/distribution/node-version.ts
             - packages/contracts/src/index.ts
             - packages/contracts/src/validators.ts
             - packages/contracts/schemas/platform-v1.schema.json
@@ -137,7 +149,7 @@ jobs:
                   node "$RUNNER_TEMP/veriq-asset-tools/node_modules/pnpm/bin/pnpm.cjs" install --frozen-lockfile --ignore-scripts > "$ASSET_ROOT/metadata/dependencies.log" 2>&1
             - name: Verify bound CI lifecycle with permanent real-child tests before acquisition
               id: ci_unit
-              working-directory: apps/runtime
+              working-directory: runtime
               shell: bash
               run: |
                   set -euo pipefail
@@ -156,7 +168,7 @@ jobs:
                       const checkout = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
                       const commit = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
                       assert.match(commit, /^[0-9a-f]{40}$/); assert.equal(commit, process.env.GITHUB_SHA);
-                      const paths = ["apps/runtime/scripts/runtime-assets-ci-process.mjs", "apps/runtime/tests/runtime-assets-ci-process.test.mjs"];
+                      const paths = ["runtime/scripts/runtime-assets-ci-process.mjs", "runtime/tests/runtime-assets-ci-process.test.mjs"];
                       const held = [], refs = [];
                       const identical = (a, b) => ["dev", "ino", "mode", "nlink", "size", "mtimeNs", "ctimeNs"].every(key => a[key] === b[key]);
                       const sha = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -221,7 +233,7 @@ jobs:
                   JS
             - name: Generate exact source evidence and execute the real acquisition and observer CLIs
               id: observe
-              working-directory: apps/runtime
+              working-directory: runtime
               shell: bash
               run: |
                   set -euo pipefail
@@ -245,7 +257,7 @@ jobs:
                       const checkout = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
                       const commit = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
                       assert.match(commit, /^[0-9a-f]{40}$/); assert.equal(commit, process.env.GITHUB_SHA);
-                      const paths = ["apps/runtime/scripts/runtime-assets-ci-process.mjs", "apps/runtime/tests/runtime-assets-ci-process.test.mjs"];
+                      const paths = ["runtime/scripts/runtime-assets-ci-process.mjs", "runtime/tests/runtime-assets-ci-process.test.mjs"];
                       const held = [], refs = [];
                       const identical = (a, b) => ["dev", "ino", "mode", "nlink", "size", "mtimeNs", "ctimeNs"].every(key => a[key] === b[key]);
                       const sha = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -363,7 +375,7 @@ jobs:
               id: bootstrap
               continue-on-error: true
               if: always() && (contains(fromJSON('["push","pull_request"]'), github.event_name) || steps.purpose_guard.outcome == 'success')
-              working-directory: apps/runtime
+              working-directory: runtime
               env:
                   BIND_OUTCOME: ${{ steps.bind.outcome }}
                   NODE_SETUP_OUTCOME: ${{ steps.node_setup.outcome }}
@@ -391,7 +403,7 @@ jobs:
                       const checkout = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
                       const commit = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
                       assert.match(commit, /^[0-9a-f]{40}$/); assert.equal(commit, process.env.GITHUB_SHA);
-                      const paths = ["apps/runtime/scripts/runtime-assets-ci-process.mjs", "apps/runtime/tests/runtime-assets-ci-process.test.mjs"];
+                      const paths = ["runtime/scripts/runtime-assets-ci-process.mjs", "runtime/tests/runtime-assets-ci-process.test.mjs"];
                       const held = [], refs = [];
                       const identical = (a, b) => ["dev", "ino", "mode", "nlink", "size", "mtimeNs", "ctimeNs"].every(key => a[key] === b[key]);
                       const sha = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -519,7 +531,7 @@ jobs:
                           binding = await bindCiProcess("bootstrap");
                           const checkout = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim(), commit = process.env.GITHUB_SHA;
                           const source = await json(join(meta, "source.json")); assert.equal(source.commit, commit); assert.equal(source.files.length, 19);
-                          const producerPaths = ["apps/runtime/scripts/runtime-node-bootstrap.ts", "apps/runtime/scripts/prepare-macos-node-bootstrap.mjs"];
+                          const producerPaths = ["runtime/scripts/runtime-node-bootstrap.ts", "runtime/scripts/prepare-macos-node-bootstrap.mjs"];
                           const producer2Refs = [];
                           for (const path of producerPaths) {
                               const bytes = (await readStable(join(checkout, path))).bytes;
@@ -875,10 +887,10 @@ jobs:
                       const bind = async stage => {
                           const binding = await json(`ci-process/binding-${stage}.json`);
                           if (binding.kind !== "ASSET_CI_PROCESS_SOURCE" || binding.commit !== process.env.GITHUB_SHA || binding.runId !== process.env.GITHUB_RUN_ID || binding.runAttempt !== Number(process.env.GITHUB_RUN_ATTEMPT) || binding.arch !== process.env.EXPECTED_ARCH || binding.ciProcessRefs?.length !== 2) missing();
-                          for (const [index, path] of ["apps/runtime/scripts/runtime-assets-ci-process.mjs", "apps/runtime/tests/runtime-assets-ci-process.test.mjs"].entries()) equalRef(binding.ciProcessRefs[index], facts.get(`ci-process/${index ? "test" : "helper"}.mjs`), path);
+                          for (const [index, path] of ["runtime/scripts/runtime-assets-ci-process.mjs", "runtime/tests/runtime-assets-ci-process.test.mjs"].entries()) equalRef(binding.ciProcessRefs[index], facts.get(`ci-process/${index ? "test" : "helper"}.mjs`), path);
                           return binding;
                       };
-                      const cwd = join(process.env.GITHUB_WORKSPACE, "apps/runtime");
+                      const cwd = join(process.env.GITHUB_WORKSPACE, "runtime");
                       if (unit.status !== "NOT_RUN") {
                           await bind("unit"); await raw("unit.stdout.log"); await raw("unit.stderr.log");
                           compare(unit.argv, [process.execPath, "--test", "tests/runtime-assets-ci-process.test.mjs"]); if (unit.cwd !== cwd || unit.elapsedMs > 66000) missing();
@@ -902,7 +914,7 @@ jobs:
                       if (bootstrap.cwd !== cwd || bootstrap.elapsedMs > 306000) missing();
                       const binding = await json("bootstrap/source-binding.json"), source = await json("source.json"), space = await json("bootstrap/launch-space.json");
                       if (binding.kind !== "NODE_BOOTSTRAP_CI_SOURCE" || binding.commit !== process.env.GITHUB_SHA || binding.runId !== process.env.GITHUB_RUN_ID || binding.runAttempt !== Number(process.env.GITHUB_RUN_ATTEMPT) || binding.arch !== process.env.EXPECTED_ARCH || binding.producer2Refs?.length !== 2 || source.commit !== binding.commit || source.files?.length !== 19 || !/^\d+$/.test(space.availableBytes) || space.policy !== "ACTUAL_REMAINING_TRANSACTION_PLAN") missing();
-                      for (const [index, path] of ["apps/runtime/scripts/runtime-node-bootstrap.ts", "apps/runtime/scripts/prepare-macos-node-bootstrap.mjs"].entries()) if (binding.producer2Refs[index].path !== path || !/^[a-f0-9]{64}$/.test(binding.producer2Refs[index].sha256) || !Number.isSafeInteger(binding.producer2Refs[index].sizeBytes) || binding.producer2Refs[index].sizeBytes <= 0 || binding.producer2Refs[index].sizeBytes > 4 * 1024 ** 2) missing();
+                      for (const [index, path] of ["runtime/scripts/runtime-node-bootstrap.ts", "runtime/scripts/prepare-macos-node-bootstrap.mjs"].entries()) if (binding.producer2Refs[index].path !== path || !/^[a-f0-9]{64}$/.test(binding.producer2Refs[index].sha256) || !Number.isSafeInteger(binding.producer2Refs[index].sizeBytes) || binding.producer2Refs[index].sizeBytes <= 0 || binding.producer2Refs[index].sizeBytes > 4 * 1024 ** 2) missing();
                       const stdout = await raw("bootstrap/result.stdout.json"), stderr = await raw("bootstrap/prepare.log");
                       const required = ["bootstrap/execution.json", "bootstrap/source-binding.json", "bootstrap/launch-space.json", "bootstrap/result.stdout.json", "bootstrap/prepare.log"];
                       if (bootstrap.status === "FAIL") {
@@ -931,7 +943,7 @@ jobs:
                       equalRef(receipt.archive, { sizeBytes: acquired.node.sizeBytes, sha256: acquired.node.sha256 }, "snapshots/node.tar.gz"); equalRef(receipt.archive, archives.files.find(file => file.path === "snapshots/node.tar.gz"), "snapshots/node.tar.gz");
                       if (receipt.producerFiles?.length !== 2) missing();
                       for (const [index, name] of ["runtime-node-bootstrap.ts", "prepare-macos-node-bootstrap.mjs"].entries()) {
-                          const path = `evidence/producer/${name}`; equalRef(receipt.producerFiles[index], facts.get(`bootstrap/${path}`), path); equalRef(binding.producer2Refs[index], facts.get(`bootstrap/${path}`), `apps/runtime/scripts/${name}`);
+                          const path = `evidence/producer/${name}`; equalRef(receipt.producerFiles[index], facts.get(`bootstrap/${path}`), path); equalRef(binding.producer2Refs[index], facts.get(`bootstrap/${path}`), `runtime/scripts/${name}`);
                       }
                       const top = `node-v24.22.1-darwin-${process.env.EXPECTED_ARCH}`, npmRoot = `trees/node/${top}/lib/node_modules/npm`;
                       if (receipt.nodeMember !== `trees/node/${top}/bin/node` || receipt.npmRoot !== npmRoot || !Array.isArray(receipt.npmPackages) || receipt.npmPackages.length < 1 || receipt.npmPackages.length > 4000 || members.kind !== "ASSET_ARCHIVE_MEMBER_FACTS" || members.archive !== "node") missing();
@@ -1116,7 +1128,7 @@ jobs:
                   set -euo pipefail
                   unset NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS NODE_REPL_EXTERNAL_MODULE
                   node --input-type=module -e 'if (process.platform !== "darwin" || process.arch !== process.env.EXPECTED_ARCH || process.versions.electron || !/^v24[.]/.test(process.version)) process.exit(1)'
-                  node --test apps/runtime/tests/production-layout-ci.test.mjs
+                  node --test runtime/tests/production-layout-ci.test.mjs
             - name: Prepare fixed store, install fresh offline production layout and observe metadata
               id: layout
               timeout-minutes: 23

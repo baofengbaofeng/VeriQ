@@ -7,12 +7,15 @@ import os
 from pathlib import Path
 import secrets
 import select
+import shutil
 import signal
 import subprocess
 import sys
 import tempfile
 import time
 from typing import Any
+
+from pidfd import open_pidfd, send_pidfd_signal
 
 
 def identity(pid: int) -> dict[str, Any]:
@@ -49,7 +52,7 @@ class OwnedProcess:
         )
         self.descriptor = None
         try:
-            self.descriptor = os.pidfd_open(self.process.pid)
+            self.descriptor = open_pidfd(self.process.pid)
             self.identity = identity(self.process.pid)
             if self.identity["uid"] != os.getuid():
                 raise ValueError("COOKIE_FIXTURE_OWNER_INVALID")
@@ -108,11 +111,11 @@ class OwnedProcess:
         if self.process.poll() is None:
             if identity(self.process.pid) != self.identity:
                 raise ValueError("COOKIE_FIXTURE_IDENTITY_CHANGED")
-            signal.pidfd_send_signal(self.descriptor, signal.SIGTERM)
+            send_pidfd_signal(self.descriptor, signal.SIGTERM)
             try:
                 self.process.wait(timeout=3)
             except subprocess.TimeoutExpired:
-                signal.pidfd_send_signal(self.descriptor, signal.SIGKILL)
+                send_pidfd_signal(self.descriptor, signal.SIGKILL)
                 self.process.wait(timeout=3)
         self.close()
 
@@ -140,15 +143,15 @@ def cleanup(evidence: Path) -> None:
         descriptor = None
         try:
             try:
-                descriptor = os.pidfd_open(expected["pid"])
+                descriptor = open_pidfd(expected["pid"])
             except ProcessLookupError:
                 continue
             actual = identity(expected["pid"])
             if actual != {key: expected[key] for key in actual} or actual["uid"] != os.getuid():
                 raise ValueError("COOKIE_FIXTURE_IDENTITY_CHANGED")
-            signal.pidfd_send_signal(descriptor, signal.SIGTERM)
+            send_pidfd_signal(descriptor, signal.SIGTERM)
             if not select.select([descriptor], [], [], 3)[0]:
-                signal.pidfd_send_signal(descriptor, signal.SIGKILL)
+                send_pidfd_signal(descriptor, signal.SIGKILL)
                 if not select.select([descriptor], [], [], 3)[0]:
                     raise TimeoutError("COOKIE_FIXTURE_EXIT_UNCONFIRMED")
         except Exception as error:
@@ -283,8 +286,6 @@ def run(evidence: Path, arguments: list[str]) -> int:
         )
         if failures:
             raise ValueError("COOKIE_FIXTURE_CLEANUP_FAILED")
-        import shutil
-
         shutil.rmtree(root)
 
 

@@ -194,7 +194,9 @@ def test_unparseable_native_comment_is_not_reported_as_clean(repository: Path) -
     assert "could not parse" in result.stderr
 
 
-def test_fix_rejects_inline_explanations_and_leaves_code_unchanged(repository: Path) -> None:
+def test_fix_rejects_inline_explanations_and_leaves_code_unchanged(
+    repository: Path,
+) -> None:
     """公开修复命令遇到真实行内说明必须继续返回违规状态且保留源码字节，避免仅跳过自动修复后对调用者伪报成功。"""
     source = repository / "inline.cc"
     original = "int value = 1; /** explanation */\n"
@@ -205,7 +207,7 @@ def test_fix_rejects_inline_explanations_and_leaves_code_unchanged(repository: P
     assert source.read_text() == original
 
 
-@pytest.mark.parametrize("extension", [".html", ".sql", ".go", ".rs", ".swift", ".tpl"])
+@pytest.mark.parametrize("extension", [".html", ".go", ".rs", ".swift", ".tpl"])
 def test_unsupported_block_languages_fail_explicitly(repository: Path, extension: str) -> None:
     """
     块标记所在的未接入语言及 HTML 内联脚本都须报告具体类别并保留原文件，以免把未验证能力当作排版成功。
@@ -221,6 +223,16 @@ def test_unsupported_block_languages_fail_explicitly(repository: Path, extension
     assert result.returncode == 2
     assert category in result.stderr
     assert source.read_text() == original
+
+
+def test_mysql_block_format_keeps_optimizer_hint_and_quoted_markers(repository: Path) -> None:
+    """自动排版只修复独立 SQL 说明，执行计划提示和字符串里的相同符号仍以原始字节进入数据库语句。"""
+    path = repository / "schema.sql"
+    statement = "SELECT /*+ MAX_EXECUTION_TIME(50) */ '/* 字符串 */';\r\n"
+    path.write_bytes((statement + "/* 真实说明 */\r\n").encode())
+    report = _run(repository, "--fix")
+    assert report.returncode == 0, report.stderr
+    assert path.read_bytes() == (statement + "/*\r\n * 真实说明\r\n */\r\n").encode()
 
 
 def test_css_parser_preserves_unquoted_url_and_string_markers(
@@ -270,7 +282,10 @@ def test_css_ambiguous_url_refuses_all_rewrites(repository: Path) -> None:
         ("//hidden_secret\\u000a class X {}", "Unsupported Java Unicode escape"),
         ("/*safe*/ /*hidden_secret", None),
         ('class X { String s = """\nhidden_secret', None),
-        ("class X {}\r/** hidden_secret */\rclass Y {}", "Unsupported Java bare carriage return"),
+        (
+            "class X {}\r/** hidden_secret */\rclass Y {}",
+            "Unsupported Java bare carriage return",
+        ),
     ],
 )
 def test_java_fix_rejects_guard_or_syntax_without_any_writes(
@@ -338,7 +353,9 @@ def test_html_block_consumer_checks_mature_ranges_without_writing(
     assert raw[span["offsetByte"] : span["limitByte"]] == span["text"].encode()
 
 
-def test_html_block_consumer_rejects_without_c_marker_or_partial_fix(repository: Path) -> None:
+def test_html_block_consumer_rejects_without_c_marker_or_partial_fix(
+    repository: Path,
+) -> None:
     """
     真实说明之后的属性伪注释须触发同一成熟语法拒绝，即使完全没有斜杠星号，失败也必须发生在更早文件修复之前。
     """

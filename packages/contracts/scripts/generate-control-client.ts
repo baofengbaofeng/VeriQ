@@ -3,7 +3,8 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { generate } from "orval";
 
-const target = fileURLToPath(new URL("../../../apps/web/src/generated/control-client.ts", import.meta.url));
+const target = fileURLToPath(new URL("../../../web/src/generated/control-client.ts", import.meta.url));
+const mutator = fileURLToPath(new URL("../../../web/src/transport/control-fetch.ts", import.meta.url));
 const staging = target.replace(/\.ts$/u, `.generate-${process.pid}.ts`);
 const operations = ["getWorkspaceRolePolicy", "putWorkspaceRolePolicy", "getWorkspaceAudit", "getSystemAudit"];
 
@@ -31,7 +32,7 @@ try {
             filters: { mode: "include", operationIds: operations },
             override: {
                 transformer: (document) => {
-                    // 共享 JSON 传输已经解包 data，生成函数返回同一个成功响应模型。
+                    // 共享 JSON 传输已解包 data，生成函数直接返回契约声明的成功响应模型并沿用其字段。
                     const found = new Set<string>();
                     for (const path of Object.values(document.paths ?? {})) {
                         for (const method of ["get", "put"] as const) {
@@ -69,7 +70,7 @@ try {
             client: "fetch",
             mode: "single",
             override: {
-                mutator: { path: target.replace(/control-client\.ts$/u, "control-fetch.ts"), name: "controlFetch" },
+                mutator: { path: mutator, name: "controlFetch" },
                 fetch: { includeHttpResponseReturnType: false, forceSuccessResponse: true },
                 useTypeOverInterfaces: true,
             },

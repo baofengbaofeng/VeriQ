@@ -16,7 +16,7 @@ import {
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { release } from "node:os";
 import { pathToFileURL, fileURLToPath } from "node:url";
-import { runBoundedAssetCli } from "../../apps/runtime/scripts/runtime-assets-ci-process.mjs";
+import { runBoundedAssetCli } from "../../runtime/scripts/runtime-assets-ci-process.mjs";
 
 const JSON_LIMIT = 4 * 1024 ** 2,
     ARTIFACT_LIMIT = 2 * 1024 ** 2;
@@ -805,8 +805,9 @@ async function verifyLiveViews({
         fail("ENTRY_TRACE");
     const sources = new Map(source.files.map((v) => [v.path, v]));
     for (const ref of source.files) await reader.ref(ref, false, contentLimit(ref.path), false);
-    for (const path of trace.sources) if (!sources.has(path)) fail("ENTRY_TRACE");
-    for (const required of ["apps/desktop/src/agent/index.ts", "apps/runtime/src/cli.ts"])
+    for (const path of trace.sources)
+        if (!sources.has(path) || /^(?:desktop|web)\//.test(path)) fail("ENTRY_TRACE");
+    for (const required of ["runtime/src/agent/desktop-entry.ts", "runtime/src/cli.ts"])
         if (!trace.sources.includes(required)) fail("ENTRY_TRACE");
     const verified = {},
         receipts = {};
@@ -921,7 +922,7 @@ async function verifyLiveViews({
             assert.deepEqual(receipt.members.map((v) => v.path).sort(), names.sort());
             assert.deepEqual(inventory.files.map((v) => v.path).sort(), names.sort());
             for (const member of receipt.members) {
-                assert.equal(member.sourcePath, `apps/runtime/src/execution/${member.path}`);
+                assert.equal(member.sourcePath, `runtime/src/execution/${member.path}`);
                 assert.equal(sources.get(member.sourcePath)?.sha256, member.sha256);
                 assert.equal(
                     inventory.files.find((v) => v.path === member.path)?.sha256,
@@ -1122,23 +1123,17 @@ async function main() {
             const runtimePackage = JSON.parse(
                     await readSourceFile(
                         sourceRoot,
-                        before.source.files.find((v) => v.path === "apps/runtime/package.json"),
-                    ),
-                ),
-                desktopPackage = JSON.parse(
-                    await readSourceFile(
-                        sourceRoot,
-                        before.source.files.find((v) => v.path === "apps/desktop/package.json"),
+                        before.source.files.find((v) => v.path === "runtime/package.json"),
                     ),
                 );
-            const viteRoot = join(sourceRoot, "apps/desktop/node_modules/vite"),
-                tsxRoot = join(sourceRoot, "apps/runtime/node_modules/tsx"),
-                tsRoot = join(sourceRoot, "apps/runtime/node_modules/typescript");
+            const viteRoot = join(sourceRoot, "runtime/node_modules/vite"),
+                tsxRoot = join(sourceRoot, "runtime/node_modules/tsx"),
+                tsRoot = join(sourceRoot, "runtime/node_modules/typescript");
             for (const [root, name, version, members] of [
                 [
                     viteRoot,
                     "vite",
-                    desktopPackage.devDependencies.vite,
+                    runtimePackage.devDependencies.vite,
                     ["bin/vite.js", "dist/node/index.js"],
                 ],
                 [
@@ -1174,9 +1169,9 @@ async function main() {
                     "--import",
                     join(tsxRoot, "dist/loader.mjs"),
                     "--test",
-                    "apps/runtime/tests/runtime-entries-ci.test.mjs",
-                    "apps/runtime/tests/runtime-payload-entries.test.ts",
-                    "apps/runtime/tests/runtime-payload-graph.test.ts",
+                    "runtime/tests/runtime-entries-ci.test.mjs",
+                    "runtime/tests/runtime-payload-entries.test.ts",
+                    "runtime/tests/runtime-payload-graph.test.ts",
                 ],
                 sourceRoot,
                 3 * 60000,
@@ -1193,11 +1188,11 @@ async function main() {
                 graph,
                 { canonicalBytes },
             ] = await Promise.all([
-                load("apps/runtime/scripts/runtime-payload-entries.ts"),
-                load("apps/runtime/scripts/runtime-payload-transaction.ts"),
-                load("apps/runtime/scripts/runtime-payload-tree.ts"),
-                load("apps/runtime/scripts/runtime-payload-receipts.ts"),
-                load("apps/runtime/scripts/runtime-payload-graph.ts"),
+                load("runtime/scripts/runtime-payload-entries.ts"),
+                load("runtime/scripts/runtime-payload-transaction.ts"),
+                load("runtime/scripts/runtime-payload-tree.ts"),
+                load("runtime/scripts/runtime-payload-receipts.ts"),
+                load("runtime/scripts/runtime-payload-graph.ts"),
                 load("packages/contracts/src/index.ts"),
             ]);
             const source = before.source,
@@ -1211,12 +1206,12 @@ async function main() {
                     sourceBindingSha256: hash(canonicalBytes(source)),
                     pnpmLockSha256: find("pnpm-lock.yaml").sha256,
                     target: { platform: "darwin", arch: admission.arch },
-                    producer: find("apps/runtime/scripts/runtime-payload-entries.ts"),
+                    producer: find("runtime/scripts/runtime-payload-entries.ts"),
                 };
             const builds = {
                 entries: {
                     ...binding,
-                    config: find("apps/runtime/runtime.vite.config.mjs"),
+                    config: find("runtime/runtime.vite.config.mjs"),
                     toolNames: ["node", "vite"],
                 },
                 execution: { ...binding, config: binding.producer, toolNames: ["node"] },

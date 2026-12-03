@@ -13,12 +13,12 @@ import {
     produceMacRuntimeInputs,
     stageProducedMacRuntime,
     type MacRuntimeProductionJob,
-} from "../apps/runtime/scripts/runtime-release.ts";
-import { produceRuntimeV1, type RuntimeV1ProductionJob } from "../apps/runtime/scripts/runtime-release-v1.ts";
-import { packageRuntimeCandidate } from "../apps/runtime/scripts/runtime-release-package.ts";
-import { runBoundedAssetCli } from "../apps/runtime/scripts/runtime-assets-ci-process.mjs";
-import type { ExpectedPayloadInputs } from "../apps/runtime/scripts/runtime-payload-inputs.ts";
-import type { MacChromeLayout, MacRuntimeArch } from "../apps/runtime/src/distribution-manifest-v2.ts";
+} from "../runtime/scripts/runtime-release.ts";
+import { produceRuntimeV1, type RuntimeV1ProductionJob } from "../runtime/scripts/runtime-release-v1.ts";
+import { packageRuntimeCandidate } from "../runtime/scripts/runtime-release-package.ts";
+import { runBoundedAssetCli } from "../runtime/scripts/runtime-assets-ci-process.mjs";
+import type { ExpectedPayloadInputs } from "../runtime/scripts/runtime-payload-inputs.ts";
+import type { MacChromeLayout, MacRuntimeArch } from "../runtime/src/distribution/manifest-v2.ts";
 
 /**
  * 命令行只接受固定动作的精确参数集合和绝对宿主路径，每个参数仅能出现一次；没有环境变量后备、隐式下载、默认发行版本或从

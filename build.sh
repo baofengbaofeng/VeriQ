@@ -3,4 +3,4 @@
 # 拼接动态路径执行未经校验的清理命令。
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
-exec uv run --project apps/srv --frozen --all-groups python scripts/build_release.py "$@"
+exec uv run --project srv --frozen --all-groups python scripts/build_release.py "$@"

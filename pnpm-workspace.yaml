@@ -1,7 +1,7 @@
 packages:
-    - apps/web
-    - apps/desktop
-    - apps/runtime
+    - web
+    - desktop
+    - runtime
     - packages/*
 
 minimumReleaseAge: 1440

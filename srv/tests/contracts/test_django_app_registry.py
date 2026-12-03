@@ -1,0 +1,73 @@
+"""验证生产 Django 启动时模型归属和已发布物理表映射。"""
+
+import re
+
+from django.apps import apps
+
+from srv.config.asgi import setup_django
+from srv.migrations.mysql_initial import APP_LABEL, initial_table_statements
+
+
+def test_production_django_registers_domain_models():
+    setup_django()
+    domains = {
+        "veriq_accounts": ("EmployeeRow", "veriq_users"),
+        "veriq_workspaces": ("WorkspaceRow", "veriq_workspaces"),
+        "veriq_resources": ("ResourceRow", "veriq_resources"),
+        "veriq_execution": ("RunRow", "veriq_runs"),
+        "veriq_devices": ("RuntimeRow", "veriq_runtimes"),
+        "veriq_bundles": ("BundleRow", "veriq_bundles"),
+        "veriq_reports": ("ArtifactRow", "veriq_artifacts"),
+        "veriq_agent": ("AgentSessionRow", "veriq_agent_sessions"),
+        "veriq_mcp_api": ("McpReviewRow", "veriq_mcp_operations"),
+        "veriq_ai": ("AiProviderRow", "veriq_ai_providers"),
+        "veriq_credentials": ("CredentialVersionRow", "veriq_secret_versions"),
+        "veriq_table_queries": ("TableQueryContextRow", "veriq_table_queries"),
+        "veriq_notifications": ("NotificationRow", "veriq_notifications"),
+        "veriq_operations": ("InstallationRow", "veriq_installation"),
+    }
+    assert set(apps.app_configs) == set(domains) | {APP_LABEL}
+    assert apps.get_app_config(APP_LABEL).name == "srv.migrations"
+    assert apps.get_app_config("veriq_table_queries").name == "srv.table_queries"
+    for label, (name, table) in domains.items():
+        model = apps.get_model(label, name)
+        assert model._meta.db_table == table
+        assert not model._meta.managed
+
+    assert all(not model._meta.managed for model in apps.get_models())
+
+
+def test_django_retention_maps_the_registered_artifact_reference_columns():
+    """生命周期回收不得因领域 ORM 仅映射部分列而遗漏引用或 JSON 根。"""
+    setup_django()
+    from srv.reports.services.cache_retention_orm import (
+        REFERENCE_COLUMNS,
+        _reference_tables,
+    )
+
+    columns = {}
+    for model, hashes, documents in _reference_tables():
+        field_names = {
+            field.attname: field.column for field in model._meta.local_concrete_fields
+        }
+        columns.setdefault(model._meta.db_table, set()).update(
+            {*hashes, *(field_names[field] for field in documents)}
+        )
+    physical = {
+        name: dict(re.findall(r"(?m)^  `([a-z_0-9]+)` ([a-z]+)", statement))
+        for name, statement in initial_table_statements().items()
+    }
+    expected = {
+        name: {
+            column
+            for column, data_type in fields.items()
+            if data_type == "json" or column in REFERENCE_COLUMNS | {"sha256"}
+        }
+        for name, fields in physical.items()
+        if "workspace_id" in fields and name != "veriq_artifacts"
+    }
+    assert not {
+        table: missing
+        for table, fields in expected.items()
+        if (missing := fields - columns.get(table, set()))
+    }

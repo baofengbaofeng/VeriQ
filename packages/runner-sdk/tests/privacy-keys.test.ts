@@ -56,9 +56,7 @@ test(
         const { snapshot, id } = await import("../../compiler/tests/helpers.js");
         const { analyze } = await import("../../compiler/src/index.js");
         const { executeCase } = await import("../src/register-case.js");
-        const { EventBuffer } = await import(
-            new URL("../../../apps/runtime/src/execution/events.ts", import.meta.url).href
-        );
+        const { EventBuffer } = await import(new URL("../../../runtime/src/execution/events.ts", import.meta.url).href);
         const secret = "private local/ref version+secret",
             ref = "privateLocalRef",
             version = id(14),

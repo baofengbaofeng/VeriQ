@@ -93,7 +93,7 @@ function Compare-SourceDacl([string]$Expected, [string]$Actual) {
 function Get-BuildHashes {
     $hashes = @{}
     $hashes['node'] = (Get-FileHash -LiteralPath $NodePath -Algorithm SHA256).Hash
-    foreach ($file in Get-ChildItem -LiteralPath (Join-Path $Workspace 'apps/runtime/build') -File -Recurse) {
+    foreach ($file in Get-ChildItem -LiteralPath (Join-Path $Workspace 'runtime/build') -File -Recurse) {
         $hashes[$file.FullName.Substring($Workspace.Length)] = (Get-FileHash -LiteralPath $file.FullName).Hash
     }
     return $hashes
@@ -210,7 +210,7 @@ if ($Mode -eq 'Child') {
         $identity.Owner.Value -ne $sid -or !$loaded) {
         throw 'NATIVE_STANDARD_USER_IDENTITY_REQUIRED'
     }
-    if ((Get-Location).Path -ne (Join-Path $Workspace 'apps/runtime')) {
+    if ((Get-Location).Path -ne (Join-Path $Workspace 'runtime')) {
         throw 'NATIVE_STANDARD_USER_WORKING_DIRECTORY_INVALID'
     }
     Assert-ControlledPaths
@@ -1228,7 +1228,7 @@ try {
     $tracked = @(& git -C $Workspace -c core.quotepath=false ls-files)
     if ($LASTEXITCODE -ne 0 -or !$tracked.Count) { throw 'NATIVE_SOURCE_LIST_UNAVAILABLE' }
     $inputs = @($tracked | ForEach-Object { Join-Path $Workspace $_ }) + @($PSCommandPath, $NodePath)
-    $inputs += @(Get-ChildItem -LiteralPath (Join-Path $Workspace 'apps/runtime/build') -File -Recurse |
+    $inputs += @(Get-ChildItem -LiteralPath (Join-Path $Workspace 'runtime/build') -File -Recurse |
         ForEach-Object { $_.FullName })
     Initialize-CleanupAccess
     [VeriQNativeCleanup]::WriteOutput(
@@ -1286,7 +1286,7 @@ try {
     $arguments = ($parameters | ForEach-Object { '"' + $_ + '"' }) -join ' '
     $credential = [Management.Automation.PSCredential]::new($env:COMPUTERNAME + '\' + $state.account, $password)
     $child = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList $arguments -Credential $credential `
-        -LoadUserProfile -WorkingDirectory (Join-Path $Workspace 'apps/runtime') -PassThru `
+        -LoadUserProfile -WorkingDirectory (Join-Path $Workspace 'runtime') -PassThru `
         -RedirectStandardOutput (Join-Path $EvidenceDirectory 'windows-native.log') `
         -RedirectStandardError (Join-Path $EvidenceDirectory 'windows-native-stderr.log')
     $state.processId = $child.Id

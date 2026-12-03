@@ -1,5 +1,5 @@
 import { isAbsolute, resolve } from "node:path";
-import { loadRelease } from "../../apps/runtime/src/execution/release.ts";
+import { loadRelease } from "../../runtime/src/execution/release.ts";
 
 /**
  * 测试启动器只能成组选择独立候选目录、版本与预期规范摘要，三个值全部来自运维测试环境；默认保留已记录的旧候选身份，

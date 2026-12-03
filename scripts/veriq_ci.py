@@ -45,7 +45,15 @@ class NoRedirect(HTTPRedirectHandler):
         del req, fp, code, msg, headers, newurl
 
 
-_OUTCOMES = {"PASSED", "FAILED", "ERROR", "UNSTABLE", "CANCELLED", "INCOMPLETE", "SKIPPED"}
+_OUTCOMES = {
+    "PASSED",
+    "FAILED",
+    "ERROR",
+    "UNSTABLE",
+    "CANCELLED",
+    "INCOMPLETE",
+    "SKIPPED",
+}
 
 
 def _uuid(value: object) -> str:
@@ -136,7 +144,10 @@ class Client:
         请求路径由本脚本根据已验证 UUID 构造，不接收响应中的任意远端地址作为下一次请求目标。
         JSON 请求与安全 XML 下载共享限定响应大小，超出界限立即失败而不尝试把部分结果解释成完整成功报告。
         """
-        headers = {"Authorization": "Bearer " + self.token, "Content-Type": "application/json"}
+        headers = {
+            "Authorization": "Bearer " + self.token,
+            "Content-Type": "application/json",
+        }
         if key:
             headers["Idempotency-Key"] = key
         request = Request(
@@ -372,16 +383,31 @@ def main(argv: Sequence[str] | None = None) -> int:
             try:
                 cancellation = Client(args.server, token, time.monotonic() + 10)
                 cancellation.request(
-                    run_path + "/cancel", "POST", {"reason": "CI interrupted or timed out"}
+                    run_path + "/cancel",
+                    "POST",
+                    {"reason": "CI interrupted or timed out"},
                 )
-            except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
+            except (
+                OSError,
+                http.client.HTTPException,
+                ValueError,
+                KeyError,
+                TypeError,
+            ):
                 print("Cancellation could not be confirmed", file=sys.stderr)
         print("CI interrupted or timed out; gate failed", file=sys.stderr)
         return 2
     except HTTPError as error:
         print(f"VeriQ HTTP request failed ({error.code}); gate failed", file=sys.stderr)
         return 2
-    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, ParseError):
+    except (
+        OSError,
+        http.client.HTTPException,
+        ValueError,
+        KeyError,
+        TypeError,
+        ParseError,
+    ):
         print("VeriQ transport or response failed; gate failed", file=sys.stderr)
         return 2
 

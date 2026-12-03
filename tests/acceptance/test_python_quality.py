@@ -31,7 +31,7 @@ def test_pylint_accepts_documented_code_and_rejects_undefined_name(
         f'"""{DOC}"""\n\nVALUE = "中文业务值"\n',
         encoding="utf-8",
     )
-    arguments = ("--rcfile", str(ROOT / "apps/srv/pylintrc"), str(source))
+    arguments = ("--rcfile", str(ROOT / "srv/pylintrc"), str(source))
     valid = _tool("pylint", *arguments)
     assert valid.returncode == 0, valid.stdout + valid.stderr
     source.write_text(
@@ -54,7 +54,7 @@ def test_black_checks_format_preserves_values_and_is_idempotent(
         "print(value())\n",
         encoding="utf-8",
     )
-    arguments = ("--config", str(ROOT / "apps/srv/pyproject.toml"), str(source))
+    arguments = ("--config", str(ROOT / "srv/pyproject.toml"), str(source))
     before = subprocess.run(
         [sys.executable, str(source)],
         capture_output=True,

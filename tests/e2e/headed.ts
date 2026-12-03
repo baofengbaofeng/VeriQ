@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readFile, readdir, readlink, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect } from "../../apps/desktop/tests/fixtures";
+import { expect } from "../../desktop/tests/fixtures";
 
 const command = promisify(execFile);
 type Observation = {

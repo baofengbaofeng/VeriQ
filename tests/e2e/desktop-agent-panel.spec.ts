@@ -4,9 +4,9 @@
 import { readFile } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import type { components } from "../../packages/contracts/src/api.generated";
-import type { DesktopState } from "../../apps/desktop/src/shared/bridge";
-import type { CloudOperation } from "../../apps/desktop/src/shared/operations.generated";
-import { expect, test } from "../../apps/desktop/tests/fixtures";
+import type { DesktopState } from "../../desktop/src/shared/bridge";
+import type { CloudOperation } from "../../desktop/src/shared/operations.generated";
+import { expect, test } from "../../desktop/tests/fixtures";
 
 type Schemas = components["schemas"];
 const management = [

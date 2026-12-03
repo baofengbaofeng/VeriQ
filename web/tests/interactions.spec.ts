@@ -1,0 +1,5488 @@
+import { serveFormPages } from "./support/form-pages";
+/**
+ * 抽屉回归按指针层级、嵌套键盘关闭、原始焦点与长提示拆分，确保一个缺陷不会遮蔽其它独立行为的诊断结果。
+ * 用例通过测试入口组合实际组件，断言真实浏览器交互，不检查源码或样式字符串。
+ * 所有选择器使用角色、可访问名称或公开字段标签，鼠标操作不跳过命中测试。
+ */
+import { createHash, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { expect, test, type Page } from "@playwright/test";
+
+/**
+ * * 真实表单发出的修订和查询由独立 HTTP 夹具应答，其他类型继续交给各用例自己的传输边界。
+ */
+/**
+ * * 通过真实下拉、分页、搜索和文件下载检查可见行范围，确保特殊单元格写进 CSV 时仍为普通数据且保留引号和换行。
+ */
+test("data table shows the current range and downloads only the visible page", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+    await page.route("**/fixture/data-table?*", async (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        const page = Number(params.get("page")),
+            size = Number(params.get("size"));
+        const rows = Array.from({ length: 12 }, (_, index) => ({
+            name: "Record " + String(index + 1).padStart(2, "0"),
+            note: index === 5 ? "=1+2" : index === 6 ? 'Value, "quoted"\nnew line' : "",
+        })).filter((row) => row.name.includes(params.get("q") ?? ""));
+        await route.fulfill({
+            json: {
+                items: rows.slice((page - 1) * size, page * size),
+                total: rows.length,
+                page,
+                size,
+                totalPages: Math.ceil(rows.length / size),
+            },
+        });
+    });
+    await page.goto("/tests/interaction-fixture.html?data-table");
+    const table = page.getByRole("table", { name: "Example records" });
+    const pager = page.getByRole("navigation", { name: "Example record pages" });
+    await expect(table.getByRole("row")).toHaveCount(13);
+    const size = page.getByRole("combobox", { name: "Rows per page" });
+    const search = page.getByRole("searchbox", { name: "Search records" });
+    const download = page.getByRole("button", { name: "Download", exact: true });
+    await size.click({ timeout: 1500 });
+    await page.getByRole("option", { name: "5", exact: true }).click();
+    const range = page.getByText("Showing 1 to 5 of 12 entries", { exact: true });
+    await expect(range).toBeVisible();
+    /**
+     * * 工具栏与页脚的左右布局通过坐标验证，字号从旧表格的同一单元格读取，避免在测试里重建断点样式。
+     */
+    const [capacityBox, searchBox, downloadBox, rangeBox, pagerBox, tableBox] = await Promise.all(
+        [size, search, download, range, pager, table].map((element) => element.boundingBox()),
+    );
+    if (!capacityBox || !searchBox || !downloadBox || !rangeBox || !pagerBox || !tableBox) {
+        throw new Error("The table controls are missing from the rendered layout");
+    }
+    expect(capacityBox.x + capacityBox.width).toBeLessThan(searchBox.x);
+    expect(searchBox.x + searchBox.width).toBeLessThan(downloadBox.x);
+    expect(capacityBox.y + capacityBox.height).toBeLessThan(tableBox.y);
+    expect(rangeBox.y).toBeGreaterThan(tableBox.y + tableBox.height);
+    expect(rangeBox.x + rangeBox.width).toBeLessThan(pagerBox.x);
+    const fontSize = await table.getByRole("cell", { name: "Record 01" }).evaluate((cell) => {
+        return getComputedStyle(cell).fontSize;
+    });
+    for (const control of [size, search, download, range, pager.getByRole("button", { name: "Next" })]) {
+        await expect(control).toHaveCSS("font-size", fontSize);
+    }
+    await expect(table.getByRole("row")).toHaveCount(6);
+    await pager.getByRole("button", { name: "Next" }).click();
+    await expect(page.getByText("Showing 6 to 10 of 12 entries", { exact: true })).toBeVisible();
+    await expect(pager.locator("[aria-current=page]")).toHaveText("2");
+    const [file] = await Promise.all([page.waitForEvent("download"), download.click()]);
+    expect(file.suggestedFilename()).toBe("Example-records.csv");
+    const csv = await readFile(await file.path(), "utf8");
+    expect(csv).toBe(
+        '\uFEFF"Name","Note"\r\n' +
+            '"Record 06","\'=1+2"\r\n"Record 07","Value, ""quoted""\nnew line"\r\n' +
+            '"Record 08",""\r\n"Record 09",""\r\n"Record 10",""\r\n',
+    );
+    await search.fill("Record 12");
+    await expect(pager.locator("[aria-current=page]")).toHaveText("1");
+    await expect(page.getByText("Showing 1 to 1 of 1 entries", { exact: true })).toBeVisible();
+    await expect(table.getByRole("cell", { name: "Record 12" })).toBeVisible();
+    await search.fill("unmatched");
+    await expect(page.getByText("Showing 0 to 0 of 0 entries", { exact: true })).toBeVisible();
+    await expect(table.getByRole("columnheader", { name: "Name" })).toBeVisible();
+    await expect(table.getByRole("cell", { name: "No matching records." })).toBeVisible();
+    await expect(download).toBeDisabled();
+    await expect(pager.getByRole("button", { name: "Next" })).toBeDisabled();
+    await page.goto("/tests/interaction-fixture.html?data-table&viewer");
+    await expect(table.getByRole("cell", { name: "Record 01" })).toBeVisible();
+    await expect(download).toBeDisabled();
+    await search.fill("Record 12");
+    await expect(table.getByRole("cell", { name: "Record 12" })).toBeVisible();
+});
+
+/**
+ * * 严格模式重放不能中止随后挂载的目录；验证真实请求到达并成功显示空列表的表头和数据行提示。
+ */
+test("resource directory loads after StrictMode effect replay", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+    const path = "/api/v1/workspaces/00000000-0000-4000-8000-000000000001/resources";
+    let completedReads = 0;
+    await page.route("**/api/v1/**", async (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        expect(request.method()).toBe("GET");
+        expect(url.pathname).toBe(path);
+        expect(url.searchParams.get("kind")).toBe("DATASET");
+        expect(url.searchParams.get("page")).toBe("1");
+        expect(url.searchParams.get("size")).toBe("25");
+        await route.fulfill({ json: { code: "OK", data: { items: [], page: 1, size: 25, total: 0, totalPages: 0 } } });
+        completedReads++;
+    });
+    await page.goto("/tests/interaction-fixture.html?resource-directory");
+    await expect(page.getByRole("columnheader", { name: "Name", exact: true })).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText("No resources in this Workspace.", { exact: true })).toBeVisible();
+    expect(completedReads).toBeGreaterThan(0);
+});
+
+/**
+ * * 将只读会话放入真实抽屉，检查列表样式与长短历史滚动，并保留紧凑控件和发送前草稿的行为断言。
+ */
+async function expectAgentDrawerComposer(page: Page) {
+    const workspaceId = "00000000-0000-4000-8000-000000000001";
+    const agentPath = `/api/v1/workspaces/${workspaceId}/agent`;
+    const providerId = "00000000-0000-4000-8000-000000000002";
+    const session = {
+        id: "00000000-0000-4000-8000-000000000003",
+        workspaceId,
+        title: "Synthetic conversation",
+        createdAt: "2026-01-01T00:00:00Z",
+        archived: false,
+    };
+    const text = "A previously saved synthetic message";
+    const reply = [
+        "Read this first.",
+        "",
+        "- [Unordered entry](https://example.test/unordered)",
+        "",
+        "1. [Ordered entry](https://example.test/ordered)",
+    ].join("\n");
+    let turnCount = 1;
+    const historyPages: number[] = [];
+    const unexpectedMethods: string[] = [];
+    await page.route("**/api/v1/**", async (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (request.method() !== "GET") {
+            unexpectedMethods.push(request.method());
+            return route.abort();
+        }
+        if (url.pathname === `${agentPath}/settings`) {
+            return route.fulfill({
+                json: {
+                    data: {
+                        defaultProviderId: providerId,
+                        agentProviderId: null,
+                        resolvedProviderId: providerId,
+                        providerStatus: "READY",
+                    },
+                },
+            });
+        }
+        if (url.pathname === `${agentPath}/sessions`) {
+            const archived = url.searchParams.get("archived") === "true";
+            return route.fulfill({
+                json: {
+                    data: {
+                        items: archived ? [] : [session],
+                        page: 1,
+                        size: 25,
+                        total: archived ? 0 : 1,
+                        totalPages: archived ? 0 : 1,
+                    },
+                },
+            });
+        }
+        if (url.pathname === `${agentPath}/sessions/${session.id}`) return route.fulfill({ json: { data: session } });
+        if (url.pathname === `${agentPath}/sessions/${session.id}/tasks`)
+            return route.fulfill({ json: { data: { items: [] } } });
+        if (url.pathname === `${agentPath}/sessions/${session.id}/turns`) {
+            expect(url.searchParams.get("size")).toBe("100");
+            expect(url.searchParams.has("q")).toBe(false);
+            const number = Number(url.searchParams.get("page"));
+            historyPages.push(number);
+            const turns = Array.from({ length: turnCount }, (_, index) => ({
+                id: `00000000-0000-4000-8000-${String(index + 10).padStart(12, "0")}`,
+                text: index ? `Synthetic message ${index + 1}` : text,
+                reply,
+                status: "COMPLETED",
+                createdAt: session.createdAt,
+            }));
+            return route.fulfill({
+                json: {
+                    data: {
+                        items: turns.slice((number - 1) * 100, number * 100),
+                        page: number,
+                        size: 100,
+                        total: turns.length,
+                        totalPages: Math.ceil(turns.length / 100),
+                    },
+                },
+            });
+        }
+        return route.abort();
+    });
+    await page.goto("/tests/interaction-fixture.html?agent-appearance=sheet");
+    const drawer = page.getByRole("dialog", { name: "Test Agent" });
+    const history = drawer.getByRole("list", { name: "Conversation history" });
+    const turns = history.locator(":scope > li");
+    const composer = drawer.locator("form.vq-agent-composer");
+    const expectComposerInset = async () => {
+        const [drawerBox, composerBox] = await Promise.all([drawer.boundingBox(), composer.boundingBox()]);
+        if (!drawerBox || !composerBox) throw new Error("The drawer and composer must be visible");
+        const helpBox = await composer.locator(".vq-agent-attachment-help").boundingBox();
+        if (!helpBox) throw new Error("Attachment guidance must be visible");
+        const attachBox = await composer.getByRole("button", { name: "Add attachments", exact: true }).boundingBox();
+        if (!attachBox) throw new Error("Attachment button must be visible");
+        expect(helpBox.x).toBeGreaterThanOrEqual(attachBox.x + attachBox.width);
+        expect(helpBox.y).toBeLessThan(attachBox.y + attachBox.height);
+        expect(helpBox.width).toBeGreaterThan(100);
+        const inset = drawerBox.y + drawerBox.height - composerBox.y - composerBox.height;
+        expect(inset).toBeGreaterThanOrEqual(12);
+        expect(inset).toBeLessThanOrEqual(36);
+        return composerBox;
+    };
+    const picker = page.getByRole("combobox", { name: "Choose a conversation", exact: true });
+    const create = page.getByRole("button", { name: "New conversation", exact: true });
+    for (const theme of ["light", "dark"] as const) {
+        await page.evaluate((mode) => (document.documentElement.dataset.theme = mode), theme);
+        await expect(create).toHaveCSS("width", "32px");
+        await expect(create).toHaveCSS("height", "32px");
+    }
+    await expect(picker.locator("..")).toHaveCSS("height", "34px");
+    await picker.press("Enter");
+    const option = page.getByRole("option", { name: session.title, exact: true });
+    await expect(option).toHaveCSS("height", "34px");
+    await option.press("Enter");
+
+    await expect(turns).toHaveCount(1);
+    for (const name of ["Unordered entry", "Ordered entry"]) {
+        const link = history.getByRole("link", { name, exact: true });
+        const item = link.locator("..");
+        await expect(link).toHaveCSS("text-decoration-line", "none");
+        await expect(item).toHaveCSS("border-bottom-width", "0px");
+        await expect(item).toHaveCSS("display", "list-item");
+    }
+    await expect(turns.last()).toHaveCSS("border-bottom-width", "0px");
+    await expectComposerInset();
+
+    const bubble = page.locator(".vq-agent-user-text").filter({ hasText: text });
+    await expect(bubble).toHaveCSS("background-color", "rgb(70, 95, 255)");
+    await expect(bubble.getByText(text, { exact: true })).toHaveCSS("color", "rgb(255, 255, 255)");
+    const archive = page.getByRole("button", { name: "Archive conversation", exact: true });
+    const send = page.getByRole("button", { name: "Send", exact: true });
+    const refresh = page.getByRole("button", { name: "Refresh conversation", exact: true });
+    const background = page.getByRole("button", { name: "Background tasks", exact: true });
+    const createBox = await create.boundingBox();
+    if (!createBox) throw new Error("New conversation must be visible");
+    for (const action of [archive, refresh, background]) {
+        await expect(action).toHaveCSS("width", "32px");
+        await expect(action).toHaveCSS("height", "32px");
+        const box = await action.boundingBox();
+        if (!box) throw new Error("Conversation toolbar action must be visible");
+        expect(box.x).toBeGreaterThan(createBox.x);
+        expect(box.y).toBeCloseTo(createBox.y, 1);
+    }
+    await expect(composer.getByRole("button", { name: "Archive conversation" })).toHaveCount(0);
+    await expect(drawer.getByRole("searchbox")).toHaveCount(0);
+    await expect(drawer.getByRole("navigation", { name: "Conversation history" })).toHaveCount(0);
+    await expect(composer).toHaveCSS("border-radius", "10px");
+    await expect(composer.locator(".vq-agent-composer-footer")).toHaveCSS("border-top-width", "1px");
+    await expect(send).toHaveCSS("height", "34px");
+    const message = page.getByRole("textbox", { name: "Message", exact: true });
+    await message.fill("Unsaved draft");
+    await expect(send).toBeEnabled();
+    await archive.press("Tab");
+    await expect(refresh).toBeFocused();
+    await drawer.getByRole("button", { name: "Full width", exact: true }).click();
+    await expect(message).toBeVisible();
+    await expectComposerInset();
+
+    turnCount = 18;
+    await page.reload();
+    await picker.click();
+    await option.click();
+    await expect(turns).toHaveCount(turnCount);
+    await expect(turns.first()).toHaveCSS("border-bottom-width", "1px");
+    await expect(turns.last()).toHaveCSS("border-bottom-width", "0px");
+    const latest = turns.last();
+    await expect(latest.getByText(`Synthetic message ${turnCount}`, { exact: true })).toBeVisible();
+    const latestReply = latest.getByRole("link", { name: "Ordered entry", exact: true });
+    await expect(latestReply).toBeInViewport();
+    for (const layout of ["narrow", "wide"]) {
+        if (layout === "wide") await drawer.getByRole("button", { name: "Full width", exact: true }).click();
+        await expect(message).toBeInViewport();
+        const reference = await expectComposerInset();
+        const scroll = drawer.locator(".vq-agent-message-scroll");
+        await expect.poll(() => scroll.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
+        await scroll.evaluate((node) => node.scrollTo({ top: node.scrollHeight, behavior: "instant" }));
+        await expect(latestReply).toBeInViewport();
+        const latestActions = latest.getByRole("button", { name: "Copy message", exact: true }).last();
+        await expect(latestActions).toBeInViewport();
+        const latestBox = await latestActions.boundingBox();
+        if (!latestBox) throw new Error("The last turn's controls must be visible");
+        expect(latestBox.y + latestBox.height).toBeLessThan(reference.y);
+        await scroll.evaluate((node) => node.scrollTo({ top: 0, behavior: "instant" }));
+        await expect(history.getByText(text, { exact: true })).toBeInViewport();
+        expect((await expectComposerInset()).y).toBeCloseTo(reference.y, 1);
+    }
+    await expect(page.getByRole("complementary", { name: "Conversations", exact: true })).toBeVisible();
+    turnCount = 250;
+    historyPages.length = 0;
+    await page.reload();
+    await picker.click();
+    await option.click();
+    await expect(turns.last().getByText("Synthetic message 250", { exact: true })).toBeVisible();
+    expect(historyPages).toContain(3);
+    expect(historyPages).not.toContain(2);
+    await drawer.locator(".vq-agent-message-scroll").hover();
+    await page.mouse.wheel(0, -100_000);
+    await expect(history.getByRole("listitem").first()).toHaveAttribute("aria-setsize", "150");
+    expect(await turns.count()).toBeLessThan(100);
+    expect(historyPages).toContain(2);
+    const messageAfterLoad = history.getByText("Synthetic message 201", { exact: true });
+    await expect(messageAfterLoad).toBeInViewport();
+    const copyBeforeScroll = turns
+        .filter({ has: page.getByText("Synthetic message 201", { exact: true }) })
+        .getByRole("button", { name: "Copy message" })
+        .first();
+    await copyBeforeScroll.focus();
+    await drawer
+        .locator(".vq-agent-message-scroll")
+        .evaluate((element) => element.scrollTo({ top: element.scrollHeight, behavior: "instant" }));
+    await expect(history.getByText("Synthetic message 250", { exact: true })).toBeInViewport();
+    await expect(copyBeforeScroll).toBeFocused();
+    expect(unexpectedMethods).toEqual([]);
+}
+
+for (const viewport of [
+    { width: 1280, height: 800 },
+    { width: 1000, height: 650 },
+]) {
+    const suffix = viewport.width === 1280 ? "" : " at the minimum desktop window size";
+    test(`Agent drawer keeps its composer at the bottom and only separates conversation turns${suffix}`, async ({
+        page,
+    }) => {
+        await page.setViewportSize(viewport);
+        await expectAgentDrawerComposer(page);
+    });
+}
+
+/**
+ * * 在测试抽屉内通过真实模型弹窗检查必选规则、鼠标与键盘交互，并捕获适配器实际发出的两个可空字段。
+ */
+test("Model settings dropdowns preserve missing selections and submit empty provider choices as null", async ({
+    page,
+}) => {
+    const workspaceId = "00000000-0000-4000-8000-000000000001";
+    const workspacePath = `/api/v1/workspaces/${workspaceId}`;
+    const settingsPath = `${workspacePath}/agent/settings`;
+    const defaultProvider = "00000000-0000-4000-8000-000000000002";
+    const disabledProvider = "00000000-0000-4000-8000-000000000003";
+    const createdAt = "2026-01-01T00:00:00Z";
+    const user = {
+        id: "00000000-0000-4000-8000-000000000004",
+        displayName: "Synthetic owner",
+        email: "owner@example.test",
+        createdAt,
+    };
+    const workspaceEntry = { id: workspaceId, key: "model-settings", name: "Model settings workspace", role: "OWNER" };
+    const providerPages: number[] = [];
+    let providerTotal = 102;
+    const responses: Record<string, unknown> = {
+        "/api/v1/setup": { initialized: true },
+        "/api/v1/auth/session": { user, csrfToken: "fixture-only" },
+        "/api/v1/account": user,
+        "/api/v1/workspaces": {
+            items: [{ ...workspaceEntry, archived: false, createdAt }],
+            page: 1,
+            size: 25,
+            total: 1,
+            totalPages: 1,
+        },
+        "/api/v1/notifications": { items: [], unreadCount: 0, readThrough: "fixture" },
+        [`${workspacePath}/agent/sessions`]: { items: [], page: 1, size: 25, total: 0, totalPages: 0 },
+    };
+    await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+    await page.route("**/api/v1/**", async (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (url.pathname === "/api/v1/notifications/stream") {
+            return route.fulfill({
+                contentType: "text/event-stream",
+                body: 'event: inbox\ndata: {"revision":"1"}\n\n',
+            });
+        }
+        if (url.pathname === settingsPath && request.method() === "GET") {
+            return route.fulfill({
+                json: {
+                    data: {
+                        defaultProviderId: defaultProvider,
+                        agentProviderId: disabledProvider,
+                        resolvedProviderId: null,
+                        providerStatus: "UNAVAILABLE",
+                    },
+                },
+            });
+        }
+        if (url.pathname === settingsPath && request.method() === "PUT") {
+            return route.fulfill({
+                json: {
+                    data: { ...request.postDataJSON(), resolvedProviderId: null, providerStatus: "UNCONFIGURED" },
+                },
+            });
+        }
+        if (url.pathname === `${workspacePath}/ai/providers` && request.method() === "GET") {
+            expect(url.searchParams.get("size")).toBe("100");
+            if (url.searchParams.has("q")) {
+                expect(url.searchParams.get("q")).toBe("Needle");
+                expect(url.searchParams.get("page")).toBe("1");
+                return route.fulfill({
+                    json: {
+                        data: {
+                            items: [{ id: "needle", name: "Needle provider", model: "remote-result", enabled: true }],
+                            page: 1,
+                            size: 100,
+                            total: 1,
+                            totalPages: 1,
+                        },
+                    },
+                });
+            }
+            providerPages.push(Number(url.searchParams.get("page")));
+            const next = url.searchParams.get("page") === "2";
+            const items = next
+                ? [
+                      { id: defaultProvider, name: "Paged provider", model: "synthetic-model", enabled: true },
+                      {
+                          id: "00000000-0000-4000-8000-000000000005",
+                          name: "Additional provider",
+                          model: "synthetic-model",
+                          enabled: true,
+                      },
+                  ]
+                : [
+                      { id: disabledProvider, name: "Disabled provider", model: "synthetic-model", enabled: false },
+                      ...Array.from({ length: 99 }, (_, index) => ({
+                          id: `00000000-0000-4000-8000-${String(index + 10).padStart(12, "0")}`,
+                          name: `Provider ${index + 1}`,
+                          model: "synthetic-model",
+                          enabled: true,
+                      })),
+                  ];
+            return route.fulfill({
+                json: {
+                    data: {
+                        items,
+                        page: next ? 2 : 1,
+                        size: 100,
+                        total: providerTotal,
+                        totalPages: Math.ceil(providerTotal / 100),
+                    },
+                },
+            });
+        }
+        if (url.pathname === workspacePath + "/ai/providers/" + defaultProvider)
+            return route.fulfill({
+                json: {
+                    data: { id: defaultProvider, name: "Paged provider", model: "synthetic-model", enabled: true },
+                },
+            });
+        const data = responses[url.pathname];
+        return data ? route.fulfill({ json: { data } }) : route.abort();
+    });
+    await page.goto("/notifications");
+    await page.getByRole("banner").getByRole("button", { name: "Test Agent", exact: true }).click();
+    const sheet = page.getByRole("dialog", { name: "Test Agent", exact: true });
+    const opener = sheet.getByRole("button", { name: "Model settings", exact: true });
+    await opener.click();
+    const dialog = page.getByRole("dialog", { name: "Model settings", exact: true });
+    const workspace = dialog.getByRole("combobox", { name: "Workspace default provider", exact: true });
+    const conversation = dialog.getByRole("combobox", { name: "Conversation provider", exact: true });
+    const descriptions = [
+        [
+            workspace,
+            "Workspace default provider",
+            "Choose the workspace default or select No default provider to clear it.",
+        ],
+        [
+            conversation,
+            "Conversation provider",
+            "Choose a provider for conversations or inherit the workspace default.",
+        ],
+    ] as const;
+    for (const [field, name, description] of descriptions) {
+        const label = dialog.locator("label").filter({ has: page.getByText(name, { exact: true }) });
+        const marker = label.getByText("*", { exact: true });
+        const hint = dialog.getByText(description, { exact: true });
+        await expect(field).toHaveAccessibleDescription(description);
+        await expect.soft(field).toHaveAttribute("aria-required", "true", { timeout: 500 });
+        await expect.soft(marker).toHaveCSS("color", "rgb(166, 45, 45)", { timeout: 500 });
+        await expect(hint).toHaveCSS("font-size", "10px");
+        const [fieldBox, hintBox] = await Promise.all([field.boundingBox(), hint.boundingBox()]);
+        if (!fieldBox || !hintBox) throw new Error("The provider field and its hint must be visible");
+        expect(hintBox.y).toBeGreaterThanOrEqual(fieldBox.y + fieldBox.height);
+        const [dialogBox, controlBox] = await Promise.all([dialog.boundingBox(), field.locator("..").boundingBox()]);
+        if (!dialogBox || !controlBox) throw new Error("Model dialog and its provider control must be visible");
+        expect(controlBox.x - dialogBox.x).toBeCloseTo(
+            dialogBox.x + dialogBox.width - controlBox.x - controlBox.width,
+            1,
+        );
+    }
+    await expect(workspace).toHaveValue("Paged provider · synthetic-model");
+    await expect(conversation).toHaveValue("Disabled provider · synthetic-model");
+    await workspace.press("Enter");
+    const options = page.getByRole("listbox");
+    await expect(options.getByRole("option", { name: "Disabled provider · synthetic-model" })).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(options).toBeHidden();
+    await expect(dialog).toBeVisible();
+    await expect(workspace).toBeFocused();
+
+    await expect(dialog.getByRole("searchbox")).toHaveCount(0);
+    await expect(dialog.getByRole("navigation", { name: "More providers" })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Load less", exact: true })).toHaveCount(0);
+    expect(providerPages).not.toContain(2);
+    await workspace.click();
+    await dialog.getByRole("button", { name: "Load more", exact: true }).click();
+    await expect(dialog.getByRole("button", { name: "Load less", exact: true })).toBeEnabled();
+    await workspace.click();
+    await expect(options.getByRole("option", { name: "Additional provider · synthetic-model" })).toBeVisible();
+    await dialog.getByRole("button", { name: "Load less", exact: true }).click();
+    await expect(dialog.getByRole("button", { name: "Load less", exact: true })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(workspace).toHaveValue("Paged provider · synthetic-model");
+    const dialogLayer = await dialog.evaluate((node) => Number(getComputedStyle(node).zIndex));
+    await workspace.click();
+    await expect(options.getByRole("option", { name: "Additional provider · synthetic-model" })).toHaveCount(0);
+    // 弹窗被菜单暂时禁用指针事件时，测试仍须确认菜单实际绘制于弹窗之上，用户能够看见可点击的选项。
+    const menuLayer = await options.evaluate((node) => Number(getComputedStyle(node.parentElement ?? node).zIndex));
+    expect.soft(menuLayer).toBeGreaterThan(dialogLayer);
+    await workspace.fill("Needle");
+    await expect(options.getByRole("option", { name: "Needle provider · remote-result", exact: true })).toBeVisible();
+    await expect(options.getByRole("option", { name: "Provider 1 · synthetic-model", exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Load more", exact: true })).toHaveCount(0);
+    await options.getByRole("option", { name: "No default provider", exact: true }).click();
+    await conversation.click();
+    await options.getByRole("option", { name: "Inherit workspace default", exact: true }).press("Enter");
+
+    const saveRequest = page.waitForRequest(
+        (request) => new URL(request.url()).pathname === settingsPath && request.method() === "PUT",
+    );
+    await dialog.getByRole("button", { name: "Save model settings", exact: true }).click();
+    expect((await saveRequest).postDataJSON()).toEqual({ defaultProviderId: null, agentProviderId: null });
+    const result = page.getByRole("dialog", { name: "Operation succeeded", exact: true });
+    await expect(result.getByText("Model settings saved", { exact: true })).toBeVisible();
+    await result.getByRole("button", { name: "OK", exact: true }).click();
+    providerTotal = 100;
+    await opener.click();
+    await expect(workspace).toHaveValue("No default provider");
+    await expect(conversation).toHaveValue("Inherit workspace default");
+    await workspace.click();
+    await expect(dialog.getByRole("button", { name: "Load more", exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Load less", exact: true })).toHaveCount(0);
+});
+
+/**
+ * 会话选择通过真实页面读取模拟接口，增减只改变已加载页，搜索始终由服务端响应。
+ */
+test("Conversation combobox loads batches of 100 and searches on the server", async ({ page }) => {
+    const workspaceId = "00000000-0000-4000-8000-000000000001";
+    const base = `/api/v1/workspaces/${workspaceId}`;
+    const createdAt = "2026-01-01T00:00:00Z";
+    const user = { id: "owner", displayName: "Synthetic owner", email: "owner@example.test", createdAt };
+    const requested: { page: number; q: string | null }[] = [];
+    let total = 101;
+    const session = (id: string, title: string) => ({ id, title, createdAt, archived: false });
+    const last = session("last-session", "Conversation on second batch");
+    const data: Record<string, unknown> = {
+        "/api/v1/setup": { initialized: true },
+        "/api/v1/auth/session": { user, csrfToken: "fixture-only" },
+        "/api/v1/account": user,
+        "/api/v1/workspaces": {
+            items: [
+                {
+                    id: workspaceId,
+                    key: "combo",
+                    name: "Combobox workspace",
+                    role: "OWNER",
+                    archived: false,
+                    createdAt,
+                },
+            ],
+            page: 1,
+            size: 100,
+            total: 1,
+            totalPages: 1,
+        },
+        "/api/v1/notifications": { items: [], unreadCount: 0, readThrough: "fixture" },
+        [`${base}/agent/settings`]: {
+            defaultProviderId: null,
+            agentProviderId: null,
+            resolvedProviderId: null,
+            providerStatus: "READY",
+        },
+        [`${base}/agent/sessions/last-session`]: last,
+        [`${base}/agent/sessions/last-session/turns`]: { items: [], page: 1, size: 25, total: 0, totalPages: 0 },
+    };
+    await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+    await page.route("**/api/v1/**", async (route) => {
+        const url = new URL(route.request().url());
+        if (url.pathname === "/api/v1/notifications/stream")
+            return route.fulfill({
+                contentType: "text/event-stream",
+                body: 'event: inbox\ndata: {"revision":"1"}\n\n',
+            });
+        if (url.pathname === `${base}/agent/sessions`) {
+            if (url.searchParams.get("archived") === "true")
+                return route.fulfill({ json: { data: { items: [], page: 1, size: 25, total: 0, totalPages: 0 } } });
+            expect(url.searchParams.get("size")).toBe("100");
+            const number = Number(url.searchParams.get("page"));
+            const q = url.searchParams.get("q");
+            requested.push({ page: number, q });
+            if (q) {
+                expect(q).toBe("Remote query");
+                expect(number).toBe(1);
+            }
+            const items = q
+                ? [session("remote-only", "Server matched title")]
+                : number === 2
+                  ? [last]
+                  : Array.from({ length: 100 }, (_, i) => session(`session-${i}`, `Conversation ${i + 1}`));
+            return route.fulfill({
+                json: {
+                    data: {
+                        items,
+                        page: number,
+                        size: 100,
+                        total: q ? 1 : total,
+                        totalPages: q ? 1 : Math.ceil(total / 100),
+                    },
+                },
+            });
+        }
+        return data[url.pathname] ? route.fulfill({ json: { data: data[url.pathname] } }) : route.abort();
+    });
+    await page.goto("/notifications");
+    await page.getByRole("banner").getByRole("button", { name: "Test Agent", exact: true }).click();
+    const sheet = page.getByRole("dialog", { name: "Test Agent", exact: true });
+    const field = sheet.getByRole("combobox", { name: "Choose a conversation", exact: true });
+    const addConversation = sheet.getByRole("button", { name: "New conversation", exact: true });
+    const addWorkspace = page.getByRole("button", { name: "Add workspace", exact: true, includeHidden: true });
+    for (const theme of ["light", "dark"]) {
+        await page.evaluate((value) => {
+            document.documentElement.dataset.theme = value;
+        }, theme);
+        const appearance = (element: HTMLElement | SVGElement) => {
+            const style = getComputedStyle(element);
+            return {
+                width: style.width,
+                height: style.height,
+                border: style.border,
+                radius: style.borderRadius,
+                color: style.color,
+                background: style.backgroundColor,
+            };
+        };
+        await expect(addConversation).toHaveCSS("width", "32px");
+        await expect(addConversation).toHaveCSS("height", "32px");
+        expect(await addConversation.evaluate(appearance)).toEqual(await addWorkspace.evaluate(appearance));
+        await expect(addConversation.locator("svg")).toHaveCSS("width", "16px");
+    }
+    await page.evaluate(() => {
+        document.documentElement.dataset.theme = "light";
+    });
+    await expect(field).toHaveValue("Choose a conversation");
+    await field.click();
+    const options = sheet.getByRole("listbox");
+    await expect(options.getByRole("option")).toHaveCount(100);
+    await expect(sheet.getByRole("navigation")).toHaveCount(0);
+    await expect(sheet.getByRole("button", { name: "Load less", exact: true })).toHaveCount(0);
+    expect(requested.some((request) => request.page === 2)).toBe(false);
+    await sheet.getByRole("button", { name: "Load more", exact: true }).click();
+    await expect(options.getByRole("option")).toHaveCount(101);
+    await sheet.getByRole("button", { name: "Load less", exact: true }).click();
+    await expect(options.getByRole("option")).toHaveCount(100);
+    await expect(options.getByRole("option", { name: last.title, exact: true })).toHaveCount(0);
+    await expect(sheet.getByRole("button", { name: "Load less", exact: true })).toHaveCount(0);
+    await field.fill("Remote query");
+    await expect(options.getByRole("option", { name: "Server matched title", exact: true })).toBeVisible();
+    await expect(options.getByRole("option")).toHaveCount(1);
+    await expect(sheet.getByRole("button", { name: "Load more", exact: true })).toHaveCount(0);
+    expect(requested).toContainEqual({ page: 1, q: "Remote query" });
+    await field.press("Escape");
+    await expect(options).toHaveCount(0);
+    await expect(sheet).toBeVisible();
+    await expect(field).toHaveValue("Choose a conversation");
+    await field.press("Enter");
+    await sheet.getByRole("button", { name: "Load more", exact: true }).click();
+    await options.getByRole("option", { name: last.title, exact: true }).click();
+    await expect(field).toHaveValue(last.title);
+    await expect(sheet.getByRole("button", { name: "Rename conversation", exact: true })).toBeVisible();
+    total = 100;
+    await page.reload();
+    await page.getByRole("banner").getByRole("button", { name: "Test Agent", exact: true }).click();
+    await field.click();
+    await expect(sheet.getByRole("button", { name: "Load more", exact: true })).toHaveCount(0);
+    await expect(sheet.getByRole("button", { name: "Load less", exact: true })).toHaveCount(0);
+});
+
+/**
+ * 全宽活动和归档列表分别增减后端批次，搜索重置加载范围，空态保持水平居中。
+ */
+test("wide Agent session lists load more and less independently and center empty states", async ({ page }) => {
+    const base = "/api/v1/workspaces/00000000-0000-4000-8000-000000000001/agent";
+    const reads: { archived: boolean; page: number }[] = [];
+    const archives: string[] = [];
+    await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+    await page.route("**/api/v1/**", async (route) => {
+        const url = new URL(route.request().url());
+        if (url.pathname === base + "/settings") return route.fulfill({ json: { data: { providerStatus: "READY" } } });
+        if (route.request().method() === "DELETE" && url.pathname.startsWith(base + "/sessions/")) {
+            archives.push(url.pathname);
+            return route.fulfill({ json: { data: {} } });
+        }
+        if (url.pathname !== base + "/sessions") return route.abort();
+        expect(url.searchParams.get("size")).toBe("100");
+        const archived = url.searchParams.get("archived") === "true";
+        const number = Number(url.searchParams.get("page"));
+        reads.push({ archived, page: number });
+        const q = url.searchParams.get("q");
+        if (q) expect(q).toBe("missing");
+        const count = q ? 0 : number === 1 ? 100 : 1;
+        return route.fulfill({
+            json: {
+                data: {
+                    items: Array.from({ length: count }, (_, index) => ({
+                        id: `${archived}-${number}-${index}`,
+                        title: `${archived ? "Archived" : "Active"} conversation ${(number - 1) * 100 + index + 1}`,
+                        archived,
+                        createdAt: "2026-01-01T00:00:00Z",
+                    })),
+                    page: number,
+                    size: 100,
+                    total: q ? 0 : 101,
+                    totalPages: q ? 0 : 2,
+                },
+            },
+        });
+    });
+    await page.goto("/tests/interaction-fixture.html?agent-appearance=wide");
+    const sidebar = page.getByRole("complementary", { name: "Conversations", exact: true });
+    const active = sidebar.getByRole("region", { name: "Active", exact: true });
+    const archived = sidebar.getByRole("region", { name: "Archived", exact: true });
+    for (const list of [active, archived]) {
+        await expect(list.getByRole("listitem")).toHaveCount(100);
+        await expect(list.getByRole("navigation")).toHaveCount(0);
+        await expect(list.getByRole("button", { name: "Load less", exact: true })).toHaveCount(0);
+    }
+    const firstRow = active.getByRole("listitem").first();
+    await firstRow.hover();
+    await firstRow.getByRole("button", { name: "More options", exact: true }).click();
+    const rename = page.getByRole("menuitem", { name: "Rename conversation", exact: true });
+    await expect(rename).toHaveCSS("font-weight", "400");
+    await expect(page.getByRole("menuitem", { name: "Archive conversation", exact: true })).toHaveCSS(
+        "font-weight",
+        "400",
+    );
+    await rename.click();
+    const renameDialog = page.getByRole("dialog", { name: "Rename conversation", exact: true });
+    const titleField = renameDialog.getByRole("textbox", { name: "Conversation title", exact: true });
+    await expect(titleField).toBeFocused();
+    await expect(titleField).toHaveCSS("font-weight", "400");
+    await expect(renameDialog.getByText("Conversation title", { exact: true })).toHaveCSS("font-weight", "500");
+    await expect(renameDialog.getByRole("heading", { name: "Rename conversation", exact: true })).toHaveCSS(
+        "font-weight",
+        "600",
+    );
+    await renameDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    const openArchive = async () => {
+        await firstRow.hover();
+        await firstRow.getByRole("button", { name: "More options", exact: true }).click();
+        await page.getByRole("menuitem", { name: "Archive conversation", exact: true }).click();
+    };
+    await openArchive();
+    const archiveDialog = page.getByRole("dialog", { name: "Archive conversation", exact: true });
+    await expect(archiveDialog).toBeVisible();
+    await expect(archiveDialog.getByText("Active conversation 1", { exact: true })).toBeVisible();
+    expect(archives).toEqual([]);
+    await archiveDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(archiveDialog).toBeHidden();
+    expect(archives).toEqual([]);
+    await openArchive();
+    await archiveDialog.getByRole("button", { name: "Archive conversation", exact: true }).click();
+    await expect(archiveDialog).toBeHidden();
+    expect(archives).toEqual([base + "/sessions/false-1-0"]);
+    expect(reads.some((read) => read.page === 2)).toBe(false);
+    await active.getByRole("button", { name: "Load more", exact: true }).click();
+    await expect(active.getByRole("listitem")).toHaveCount(101);
+    await expect(archived.getByRole("listitem")).toHaveCount(100);
+    await archived.getByRole("button", { name: "Load more", exact: true }).click();
+    await expect(archived.getByRole("listitem")).toHaveCount(101);
+    await active.getByRole("button", { name: "Load less", exact: true }).click();
+    await expect(active.getByRole("listitem")).toHaveCount(100);
+    await expect(archived.getByRole("listitem")).toHaveCount(101);
+    await archived.getByRole("button", { name: "Load less", exact: true }).click();
+    await expect(archived.getByRole("listitem")).toHaveCount(100);
+    await sidebar.getByRole("searchbox").fill("missing");
+    for (const list of [active, archived]) {
+        await expect(list.getByRole("listitem")).toHaveCount(0);
+        await expect(list.getByText("No conversations in this list.", { exact: true })).toHaveCSS(
+            "text-align",
+            "center",
+        );
+        await expect(list.getByRole("button", { name: "Load more", exact: true })).toHaveCount(0);
+        await expect(list.getByRole("button", { name: "Load less", exact: true })).toHaveCount(0);
+    }
+    const search = sidebar.locator(".vq-agent-search");
+    const create = sidebar.getByRole("button", { name: "New conversation", exact: true });
+    const boxes = await Promise.all([create, search, active, archived].map((item) => item.boundingBox()));
+    for (let index = 1; index < boxes.length; index++) {
+        const before = boxes[index - 1],
+            after = boxes[index];
+        if (!before || !after) throw new Error("Sidebar controls and both session sections must be visible");
+        expect(after.y - before.y - before.height).toBeCloseTo(16, 1);
+    }
+});
+
+/**
+ * * 用浏览器绘制的系统颜色作为预期值，使操作系统采用不同高对比度方案时仍能验证同一个可见焦点契约。
+ */
+async function systemFocusColors(page: Page) {
+    return page.evaluate(() => {
+        const sample = document.createElement("span");
+        sample.style.cssText = "background: Highlight; color: HighlightText; forced-color-adjust: none";
+        document.body.append(sample);
+        const style = getComputedStyle(sample);
+        const colors = { background: style.backgroundColor, foreground: style.color };
+        sample.style.backgroundColor = "Canvas";
+        const inputBackground = style.backgroundColor;
+        sample.remove();
+        return { ...colors, inputBackground };
+    });
+}
+
+/**
+ * * 使用方向键和鼠标测量实际焦点样式；标签延续填色反馈，输入和选择触发器以边框强调焦点，弹层保持主题底色。
+ */
+for (const mode of ["light", "dark", "forced"] as const) {
+    test(`tabs, text fields and Select distinguish focus without a ring in ${mode} mode`, async ({ page }) => {
+        if (mode === "forced") await page.emulateMedia({ forcedColors: "active" });
+        await page.goto("/tests/interaction-fixture.html?focus");
+        if (mode === "dark") await page.evaluate(() => (document.documentElement.dataset.theme = "dark"));
+        const colors =
+            mode === "forced"
+                ? await systemFocusColors(page)
+                : {
+                      background: mode === "dark" ? "rgb(154, 181, 240)" : "rgb(110, 143, 210)",
+                      foreground: "rgb(16, 31, 59)",
+                      inputBackground: mode === "dark" ? "rgb(16, 24, 40)" : "rgb(255, 255, 255)",
+                  };
+        const fieldBorder = mode === "forced" ? colors.background : "rgb(156, 185, 255)";
+        const selected = page.getByRole("tab", { name: "Basic information" });
+        const members = page.getByRole("tab", { name: "Members" });
+        const line = await selected.evaluate((element) => getComputedStyle(element).borderBottomColor);
+        await selected.press("ArrowRight");
+        await expect(members).toBeFocused();
+        await expect(members).toHaveCSS("outline-style", "none");
+        await expect(members).toHaveCSS("background-color", colors.background);
+        await expect(members).toHaveCSS("color", colors.foreground);
+        await expect(selected).toHaveAttribute("aria-selected", "true");
+        await expect(selected).toHaveCSS("border-bottom-color", line);
+        await members.press("ArrowLeft");
+        await expect(selected).toBeFocused();
+        await expect(selected).toHaveCSS("background-color", colors.background);
+        await expect(selected).toHaveCSS("border-bottom-color", mode === "forced" ? colors.foreground : line);
+
+        const search = page.getByRole("searchbox", { name: "Search synthetic items" });
+        const searchFrame = page.locator(".vq-user-search");
+        await expect(searchFrame).toHaveCSS("background-color", colors.inputBackground);
+        await search.click();
+        await expect(search).toBeFocused();
+        await expect(searchFrame).toHaveCSS("background-color", colors.inputBackground);
+        await expect(searchFrame).toHaveCSS("border-color", fieldBorder);
+        await expect(search).toHaveCSS("outline-style", "none");
+        await search.press("Tab");
+        const firstField = page.getByRole("textbox", { name: "Synthetic name" });
+        await expect(firstField).toBeFocused();
+        await expect(firstField).toHaveCSS("border-color", fieldBorder);
+        for (const label of ["Synthetic name", "Synthetic email", "Synthetic description"]) {
+            const field = page.getByRole("textbox", { name: label });
+            await expect(field).toHaveCSS("background-color", colors.inputBackground);
+            const border = await field.evaluate((element) => getComputedStyle(element).borderWidth);
+            await field.click();
+            await expect(field).toBeFocused();
+            await expect(field).toHaveCSS("background-color", colors.inputBackground);
+            await expect(field).toHaveCSS("border-color", fieldBorder);
+            await expect(field).toHaveCSS("outline-style", "none");
+            await expect(field).toHaveCSS("box-shadow", "none");
+            await expect(field).toHaveCSS("border-width", border);
+        }
+
+        const selector = page.getByRole("combobox", { name: "Synthetic select" });
+        await expect(selector).toHaveCSS("background-color", colors.inputBackground);
+        await page.getByRole("button", { name: "Synthetic dropdown" }).press("Tab");
+        await expect(selector).toBeFocused();
+        await expect(selector).toHaveCSS("background-color", colors.inputBackground);
+        await expect(selector).toHaveCSS("border-color", fieldBorder);
+        await expect(selector).toHaveCSS("outline-style", "none");
+        await selector.press("Enter");
+        const popup = page.getByRole("listbox");
+        const expandedTrigger = page.locator(".vq-select-trigger[data-state='open']");
+        const popupBackground = mode === "dark" ? "rgb(30, 38, 53)" : colors.inputBackground;
+        await expect(expandedTrigger).toHaveCSS("background-color", colors.inputBackground);
+        await expect(expandedTrigger).toHaveCSS("border-color", fieldBorder);
+        await expect(popup).toHaveCSS("background-color", popupBackground);
+        const beta = popup.getByRole("option", { name: "Beta" });
+        await beta.hover();
+        if (mode !== "forced") {
+            const hoverFill = mode === "dark" ? "rgba(255, 255, 255, 0.05)" : "rgb(243, 244, 246)";
+            await expect(beta).toHaveCSS("background-color", hoverFill);
+        }
+        await page.keyboard.press("ArrowUp");
+        await expect(popup.getByRole("option", { name: "Alpha", exact: true })).toBeFocused();
+        await page.keyboard.press("ArrowDown");
+        await expect(beta).toBeFocused();
+        await expect(beta).toHaveCSS("background-color", colors.background);
+        await page.keyboard.press("Enter");
+        await expect(selector).toBeFocused();
+        await expect(selector).toContainText("Beta");
+        await expect(selector.locator(".vq-dropdown-check")).toHaveCount(0);
+        await expect(selector).toHaveCSS("background-color", colors.inputBackground);
+        await selector.click();
+        await expect(beta.locator(".vq-dropdown-check")).toBeVisible();
+        await expect(beta).toHaveCSS("background-color", /^rgba\(\d+, \d+, \d+, 0\)$/);
+    });
+}
+
+/**
+ * 轻度鼠标悬停与键盘焦点使用不同背景，方向键在指针停留于同一选项时仍能恢复清晰的键盘反馈。
+ * 测量真实弹层留白、选项间距和触发器高度，保证单行选项与不同尺寸的触发器同高。
+ */
+for (const type of ["dropdown", "select"] as const) {
+    test(`menu focus fill follows keyboard and pointer changes in ${type}`, async ({ page }) => {
+        await page.goto("/tests/interaction-fixture.html?focus");
+        const trigger = page.getByRole(type === "select" ? "combobox" : "button", { name: `Synthetic ${type}` });
+        const role = type === "select" ? "option" : "menuitemcheckbox";
+        const alpha = page.getByRole(role, { name: "Alpha" });
+        const beta = page.getByRole(role, { name: "Beta" });
+        const disabled = page.getByRole(role, { name: "Disabled option" });
+        const focus = "rgb(110, 143, 210)";
+        const triggerBox = await trigger.boundingBox();
+        if (!triggerBox) throw new Error("The closed menu trigger must be visible");
+        await trigger.click();
+        const popup = page.getByRole(type === "select" ? "listbox" : "menu");
+        await expect(popup).toHaveCSS("padding-block-start", "8px");
+        await expect(popup).toHaveCSS("padding-block-end", "8px");
+        const [menuBox, first, second] = await Promise.all([
+            popup.boundingBox(),
+            alpha.boundingBox(),
+            beta.boundingBox(),
+        ]);
+        if (!menuBox || !first || !second) throw new Error("The open menu and its options must be visible");
+        expect(menuBox.width).toBeGreaterThanOrEqual(triggerBox.width);
+        expect(menuBox.width).toBeLessThan(260);
+        expect(first.height).toBeCloseTo(triggerBox.height, 1);
+        expect(second.height).toBeCloseTo(triggerBox.height, 1);
+        expect(second.y - (first.y + first.height)).toBeCloseTo(2, 1);
+        await expect(alpha).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+        if (type === "select") await expect(alpha.locator(".vq-dropdown-check")).toBeVisible();
+        else await expect(alpha).toBeChecked();
+        await page.keyboard.press("Escape");
+        await trigger.press("Enter");
+        await expect(alpha).toBeFocused();
+        await expect(alpha).toHaveCSS("background-color", focus);
+        await disabled.hover();
+        await expect(disabled).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+        await alpha.hover();
+        await expect(alpha).toHaveCSS("background-color", "rgb(243, 244, 246)");
+        await beta.hover();
+        await expect(beta).toBeFocused();
+        await expect(beta).toHaveCSS("background-color", "rgb(243, 244, 246)");
+        await expect(beta).toHaveCSS("outline-style", "none");
+        await expect(alpha).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+        await page.keyboard.press("ArrowUp");
+        await expect(alpha).toBeFocused();
+        await page.keyboard.press("ArrowDown");
+        await expect(beta).toBeFocused();
+        await expect(beta).toHaveCSS("background-color", focus);
+        await page.keyboard.press("Escape");
+        await expect(trigger).toBeFocused();
+    });
+}
+
+/**
+ * * 在独立视图验证工作区单选筛选仍保持成员页尺寸，并用键盘更新可见选值、选中项和稳定的辅助技术名称。
+ */
+test("workspace list choice filters keep their inline layout and accessible summary in an independent view", async ({
+    page,
+}) => {
+    await page.goto("/tests/interaction-fixture.html?focus");
+    const label = page.getByText("Status", { exact: true });
+    const trigger = page.getByRole("button", { name: "Status", exact: true });
+    await expect(trigger).toHaveText("All");
+    await expect(trigger).toHaveAccessibleDescription("All");
+    await expect(trigger).toHaveCSS("height", "28px");
+    const fontSize = await trigger.evaluate((element) => getComputedStyle(element).fontSize);
+    await expect(label).toHaveCSS("font-size", fontSize);
+    const [labelBox, triggerBox] = await Promise.all([label.boundingBox(), trigger.boundingBox()]);
+    if (!labelBox || !triggerBox) throw new Error("The list filter label and trigger must be visible");
+    expect(triggerBox.x - (labelBox.x + labelBox.width)).toBeCloseTo(8, 1);
+    expect(triggerBox.y + triggerBox.height / 2).toBeCloseTo(labelBox.y + labelBox.height / 2, 1);
+
+    await trigger.press("Enter");
+    const menu = page.getByRole("menu");
+    const all = menu.getByRole("menuitemradio", { name: "All", exact: true });
+    await expect(all).toBeChecked();
+    await expect(all).toHaveCSS("font-size", fontSize);
+    const disabled = menu.getByRole("menuitemradio", { name: "Disabled", exact: true });
+    await page.keyboard.press("End");
+    await expect(disabled).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(menu).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveText("Disabled");
+    await expect(trigger).toHaveAccessibleDescription("Disabled");
+    await trigger.click();
+    await expect(disabled).toBeChecked();
+});
+
+/**
+ * * 长选项可以把窄触发器展开到更宽的内容区；碰到视口限制后仍可断行，展开菜单和文案均不应横向溢出。
+ */
+for (const type of ["dropdown", "select"] as const) {
+    test(`menu width adapts to long options in ${type}`, async ({ page }) => {
+        await page.setViewportSize({ width: 360, height: 800 });
+        await page.goto("/tests/interaction-fixture.html?focus=long-menu");
+        const trigger = page.getByRole(type === "select" ? "combobox" : "button", { name: `Synthetic ${type}` });
+        const popup = page.getByRole(type === "select" ? "listbox" : "menu");
+        const item = popup.getByRole(type === "select" ? "option" : "menuitem", { name: /^Long synthetic option / });
+        const triggerBox = await trigger.boundingBox();
+        await trigger.press("Enter");
+        await expect(item).toBeVisible();
+        const [menuBox, itemBox] = await Promise.all([popup.boundingBox(), item.boundingBox()]);
+        if (!triggerBox || !menuBox || !itemBox) throw new Error("The expanded long option must be measurable");
+        expect(menuBox.width).toBeGreaterThan(triggerBox.width);
+        expect(menuBox.x).toBeGreaterThanOrEqual(-0.5);
+        expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(360.5);
+        expect(itemBox.height).toBeGreaterThan(triggerBox.height);
+        expect(await popup.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+    });
+}
+
+/**
+ * * 使用实际 Monaco 查找与快捷命令控件验证独立输入外壳和活动列表行都能绘制背景，并保持焦点导航。
+ */
+test("Monaco uses a focus border on Find and background on the active command", async ({ page }) => {
+    await page.goto("/tests/interaction-fixture.html?focus=editor");
+    const editor = page.locator(".vq-monaco");
+    await editor.locator(".view-lines").click();
+    await page.keyboard.press(process.platform === "darwin" ? "Meta+f" : "Control+f");
+    await editor.getByRole("textbox", { name: "Find", exact: true }).click();
+    const find = editor.locator(".find-widget .synthetic-focus");
+    await expect(find).toHaveCSS("outline-style", "none");
+    await expect(find).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await expect(find).toHaveCSS("border-color", "rgb(156, 185, 255)");
+    await editor.locator(".view-lines").click();
+    await page.keyboard.press("F1");
+    const commands = editor.locator(".quick-input-list > .monaco-list");
+    await expect(commands).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(commands).toBeFocused();
+    const command = commands.locator(".monaco-list-row.focused");
+    await expect(command).toHaveCSS("outline-style", "none");
+    await expect(command).toHaveCSS("background-color", "rgb(110, 143, 210)");
+});
+
+/**
+ * 从真实建议文本逐字取得浏览器排版坐标，并拒绝落在父框之外的文字，避免将裁剪的读屏描述误认为可见建议正文。
+ * 这里只测量合成建议的非空白字符，不移动鼠标、不触发点击，也不修改组件样式或增加页面定位标记。
+ */
+function adviceCharacterCenters(this: Text) {
+    const bounds = this.parentElement?.getBoundingClientRect();
+    if (!bounds) return [];
+    const points: { x: number; y: number }[] = [];
+    const range = document.createRange();
+    for (let offset = 0; offset < this.length; offset += 1) {
+        if (/\s/.test(this.data[offset])) continue;
+        range.setStart(this, offset);
+        range.setEnd(this, offset + 1);
+        const rect = range.getBoundingClientRect();
+        const x = Math.floor(rect.left + rect.width / 2);
+        const y = Math.floor(rect.top + rect.height / 2);
+        if (rect.width <= 0 || rect.height <= 0) return [];
+        if (x < bounds.left || x >= bounds.right || y < bounds.top || y >= bounds.bottom) return [];
+        if (x < 0 || x >= window.innerWidth || y < 0 || y >= window.innerHeight) return [];
+        points.push({ x, y });
+    }
+    return points;
+}
+
+/**
+ * 使用当前 Chromium 的实际前景命中结果检查建议全文，忽略指针禁用属性，使不可点击的提示气泡也必须位于抽屉前面。
+ * 候选来自完整建议的真实文本节点，不依赖提示角色恰好位于可见容器，也不依赖任何层级数值或隐藏测试标记。
+ * 每个非空白字符的中心都须命中该文本父框或其后代；独立读屏副本即使有文本也不能替代被遮挡的可见正文。
+ */
+async function adviceIsUnobscured(page: Page, advice: string): Promise<boolean> {
+    const session = await page.context().newCDPSession(page);
+    try {
+        const { root } = await session.send("DOM.getDocument", { depth: -1 });
+        const candidates: number[] = [];
+        function collect(node: typeof root) {
+            if (node.nodeType === 3 && node.nodeValue === advice) candidates.push(node.nodeId);
+            for (const child of node.children ?? []) collect(child);
+        }
+        collect(root);
+        for (const nodeId of candidates) {
+            const { object } = await session.send("DOM.resolveNode", { nodeId });
+            if (!object.objectId) throw new Error("ADVICE_TEXT_NODE_NOT_RESOLVED");
+            const measurement = await session.send("Runtime.callFunctionOn", {
+                objectId: object.objectId,
+                functionDeclaration: adviceCharacterCenters.toString(),
+                returnByValue: true,
+            });
+            expect(measurement.exceptionDetails).toBeUndefined();
+            const points = measurement.result.value as { x: number; y: number }[];
+            if (points.length === 0) continue;
+            let unobscured = true;
+            for (const point of points) {
+                const front = await session.send("DOM.getNodeForLocation", {
+                    ...point,
+                    ignorePointerEventsNone: true,
+                });
+                const resolved = await session.send("DOM.resolveNode", { backendNodeId: front.backendNodeId });
+                if (!resolved.object.objectId) throw new Error("ADVICE_FRONT_NODE_NOT_RESOLVED");
+                const hit = await session.send("Runtime.callFunctionOn", {
+                    objectId: object.objectId,
+                    functionDeclaration: "function(front) { return this.parentElement.contains(front); }",
+                    arguments: [{ objectId: resolved.object.objectId }],
+                    returnByValue: true,
+                });
+                expect(hit.exceptionDetails).toBeUndefined();
+                if (hit.result.value !== true) {
+                    unobscured = false;
+                    break;
+                }
+            }
+            if (unobscured) return true;
+        }
+        return false;
+    } finally {
+        await session.detach();
+    }
+}
+
+test.beforeEach(async ({ page }) => {
+    // 独立组件测试只接收本例注册的合成响应，未匹配的请求不能经 Vite 代理进入其它测试服务。
+    await page.context().route("**/{api,internal}/**", (route) => route.abort());
+
+    const queries = "**/workspaces/synthetic-dataset/table-queries";
+    await serveFormPages(page, queries + "**");
+    await page.route(queries + "/import-preview", (route) => {
+        const request = route.request();
+        expect(request.method()).toBe("POST");
+        expect(request.postDataJSON()).toMatchObject({
+            dataset: { schemaVersion: "2.0", source: { kind: "STATIC", rows: expect.any(Array) } },
+            columns: expect.any(Array),
+        });
+        return route.fulfill({ json: { data: { issues: [] } } });
+    });
+    await page.route("**/api/v1/workspaces/*/resource-version-options?*", (route) =>
+        route.fulfill({ json: { data: { items: [], page: 1, size: 25, total: 0, totalPages: 0 } } }),
+    );
+    await page.route("**/api/v1/workspaces/bindings/resource-version-options/original", (route) =>
+        route.fulfill({
+            json: {
+                data: {
+                    id: "original",
+                    kind: "DATASET",
+                    resourceId: "original",
+                    resourceName: "Original dataset",
+                    resourceKey: "original",
+                    versionNo: 1,
+                    content: { kind: "DATASET", document: { schemaVersion: "1.0", columns: {}, rows: [] } },
+                },
+            },
+        }),
+    );
+    await page.goto("/tests/interaction-fixture.html");
+    await expect(page.getByRole("heading", { name: "Synthetic resource interactions" })).toBeVisible();
+});
+
+/**
+ * 顶层值控件跟随字段声明，改变声明只会标记草稿中的不兼容值，切回原声明仍可读到完整的已有内容。
+ * 需要改成整数时，用户必须明确替换旧值，并直接在数字控件中输入，不另选类型。
+ */
+test("dataset field summaries edit through a cancellable dialog and rename row values together", async ({ page }) => {
+    await page.getByRole("button", { name: "Edit synthetic dataset", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: "Synthetic dataset", exact: true });
+    const fields = drawer.getByRole("group", { name: "Dataset fields", exact: true });
+    const rows = drawer.getByRole("table", { name: "Dataset rows", exact: true });
+    await expect(fields.locator(".vq-dataset-field-card")).toHaveCount(1);
+    await expect(fields.getByRole("textbox")).toHaveCount(0);
+    await expect(fields.getByRole("combobox")).toHaveCount(0);
+    await expect(drawer.getByRole("searchbox", { name: "Search dataset fields", exact: true })).toHaveCount(0);
+    await expect(drawer.getByRole("navigation", { name: "Dataset field pagination", exact: true })).toHaveCount(0);
+    await rows.getByRole("textbox", { name: "name", exact: true }).fill("Keep this value");
+    await fields.getByRole("button", { name: "Edit field", exact: true }).click();
+    const editing = page.getByRole("dialog", { name: "Edit field", exact: true });
+    await editing.getByRole("textbox", { name: "Field name", exact: true }).fill("cancelled");
+    await editing.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(fields.getByText("name", { exact: true })).toBeVisible();
+    await expect(rows.getByRole("textbox", { name: "name", exact: true })).toHaveValue("Keep this value");
+    await drawer.getByRole("button", { name: "Add field", exact: true }).first().click();
+    const adding = page.getByRole("dialog", { name: "Add field", exact: true });
+    await adding.getByRole("button", { name: "Apply", exact: true }).click();
+    await expect(fields.getByText("field_1", { exact: true })).toBeVisible();
+    await fields
+        .locator(".vq-dataset-field-card")
+        .filter({ has: page.getByText("name", { exact: true }) })
+        .getByRole("button", { name: "Edit field", exact: true })
+        .click();
+    await editing.getByRole("textbox", { name: "Field name", exact: true }).fill("field_1");
+    await expect(editing.getByRole("alert")).toBeVisible();
+    await expect(editing.getByRole("button", { name: "Apply", exact: true })).toBeDisabled();
+    await editing.getByRole("textbox", { name: "Field name", exact: true }).fill("renamed");
+    await editing.getByRole("checkbox", { name: "Required", exact: true }).uncheck();
+    await editing.getByRole("checkbox", { name: "Nullable", exact: true }).check();
+    await editing.getByRole("button", { name: "Apply", exact: true }).click();
+    await expect(editing).toHaveCount(0);
+    const renamed = fields
+        .locator(".vq-dataset-field-card")
+        .filter({ has: page.getByText("renamed", { exact: true }) });
+    await expect(renamed).toContainText("Optional");
+    await expect(renamed).toContainText("Nullable");
+    await expect(rows.getByRole("textbox", { name: "renamed", exact: true })).toHaveValue("Keep this value");
+    const height = await renamed.evaluate((row) => row.getBoundingClientRect().height);
+    expect(height).toBeLessThanOrEqual(90);
+    const cards = fields.locator(".vq-dataset-field-card");
+    const narrow = await cards.evaluateAll((items) => items.map((item) => item.getBoundingClientRect().y));
+    expect(narrow[1]).toBeGreaterThan(narrow[0]!);
+    await drawer.getByRole("button", { name: "Full width", exact: true }).click();
+    const wide = await cards.evaluateAll((items) =>
+        items.map((item) => {
+            const box = item.getBoundingClientRect();
+            return { x: box.x, y: box.y, width: box.width };
+        }),
+    );
+    expect(wide[1]!.y).toBe(wide[0]!.y);
+    expect(wide[1]!.x).toBeGreaterThan(wide[0]!.x);
+    expect(wide[0]!.width).toBeLessThan((await fields.boundingBox())!.width / 2);
+    expect(await fields.evaluate((list) => list.scrollWidth <= list.clientWidth)).toBe(true);
+});
+
+test("dataset tree parent combobox loads choices on demand and keeps row search independent", async ({ page }) => {
+    const created: string[] = [];
+    const deleted: string[] = [];
+    const parentReads: URL[] = [];
+    page.on("request", (request) => {
+        if (!request.url().includes("/table-queries")) return;
+        if (request.method() === "POST" && request.postDataJSON()?.kind === "DATASET_ROWS") created.push(request.url());
+        if (request.method() === "DELETE") deleted.push(request.url());
+        if (request.method() === "GET" && new URL(request.url()).searchParams.get("size") === "100")
+            parentReads.push(new URL(request.url()));
+    });
+    await page.getByRole("button", { name: "Edit synthetic tree dataset", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: "Synthetic tree dataset", exact: true });
+    await expect(drawer.getByRole("textbox", { name: "Row key", exact: true })).toHaveCount(1);
+    await expect(drawer.getByRole("searchbox", { name: "Parent node", exact: true })).toHaveCount(0);
+    expect(parentReads).toHaveLength(0);
+    const parent = drawer.getByRole("combobox", { name: "Parent node", exact: true });
+    await parent.click();
+    await expect(drawer.getByRole("option", { name: "row_1", exact: true })).toBeVisible();
+    expect(parentReads.at(-1)?.searchParams.get("page")).toBe("1");
+    await expect(drawer.getByRole("button", { name: "Load more", exact: true })).toHaveCount(0);
+    await parent.fill("missing");
+    await expect(drawer.getByText("No matching rows.", { exact: true })).toBeVisible();
+    await expect(drawer.getByRole("textbox", { name: "Row key", exact: true })).toHaveCount(1);
+    await parent.press("Escape");
+    expect(created).toHaveLength(1);
+    await drawer.getByRole("searchbox", { name: "Search row keys", exact: true }).fill("missing");
+    await expect(drawer.getByRole("cell", { name: "No matching rows.", exact: true })).toBeVisible();
+    expect(created).toHaveLength(1);
+    await drawer.getByRole("button", { name: "Close", exact: true }).click();
+    await expect.poll(() => deleted.length).toBe(1);
+});
+
+test("dataset parent choices load more or less and select a parent outside the row page", async ({ page }) => {
+    await page.goto("/tests/interaction-fixture.html?datasetRows=105");
+    await page.getByRole("button", { name: "Edit synthetic tree dataset", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: "Synthetic tree dataset", exact: true });
+    const paging = drawer.getByRole("navigation", { name: "Dataset row pagination", exact: true });
+    const add = drawer.getByRole("button", { name: "Add row", exact: true });
+    const rowHeading = drawer.getByRole("heading", { name: "Dataset rows", exact: true });
+    const [headingBox, addBox] = await Promise.all([rowHeading.boundingBox(), add.boundingBox()]);
+    if (!headingBox || !addBox) throw new Error("Missing dataset heading actions");
+    expect(Math.abs(headingBox.y + headingBox.height / 2 - addBox.y - addBox.height / 2)).toBeLessThan(2);
+    expect(addBox.x).toBeGreaterThanOrEqual(headingBox.x + headingBox.width);
+    const parent = drawer.getByRole("combobox", { name: "Parent node", exact: true }).first();
+    await parent.click();
+    await expect(drawer.getByRole("option", { name: "node_100", exact: true })).toBeVisible();
+    await expect(drawer.getByRole("option", { name: "node_105", exact: true })).toHaveCount(0);
+    await drawer.getByRole("button", { name: "Load more", exact: true }).click();
+    await expect(drawer.getByRole("option", { name: "node_105", exact: true })).toBeVisible();
+    await drawer.getByRole("button", { name: "Load less", exact: true }).click();
+    await expect(drawer.getByRole("option", { name: "node_105", exact: true })).toHaveCount(0);
+    await parent.fill("node_105");
+    await drawer.getByRole("option", { name: "node_105", exact: true }).click();
+    await expect(parent).toHaveValue("node_105");
+    await expect(drawer.getByRole("textbox", { name: "Row key", exact: true }).first()).toHaveValue("node_001");
+    await parent.click();
+    await drawer.getByRole("option", { name: "Root node", exact: true }).click();
+    await expect(parent).toHaveValue("Root node");
+    await drawer.getByRole("combobox", { name: "Dataset rows per page", exact: true }).click();
+    await page.getByRole("option", { name: "10", exact: true }).click();
+    await expect(drawer.getByRole("textbox", { name: "Row key", exact: true })).toHaveCount(10);
+    await expect(paging.getByRole("spinbutton", { name: "Go to page", exact: true })).toHaveCount(0);
+    await paging.getByRole("button", { name: "2", exact: true }).click();
+    await expect(paging.getByRole("button", { name: "2", exact: true })).toHaveAttribute("aria-current", "page");
+    await add.click();
+    const adding = page.getByRole("dialog", { name: "Add row", exact: true });
+    await expect(adding).toBeVisible();
+    const drawerBox = await adding.boundingBox();
+    const viewport = page.viewportSize();
+    if (!drawerBox || !viewport) throw new Error("Missing add-row sheet");
+    expect(Math.abs(drawerBox.x + drawerBox.width - viewport.width)).toBeLessThan(2);
+    expect(drawerBox.width).toBeGreaterThanOrEqual(viewport.width / 3 - 1);
+    await expect(adding.getByRole("button", { name: "Full width", exact: true })).toBeVisible();
+    await expect(drawer.getByText("Showing 11 to 20 of 105 entries", { exact: true })).toHaveCount(1);
+    await adding.getByRole("textbox", { name: "Row key", exact: true }).fill("node_001");
+    await expect(adding.getByRole("button", { name: "Add row", exact: true })).toBeDisabled();
+    await adding.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(adding).toHaveCount(0);
+    await add.click();
+    await adding.getByRole("textbox", { name: "Row key", exact: true }).fill("node_added");
+    await adding.getByRole("textbox", { name: "name", exact: true }).fill("Added node");
+    await adding.getByRole("combobox", { name: "Parent node", exact: true }).fill("node_100");
+    await adding.getByRole("option", { name: "node_100", exact: true }).click();
+    await adding.getByRole("spinbutton", { name: "Sibling order", exact: true }).fill("106");
+    await adding.getByRole("button", { name: "Add row", exact: true }).click();
+    await expect(adding).toHaveCount(0);
+    await expect(drawer.getByText("Showing 11 to 20 of 106 entries", { exact: true })).toBeVisible();
+    await expect(paging.getByRole("button", { name: "2", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(drawer.getByRole("textbox", { name: "Row key", exact: true })).toHaveCount(10);
+    await drawer.getByRole("searchbox", { name: "Search row keys", exact: true }).fill("node_added");
+    const table = drawer.getByRole("table", { name: "Dataset rows", exact: true });
+    await expect(table.getByRole("textbox", { name: "Row key", exact: true })).toHaveCount(1);
+    await expect(table.getByRole("textbox", { name: "name", exact: true })).toHaveValue("Added node");
+    await expect(table.getByRole("combobox", { name: "Parent node", exact: true })).toHaveValue("node_100");
+    await expect(table.getByRole("spinbutton", { name: "Sibling order", exact: true })).toHaveValue("106");
+});
+
+test("dataset row table shows a centered loading message on initial read and page changes", async ({ page }) => {
+    await page.goto("/tests/interaction-fixture.html?datasetRows=105");
+    const releases: (() => void)[] = [];
+    const holds = Array.from({ length: 2 }, () => new Promise<void>((resolve) => releases.push(resolve)));
+    const firstPageRequested = Promise.withResolvers<void>();
+    await page.route("**/workspaces/synthetic-dataset/table-queries/**", async (route) => {
+        const query = new URL(route.request().url()).searchParams;
+        if (route.request().method() === "GET" && query.get("size") === "25") {
+            if (query.get("page") === "1") firstPageRequested.resolve();
+            await holds[Number(query.get("page")) - 1];
+        }
+        return route.fallback();
+    });
+    // 记录首个查询回执之前的按钮状态变更。即使启用与再禁用发生在同一帧，也能发现加载时错误放行的入口。
+    await page.evaluate(() => {
+        new MutationObserver((changes) => {
+            if (
+                changes.some(
+                    ({ oldValue, target }) =>
+                        oldValue !== null &&
+                        target instanceof HTMLButtonElement &&
+                        target.matches(".vq-dataset-row-section .vq-dataset-add-action"),
+                )
+            )
+                document.body.setAttribute("data-add-row-enabled", "true");
+        }).observe(document.body, {
+            attributes: true,
+            attributeOldValue: true,
+            attributeFilter: ["disabled"],
+            subtree: true,
+        });
+    });
+    await page.getByRole("button", { name: "Edit synthetic tree dataset", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: "Synthetic tree dataset", exact: true });
+    const table = drawer.getByRole("table", { name: "Dataset rows", exact: true });
+    const loading = table.getByRole("status");
+    await expect(loading).toContainText("Loading");
+    await expect(table.getByRole("columnheader", { name: "Row key", exact: true })).toBeVisible();
+    const cell = table.getByRole("cell").filter({ has: page.getByRole("status") });
+    await expect(cell).toHaveCSS("text-align", "center");
+    await expect(cell).toHaveCSS("vertical-align", "middle");
+    const [viewport, hint, placeholder] = await Promise.all([
+        table.locator("..").boundingBox(),
+        loading.boundingBox(),
+        cell.boundingBox(),
+    ]);
+    if (!viewport || !hint || !placeholder) throw new Error("Missing loading placeholder");
+    expect(placeholder.height).toBeLessThanOrEqual(90);
+    expect(Math.abs(hint.x + hint.width / 2 - viewport.x - viewport.width / 2)).toBeLessThan(3);
+    await expect(loading).toBeInViewport();
+    await firstPageRequested.promise;
+    const addRow = drawer.getByRole("button", { name: "Add row", exact: true });
+    await expect(addRow).toBeDisabled();
+    expect(await page.locator("body").getAttribute("data-add-row-enabled")).toBeNull();
+    releases[0]();
+    await expect(table.getByRole("textbox", { name: "Row key", exact: true })).toHaveCount(25);
+    await expect(loading).toHaveCount(0);
+    await expect(addRow).toBeEnabled();
+    await drawer
+        .getByRole("navigation", { name: "Dataset row pagination", exact: true })
+        .getByRole("button", { name: "Next", exact: true })
+        .click();
+    await expect(loading).toContainText("Loading");
+    releases[1]();
+    await expect(loading).toHaveCount(0);
+    await expect(table.getByRole("textbox", { name: "Row key", exact: true }).first()).toHaveValue("node_026");
+});
+
+test("dataset field removal confirms before deleting and cancellation preserves values", async ({ page }) => {
+    await page.getByRole("button", { name: "Edit synthetic dataset", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: "Synthetic dataset", exact: true });
+    const fields = drawer.getByRole("group", { name: "Dataset fields", exact: true });
+    const value = drawer.getByRole("textbox", { name: "name", exact: true });
+    await value.fill("Preserve me");
+    await fields.getByRole("button", { name: "Remove field", exact: true }).click();
+    const confirmation = page.getByRole("dialog", { name: "Remove field", exact: true });
+    await expect(confirmation).toContainText("name");
+    await confirmation.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(fields.getByText("name", { exact: true })).toBeVisible();
+    await expect(value).toHaveValue("Preserve me");
+    await fields.getByRole("button", { name: "Remove field", exact: true }).click();
+    await confirmation.getByRole("button", { name: "Remove field", exact: true }).click();
+    await expect(confirmation).toHaveCount(0);
+    await expect(fields.getByText("No dataset fields.", { exact: true })).toBeVisible();
+    await expect(value).toHaveCount(0);
+    await expect(drawer.getByRole("textbox", { name: "Row key", exact: true })).toHaveCount(1);
+});
+
+test("dataset row removal requires confirmation and cancellation preserves the row", async ({ page }) => {
+    await page.getByRole("button", { name: "Edit synthetic dataset", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: "Synthetic dataset", exact: true });
+    const rows = drawer.getByRole("table", { name: "Dataset rows", exact: true });
+    const value = rows.getByRole("textbox", { name: "name", exact: true });
+    await value.fill("Keep until confirmed");
+    await expect(rows).toHaveAttribute("aria-busy", "false");
+    await rows.getByRole("button", { name: "Remove row", exact: true }).click();
+    const confirmation = page.getByRole("dialog", { name: "Remove row", exact: true });
+    await expect(confirmation).toContainText("row_1");
+    await confirmation.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(value).toHaveValue("Keep until confirmed");
+    await rows.getByRole("button", { name: "Remove row", exact: true }).click();
+    await confirmation.getByRole("button", { name: "Remove row", exact: true }).click();
+    await expect(confirmation).toHaveCount(0);
+    await expect(value).toHaveCount(0);
+    await expect(rows.getByRole("cell", { name: "No dataset rows.", exact: true })).toBeVisible();
+});
+
+test("dataset row editors follow declared field types and preserve mismatches", async ({ page }) => {
+    await page.getByRole("button", { name: "Edit synthetic dataset", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: "Synthetic dataset", exact: true });
+    const rows = drawer.getByRole("table", { name: "Dataset rows", exact: true });
+    const setType = async (value: string) => {
+        await drawer.getByRole("button", { name: "Edit field", exact: true }).click();
+        const dialog = page.getByRole("dialog", { name: "Edit field", exact: true });
+        await dialog.getByRole("combobox", { name: "Field type", exact: true }).click();
+        await page.getByRole("option", { name: value, exact: true }).click();
+        await dialog.getByRole("button", { name: "Apply", exact: true }).click();
+    };
+    const original = rows.getByRole("textbox", { name: "name", exact: true });
+    await original.fill("Preserve the original");
+    await expect(rows.getByRole("combobox", { name: "name Type", exact: true })).toHaveCount(0);
+
+    await setType("integer");
+    await expect(rows.getByText("Expected integer. Current type is string.", { exact: true })).toBeVisible();
+    await setType("string");
+    await expect(original).toHaveValue("Preserve the original");
+
+    await setType("integer");
+    await rows.getByRole("button", { name: "Reset value", exact: true }).click();
+    const count = rows.getByRole("spinbutton", { name: "name", exact: true });
+    await expect(count).toHaveValue("0");
+    await expect(count).toHaveAttribute("step", "1");
+    await count.press("ControlOrMeta+a");
+    await count.pressSequentially("-12");
+    await count.press("Tab");
+    await expect(count).toHaveValue("-12");
+    await count.fill("1.5");
+    await count.press("Tab");
+    await expect(count).toHaveValue("-12");
+    await count.clear();
+    await count.press("Tab");
+    await expect(count).toHaveValue("-12");
+
+    await setType("number");
+    await expect(count).toHaveValue("-12");
+    await expect(count).toHaveAttribute("step", "any");
+    await count.press("ControlOrMeta+a");
+    await count.pressSequentially("2e-1");
+    await count.press("Tab");
+    await expect(count).toHaveJSProperty("valueAsNumber", 0.2);
+
+    await setType("string");
+    await setType("number");
+    await expect(count).toHaveJSProperty("valueAsNumber", 0.2);
+});
+
+/**
+ * * 允许空值的字段显式编辑空值与缺失，布尔控件直接使用复选框；对象内未声明类型的属性仍可选择类型。
+ */
+test("dataset field deletion saves the reduced document and survives a page reload", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+    const ws = "00000000-0000-4000-8000-000000000001";
+    const id = "00000000-0000-4000-8000-000000000002";
+    const base = `/api/v1/workspaces/${ws}`;
+    const user = { id: "owner", email: "owner@example.test", displayName: "Owner", systemAdmin: false };
+    const workspace = { id: ws, key: "dataset", name: "Dataset workspace", role: "OWNER", archived: false };
+    const resource = {
+        id,
+        workspaceId: ws,
+        key: "dataset",
+        name: "Dataset deletion",
+        kind: "DATASET",
+        status: "DRAFT",
+        latestVersionId: null,
+    };
+    let draft = {
+        revision: 1,
+        documentHash: "a".repeat(64),
+        content: {
+            kind: "DATASET",
+            document: {
+                schemaVersion: "2.0",
+                shape: "TABLE",
+                fields: {
+                    name: { type: "string", required: true, nullable: false },
+                    code: { type: "string", required: true, nullable: false },
+                },
+                source: { kind: "STATIC", rows: [{ key: "row_1", values: { name: "Keep", code: "Remove" } }] },
+            },
+        },
+    };
+    let saved: unknown;
+    const responses: Record<string, unknown> = {
+        "/api/v1/setup": { initialized: true },
+        "/api/v1/auth/session": { user, csrfToken: "fixture" },
+        "/api/v1/account": user,
+        "/api/v1/workspaces": { items: [workspace], page: 1, size: 25, total: 1, totalPages: 1 },
+        "/api/v1/notifications": { items: [], unreadCount: 0 },
+        [base]: workspace,
+        [`${base}/resources/${id}`]: resource,
+    };
+    await page.route("**/api/v1/**", async (route) => {
+        const request = route.request();
+        const path = new URL(request.url()).pathname;
+        const reply = (data: unknown) => route.fulfill({ json: { data } });
+        if (path in responses) return reply(responses[path]);
+        if (path.endsWith("/draft")) {
+            if (request.method() === "PUT") {
+                const body = request.postDataJSON();
+                saved = body.content;
+                draft = { revision: draft.revision + 1, documentHash: "b".repeat(64), content: body.content };
+            }
+            return reply(draft);
+        }
+        if (path.endsWith("/versions") || path.endsWith("/dependents"))
+            return reply({ items: [], page: 1, size: 25, total: 0, totalPages: 0 });
+        return route.abort();
+    });
+    const initialQueries: unknown[] = [];
+    page.on("request", (request) => {
+        if (request.method() === "POST" && request.url().endsWith("/table-queries"))
+            initialQueries.push(request.postDataJSON());
+    });
+    await serveFormPages(page, "**/table-queries**", {
+        resourceId: id,
+        revision: draft.revision,
+        rows: draft.content.document.source.rows,
+    });
+    await page.goto(`/resources/datasets/${id}?workspaceId=${ws}`);
+    await expect(
+        page
+            .getByRole("table", { name: "Dataset rows", exact: true })
+            .getByRole("textbox", { name: "Row key", exact: true }),
+    ).toHaveCount(1);
+    expect(initialQueries).toEqual([{ kind: "DATASET_ROWS", draft: { resourceId: id, revision: 1 } }]);
+    const fields = page.getByRole("group", { name: "Dataset fields", exact: true });
+    await fields
+        .locator(".vq-dataset-field-card")
+        .filter({ has: page.getByText("code", { exact: true }) })
+        .getByRole("button", { name: "Remove field", exact: true })
+        .click();
+    await page
+        .getByRole("dialog", { name: "Remove field", exact: true })
+        .getByRole("button", { name: "Remove field", exact: true })
+        .click();
+    await expect(fields.locator(".vq-dataset-field-name")).toHaveText(["name"]);
+    await page.getByRole("button", { name: "Save draft", exact: true }).click();
+    await expect.poll(() => saved).toBeDefined();
+    expect(saved).toMatchObject({
+        document: {
+            fields: { name: { type: "string" } },
+            source: { rows: [{ key: "row_1", values: { name: "Keep" } }] },
+        },
+    });
+    expect(Object.keys(draft.content.document.fields)).toEqual(["name"]);
+    expect(Object.keys(draft.content.document.source.rows[0]!.values)).toEqual(["name"]);
+    await page.reload();
+    await expect(fields.locator(".vq-dataset-field-name")).toHaveText(["name"]);
+});
+
+test("editing a null dataset value keeps focus in the cell without moving the drawer", async ({ page }) => {
+    await page.getByRole("button", { name: "Edit synthetic dataset", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: "Synthetic dataset", exact: true });
+    await drawer.getByRole("button", { name: "Edit field", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Edit field", exact: true });
+    await dialog.getByRole("checkbox", { name: "Nullable", exact: true }).check();
+    await dialog.getByRole("button", { name: "Apply", exact: true }).click();
+    const rows = drawer.getByRole("table", { name: "Dataset rows", exact: true });
+    await rows.getByRole("button", { name: "Set to null", exact: true }).click();
+    const edit = rows.getByRole("button", { name: "Edit value", exact: true });
+    await edit.scrollIntoViewIfNeeded();
+    const nullBox = await rows.getByText("null", { exact: true }).boundingBox();
+    const editBox = await edit.boundingBox();
+    expect(Math.abs(nullBox!.y + nullBox!.height / 2 - editBox!.y - editBox!.height / 2)).toBeLessThanOrEqual(1);
+    const before = await rows.boundingBox();
+    await edit.click();
+    const input = rows.getByRole("textbox", { name: "name", exact: true });
+    await expect(input).toBeFocused();
+    await page.keyboard.type("Edited from null");
+    await expect(input).toHaveValue("Edited from null");
+    await expect(rows).toHaveAttribute("aria-busy", "false");
+    await expect(input).toBeFocused();
+    const after = await rows.boundingBox();
+    expect(Math.abs(after!.y - before!.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(after!.x - before!.x)).toBeLessThanOrEqual(1);
+});
+
+test("dataset rows distinguish null, missing and nested JSON types", async ({ page }) => {
+    await page.getByRole("button", { name: "Edit synthetic dataset", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: "Synthetic dataset", exact: true });
+    const rows = drawer.getByRole("table", { name: "Dataset rows", exact: true });
+    const setType = async (value: string) => {
+        await drawer.getByRole("button", { name: "Edit field", exact: true }).click();
+        const dialog = page.getByRole("dialog", { name: "Edit field", exact: true });
+        await dialog.getByRole("combobox", { name: "Field type", exact: true }).click();
+        await page.getByRole("option", { name: value, exact: true }).click();
+        await dialog.getByRole("button", { name: "Apply", exact: true }).click();
+    };
+    const setNull = rows.getByRole("button", { name: "Set to null", exact: true });
+    await setType("boolean");
+    await rows.getByRole("button", { name: "Reset value", exact: true }).click();
+    await rows.getByRole("checkbox", { name: "name", exact: true }).check();
+    await expect(setNull).toHaveCount(0);
+    const setNullable = async (checked: boolean) => {
+        await drawer.getByRole("button", { name: "Edit field", exact: true }).click();
+        const dialog = page.getByRole("dialog", { name: "Edit field", exact: true });
+        await dialog.getByRole("checkbox", { name: "Nullable", exact: true }).setChecked(checked);
+        await dialog.getByRole("button", { name: "Apply", exact: true }).click();
+    };
+    await setNullable(true);
+    await setNull.click();
+    await expect(rows.getByText("null", { exact: true })).toBeVisible();
+    await expect(rows.getByRole("checkbox", { name: "name", exact: true })).toHaveCount(0);
+    await setNullable(false);
+    await expect(rows.getByText("Expected boolean. Current type is null.", { exact: true })).toBeVisible();
+    await setNullable(true);
+    await expect(rows.getByText("null", { exact: true })).toBeVisible();
+    await rows.getByRole("button", { name: "Edit value", exact: true }).click();
+    await expect(rows.getByRole("checkbox", { name: "name", exact: true })).not.toBeChecked();
+    await expect(rows.getByRole("checkbox", { name: "name", exact: true })).toBeFocused();
+    await rows.getByRole("button", { name: "Mark missing", exact: true }).click();
+    await expect(rows.getByRole("button", { name: "Set name", exact: true })).toBeVisible();
+
+    await setType("object");
+    await rows.getByRole("button", { name: "Set name", exact: true }).click();
+    await rows.getByText("JSON value", { exact: true }).click();
+    await expect(rows.getByRole("combobox", { name: "name Type", exact: true })).toHaveCount(0);
+    await rows.getByRole("textbox", { name: "name Field name", exact: true }).fill("nested");
+    await rows.getByRole("button", { name: "Add field", exact: true }).click();
+    const nestedType = rows.getByRole("combobox", { name: "name.nested Type", exact: true });
+    await nestedType.click();
+    await page.getByRole("listbox").getByRole("option", { name: "number", exact: true }).click();
+    await expect(rows.getByRole("spinbutton", { name: "name.nested", exact: true })).toHaveValue("0");
+
+    await setType("array");
+    await rows.getByRole("button", { name: "Reset value", exact: true }).click();
+    await rows.getByText("JSON value", { exact: true }).click();
+    await rows.getByRole("button", { name: "Add value", exact: true }).click();
+    await expect(rows.getByRole("combobox", { name: "name Type", exact: true })).toHaveCount(0);
+    const elementType = rows.getByRole("combobox", { name: "name[0] Type", exact: true });
+    await expect(elementType.getByText("string", { exact: true })).toBeVisible();
+});
+
+/**
+ * 数据集字段下拉应在可滚动抽屉中响应普通点击，并允许键盘取消后回到触发控件，下一次选择仍可提交到草稿。
+ * 用例同时检查按下退出后抽屉仍开启，防止选项浮层抢占抽屉外的焦点或提前关闭编辑会话。
+ */
+test("dataset field type opens above the drawer and can be changed or dismissed", async ({ page }) => {
+    await page.getByRole("button", { name: "Edit synthetic dataset", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: "Synthetic dataset", exact: true });
+    await drawer.getByRole("button", { name: "Edit field", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Edit field", exact: true });
+    const type = dialog.getByRole("combobox", { name: "Field type", exact: true });
+    await type.click();
+    const list = page.getByRole("listbox");
+    await expect(list).toBeVisible();
+    await expect(list.getByRole("option")).toHaveText(["string", "number", "integer", "boolean", "object", "array"]);
+    await expect(list.getByRole("option", { name: "string", exact: true })).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("Escape");
+    await expect(list).toBeHidden();
+    await expect(drawer).toBeVisible();
+    await expect(dialog).toBeVisible();
+    await expect(type).toBeFocused();
+    await type.click();
+    await list.getByRole("option", { name: "number", exact: true }).click();
+    await expect(type.getByText("number", { exact: true })).toBeVisible();
+    await expect(type).toBeFocused();
+
+    await page.keyboard.press("ArrowDown");
+    await expect(list.getByRole("option", { name: "number", exact: true })).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(list.getByRole("option", { name: "integer", exact: true })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(list).toBeHidden();
+    await expect(drawer).toBeVisible();
+    await expect(dialog).toBeVisible();
+    await expect(type).toBeFocused();
+    await expect(type.getByText("number", { exact: true })).toBeVisible();
+
+    await page.keyboard.press("Enter");
+    await expect(list.getByRole("option", { name: "number", exact: true })).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(list.getByRole("option", { name: "integer", exact: true })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(list).toBeHidden();
+    await expect(type.getByText("integer", { exact: true })).toBeVisible();
+    await dialog.getByRole("button", { name: "Apply", exact: true }).click();
+    await expect(
+        drawer.getByRole("group", { name: "Dataset fields", exact: true }).getByText("integer", { exact: true }),
+    ).toBeVisible();
+});
+
+/**
+ * 窄抽屉仍把格式与文件控件排在同一行，文本占据下面整行，导入按钮与上一项保留足够的可见间距。
+ * 字段卡片在窄抽屉内完整展示且不横向溢出，字段区上方不绘制分隔线。
+ */
+test("dataset drawer lays out fields and import controls in a narrow sheet", async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 800 });
+    await page.getByRole("button", { name: "Edit synthetic dataset", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: "Synthetic dataset", exact: true });
+    const fields = drawer.getByRole("group", { name: "Dataset fields", exact: true });
+    await expect(fields.locator(".vq-dataset-field-card")).toHaveCount(1);
+    expect(await fields.evaluate((list) => list.scrollWidth <= list.clientWidth)).toBe(true);
+    const heading = drawer.getByRole("heading", { name: "Dataset fields", exact: true });
+    await expect(heading.locator("..")).toHaveCSS("border-top-width", "0px");
+    const tabs = await drawer.getByRole("tablist", { name: "Dataset editor" }).boundingBox();
+    const title = await heading.boundingBox();
+    if (!tabs || !title) throw new Error("Dataset fields or editor tabs are not rendered");
+    expect(title.y).toBeGreaterThanOrEqual(tabs.y + tabs.height);
+    expect(Math.abs(tabs.x - title.x)).toBeLessThan(2);
+
+    const addField = drawer.getByRole("button", { name: "Add field", exact: true });
+    const addRow = drawer.getByRole("button", { name: "Add row", exact: true });
+    await expect(addField).toHaveText("+Add field");
+    const header = heading.locator("..");
+    const [headerBox, buttonBox, headingBox] = await Promise.all([
+        header.boundingBox(),
+        addField.boundingBox(),
+        heading.boundingBox(),
+    ]);
+    expect(Math.abs(buttonBox!.x + buttonBox!.width - headerBox!.x - headerBox!.width)).toBeLessThan(2);
+    expect(Math.abs(buttonBox!.y + buttonBox!.height / 2 - headingBox!.y - headingBox!.height / 2)).toBeLessThan(2);
+
+    await expect(addRow).toHaveText("+Add row");
+    const fill = await addField.evaluate((button) => getComputedStyle(button).backgroundColor);
+    expect(fill).toBe("rgb(70, 95, 255)");
+    await expect(addRow).toHaveCSS("background-color", fill);
+
+    const [format, file, input, preview, apply] = await Promise.all([
+        drawer.getByRole("combobox", { name: "Import format" }).boundingBox(),
+        drawer.getByRole("button", { name: "Choose import file", exact: true }).boundingBox(),
+        drawer.getByRole("textbox", { name: "Import text" }).boundingBox(),
+        drawer.getByRole("button", { name: "Preview import" }).boundingBox(),
+        drawer.getByRole("button", { name: "Apply import" }).boundingBox(),
+    ]);
+    if (!format || !file || !input || !preview || !apply) throw new Error("Import controls are not rendered");
+    expect(Math.abs(format.y - file.y)).toBeLessThan(2);
+    expect(format.x + format.width).toBeLessThan(file.x);
+    expect(input.width).toBeGreaterThan(file.width);
+    expect(input.y).toBeGreaterThan(file.y + file.height);
+    expect(preview.y - (input.y + input.height)).toBeGreaterThanOrEqual(8);
+    expect(apply.y - (input.y + input.height)).toBeGreaterThanOrEqual(8);
+});
+
+/**
+ * 用户在同一个抽屉使用菜单成为 JSON 格式导入，修改文本后旧预检会失效，只有最新预检可写入数据行。
+ * 鼠标打开的菜单按退出只关闭自身，文件控件与菜单取值联动，通过公开标签观察变化及最终导入结果。
+ */
+test("dataset import menu selects a format and applies the current preview", async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 800 });
+    await page.getByRole("button", { name: "Edit synthetic dataset", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: "Synthetic dataset", exact: true });
+    const format = drawer.getByRole("combobox", { name: "Import format" });
+    await format.click();
+    const menu = page.getByRole("listbox");
+    await expect(menu).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(drawer).toBeVisible();
+    await expect(format).toBeFocused();
+    await format.click();
+    await expect(menu.getByRole("option")).toHaveText(["CSV", "JSON", "Excel (.xlsx)"]);
+    const excelLineCount = await menu.getByRole("option", { name: "Excel (.xlsx)" }).evaluate((option) => {
+        const text = document.createTreeWalker(option, NodeFilter.SHOW_TEXT).nextNode();
+        if (!text) return 0;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        return range.getClientRects().length;
+    });
+    expect(excelLineCount).toBe(1);
+    await menu.getByRole("option", { name: "JSON", exact: true }).click();
+    await expect(format).toBeFocused();
+    await expect(drawer.getByLabel("Import file", { exact: true })).toHaveAttribute("accept", ".json");
+    const input = drawer.getByRole("textbox", { name: "Import text" });
+    const preview = drawer.getByRole("button", { name: "Preview import" });
+    const apply = drawer.getByRole("button", { name: "Apply import" });
+    await input.fill(JSON.stringify([{ key: "imported", values: { name: "First value" } }]));
+    await preview.click();
+    await expect(apply).toBeEnabled();
+    await input.fill(JSON.stringify([{ key: "imported", values: { name: "Updated value" } }]));
+    await expect(apply).toBeDisabled();
+    await preview.click();
+    await apply.click();
+    await expect(drawer.getByRole("textbox", { name: "Row key", exact: true })).toHaveValue("imported");
+    await expect(drawer.getByRole("textbox", { name: "name", exact: true })).toHaveValue("Updated value");
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+});
+
+/**
+ * 首行界定新字段并选用可识别的编号列，预览期间草稿保持原样，应用时字段与带类型的数据行才一起替换。
+ * 编号还保留为文本业务字段，行键使用合法前缀，混合类型字段中的数值文本保持原始字符串。
+ */
+test("dataset CSV import applies inferred fields and identifier-derived row keys together", async ({ page }) => {
+    await page.getByRole("button", { name: "Edit synthetic dataset", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: "Synthetic dataset", exact: true });
+    const fields = drawer.getByRole("group", { name: "Dataset fields", exact: true });
+    const records = drawer.getByRole("table", { name: "Dataset rows", exact: true });
+    const fieldNames = fields.locator(".vq-dataset-field-name");
+    const rowKeys = records.getByRole("textbox", { name: "Row key", exact: true });
+    await drawer.getByLabel("Import file", { exact: true }).setInputFiles({
+        name: "synthetic-employees.csv",
+        mimeType: "text/csv",
+        buffer: Buffer.from(
+            "employee_code,employee_name,enabled,score,department\n001,Ada,true,2,operations\n010,Bo,false,3.5,42",
+        ),
+    });
+    await drawer.getByRole("button", { name: "Preview import" }).click();
+    const mapping = drawer.getByRole("table", { name: "Imported column mapping", exact: true });
+    await expect(drawer.getByText("Row key uses column employee_code.", { exact: true })).toBeVisible();
+    await expect(mapping.getByRole("row", { name: "employee_code employee_code string" })).toBeVisible();
+    await expect(mapping.getByRole("row", { name: "enabled enabled boolean" })).toBeVisible();
+    await expect(mapping.getByRole("row", { name: "score score number" })).toBeVisible();
+    await expect(mapping.getByRole("row", { name: "department department string" })).toBeVisible();
+    await expect(drawer.getByText("The blank starter field name will be removed.", { exact: true })).toBeVisible();
+    await expect(fieldNames).toHaveCount(1);
+    await expect(fieldNames).toHaveText("name");
+    await expect(rowKeys).toHaveValue("row_1");
+
+    await drawer.getByRole("button", { name: "Apply import" }).click();
+    await expect(drawer.locator(".vq-dataset-field-name")).toHaveCount(5);
+    await expect(fieldNames).toHaveText(["employee_code", "employee_name", "enabled", "score", "department"]);
+    await expect(rowKeys.nth(0)).toHaveValue("id_001");
+    await expect(rowKeys.nth(1)).toHaveValue("id_010");
+    await expect(records.getByRole("textbox", { name: "employee_code", exact: true }).first()).toHaveValue("001");
+    await expect(records.getByRole("checkbox", { name: "enabled", exact: true }).first()).toBeChecked();
+    await expect(records.getByRole("spinbutton", { name: "score", exact: true }).last()).toHaveValue("3.5");
+    await expect(records.getByRole("textbox", { name: "department", exact: true }).last()).toHaveValue("42");
+});
+
+/**
+ * * 用树形草稿验证导入预览公开父键列和自动排序，应用后读取实际输入框，确保父引用和同级顺序写入正确的行。
+ */
+test("dataset tree import previews parent aliases and applies generated sibling orders", async ({ page }) => {
+    await page.getByRole("button", { name: "Edit synthetic tree dataset", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: "Synthetic tree dataset", exact: true });
+    const input = drawer.getByRole("textbox", { name: "Import text" });
+    await input.fill("parent,id,dept_code,dept_parent\n,001,A,\n001,003,A1,A\n,002,B,\n001,004,A2,A");
+    await drawer.getByRole("button", { name: "Preview import" }).click();
+    await expect(drawer.getByText(/Parent key uses column parent\./u)).toBeVisible();
+    await expect(
+        drawer.getByText(/Sibling order will be generated within each parent group in file order\./u),
+    ).toBeVisible();
+    await drawer.getByRole("button", { name: "Apply import" }).click();
+    const records = drawer.getByRole("table", { name: "Dataset rows", exact: true });
+    const parents = records.getByRole("combobox", { name: "Parent node", exact: true });
+    const orders = records.getByRole("spinbutton", { name: "Sibling order", exact: true });
+    await expect(parents).toHaveCount(4);
+    await expect(orders).toHaveCount(4);
+    expect(await parents.evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value))).toEqual([
+        "Root node",
+        "id_001",
+        "Root node",
+        "id_001",
+    ]);
+    expect(await orders.evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value))).toEqual([
+        "0",
+        "0",
+        "1",
+        "1",
+    ]);
+});
+
+/**
+ * 普通点击必须穿过正确的视觉层级到达确认按钮，计数变化和后续输入共同证明嵌套确认完成后抽屉仍然可用。
+ * 单纯断言对话框可见不能发现被高层遮罩挡住的问题，因此保留实际点击与可见状态更新。
+ */
+test("nested archive confirmation receives an ordinary click and leaves the sheet usable", async ({ page }) => {
+    await page.getByRole("button", { name: "Edit synthetic resource", exact: true }).click();
+    await page.getByRole("button", { name: "Archive synthetic resource", exact: true }).click();
+    const confirmation = page.getByRole("dialog", { name: "Archive synthetic resource?", exact: true });
+    await expect(confirmation).toBeVisible();
+    await confirmation.getByRole("button", { name: "Confirm archive", exact: true }).click();
+    await expect(confirmation).toBeHidden();
+    await expect(page.getByRole("status")).toHaveText("Archive confirmations: 1");
+    const phrase = page.getByRole("textbox", { name: "Synthetic recovery phrase", exact: true });
+    await phrase.fill("edited synthetic phrase");
+    await expect(phrase).toHaveValue("edited synthetic phrase");
+});
+
+/**
+ * 取消路径单独使用真实指针点击，要求确认计数保持原值，避免只验证肯定动作而遗漏同一层级上的取消按钮。
+ * 抽屉必须继续存在，随后正常关闭用于证明取消并没有误关外层编辑会话。
+ */
+test("nested cancel preserves the count and the sheet", async ({ page }) => {
+    await page.getByRole("button", { name: "Edit synthetic resource", exact: true }).click();
+    await page.getByRole("button", { name: "Archive synthetic resource", exact: true }).click();
+    await page.getByRole("button", { name: "Cancel archive", exact: true }).click();
+    await expect(page.getByRole("status")).toHaveText("Archive confirmations: 0");
+    await expect(page.getByRole("dialog", { name: "Synthetic resource", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Close", exact: true }).click();
+});
+
+/**
+ * 嵌套退出只应影响最上层确认框；可见后先验证确认按钮可操作，再发送退出按键，避免仅凭面板出现判断准备完成。
+ * 动作试运行不触发确认业务，且不保证键盘监听已就绪；下方仍须验证外层可编辑及计数不变。
+ */
+test("Escape dismisses only the nested confirmation", async ({ page }) => {
+    await page.getByRole("button", { name: "Edit synthetic resource", exact: true }).click();
+    await page.getByRole("button", { name: "Archive synthetic resource", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Archive synthetic resource?", exact: true })).toBeVisible();
+    await page
+        .getByRole("dialog", { name: "Archive synthetic resource?", exact: true })
+        .getByRole("button", { name: "Confirm archive", exact: true })
+        .click({ trial: true });
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Archive synthetic resource?", exact: true })).toBeHidden();
+    await expect(page.getByRole("dialog", { name: "Synthetic resource", exact: true })).toBeVisible();
+    await expect(page.getByRole("status")).toHaveText("Archive confirmations: 0");
+    const phrase = page.getByRole("textbox", { name: "Synthetic recovery phrase", exact: true });
+    await phrase.fill("still editable");
+    await expect(phrase).toHaveValue("still editable");
+});
+
+/**
+ * 编辑与新增入口分别经历两轮打开关闭，每次从精确原节点按键打开，以发现严格模式或重复挂载造成的焦点丢失。
+ * 两种退出方式独立生成测试，首个退出失败不会阻止另一个关闭入口得到自己的诊断。
+ */
+for (const openerName of ["Edit synthetic resource", "Create synthetic resource"]) {
+    for (const closeWith of ["Escape", "Close"]) {
+        test(`${openerName} restores its exact live opener after ${closeWith}`, async ({ page }) => {
+            const opener = page.getByRole("button", { name: openerName, exact: true });
+            for (let cycle = 0; cycle < 2; cycle += 1) {
+                await opener.focus();
+                await expect(opener).toBeFocused();
+                await page.keyboard.press("Enter");
+                await expect(page.getByRole("dialog", { name: "Synthetic resource", exact: true })).toBeVisible();
+                if (closeWith === "Escape") await page.keyboard.press("Escape");
+                else await page.getByRole("button", { name: "Close", exact: true }).click();
+                await expect(page.getByRole("dialog", { name: "Synthetic resource", exact: true })).toBeHidden();
+                await expect(opener).toBeFocused();
+            }
+        });
+    }
+}
+
+/**
+ * 模拟列表刷新移除原入口，关闭后只要求焦点仍属于活文档且其它入口可继续使用，不强加尚未选定的回退目标。
+ * 模态面板会隐藏背景的可访问角色，因此先捕获原节点，面板打开后只操作该句柄并在结束时释放。
+ */
+test("a detached opener allows safe close and another live opener", async ({ page }) => {
+    const opener = page.getByRole("button", { name: "Edit synthetic resource", exact: true });
+    const openerNode = await opener.elementHandle();
+    if (!openerNode) throw new Error("DETACHED_OPENER_NODE_MISSING");
+    try {
+        await opener.focus();
+        await page.keyboard.press("Enter");
+        await expect(page.getByRole("dialog", { name: "Synthetic resource", exact: true })).toBeVisible();
+        await openerNode.evaluate((element) => element.remove());
+    } finally {
+        await openerNode.dispose();
+    }
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Synthetic resource", exact: true })).toBeHidden();
+    expect(await page.evaluate(() => document.activeElement?.isConnected)).toBe(true);
+    await page.getByRole("button", { name: "Create synthetic resource", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog", { name: "Synthetic resource", exact: true })).toBeVisible();
+});
+
+/**
+ * 焦点从抽屉关闭按钮先进入输入框，再到其下方的字段帮助，确保实际键盘顺序与界面上显示的顺序一致。
+ * 字段本身的原生标签用于寻找帮助按钮，既不绑定问号这个缺陷名称，也不要求新增任何隐藏定位标记。
+ * 到达帮助后还必须有语义名称、完整可见正文和描述关系，不能仅把按钮放回顺序而丢失建议内容。
+ */
+test("Tab reaches meaningful field help and exposes its complete advice", async ({ page }) => {
+    await page.getByRole("button", { name: "Edit synthetic resource", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: "Synthetic resource", exact: true });
+    const input = drawer.getByRole("textbox", { name: "Synthetic recovery phrase", exact: true });
+    const help = drawer.getByRole("button", { name: "Help for Synthetic recovery phrase", exact: true });
+    await page.getByRole("button", { name: "Close", exact: true }).focus();
+    await page.keyboard.press("Tab");
+    await expect(input).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(help).toBeFocused();
+    const [inputBox, helpBox] = await Promise.all([input.boundingBox(), help.boundingBox()]);
+    if (!inputBox || !helpBox) throw new Error("The field and help button must be visible");
+    expect(helpBox.y).toBeGreaterThanOrEqual(inputBox.y + inputBox.height);
+    await expect(help).toHaveAccessibleName(/Synthetic recovery phrase/i);
+    const advice = "Use a unique synthetic recovery phrase. Store it offline and never reuse an account password.";
+    const tooltip = page.getByRole("tooltip");
+    await expect(tooltip).toHaveText(advice);
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip.getByText(advice, { exact: true })).toHaveCSS("font-size", "10px");
+    await expect(help).toHaveAccessibleDescription(advice);
+    const tooltipBox = await tooltip.boundingBox();
+    if (!tooltipBox) throw new Error("The help text must be visible");
+    expect(tooltipBox.y).toBeGreaterThanOrEqual(helpBox.y + helpBox.height);
+    expect(await adviceIsUnobscured(page, advice), "Every rendered advice character must be above the drawer").toBe(
+        true,
+    );
+    await page.keyboard.press("Escape");
+    await expect(tooltip).toBeHidden();
+    await expect(help).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(drawer.getByRole("button", { name: "Archive synthetic resource", exact: true })).toBeFocused();
+});
+
+/**
+ * * 显式必填字段和隐式可选字段都要经过浏览器测量，帮助文字放在输入框下方并补充原有读屏描述，而不更改字段名。
+ */
+for (const { name, hint, description, required } of [
+    {
+        name: "Synthetic nickname",
+        hint: "Shown to synthetic peers.",
+        description: "Visible to current members. Shown to synthetic peers.",
+        required: true,
+    },
+    {
+        name: "Synthetic initials",
+        hint: "Used in the avatar.",
+        description: "Used in the avatar.",
+        required: false,
+    },
+]) {
+    test(`inline guidance follows the control for ${name}`, async ({ page }) => {
+        await page.getByRole("button", { name: "Edit synthetic resource", exact: true }).click();
+        const drawer = page.getByRole("dialog", { name: "Synthetic resource", exact: true });
+        const caption = drawer.locator("label").filter({ has: page.getByText(name, { exact: true }) });
+        const label = caption.getByText(name, { exact: true });
+        const advice = drawer.getByText(hint, { exact: true });
+        const input = drawer.getByRole("textbox", { name, exact: true });
+        const [labelBox, inputBox, adviceBox] = await Promise.all([
+            label.boundingBox(),
+            input.boundingBox(),
+            advice.boundingBox(),
+        ]);
+        if (!labelBox || !inputBox || !adviceBox) throw new Error("The field, label and advice must be visible");
+        expect(inputBox.y).toBeGreaterThanOrEqual(labelBox.y + labelBox.height);
+        expect(adviceBox.y).toBeGreaterThanOrEqual(inputBox.y + inputBox.height);
+        await expect(advice).toHaveCSS("font-size", "10px");
+        await expect(input).toHaveAccessibleDescription(description);
+        await expect(input).toHaveJSProperty("required", required);
+
+        const marker = caption.getByText("*", { exact: true });
+        if (required) {
+            await expect(marker).toHaveCSS("color", "rgb(166, 45, 45)");
+            const markerBox = await marker.boundingBox();
+            if (!markerBox) throw new Error("The required marker must be visible");
+            expect(markerBox.x + markerBox.width).toBeLessThanOrEqual(labelBox.x);
+            expect(markerBox.y).toBeLessThan(labelBox.y + labelBox.height);
+            expect(markerBox.y + markerBox.height).toBeGreaterThan(labelBox.y);
+        } else {
+            await expect(marker).toHaveCount(0);
+        }
+    });
+}
+
+/**
+ * * 抽屉最小宽度始终为当前视口三分之一，拖拽和缩放窗口后仍遵守限制；切换档位保留草稿与焦点。
+ */
+test("third-width drawer keeps its form usable in a narrow window", async ({ page }) => {
+    await page.setViewportSize({ width: 640, height: 800 });
+    const trigger = page.getByRole("button", { name: "Edit synthetic resource", exact: true });
+    await trigger.press("Enter");
+    const drawer = page.getByRole("dialog", { name: "Synthetic resource", exact: true });
+    await expect.poll(async () => (await drawer.boundingBox())?.width ?? 0).toBeCloseTo(640 / 3, 1);
+    await expect(drawer).toHaveCSS("border-radius", "0px");
+    const input = drawer.getByRole("textbox", { name: /Synthetic recovery phrase/ });
+    await input.fill("Unsaved synthetic advice");
+    await drawer.getByRole("button", { name: "Full width", exact: true }).press("Enter");
+    await expect(drawer).toHaveCSS("width", "640px");
+    const shrink = drawer.getByRole("button", { name: "One third width", exact: true });
+    await expect(shrink).toBeFocused();
+    await shrink.press("Enter");
+    await expect.poll(async () => (await drawer.boundingBox())?.width ?? 0).toBeCloseTo(640 / 3, 1);
+    await page.setViewportSize({ width: 1600, height: 900 });
+    const handle = drawer.locator(".vq-sheet-resizer");
+    const bounds = await handle.boundingBox();
+    if (!bounds) throw new Error("The drawer resize handle must be visible");
+    const handleX = bounds.x + bounds.width / 2;
+    const handleY = bounds.y + bounds.height / 2;
+    expect(Math.abs(bounds.x - (await drawer.boundingBox())!.x)).toBeLessThan(3);
+    await page.mouse.move(handleX, handleY);
+    await page.mouse.down();
+    await page.mouse.move(handleX - 80, handleY, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(async () => (await drawer.boundingBox())?.width ?? 0).toBeCloseTo(1600 / 3 + 80, 0);
+    const wider = await handle.boundingBox();
+    if (!wider) throw new Error("The resized drawer handle must remain visible");
+    await page.mouse.move(wider.x + wider.width / 2, handleY);
+    await page.mouse.down();
+    await page.mouse.move(1590, handleY, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(async () => (await drawer.boundingBox())?.width ?? 0).toBeCloseTo(1600 / 3, 1);
+    await page.setViewportSize({ width: 1920, height: 900 });
+    await expect.poll(async () => (await drawer.boundingBox())?.width ?? 0).toBeCloseTo(1920 / 3, 1);
+    await expect(input).toHaveValue("Unsaved synthetic advice");
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+    await expect(trigger).toBeFocused();
+});
+
+/**
+ * 长内容出现传统滚动条时，弹窗标题到左右外边界的实际距离仍应相等。
+ */
+test("dialogs keep equal horizontal whitespace with and without scrollbars", async ({ page }) => {
+    await page.addStyleTag({ content: "::-webkit-scrollbar { width: 14px; }" });
+    await page.getByRole("button", { name: "Edit synthetic resource", exact: true }).click();
+    const sheet = page.getByRole("dialog", { name: "Synthetic resource", exact: true });
+    await sheet.getByRole("button", { name: "Archive synthetic resource", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Archive synthetic resource?", exact: true });
+    const heading = dialog.getByRole("heading", { name: "Archive synthetic resource?", exact: true });
+    const expectEqualSides = async () => {
+        const [outer, inner] = await Promise.all([dialog.boundingBox(), heading.boundingBox()]);
+        if (!outer || !inner) throw new Error("Dialog and its heading must be visible");
+        const left = inner.x - outer.x;
+        const right = outer.x + outer.width - inner.x - inner.width;
+        expect(left).toBeGreaterThan(0);
+        expect(left).toBeCloseTo(right, 1);
+    };
+    await expectEqualSides();
+    await dialog.evaluate((element) => {
+        element.style.maxHeight = "180px";
+        element.style.overflowY = "auto";
+        const longContent = document.createElement("div");
+        longContent.style.height = "400px";
+        element.append(longContent);
+    });
+    await expect.poll(() => dialog.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+    await expectEqualSides();
+});
+
+/**
+ * * 从浏览器读取显式按钮档位的命中区域，确认紧凑行操作和常规按钮保持不同的高度，并为键盘留下同样的操作入口。
+ */
+test("explicit button sizes provide distinct hit areas", async ({ page }) => {
+    const compact = page.getByRole("button", { name: "Compact synthetic action", exact: true });
+    const regular = page.getByRole("button", { name: "Regular synthetic action", exact: true });
+    await expect(compact).toHaveCSS("height", "28px");
+    await expect(regular).toHaveCSS("height", "34px");
+    await compact.focus();
+    await page.keyboard.press("Tab");
+    await expect(regular).toBeFocused();
+});
+
+/**
+ * * 紧凑与最低标准视口比较表格正文和分页按钮的实际字号及高度，同时保留长页码、键盘换页和边界禁用。
+ */
+test("pagination follows table typography and fits wide page numbers", async ({ page }) => {
+    await page.goto("/tests/interaction-fixture.html?pagination");
+    const row = page.getByRole("cell", { name: "Synthetic member", exact: true });
+    const navigation = page.getByRole("navigation", { name: "Synthetic table pages", exact: true });
+    const previous = navigation.getByRole("button", { name: "Previous", exact: true });
+    const current = navigation.getByRole("button", { name: "10001", exact: true });
+    const next = navigation.getByRole("button", { name: "Next", exact: true });
+    const heights: number[] = [];
+    for (const width of [1279, 1280]) {
+        await page.setViewportSize({ width, height: 800 });
+        const bodySize = await row.evaluate((cell) => getComputedStyle(cell).fontSize);
+        for (const button of [previous, current, next]) {
+            await expect(button).toHaveCSS("font-size", bodySize);
+        }
+        const layout = await current.evaluate((button) => {
+            const range = document.createRange();
+            range.selectNodeContents(button);
+            const text = range.getBoundingClientRect();
+            const box = button.getBoundingClientRect();
+            return { height: box.height, fits: text.left >= box.left && text.right <= box.right };
+        });
+        expect(layout.height).toBeLessThan(36);
+        expect(layout.fits).toBe(true);
+        heights.push(layout.height);
+    }
+    expect(heights[1]).toBeGreaterThan(heights[0]);
+    await expect(current).toHaveAttribute("aria-current", "page");
+    await next.press("Enter");
+    await expect(navigation.getByRole("button", { name: "10002", exact: true })).toHaveAttribute(
+        "aria-current",
+        "page",
+    );
+    await expect(next).toBeDisabled();
+});
+
+/**
+ * * 使用鼠标悬停两种页码并读取实际底色以及文字颜色，随后在鼠标仍停留时用键盘聚焦，确保通用焦点颜色仍可辨认。
+ */
+for (const [theme, plainHover, plainText, focus] of [
+    ["light", "rgb(242, 244, 247)", "rgb(52, 64, 84)", "rgb(110, 143, 210)"],
+    ["dark", "rgb(38, 50, 68)", "rgb(208, 213, 221)", "rgb(154, 181, 240)"],
+] as const) {
+    test(`pagination keeps readable hover and keyboard focus in the ${theme} theme`, async ({ page }) => {
+        await page.goto("/tests/interaction-fixture.html?pagination");
+        await page.locator("html").evaluate((root, theme) => {
+            root.dataset.theme = theme;
+        }, theme);
+        const navigation = page.getByRole("navigation", { name: "Synthetic table pages", exact: true });
+        const plain = navigation.getByRole("button", { name: "10000", exact: true });
+        const current = navigation.getByRole("button", { name: "10001", exact: true });
+        await plain.hover();
+        await expect(plain).toHaveCSS("background-color", plainHover);
+        await expect(plain).toHaveCSS("color", plainText);
+        await expect(current).toHaveCSS("background-color", "rgb(70, 95, 255)");
+        await expect(current).toHaveCSS("color", "rgb(255, 255, 255)");
+
+        await current.hover();
+        await expect(current).toHaveCSS("background-color", "rgb(54, 65, 245)");
+        await expect(current).toHaveCSS("color", "rgb(255, 255, 255)");
+
+        await plain.focus();
+        await page.keyboard.press("Tab");
+        await expect(current).toBeFocused();
+        expect(await current.evaluate((button) => button.matches(":hover:focus-visible"))).toBe(true);
+        await expect(current).toHaveCSS("background-color", focus);
+        await expect(current).toHaveCSS("color", "rgb(16, 31, 59)");
+    });
+}
+
+/**
+ * * 数据集空态、筛选无匹配和仅导入行键时保留各自的表头，说明必须是真实单元格并跨过当前表头所有列。
+ */
+test("dataset editor keeps column headers above empty results", async ({ page }) => {
+    await page.getByRole("button", { name: "Edit synthetic dataset", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: "Synthetic dataset", exact: true });
+    const fields = drawer.getByRole("group", { name: "Dataset fields", exact: true });
+    const rows = drawer.getByRole("table", { name: "Dataset rows", exact: true });
+    await rows.getByRole("button", { name: "Remove row", exact: true }).click();
+    await page
+        .getByRole("dialog", { name: "Remove row", exact: true })
+        .getByRole("button", { name: "Remove row", exact: true })
+        .click();
+    await expect(rows.getByRole("columnheader", { name: "Row key" })).toBeVisible();
+    const empty = rows.getByRole("cell", { name: "No dataset rows.", exact: true });
+    await expect(empty).toHaveAttribute("colspan", "3");
+    await expect(empty).toHaveCSS("text-align", "center");
+    await drawer.getByRole("button", { name: "Add row", exact: true }).click();
+    const addRow = page.getByRole("dialog", { name: "Add row", exact: true });
+    await addRow.getByRole("textbox", { name: "name", exact: true }).fill("Synthetic row");
+    await addRow.getByRole("button", { name: "Add row", exact: true }).click();
+    await drawer.getByRole("searchbox", { name: "Search row keys", exact: true }).fill("unmatched-row-key");
+    const filtered = rows.getByRole("cell", { name: "No matching rows." });
+    await expect(filtered).toHaveAttribute("colspan", "3");
+    await expect(filtered).toHaveCSS("text-align", "center");
+    await fields.getByRole("button", { name: "Remove field", exact: true }).click();
+    await page
+        .getByRole("dialog", { name: "Remove field", exact: true })
+        .getByRole("button", { name: "Remove field", exact: true })
+        .click();
+    const emptyFields = fields.getByText("No dataset fields.", { exact: true });
+    await expect(emptyFields).toBeVisible();
+    await expect(emptyFields).toHaveCSS("min-height", "160px");
+    await expect(emptyFields).toHaveCSS("place-items", "center");
+    await expect(filtered).toHaveAttribute("colspan", "2");
+
+    const mappings = drawer.getByRole("table", { name: "Imported column mapping", exact: true });
+    await expect(mappings).toHaveCount(0);
+    await drawer.getByRole("textbox", { name: "Import text", exact: true }).fill("key\nimported_row\n");
+    await drawer.getByRole("button", { name: "Preview import", exact: true }).click();
+    await expect(mappings.getByRole("columnheader")).toHaveText(["File header", "Dataset field", "Field type"]);
+    const unmapped = mappings.getByRole("cell", { name: "No column mappings.", exact: true });
+    await expect(unmapped).toHaveAttribute("colspan", "3");
+    await expect(unmapped).toHaveCSS("text-align", "center");
+    await expect(drawer.getByRole("button", { name: "Apply import", exact: true })).toBeEnabled();
+    const emptyBounds = await drawer.locator("td.vq-table-empty:visible").evaluateAll((cells) =>
+        cells.map((cell) => {
+            const range = document.createRange();
+            range.selectNodeContents(cell);
+            const text = range.getBoundingClientRect(),
+                bounds = cell.getBoundingClientRect();
+            return {
+                height: bounds.height,
+                minimum: cell.classList.contains("vq-dataset-placeholder-cell") ? 80 : 160,
+                vertical: getComputedStyle(cell).verticalAlign,
+                offset: Math.abs((text.top + text.bottom - bounds.top - bounds.bottom) / 2),
+            };
+        }),
+    );
+    expect(emptyBounds.length).toBeGreaterThan(0);
+    for (const bounds of emptyBounds) {
+        expect(bounds.height).toBeGreaterThanOrEqual(bounds.minimum);
+        expect(bounds.vertical).toBe("middle");
+        expect(bounds.offset).toBeLessThan(2);
+    }
+});
+
+/**
+ * * 真实会话组件通过已授权的运行卡委托跟进，跨会话和重新打开后仅显示当前会话任务，停止跟进保留原运行状态。
+ */
+test("background following survives reopening and leaves the conversation and run independent", async ({ page }) => {
+    test.setTimeout(55_000);
+    await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+    const workspaceId = "00000000-0000-4000-8000-000000000001";
+    const root = `/api/v1/workspaces/${workspaceId}`;
+    const base = `${root}/agent/sessions`;
+    const first = {
+        id: "00000000-0000-4000-8000-000000000003",
+        title: "Release tests",
+        archived: false,
+        createdAt: "2026-01-01T00:00:00Z",
+    };
+    const second = { ...first, id: "00000000-0000-4000-8000-000000000004", title: "Another conversation" };
+    const thread = `${base}/${first.id}`;
+    const otherThread = `${base}/${second.id}`;
+    const runId = "00000000-0000-4000-8000-000000000005";
+    const taskId = "00000000-0000-4000-8000-000000000006";
+    const task = { id: taskId, runId, mode: "MANUAL", state: "FOLLOWING" };
+    const turn = {
+        id: "00000000-0000-4000-8000-000000000007",
+        createdAt: first.createdAt,
+        text: "Watch this run",
+        status: "COMPLETED",
+    };
+    const proposal = {
+        type: "TRIGGER_PLAN",
+        planId: "00000000-0000-4000-8000-000000000009",
+        planRevision: 1,
+        delegateRun: true,
+    };
+    const queries: string[] = [];
+    const taskPages: number[] = [];
+    let created = false;
+    let revoked = false;
+    let finished = false;
+    let analyzing = false;
+    let analysis: { basis: string; suggestions: string[] } | undefined;
+    const analysisTask = () => ({
+        id: "00000000-0000-4000-8000-000000000008",
+        runId,
+        mode: "MANUAL",
+        state: analysis ? "COMPLETED" : "ANALYZING",
+        analysis,
+    });
+    const savedTurns: Record<string, unknown>[] = [{ ...turn, relatedRunId: runId, proposal }];
+    const submissions: Record<string, unknown>[] = [];
+    const requests: string[] = [];
+    await page.route("**/api/v1/**", async (route) => {
+        const request = route.request();
+        const { pathname, searchParams } = new URL(request.url());
+        const data = (value: unknown) => route.fulfill({ json: { data: value } });
+        const rows = (items: unknown[]) =>
+            data({ items, page: 1, size: 25, total: items.length, totalPages: items.length ? 1 : 0 });
+        if (pathname === root + "/agent/settings") return data({ providerStatus: "READY" });
+        if (pathname === base) return rows(searchParams.get("archived") === "false" ? [first, second] : []);
+        if (pathname === thread) return data(first);
+        if (pathname === otherThread) return data(second);
+        if (pathname === thread + "/turns" && request.method() === "GET") return rows(savedTurns);
+        if (pathname === thread + "/turns" && request.method() === "POST") {
+            const body = request.postDataJSON();
+            submissions.push(body);
+            const confirmed = {
+                ...turn,
+                id: body.requestId,
+                text: body.text,
+                reply: "Plan confirmed.",
+                receipt: { type: "TRIGGER_PLAN", planId: proposal.planId, planRevision: 1, runId, decision: "REUSED" },
+            };
+            savedTurns.push(confirmed);
+            return data(confirmed);
+        }
+        if (pathname === otherThread + "/turns" || pathname === otherThread + "/tasks") return rows([]);
+        if (pathname === root + `/runs/${runId}/report/header`) {
+            return data({
+                run: { id: runId, workspaceId, state: finished ? "FINISHED" : "RUNNING" },
+                finishedCaseCount: 0,
+                statistics: { caseCount: 0 },
+                gateAtExecution: { passed: true },
+                gateNow: { passed: true },
+            });
+        }
+        if (pathname.endsWith("/events/stream")) return route.abort();
+        if (pathname === thread + "/tasks" && request.method() === "GET") {
+            if (revoked) return route.fulfill({ status: 404, json: { code: "AGENT_SESSION_NOT_FOUND" } });
+            if (searchParams.has("runId")) {
+                expect(searchParams.get("runId")).toBe(runId);
+                expect(searchParams.get("size")).toBe("1");
+                return rows(analyzing ? [analysisTask()] : created ? [task] : []);
+            }
+            expect(searchParams.get("size")).toBe("100");
+            const number = Number(searchParams.get("page"));
+            taskPages.push(number);
+            if (searchParams.has("q")) {
+                queries.push(searchParams.get("q")!);
+                await new Promise((resolve) => setTimeout(resolve, 180));
+                return rows([]);
+            }
+            const saved = analyzing ? [analysisTask(), task] : created ? [task] : [];
+            const items =
+                number === 2
+                    ? [{ ...task, id: "last-task", runId: "loaded-extra-run", state: "COMPLETED" }]
+                    : [
+                          ...saved,
+                          ...Array.from({ length: 100 - saved.length }, (_, index) => ({
+                              ...task,
+                              id: `saved-task-${index}`,
+                              runId: `saved-run-${index}`,
+                              state: "COMPLETED",
+                          })),
+                      ];
+            return data({ items, page: number, size: 100, total: 101, totalPages: 2 });
+        }
+        requests.push(pathname);
+        if (pathname === thread + "/tasks" && request.method() === "POST") {
+            const requestId = expect.stringMatching(/^[a-f0-9-]{36}$/);
+            if (created) {
+                expect(request.postDataJSON()).toEqual({ runId, requestId, analyze: true });
+                analyzing = true;
+                return data(analysisTask());
+            }
+            expect(request.postDataJSON()).toEqual({ runId, requestId });
+            created = true;
+            return data(task);
+        }
+        if (pathname === thread + "/turns/stream") {
+            const message = request.postDataJSON();
+            submissions.push(message);
+            const reply = { ...turn, id: message.requestId, text: message.text, reply: "Received" };
+            savedTurns.push(reply);
+            return route.fulfill({
+                contentType: "text/event-stream",
+                body: `event: done\ndata: ${JSON.stringify(reply)}\n\n`,
+            });
+        }
+        if (pathname === `${thread}/tasks/${taskId}/stop` && request.method() === "POST") {
+            expect(request.postData()).toBeNull();
+            task.state = "STOPPED";
+            return data(task);
+        }
+        return route.abort();
+    });
+    await page.goto("/tests/interaction-fixture.html?agent-appearance=wide");
+    const choose = (title: string) => page.getByRole("button", { name: new RegExp(title) }).click();
+    await choose(first.title);
+    const report = page.getByRole("region", { name: "Run status" });
+    await report.getByRole("button", { name: "Follow in background" }).click();
+    const tasks = page.getByRole("region", { name: "Background tasks", exact: true });
+    const taskButton = page.getByRole("button", { name: "Background tasks", exact: true });
+    await expect(tasks).toHaveCount(0);
+    expect(taskPages).toEqual([]);
+    await taskButton.click();
+    await expect(tasks).toContainText("Following run");
+    await expect(tasks.getByRole("button", { name: "Load less", exact: true })).toHaveCount(0);
+    expect(taskPages).not.toContain(2);
+    await tasks.getByRole("button", { name: "Load more", exact: true }).click();
+    await expect(tasks).toContainText("loaded-extra-run");
+    await tasks.getByRole("button", { name: "Load less", exact: true }).click();
+    await expect(tasks).not.toContainText("loaded-extra-run");
+    await expect(tasks.getByRole("button", { name: "Load less", exact: true })).toHaveCount(0);
+    const search = tasks.getByRole("combobox", { name: "Search background tasks" });
+    await search.pressSequentially("sam", { delay: 35 });
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue("sam");
+    await expect.poll(() => queries.includes("sam")).toBe(true);
+    await expect(tasks).not.toContainText("Following run");
+    await expect(tasks.getByRole("button", { name: "Load more", exact: true })).toHaveCount(0);
+    await expect(report.getByRole("button", { name: "Follow in background" })).toHaveCount(0);
+    await search.fill("");
+    const mode = page.getByRole("combobox", { name: "Run follow-up" });
+    await expect(mode).toContainText("Auto follow-up");
+    await mode.click();
+    await page.getByRole("option", { name: "Delegate follow-up", exact: true }).click();
+    await page.getByRole("textbox", { name: "Message" }).fill("Describe this run");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByText("Received", { exact: true })).toBeVisible();
+    expect(submissions[0]?.delegationMode).toEqual("SUBAGENT");
+    await expect(mode).toContainText("Auto follow-up");
+    await mode.click();
+    await page.getByRole("option", { name: "Main conversation only", exact: true }).click();
+    await page.getByRole("textbox", { name: "Message" }).fill("confirm action");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByText("Plan confirmed.", { exact: true })).toBeVisible();
+    expect(submissions[1]).toEqual({
+        text: "confirm action",
+        requestId: expect.stringMatching(/^[a-f0-9-]{36}$/),
+        expectedProposalId: turn.id,
+    });
+    await choose(second.title);
+    await expect(tasks).toHaveCount(0);
+    await page.reload();
+    await choose(first.title);
+    await taskButton.click();
+    await tasks.getByRole("button", { name: "Stop following" }).click();
+    await expect(tasks).toContainText("Stopped following");
+    await expect(report).toContainText("RUNNING");
+    expect(requests).toEqual([thread + "/tasks", thread + "/turns/stream", `${thread}/tasks/${taskId}/stop`]);
+    finished = true;
+    await report.getByRole("button", { name: "Refresh run status" }).click();
+    await expect(report).toContainText("FINISHED");
+    await report.getByRole("button", { name: "Analyze in background" }).click();
+    await taskButton.click();
+    await expect(tasks).toContainText("Analyzing run");
+    await expect(tasks.getByRole("button", { name: "Stop following" })).toBeEnabled();
+    analysis = { basis: "The readiness check timed out.", suggestions: ["Review the startup log."] };
+    await expect(tasks).toContainText(analysis.basis);
+    await expect(tasks.getByText(analysis.suggestions[0], { exact: true })).toBeVisible();
+    revoked = true;
+    await expect(page.getByRole("alert").filter({ hasText: "AGENT_SESSION_NOT_FOUND" })).toBeVisible({
+        timeout: 15_000,
+    });
+    await expect(tasks).toHaveCount(0);
+    await expect(report).toHaveCount(0);
+});
+
+/**
+ * * 以普通工作区管理员身份打开成员页，只能管理本空间内可操作的成员，修改和移除均通过实际表单发起。
+ */
+test("workspace administrators edit roles and membership status and confirm removal without system access", async ({
+    page,
+}) => {
+    await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+    const ws = "00000000-0000-4000-8000-000000000101";
+    const base = `/api/v1/workspaces/${ws}`;
+    const createdAt = "2026-01-01T00:00:00Z";
+    const user = {
+        id: "00000000-0000-4000-8000-000000000102",
+        email: "admin@example.test",
+        displayName: "Manager",
+        systemAdmin: false,
+        disabled: false,
+        createdAt,
+    };
+    const owner = {
+        userId: "00000000-0000-4000-8000-000000000103",
+        email: "owner@example.test",
+        displayName: "Owner",
+        role: "OWNER",
+        status: "ACTIVE",
+        userDisabled: false,
+    };
+    const member = {
+        ...owner,
+        userId: "00000000-0000-4000-8000-000000000104",
+        email: "worker@example.test",
+        role: "EDITOR",
+        displayName: "Worker",
+    };
+    const workspace = { id: ws, name: "Membership", key: "membership", role: "ADMIN", archived: false, createdAt };
+    const requests: string[] = [];
+    let removed = false;
+    const responses: Record<string, unknown> = {
+        "/api/v1/setup": { initialized: true },
+        "/api/v1/auth/session": { user, csrfToken: "fixture" },
+        "/api/v1/account": user,
+        "/api/v1/workspaces": { items: [workspace], page: 1, size: 25, total: 1, totalPages: 1 },
+        [base]: workspace,
+        [base + "/invitations"]: { items: [], page: 1, size: 25, total: 0, totalPages: 0 },
+        "/api/v1/notifications": { items: [], unreadCount: 0 },
+    };
+    await page.route("**/api/v1/**", async (route) => {
+        const req = route.request();
+        const path = new URL(req.url()).pathname;
+        const reply = (data: unknown) => route.fulfill({ json: { data } });
+        if (path === "/api/v1/admin/users") requests.push("system directory");
+        if (path === base + "/members")
+            return reply({
+                items: removed ? [owner] : [owner, member],
+                page: 1,
+                size: 25,
+                total: removed ? 1 : 2,
+                totalPages: 1,
+            });
+        if (path === base + "/members/" + member.userId) {
+            requests.push(req.method());
+            if (req.method() === "PUT") {
+                expect(req.postDataJSON()).toEqual({ role: "EXECUTOR", status: "DISABLED" });
+                Object.assign(member, req.postDataJSON());
+                return reply(member);
+            }
+            if (req.method() === "DELETE") {
+                removed = true;
+                return reply({});
+            }
+        }
+        return path in responses ? reply(responses[path]) : route.abort();
+    });
+    await page.goto("/workspaces?tab=members");
+    const table = page.getByRole("table", { name: "Members" });
+    const row = table.getByRole("row").filter({ hasText: member.email });
+    await expect(table.getByRole("row").filter({ hasText: owner.email }).getByRole("button")).toHaveCount(0);
+    await row.getByRole("button", { name: "Edit membership" }).click();
+    const dialog = page.getByRole("dialog", { name: "Edit membership" });
+    await dialog.getByRole("combobox", { name: "Role", exact: true }).click();
+    await expect(page.getByRole("option", { name: "Owner", exact: true })).toHaveCount(0);
+    await page.getByRole("option", { name: "Executor", exact: true }).click();
+    await dialog.getByRole("combobox", { name: "Membership status" }).click();
+    await page.getByRole("option", { name: "Disabled", exact: true }).click();
+    await dialog.getByRole("button", { name: "Save member" }).click();
+    await expect(page.getByText("Membership updated", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "OK", exact: true }).click();
+    await expect(row).toContainText("Executor");
+    await expect(row).toContainText("Disabled");
+    await row.getByRole("button", { name: "Remove member" }).click();
+    const removal = page.getByRole("dialog", { name: "Remove member" });
+    await expect(removal).toContainText(member.email);
+    expect(requests).toEqual(["PUT"]);
+    await removal.getByRole("button", { name: "Remove member" }).click();
+    await expect(page.getByText("Member removed", { exact: true })).toBeVisible();
+    expect(requests).toEqual(["PUT", "DELETE"]);
+    await expect(row).toHaveCount(0);
+});
+
+test("dataset version choices ignore an earlier response after reselection or removal", async ({ page }) => {
+    const failedResponses: string[] = [];
+    page.on("response", (response) => {
+        if (response.status() >= 500) failedResponses.push(new URL(response.url()).pathname);
+    });
+    const root = "**/api/v1/workspaces/bindings/resource-version-options";
+    const versions = ["original", "slow", "fast"].map((id) => ({
+        id,
+        kind: "DATASET",
+        resourceId: id,
+        resourceName: id,
+        resourceKey: id,
+        versionNo: 1,
+    }));
+    await page.route(root + "?*", (route) =>
+        route.fulfill({ json: { data: { items: versions, page: 1, size: 25, total: 3, totalPages: 1 } } }),
+    );
+    const pause = () => Promise.withResolvers<void>();
+    let delayed = pause();
+    let delivered = pause();
+    await page.route(root + "/*", async (route) => {
+        const id = new URL(route.request().url()).pathname.split("/").at(-1);
+        if (id === "slow") await delayed.promise;
+        await route
+            .fulfill({
+                json: {
+                    data: {
+                        ...versions.find((row) => row.id === id),
+                        content: {
+                            kind: "DATASET",
+                            document: { schemaVersion: "1.0", columns: {} },
+                        },
+                    },
+                },
+            })
+            .catch(() => {});
+        if (id === "slow") delivered.resolve();
+    });
+    const editors = new Map<string, number>();
+    await page.route("**/api/v1/workspaces/bindings/table-queries**", async (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        const id = url.pathname.split("/").at(-1) ?? "";
+        if (request.method() === "POST") {
+            const body = request.postDataJSON();
+            if (body.kind !== "EDITOR_CHOICES") return route.fallback();
+            expect(body.rows).toEqual([{ id: "editor", value: { fields: {}, variables: {}, steps: [] } }]);
+            const id = randomUUID();
+            editors.set(id, 1);
+            return route.fulfill({ json: { data: { id, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } } });
+        }
+        const revision = editors.get(id);
+        if (!revision) return route.fallback();
+        if (request.method() === "DELETE") {
+            editors.delete(id);
+            return route.fulfill({ status: 204 });
+        }
+        if (request.method() === "PUT") {
+            const body = request.postDataJSON();
+            expect(body.revision).toBe(revision);
+            expect(body.rows).toEqual([{ id: "editor", value: { fields: {}, variables: {}, steps: [] } }]);
+            editors.set(id, revision + 1);
+            return route.fulfill({
+                json: { data: { id, revision: revision + 1, expiresAt: "2099-01-01T00:00:00Z" } },
+            });
+        }
+        return route.fulfill({
+            json: { data: { items: [], page: 1, size: 25, total: 0, totalPages: 0, revision } },
+        });
+    });
+    await serveFormPages(page);
+    await page.goto("/tests/interaction-fixture.html?binding-race");
+    const output = page.getByLabel("Bound version");
+    const select = async (id: string) => {
+        await page.getByRole("combobox", { name: "sample", exact: true }).click();
+        const requested = page.waitForRequest((req) =>
+            new URL(req.url()).pathname.endsWith("/resource-version-options/" + id),
+        );
+        await page.getByRole("option", { name: new RegExp("^" + id + " ·") }).click();
+        await requested;
+    };
+    await select("slow");
+    await select("fast");
+    await expect(output).toContainText("fast");
+    const finishDelayed = async () => {
+        delayed.resolve();
+        await delivered.promise;
+        await page.evaluate(
+            () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+        );
+    };
+    await finishDelayed();
+    await expect(output).toContainText("fast");
+    delayed = pause();
+    delivered = pause();
+    await select("slow");
+    await page.getByRole("button", { name: /Remove alias|删除别名/ }).click();
+    await finishDelayed();
+    await expect(output).toHaveText("{}");
+    await expect(page.getByRole("combobox", { name: "sample", exact: true })).toHaveCount(0);
+    expect(failedResponses).toEqual([]);
+});
+
+test("a new streamed turn jumps directly to the final page of a long conversation", async ({ page }) => {
+    const session = { id: "00000000-0000-4000-8000-000000000003", title: "Long conversation", archived: false };
+    const history = Array.from({ length: 51 }, (_, i) => ({
+        id: "old-" + i,
+        createdAt: new Date(i * 1000).toISOString(),
+        text: "Prior saved " + i,
+        reply: "Saved reply " + i,
+        status: "COMPLETED",
+    }));
+    const requested: number[] = [];
+    const envelope = (items: unknown[], page = 1, total = items.length) => ({
+        items,
+        page,
+        size: 25,
+        total,
+        totalPages: Math.ceil(total / 25),
+    });
+    await page.route("**/api/v1/**", async (route) => {
+        const { pathname, searchParams } = new URL(route.request().url());
+        const response = (data: unknown) => route.fulfill({ json: { data } });
+        if (pathname.endsWith("/settings")) return response({ providerStatus: "READY" });
+        if (pathname.endsWith("/sessions"))
+            return response(envelope(searchParams.get("archived") === "false" ? [session] : []));
+        if (pathname.endsWith("/" + session.id)) return response(session);
+        if (pathname.endsWith("/tasks")) return response(envelope([]));
+        if (pathname.endsWith("/turns")) {
+            const n = Number(searchParams.get("page"));
+            requested.push(n);
+            return response(envelope(history.slice((n - 1) * 25, n * 25), n, history.length));
+        }
+        if (pathname.endsWith("/turns/stream")) {
+            const turn = {
+                id: "live",
+                createdAt: new Date().toISOString(),
+                text: "New message",
+                reply: "",
+                status: "RUNNING",
+            };
+            history.push(turn);
+            return route.fulfill({
+                contentType: "text/event-stream",
+                body:
+                    "event: start\ndata: " +
+                    JSON.stringify(turn) +
+                    '\n\nevent: delta\ndata: {"text":"Live response"}\n\n',
+            });
+        }
+        return route.abort();
+    });
+    await page.goto("/tests/interaction-fixture.html?agent-appearance=wide");
+    await page.getByRole("button", { name: /Long conversation/ }).click();
+    // 会话根据分页回执定位末页，等待末页中的已保存消息出现后再发送，避免把初次加载的中间状态当成跳转结果。
+    await expect(page.getByText("Prior saved 50", { exact: true })).toBeVisible();
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill("New message");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByText("Live response", { exact: true })).toBeVisible();
+    await expect(page.getByText("Prior saved 0", { exact: true })).toHaveCount(0);
+    expect(new Set(requested)).toEqual(new Set([1, 3]));
+});
+
+test("case binding choices use one raw editor source and directly request a selected page", async ({ page }) => {
+    const base = "/api/v1/workspaces/bindings/table-queries";
+    const calls: number[] = [];
+    const owners = new Set<string>();
+    let declarations: string[] = [];
+    let revision = 0;
+    let expired = false;
+    await page.route("**" + base + "**", async (route) => {
+        const req = route.request(),
+            url = new URL(req.url());
+        if (req.method() === "DELETE") return route.fulfill({ status: 204 });
+        if (req.method() === "POST" || req.method() === "PUT") {
+            const body = req.postDataJSON();
+            if (req.method() === "POST") expect(body.kind).toBe("EDITOR_CHOICES");
+            expect(body.rows).toHaveLength(1);
+            declarations = Object.keys(body.rows[0].value.variables);
+            expect(declarations).toHaveLength(60);
+            revision++;
+            return route.fulfill({
+                json: { data: { id: "source-" + revision, revision, expiresAt: "2099-01-01T00:00:00Z" } },
+            });
+        }
+        const field = url.searchParams.get("choiceField"),
+            n = Number(url.searchParams.get("page"));
+        const q = url.searchParams.get("q");
+        if (field === "bindings") {
+            owners.add(url.pathname);
+            calls.push(n);
+            if (q === "key59" && !expired) {
+                expired = true;
+                return route.fulfill({ status: 410, json: { code: "TABLE_QUERY_EXPIRED", message: "expired" } });
+            }
+        }
+        const items = field === "bindings" ? declarations.filter((k) => !q || k.includes(q)) : [];
+        return route.fulfill({
+            json: {
+                data: {
+                    items: items.slice((n - 1) * 25, n * 25).map((k) => ({ id: k, value: "{{vars." + k + "}}" })),
+                    total: items.length,
+                    totalPages: Math.ceil(items.length / 25),
+                    page: n,
+                    size: 25,
+                    revision,
+                },
+            },
+        });
+    });
+    await serveFormPages(page);
+    await page.goto("/tests/interaction-fixture.html?binding-race&editor-choices");
+    const select = page.getByRole("combobox", { name: /Insert binding/ }).first();
+    await expect(select).toBeVisible({ timeout: 30000 });
+    await select.click();
+    await expect(page.getByRole("option", { name: "{{vars.key0}}", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    const binding = page.getByRole("navigation", { name: /Insert binding/ }).first();
+    await binding.getByRole("button", { name: "3", exact: true }).click();
+    await select.click();
+    await expect(page.getByRole("option", { name: "{{vars.key59}}", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    expect(new Set(calls)).toEqual(new Set([1, 3]));
+    expect(owners.size).toBe(1);
+    await page
+        .getByRole("searchbox", { name: /Insert binding/ })
+        .first()
+        .fill("key59");
+    await expect.poll(() => owners.size).toBe(2);
+    await select.click();
+    await page.getByRole("option", { name: "{{vars.key59}}", exact: true }).click();
+    await expect
+        .poll(() =>
+            page
+                .locator("input")
+                .evaluateAll((inputs) =>
+                    inputs.some((i) => i instanceof HTMLInputElement && i.value === "{{vars.key59}}"),
+                ),
+        )
+        .toBe(true);
+});
+
+test("step selectors retain an off-page value and scope late edits to the latest revision", async ({ page }) => {
+    const base = "/api/v1/workspaces/bindings/table-queries";
+    const calls: URL[] = [];
+    const edits: string[] = [];
+    const release = Promise.withResolvers<void>();
+    let revision = 1;
+    await page.route("**" + base + "**", async (route) => {
+        const req = route.request(),
+            url = new URL(req.url());
+        if (req.method() === "DELETE") return route.fulfill({ status: 204 });
+        if (req.method() === "POST" || req.method() === "PUT") {
+            if (req.method() === "PUT") {
+                edits.push(req.postDataJSON().rows[0].value.steps[1].id);
+                if (edits.length === 1) await release.promise;
+                revision++;
+            }
+            return route.fulfill({
+                json: { data: { id: "step-editor", revision, expiresAt: "2099-01-01T00:00:00Z" } },
+            });
+        }
+        calls.push(url);
+        const field = url.searchParams.get("choiceField");
+        const index = url.searchParams.get("stepIndex");
+        let choices =
+            field === "pages" && index === "1"
+                ? Array.from({ length: 27 }, (_, i) => "tab" + i)
+                : field === "requests"
+                  ? ["request:api"]
+                  : field === "responses"
+                    ? ["response:api"]
+                    : field === "sources"
+                      ? ["request:api", "response:api"]
+                      : [];
+        const exact = url.searchParams.get("exactChoice");
+        if (exact) choices = choices.filter((v) => v === exact);
+        const size = Number(url.searchParams.get("size"));
+        return route.fulfill({
+            json: {
+                data: {
+                    items: choices.slice(0, size).map((v) => ({ id: v, value: v })),
+                    total: choices.length,
+                    totalPages: Math.ceil(choices.length / size),
+                    page: 1,
+                    size,
+                    revision,
+                },
+            },
+        });
+    });
+    await serveFormPages(page);
+    await page.goto("/tests/interaction-fixture.html?binding-race&scope");
+    // 搜索后只渲染当前编辑步骤，仍须按精确值查回前一步产生且不在选项首页的 tab26，保留当前绑定。
+    await page.getByRole("searchbox", { name: "Steps", exact: true }).fill("2");
+    await expect(page.getByRole("textbox", { name: "Step ID", exact: true })).toHaveCount(1);
+    const active = page.getByRole("combobox", { name: /Action page/ }).last();
+    await expect(active).toHaveText(/tab26/, { timeout: 30000 });
+    await active.click();
+    await expect
+        .poll(() =>
+            calls.some(
+                (u) =>
+                    u.searchParams.get("exactChoice") === "tab26" &&
+                    u.searchParams.get("choiceField") === "pages" &&
+                    u.searchParams.get("stepIndex") === "1",
+            ),
+        )
+        .toBe(true);
+    await expect(page.getByRole("option", { name: "tab26", exact: true })).toBeEnabled();
+    await page.keyboard.press("Escape");
+    for (const select of await page.getByRole("combobox", { name: /Network source/ }).all()) {
+        await select.click();
+        await expect(page.getByRole("option").first()).toBeEnabled();
+        await page.keyboard.press("Escape");
+    }
+    expect(
+        calls.some((u) => u.searchParams.get("choiceField") === "responses" && u.searchParams.get("stepIndex") === "1"),
+    ).toBe(true);
+    expect(
+        calls.some((u) => u.searchParams.get("choiceField") === "sources" && u.searchParams.get("stepIndex") === "1"),
+    ).toBe(true);
+    const id = page.getByRole("textbox", { name: /Step ID/ }).last();
+    await id.fill("first-change");
+    await expect.poll(() => edits.length).toBe(1);
+    const finalEdit = "abcdefghijklmnopqrstuvwx";
+    await id.press("ControlOrMeta+A");
+    await id.pressSequentially(finalEdit);
+    await expect(id).toHaveValue(finalEdit);
+    expect(edits).toEqual(["first-change"]);
+    release.resolve();
+    await expect.poll(() => edits).toEqual(["first-change", finalEdit]);
+    await active.click();
+    await expect.poll(() => calls.some((u) => u.searchParams.get("revision") === "3")).toBe(true);
+    expect(calls.some((u) => u.searchParams.get("revision") === "2")).toBe(false);
+});
+
+test("committed creates are closed after StrictMode, workspace A to B to A, and unmount", async ({ page }) => {
+    const release = Promise.withResolvers<void>();
+    const pending: string[] = [],
+        closed: string[] = [],
+        queries: string[] = [],
+        warnings: string[] = [];
+    page.on("console", (message) => {
+        if (message.text().includes("cleanup failed")) warnings.push(message.text());
+    });
+    await page.route("**/api/v1/workspaces/*/table-queries**", async (route) => {
+        const req = route.request(),
+            path = new URL(req.url()).pathname;
+        if (req.method() === "POST") {
+            const id = req.postDataJSON().kind + "-" + pending.length;
+            const owner = path + "/" + id;
+            pending.push(owner);
+            await release.promise;
+            return route.fulfill({ json: { data: { id, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } } });
+        }
+        if (req.method() === "DELETE") {
+            closed.push(path);
+            return route.fulfill({ status: 204 });
+        }
+        queries.push(path);
+        return route.fulfill({
+            json: { data: { items: [], page: 1, size: 25, total: 0, totalPages: 0, revision: 1 } },
+        });
+    });
+    await serveFormPages(page);
+    await page.goto("/tests/interaction-fixture.html?binding-race&receipt");
+    // StrictMode 的第一次挂载在授权解析前取消。只有仍存活的两个编辑器请求会真正提交。
+    await expect.poll(() => pending.length).toBe(2);
+    await page.getByRole("button", { name: "Workspace B" }).click();
+    await expect.poll(() => pending.length).toBe(4);
+    await page.getByRole("button", { name: "Workspace A" }).click();
+    await expect.poll(() => pending.length).toBe(6);
+    const obsolete = pending.slice(0, 4);
+    release.resolve();
+    await expect.poll(() => [...closed].sort()).toEqual([...obsolete].sort());
+    await expect.poll(() => queries.length).toBeGreaterThan(0);
+    expect(queries.every((path) => !obsolete.includes(path))).toBe(true);
+    await page.getByRole("button", { name: "Unmount editors" }).click();
+    await expect.poll(() => [...closed].sort()).toEqual([...pending].sort());
+    expect(warnings).toEqual([]);
+});
+
+test("sixty untouched steps issue no choice reads and a slow network default leaves URL editable", async ({ page }) => {
+    test.setTimeout(90_000);
+    page.setDefaultTimeout(20_000);
+    const reads: URL[] = [];
+    const network = Promise.withResolvers<void>();
+    let tabs: string[] = [];
+    let revision = 0,
+        calls = 0;
+    await page.route("**/api/v1/workspaces/bindings/table-queries**", async (route) => {
+        const req = route.request(),
+            url = new URL(req.url());
+        if (req.method() === "DELETE") return route.fulfill({ status: 204 });
+        if (req.method() !== "GET") {
+            const steps = req.postDataJSON().rows[0].value.steps;
+            expect(steps).toHaveLength(60);
+            tabs = steps[0].observers.map((o: { pageKey: string }) => o.pageKey);
+            return route.fulfill({
+                json: { data: { id: "choice", revision: ++revision, expiresAt: "2099-01-01T00:00:00Z" } },
+            });
+        }
+        reads.push(url);
+        if (url.searchParams.get("choiceField") === "network") {
+            calls++;
+            expect(url.searchParams.get("size")).toBe("1");
+            if (calls === 1) await network.promise;
+            if (calls <= 2)
+                return route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "network unavailable" } });
+            return route.fulfill({
+                json: {
+                    data: {
+                        items: [{ id: "first", value: "from-backend" }],
+                        page: 1,
+                        size: 1,
+                        total: 1,
+                        totalPages: 1,
+                        revision,
+                    },
+                },
+            });
+        }
+        if (url.searchParams.get("choiceField") === "pages" && url.searchParams.get("stepIndex") === "1") {
+            const n = Number(url.searchParams.get("page")),
+                size = Number(url.searchParams.get("size"));
+            const exact = url.searchParams.get("exactChoice");
+            const available = exact ? tabs.filter((k) => k === exact) : tabs;
+            return route.fulfill({
+                json: {
+                    data: {
+                        items: available.slice((n - 1) * size, n * size).map((k) => ({ id: k, value: k })),
+                        page: n,
+                        size,
+                        total: available.length,
+                        totalPages: Math.ceil(available.length / size),
+                        revision,
+                    },
+                },
+            });
+        }
+        return route.fulfill({ json: { data: { items: [], page: 1, size: 25, total: 0, totalPages: 0, revision } } });
+    });
+    await serveFormPages(page);
+    await page.goto("/tests/interaction-fixture.html?binding-race&scope&large");
+    const steps = page.getByRole("heading", { name: "Steps", exact: true }).locator("..");
+    const stepIds = steps.getByRole("textbox", { name: "Step ID", exact: true });
+    await expect(stepIds).toHaveCount(25, { timeout: 20_000 });
+    await expect.poll(() => revision).toBeGreaterThan(0);
+    expect(reads).toEqual([]);
+    await steps.getByRole("searchbox", { name: "Steps", exact: true }).fill("scoped-");
+    await expect(stepIds).toHaveCount(2);
+    const path = page.locator('input[name="content.document.steps.0.path"]');
+    const first = revision;
+    await path.fill("/only-related-to-action");
+    await expect.poll(() => revision).toBeGreaterThan(first);
+    const type = page.getByRole("combobox", { name: /Assertion type/ }).first();
+    expect(reads.map((u) => u.searchParams.get("choiceField"))).toEqual([]);
+    await type.click();
+    await page.getByRole("option", { name: "httpStatus", exact: true }).click();
+    await expect.poll(() => reads.filter((u) => u.searchParams.get("choiceField") === "network").length).toBe(1);
+    await type.click();
+    await page.getByRole("option", { name: "url", exact: true }).click();
+    await expect(type).toHaveText(/url/);
+    network.resolve();
+    await type.click();
+    await page.getByRole("option", { name: "httpStatus", exact: true }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "network unavailable" })).toBeVisible();
+    await type.click();
+    await page.getByRole("option", { name: "ui", exact: true }).click();
+    await expect(type).toHaveText(/ui/);
+    await page
+        .getByRole("button", { name: /Add .*Extractions/ })
+        .nth(1)
+        .click();
+    await expect(
+        page.getByRole("combobox", { name: /Network source/ }).filter({ hasText: "response:from-backend" }),
+    ).toBeVisible();
+    expect(calls).toBe(3);
+    const pages = page.getByRole("combobox", { name: /Action page/ }).nth(1);
+    await pages.click();
+    await expect(page.getByRole("option", { name: "tab26", exact: true })).toBeEnabled();
+    await page.keyboard.press("Escape");
+    await page
+        .getByRole("navigation", { name: /Action page/ })
+        .getByRole("button", { name: "3", exact: true })
+        .click();
+    await pages.click();
+    await expect(page.getByRole("option", { name: "tab59", exact: true })).toBeVisible();
+    const pagesRead = reads.filter((u) => u.searchParams.get("choiceField") === "pages");
+    expect(pagesRead.some((u) => u.searchParams.get("exactChoice") === "tab26")).toBe(true);
+    expect(new Set(pagesRead.map((u) => u.searchParams.get("page")))).toEqual(new Set(["1", "3"]));
+    await page.keyboard.press("Escape");
+    await steps.getByRole("searchbox", { name: "Steps", exact: true }).fill("extra56");
+    await expect(steps.locator('input[name="content.document.steps.58.id"]')).toHaveValue("extra56");
+    await expect(steps.locator('input[name="content.document.steps.0.id"]')).toHaveCount(0);
+});
+
+// 元素目录的列表/编辑弹窗由 catalog element table 用例覆盖；行内输入身份仅适用于旧版数据行。
+test("paged form keeps input identity and existing row order for legacy", async ({ page }) => {
+    await serveFormPages(page);
+    await page.goto("/tests/interaction-fixture.html?review-form=legacy");
+    const section = page
+        .locator("section")
+        .filter({
+            has: page.getByRole("heading", {
+                name: /Dataset rows|数据行/,
+            }),
+        })
+        .last();
+    const keys = section.locator('input[name$=".key"]');
+    await expect(keys).toHaveCount(25);
+    const secondPage = page.waitForRequest((request) => {
+        const url = new URL(request.url());
+        return (
+            request.method() === "GET" &&
+            url.pathname.includes("/table-queries/") &&
+            url.searchParams.get("page") === "2"
+        );
+    });
+    await section.getByRole("button", { name: /Move row 25 down|第 25 行下移/ }).click();
+    await secondPage;
+    const firstKey = "row_24";
+    await expect(keys).toHaveCount(5);
+    await expect(keys.first()).toHaveValue(firstKey);
+    await keys.first().press("Home");
+    await keys.first().pressSequentially("_xyz");
+    await expect(keys.first()).toHaveValue("_xyz" + firstKey);
+    await expect(keys.first()).toBeFocused();
+    const search = section.getByRole("searchbox").first();
+    await search.fill("row_29");
+    await expect(keys).toHaveCount(1);
+    await expect(keys.first()).toHaveValue("row_29");
+    await section
+        .getByRole("button", { name: /Remove|删除/ })
+        .first()
+        .click();
+    await expect(keys).toHaveCount(0);
+    await search.fill("");
+    await expect(keys.first()).toHaveValue("row_0");
+    await section
+        .getByRole("button", { name: /Add |添加/ })
+        .last()
+        .click();
+    await expect(keys).toHaveCount(5);
+    await expect(keys.first()).toHaveValue("_xyz" + firstKey);
+    await expect(keys.last()).toHaveValue(/^row_[0-9a-f]{8}$/);
+});
+test("audit retains focus and report refresh loads only the selected case page", async ({ page }) => {
+    const queries: string[] = [],
+        pages: number[] = [];
+    let full = 0;
+    const report = {
+        run: { id: "sample", workspaceId: "bindings", state: "RUNNING", source: "MANUAL", createdAt: "2026" },
+        finishedCaseCount: 0,
+        statistics: { caseCount: 61, firstPassCount: 0, retryPassCount: 0, infrastructureErrorCount: 0 },
+        gateNow: { passed: false, reasons: [] },
+        gateAtExecution: { passed: false, reasons: [] },
+    };
+    await page.route("**/api/v1/workspaces/bindings/**", async (route) => {
+        const req = route.request(),
+            u = new URL(req.url());
+        if (u.pathname.endsWith("/report")) {
+            full++;
+            return route.abort();
+        }
+        if (u.pathname.endsWith("/report/header")) return route.fulfill({ json: { data: report } });
+        if (u.pathname.endsWith("/events/stream")) {
+            expect(req.postDataJSON()).toEqual({ projection: "header" });
+            return route.fulfill({
+                contentType: "text/event-stream",
+                body: "event: header\ndata: " + JSON.stringify(report) + "\n\n",
+            });
+        }
+        const n = Number(u.searchParams.get("page") ?? 1),
+            size = Number(u.searchParams.get("size") ?? 25);
+        if (u.pathname.endsWith("/audit")) {
+            queries.push(u.searchParams.get("q") ?? "");
+            await new Promise((resolve) => setTimeout(resolve, 250));
+        }
+        if (u.pathname.endsWith("/report/cases")) pages.push(n);
+        return route.fulfill({ json: { data: { items: [], page: n, size, total: 61, totalPages: 3 } } });
+    });
+    await page.goto("/tests/interaction-fixture.html?review-report");
+    const search = page.locator("details input[type=search]");
+    await search.pressSequentially("sam", { delay: 40 });
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue("sam");
+    await expect.poll(() => queries.includes("sam")).toBe(true);
+    const nav = page
+        .getByRole("navigation")
+        .filter({ has: page.getByRole("button", { name: "3", exact: true }) })
+        .last();
+    await nav.getByRole("button", { name: "3", exact: true }).click();
+    await expect.poll(() => pages.filter((n) => n === 3).length).toBeGreaterThan(1);
+    expect(full).toBe(0);
+});
+
+test("choice blur aborts its outstanding GET after the last shared observer leaves", async ({ page }) => {
+    const pending = Promise.withResolvers<void>();
+    let creates = 0;
+    await page.route("**/api/v1/workspaces/bindings/table-queries**", async (route) => {
+        if (route.request().method() === "DELETE") return route.fulfill({ status: 204 });
+        if (route.request().method() === "POST")
+            return route.fulfill({
+                json: { data: { id: "choice-" + ++creates, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } },
+            });
+        await pending.promise;
+        return route
+            .fulfill({ json: { data: { items: [], page: 1, size: 25, total: 0, totalPages: 0, revision: 1 } } })
+            .catch(() => {});
+    });
+    await page.addInitScript(() => {
+        const reads: AbortSignal[] = [];
+        Object.assign(window, { choiceReads: reads });
+        const original = window.fetch;
+        window.fetch = (input, init) => {
+            if (String(input).includes("choiceField=") && init?.signal) reads.push(init.signal);
+            return original(input, init);
+        };
+    });
+    await page.goto("/tests/interaction-fixture.html?blur-choice");
+    const statuses = () =>
+        page.evaluate(() => Reflect.get(window, "choiceReads").map((signal: AbortSignal) => signal.aborted));
+    const choice = page.getByRole("combobox", { name: "Parameter" });
+    await choice.focus();
+    await expect.poll(statuses).toEqual([false]);
+    await page.getByRole("button", { name: "Outside" }).focus();
+    await expect.poll(statuses).toEqual([true]);
+    await choice.focus();
+    await expect.poll(statuses).toEqual([true, false]);
+    await page.evaluate(() => Reflect.get(window, "choicePeer")(true));
+    await page.getByRole("button", { name: "Outside" }).focus();
+    await expect(choice).not.toBeFocused();
+    expect(await statuses()).toEqual([true, false]);
+    await page.evaluate(() => Reflect.get(window, "choicePeer")(false));
+    await expect.poll(statuses).toEqual([true, true]);
+    pending.resolve();
+});
+
+test("seventeen messages keep all thirty-four tables readable under the shared quota", async ({ page }) => {
+    test.setTimeout(60_000);
+    const stored = new Map<string, unknown[]>();
+    let denied = 0,
+        peak = 0,
+        issued = 0;
+    await page.route("**/workspaces/bindings/table-queries**", async (route) => {
+        const req = route.request(),
+            url = new URL(req.url()),
+            id = url.pathname.split("/").at(-1)!;
+        if (req.method() === "POST") {
+            if (stored.size >= 32) {
+                denied++;
+                return route.fulfill({ status: 429, json: { code: "TABLE_QUERY_LIMIT" } });
+            }
+            const key = randomUUID();
+            stored.set(key, req.postDataJSON().rows);
+            issued++;
+            peak = Math.max(peak, stored.size);
+            return route.fulfill({ json: { data: { id: key, revision: 1, expiresAt: "2099-01-01T00:00:00Z" } } });
+        }
+        if (req.method() === "DELETE") {
+            stored.delete(id);
+            return route.fulfill({ status: 204 });
+        }
+        const items = stored.get(id);
+        if (!items) return route.fulfill({ status: 404, json: { code: "TABLE_QUERY_NOT_FOUND" } });
+        return route.fulfill({ json: { data: { items, page: 1, size: 25, total: 1, totalPages: 1, revision: 1 } } });
+    });
+    await page.goto("/tests/interaction-fixture.html?many-tables");
+    await expect(page.getByRole("cell", { name: /^(first|second)-/ })).toHaveCount(34, { timeout: 25_000 });
+    expect(denied).toBe(0);
+    expect(peak).toBeLessThanOrEqual(12);
+    expect(issued).toBeGreaterThanOrEqual(34);
+    await page.getByRole("button", { name: "Close conversation" }).click();
+    await expect.poll(() => stored.size).toBe(0);
+});
+
+test("table loading messages use the shared centered status style", async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+    let holdRead = false;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    await page.route("**/api/v1/**", async (route) => {
+        const request = route.request();
+        expect(request.method()).toBe("GET");
+        expect(new URL(request.url()).pathname).toBe(
+            "/api/v1/workspaces/00000000-0000-4000-8000-000000000001/resources",
+        );
+        if (holdRead) await held;
+        await route.fulfill({ json: { data: { items: [], page: 1, size: 25, total: 0, totalPages: 0 } } });
+    });
+    const loading = page.locator(".vq-data-table").getByRole("status");
+    try {
+        await page.goto("/tests/interaction-fixture.html?resource-directory");
+        await expect(page.getByText("No resources in this Workspace.", { exact: true })).toBeVisible({
+            timeout: 60_000,
+        });
+        // 先完成动态模块加载，再在新的页面生命周期内观察被挂起的目录请求。
+        holdRead = true;
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await expect(loading).toBeVisible({ timeout: 30_000 });
+        await expect(loading).toHaveCSS("text-align", "center");
+    } finally {
+        release();
+    }
+    await expect(loading).toHaveCount(0);
+});
+
+test("dataset copy comboboxes query 100 rows and load more or less without pagination", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+    const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    const workspace = (n: number) => ({
+        id: id(1000 + n),
+        name: `Source ${n}`,
+        key: `source-${n}`,
+        role: "OWNER",
+        archived: false,
+        createdAt: "2026-01-01T00:00:00Z",
+    });
+    const version = (n: number) => ({
+        resourceId: id(3000 + n),
+        versionId: id(2000 + n),
+        name: `Dataset ${n}`,
+        key: `dataset-${n}`,
+        versionNo: n,
+    });
+    const spaces = Array.from({ length: 101 }, (_, n) => workspace(n + 1));
+    const versions = Array.from({ length: 101 }, (_, n) => version(n + 1));
+    const reads: { type: string; page: number; size: number; q: string; source: string | null }[] = [];
+    await page.route("**/api/v1/**", async (route) => {
+        const u = new URL(route.request().url());
+        const send = (data: unknown) => route.fulfill({ json: { data } });
+        const list = <Row extends { name: string }>(rows: Row[], type: string) => {
+            const page = Number(u.searchParams.get("page") ?? 1),
+                size = Number(u.searchParams.get("size") ?? 25),
+                q = u.searchParams.get("q") ?? "";
+            reads.push({ type, page, size, q, source: u.searchParams.get("sourceWorkspaceId") });
+            const matching = rows.filter((row) => row.name.includes(q));
+            return send({
+                items: matching.slice((page - 1) * size, page * size),
+                page,
+                size,
+                total: matching.length,
+                totalPages: Math.ceil(matching.length / size),
+            });
+        };
+        if (u.pathname === "/api/v1/workspaces") {
+            expect(u.searchParams.get("role")).toBe("OWNER,ADMIN,EDITOR,EXECUTOR");
+            expect(u.searchParams.get("excludeId")).toBe(id(1));
+            return list(spaces, "spaces");
+        }
+        if (u.pathname.endsWith("/resources/dataset-copies")) return list(versions, "versions");
+        const detail = spaces.find((row) => u.pathname === `/api/v1/workspaces/${row.id}`);
+        if (detail) return send(detail);
+        const selected = versions.find((row) => u.pathname.endsWith(`/resource-version-options/${row.versionId}`));
+        if (selected)
+            return send({
+                id: selected.versionId,
+                resourceId: selected.resourceId,
+                resourceName: selected.name,
+                resourceKey: selected.key,
+                versionNo: selected.versionNo,
+                kind: "DATASET",
+                sha256: "a".repeat(64),
+            });
+        if (u.pathname.endsWith("/resources")) return send({ items: [], page: 1, size: 25, total: 0, totalPages: 0 });
+        return route.abort();
+    });
+    await page.goto("/tests/interaction-fixture.html?resource-directory");
+    await page.getByRole("button", { name: "Copy dataset", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Copy dataset", exact: true });
+    const source = dialog.getByRole("combobox", { name: "Source workspace", exact: true });
+    const published = dialog.getByRole("combobox", { name: "Published version", exact: true });
+    await expect(published).toBeDisabled();
+    await expect(dialog.getByRole("navigation")).toHaveCount(0);
+    await expect(dialog.getByRole("searchbox")).toHaveCount(0);
+    await source.click();
+    await expect(page.getByRole("option", { name: "Source 100", exact: true })).toBeAttached();
+    expect(reads.every((read) => read.page === 1)).toBe(true);
+    await dialog.getByRole("button", { name: "Load more", exact: true }).click();
+    await expect(page.getByRole("option", { name: "Source 101", exact: true })).toBeAttached();
+    await dialog.getByRole("button", { name: "Load less", exact: true }).click();
+    await expect(page.getByRole("option", { name: "Source 101", exact: true })).toHaveCount(0);
+    await source.fill("Source 101");
+    await expect(page.getByRole("option")).toHaveCount(1);
+    await expect(dialog.getByRole("button", { name: "Load more", exact: true })).toHaveCount(0);
+    await page.getByRole("option", { name: "Source 101", exact: true }).click();
+    await expect(source).toHaveValue("Source 101");
+    await expect(source).toHaveAccessibleDescription(/workspace where.*published/i);
+    await published.click();
+    await expect(page.getByRole("option", { name: "Dataset 100 · dataset-100 · v100", exact: true })).toBeAttached();
+    await dialog.getByRole("button", { name: "Load more", exact: true }).click();
+    await expect(page.getByRole("option", { name: "Dataset 101 · dataset-101 · v101", exact: true })).toBeAttached();
+    await dialog.getByRole("button", { name: "Load less", exact: true }).click();
+    await expect(page.getByRole("option", { name: "Dataset 101 · dataset-101 · v101", exact: true })).toHaveCount(0);
+    await published.fill("Dataset 101");
+    await expect(page.getByRole("option")).toHaveCount(1);
+    await page.getByRole("option", { name: "Dataset 101 · dataset-101 · v101", exact: true }).click();
+    await expect(published).toHaveValue("Dataset 101 · dataset-101 · v101");
+    await published.click();
+    await published.press("Escape");
+    await expect(dialog).toBeVisible();
+    await source.click();
+    await page.getByRole("option", { name: "Source 1", exact: true }).click();
+    await expect(published).toHaveValue("Select");
+    expect(reads.every((read) => read.size === 100)).toBe(true);
+    expect(reads.some((read) => read.type === "spaces" && read.q === "Source 101" && read.page === 1)).toBe(true);
+    expect(
+        reads.some(
+            (read) =>
+                read.type === "versions" &&
+                read.q === "Dataset 101" &&
+                read.page === 1 &&
+                read.source === workspace(101).id,
+        ),
+    ).toBe(true);
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+});
+
+test("version comparison reads only selected bodies and the selected version file page", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+    const versionIds = Array.from({ length: 4 }, (_, i) => `00000000-0000-4000-8000-00000000000${i + 1}`);
+    const generated = "export const validationOnly = true;\n";
+    const generatedSha = createHash("sha256").update(generated).digest("hex");
+    const sourceReads = new Set<string>();
+    const fileSearches: string[] = [];
+    const bodies = new Set<string>(),
+        summaries: string[] = [],
+        filePages: number[] = [];
+    let full = 0;
+    await page.route("**/workspaces/bindings/**", async (route) => {
+        const u = new URL(route.request().url()),
+            send = (data: unknown) => route.fulfill({ json: { data } });
+        const headers = Array.from({ length: 4 }, (_, i) => ({
+            id: versionIds[i]!,
+            versionNo: i + 1,
+            resourceId: "dataset",
+            resourceName: "Dataset",
+            resourceKey: "dataset",
+            kind: "DATASET",
+            sha256: String(i + 1).repeat(64),
+        }));
+        const body = u.pathname.match(/\/versions\/([^/]+)$/);
+        if (body) {
+            const entry = headers.find((h) => h.id === body[1])!;
+            bodies.add(entry.id);
+            return send({
+                ...entry,
+                content: {
+                    kind: "DATASET",
+                    document: {
+                        schemaVersion: "1.0",
+                        columns: { label: "string" },
+                        rows: [{ key: "row", values: { label: entry.id } }],
+                    },
+                },
+            });
+        }
+        if (u.pathname.endsWith("/resource-version-options")) {
+            summaries.push(u.searchParams.get("resourceId") ?? "");
+            return send({ items: headers, page: 1, size: 25, total: 4, totalPages: 1 });
+        }
+        if (u.pathname.endsWith("/compiled-source/files")) {
+            const n = Number(u.searchParams.get("page") ?? 1);
+            const q = u.searchParams.get("q") ?? "";
+            filePages.push(n);
+            fileSearches.push(q);
+            return send({
+                descriptorSha256: "f".repeat(64),
+                page: n,
+                size: 25,
+                total: q === "missing" ? 0 : 56,
+                totalPages: q === "missing" ? 0 : 3,
+                items:
+                    q === "missing"
+                        ? []
+                        : [{ path: "case" + n + ".ts", sha256: generatedSha, sizeBytes: Buffer.byteLength(generated) }],
+            });
+        }
+        if (u.pathname.endsWith("/compiled-source")) {
+            sourceReads.add(u.searchParams.get("path") ?? "");
+            return route.fulfill({ contentType: "text/plain", body: generated });
+        }
+        full++;
+        return route.abort();
+    });
+    await page.goto("/tests/interaction-fixture.html?review-versions");
+    await expect(page.getByRole("combobox", { name: "Base version", exact: true })).toHaveValue(
+        `v4 · ${versionIds[3]}`,
+    );
+    const filesTable = page.getByRole("table", { name: "Retained file", exact: true });
+    await expect(filesTable.getByRole("cell", { name: "case1.ts", exact: true })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Retained file", exact: true })).toHaveCount(0);
+    expect([...sourceReads]).toEqual([]);
+    await expect(page.getByText("descriptor SHA-256:", { exact: false })).toHaveCount(0);
+    await expect(page.getByLabel("Generated TypeScript read only", { exact: true })).toHaveCount(0);
+    const viewSource = filesTable.getByRole("button", { name: "View source", exact: true });
+    await viewSource.click();
+    const sourceSheet = page.getByRole("dialog", { name: "View source", exact: true });
+    await expect(sourceSheet).toBeVisible();
+    await expect.poll(() => [...sourceReads]).toEqual(["case1.ts"]);
+    await expect(sourceSheet.getByLabel("Generated TypeScript read only", { exact: true })).toBeVisible();
+    const sheetBounds = await sourceSheet.boundingBox();
+    expect(sheetBounds!.width).toBeGreaterThanOrEqual(1280 / 3 - 1);
+    expect(Math.abs(sheetBounds!.x + sheetBounds!.width - 1280)).toBeLessThan(1);
+    await sourceSheet.getByRole("button", { name: "Full width", exact: true }).click();
+    await expect.poll(async () => (await sourceSheet.boundingBox())?.width).toBe(1280);
+    await sourceSheet.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(sourceSheet).toHaveCount(0);
+    await expect(viewSource).toBeFocused();
+    await expect(page.getByRole("searchbox", { name: "More versions", exact: true })).toHaveCount(0);
+    const selectors = page.locator(".vq-version-comparison").getByRole("combobox");
+    const bounds = await selectors.evaluateAll((elements) =>
+        elements.map((element) => element.getBoundingClientRect().y),
+    );
+    expect(Math.abs(bounds[0]! - bounds[1]!)).toBeLessThan(1);
+    const comparison = page.locator(".vq-version-comparison");
+    await comparison.evaluate((element) => ((element as HTMLElement).style.width = "560px"));
+    const widths = await comparison
+        .locator(":scope > .vq-field")
+        .evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().width));
+    expect(Math.abs(widths[0]! - widths[1]!)).toBeLessThan(1);
+    await expect(selectors.first()).toHaveAttribute("title", `v4 · ${versionIds[3]}`);
+    await page.getByRole("combobox", { name: "Compare with" }).click();
+    const compareOption = page.getByRole("option", { name: `v2 · ${versionIds[1]}`, exact: true });
+    await expect(compareOption).toHaveAttribute("title", `v2 · ${versionIds[1]}`);
+    const clipped = await compareOption.locator("span").evaluate((element) => ({
+        overflow: getComputedStyle(element).textOverflow,
+        clipped: element.scrollWidth > element.clientWidth,
+    }));
+    expect(clipped).toEqual({ overflow: "ellipsis", clipped: true });
+    await compareOption.click();
+    await expect.poll(() => [...bodies].sort()).toEqual([versionIds[1]!, versionIds[3]!].sort());
+    await page
+        .getByRole("navigation", { name: "Retained file" })
+        .getByRole("button", { name: "3", exact: true })
+        .click();
+    await expect.poll(() => filePages.includes(3)).toBe(true);
+    await expect(filesTable.getByRole("cell", { name: "case3.ts", exact: true })).toBeVisible();
+    expect([...sourceReads]).toEqual(["case1.ts"]);
+    await filesTable.getByRole("button", { name: "View source", exact: true }).click();
+    await expect.poll(() => [...sourceReads]).toEqual(["case1.ts", "case3.ts"]);
+    await sourceSheet.getByRole("button", { name: "Close", exact: true }).click();
+    await page.getByRole("searchbox", { name: "Search files", exact: true }).fill("missing");
+    await expect.poll(() => fileSearches.includes("missing")).toBe(true);
+    await expect(filesTable).toContainText("No generated files.");
+    await page.getByRole("button", { name: "See all", exact: true }).click();
+    await expect(filesTable.getByRole("cell", { name: "case1.ts", exact: true })).toBeVisible();
+    expect(summaries.length).toBeGreaterThan(0);
+    expect(summaries.every((id) => id === "dataset")).toBe(true);
+    expect(full).toBe(0);
+});
+
+test("paging and searching a stable input do not serialize every source row again", async ({ page }) => {
+    await serveFormPages(page);
+    await page.goto("/tests/interaction-fixture.html?memo-table");
+    const visible = page.getByLabel("Visible rows"),
+        count = page.getByLabel("Serialized terms");
+    await expect(visible).toContainText("row24");
+    const first = await count.textContent();
+    expect(Number(first)).toBeGreaterThanOrEqual(75);
+    await page.getByRole("navigation", { name: "Memo rows" }).getByRole("button", { name: "3", exact: true }).click();
+    await expect(visible).toContainText("row74");
+    await page.getByRole("searchbox", { name: "Memo rows" }).fill("row71");
+    await expect(visible).toHaveText("row71");
+    await expect(count).toHaveText(first!);
+});
+
+test("HTTP request entries use dialogs, preserve duplicate query names and confirm removal", async ({ page }) => {
+    await serveFormPages(page);
+    await page.goto("/tests/interaction-fixture.html?sample");
+    const add = page.getByRole("button", { name: "Add query parameter", exact: true });
+    for (const value of ["first", "second"]) {
+        await add.click();
+        const dialog = page.getByRole("dialog", { name: "Add query parameter", exact: true });
+        await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("tag");
+        await dialog.getByRole("textbox", { name: "Value", exact: true }).fill(value);
+        await dialog.getByRole("button", { name: "Apply", exact: true }).click();
+    }
+    const query = page.getByRole("table", { name: "Query parameters", exact: true });
+    await expect(query.getByRole("cell", { name: "tag", exact: true })).toHaveCount(2);
+    await query.getByRole("button", { name: "Move up", exact: true }).nth(1).click();
+    const document = page.getByLabel("HTTP dataset document");
+    await expect
+        .poll(async () => JSON.parse((await document.textContent())!).source.query)
+        .toEqual([
+            { name: "tag", value: "second" },
+            { name: "tag", value: "first" },
+        ]);
+    await expect(query).toHaveAttribute("aria-busy", "false");
+    await query.getByRole("button", { name: "Remove entry", exact: true }).first().click();
+    const confirmation = page.getByRole("dialog", { name: "Remove entry", exact: true });
+    await confirmation.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(query.getByRole("cell", { name: "tag", exact: true })).toHaveCount(2);
+    await query.getByRole("button", { name: "Remove entry", exact: true }).first().click();
+    await confirmation.getByRole("button", { name: "Remove entry", exact: true }).click();
+    await expect(query.getByRole("cell", { name: "tag", exact: true })).toHaveCount(1);
+    expect(JSON.parse((await document.textContent())!).source.query).toEqual([{ name: "tag", value: "first" }]);
+});
+
+test("HTTP parameter, header and POST form dialogs write their original source structures", async ({ page }) => {
+    await serveFormPages(page);
+    await page.goto("/tests/interaction-fixture.html?sample");
+    await page.getByRole("button", { name: "Add parameter", exact: true }).click();
+    let dialog = page.getByRole("dialog", { name: "Add parameter", exact: true });
+    await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("limit");
+    await dialog.getByRole("combobox", { name: "Type", exact: true }).click();
+    await page.getByRole("option", { name: "number", exact: true }).click();
+    await dialog.getByRole("button", { name: "Apply", exact: true }).click();
+    await page.getByRole("button", { name: "Add header", exact: true }).click();
+    dialog = page.getByRole("dialog", { name: "Add header", exact: true });
+    await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("X.Trace-Id");
+    await dialog.getByRole("textbox", { name: "Value", exact: true }).fill("{{arg.limit}}");
+    await dialog.getByRole("button", { name: "Apply", exact: true }).click();
+    await page.getByRole("combobox", { name: "HTTP method", exact: true }).click();
+    await page.getByRole("option", { name: "POST", exact: true }).click();
+    await page.getByRole("combobox", { name: "Body format", exact: true }).click();
+    await page.getByRole("option", { name: "FORM", exact: true }).click();
+    await page.getByRole("button", { name: "Add form parameter", exact: true }).click();
+    dialog = page.getByRole("dialog", { name: "Add form parameter", exact: true });
+    await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("label");
+    await dialog.getByRole("textbox", { name: "Value", exact: true }).fill("Demo");
+    await dialog.getByRole("button", { name: "Apply", exact: true }).click();
+    const source = JSON.parse((await page.getByLabel("HTTP dataset document").textContent())!).source;
+    expect(source.parameters).toEqual({ limit: "number" });
+    expect(source.headers).toEqual({ "X.Trace-Id": "{{arg.limit}}" });
+    expect(source.method).toBe("POST");
+    expect(source.body).toEqual({ form: [{ name: "label", value: "Demo" }] });
+});
+
+for (const shape of ["TABLE", "TREE"]) {
+    test(`HTTP ${shape} fields use the dataset dialogs and keep response pointers in sync`, async ({ page }) => {
+        await serveFormPages(page);
+        await page.goto(`/tests/interaction-fixture.html?sample&httpShape=${shape}`);
+        const fields = page.getByRole("group", { name: "Dataset fields", exact: true });
+        await expect(fields.getByText("name", { exact: true })).toBeVisible();
+        await page
+            .getByRole("heading", { name: "Dataset fields", exact: true })
+            .locator("..")
+            .getByRole("button", { name: "Add field", exact: true })
+            .click();
+        const adding = page.getByRole("dialog", { name: "Add field", exact: true });
+        await adding.getByRole("textbox", { name: "Field name", exact: true }).fill("title");
+        await adding.getByRole("textbox", { name: "Field pointer", exact: true }).fill("/display_name");
+        await adding.getByRole("button", { name: "Apply", exact: true }).click();
+        const card = fields.locator(".vq-dataset-field-card").filter({ has: page.getByText("title", { exact: true }) });
+        await card.getByRole("button", { name: "Edit field", exact: true }).click();
+        const editing = page.getByRole("dialog", { name: "Edit field", exact: true });
+        await expect(editing.getByRole("textbox", { name: "Field pointer", exact: true })).toHaveValue("/display_name");
+        await editing.getByRole("textbox", { name: "Field name", exact: true }).fill("label");
+        await editing.getByRole("button", { name: "Apply", exact: true }).click();
+        const document = page.getByLabel("HTTP dataset document");
+        const current = JSON.parse((await document.textContent())!);
+        expect(current.source.kind).toBe("HTTP");
+        expect(current.source.mapping.values).toEqual({ name: "/name", label: "/display_name" });
+        expect(current.fields.title).toBeUndefined();
+        expect(current.fields.label.type).toBe("string");
+        expect(current.source.rows).toBeUndefined();
+        const renamed = fields
+            .locator(".vq-dataset-field-card")
+            .filter({ has: page.getByText("label", { exact: true }) });
+        await renamed.getByRole("button", { name: "Remove field", exact: true }).click();
+        const confirmation = page.getByRole("dialog", { name: "Remove field", exact: true });
+        await confirmation.getByRole("button", { name: "Cancel", exact: true }).click();
+        await expect(renamed).toBeVisible();
+        await renamed.getByRole("button", { name: "Remove field", exact: true }).click();
+        await confirmation.getByRole("button", { name: "Remove field", exact: true }).click();
+        expect(JSON.parse((await document.textContent())!).source.mapping.values).toEqual({ name: "/name" });
+        await expect(page.getByRole("button", { name: "Add row", exact: true })).toHaveCount(0);
+        await expect(page.getByRole("textbox", { name: "Parent key pointer", exact: true })).toHaveCount(
+            shape === "TREE" ? 1 : 0,
+        );
+    });
+}
+
+test("HTTP dataset read-only fields and request configuration cannot be changed", async ({ page }) => {
+    await serveFormPages(page);
+    await page.goto("/tests/interaction-fixture.html?sample&httpShape=TREE&readOnly");
+    const fields = page.getByRole("group", { name: "Dataset fields", exact: true });
+    await expect(fields.getByRole("button", { name: "Edit field", exact: true })).toBeDisabled();
+    await expect(fields.getByRole("button", { name: "Remove field", exact: true })).toBeDisabled();
+    await expect(page.getByRole("textbox", { name: "HTTP path", exact: true })).toBeDisabled();
+    await expect(page.getByRole("combobox", { name: "HTTP method", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Preview mapped rows", exact: true })).toBeDisabled();
+});
+
+test("masked sample pages reuse one preview receipt and release it when closed", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+    let starts = 0,
+        closes = 0;
+    const reads: { q: string; page: number; size: number }[] = [];
+    const id = randomUUID(),
+        expiresAt = "2099-01-01T00:00:00Z";
+    await page.route("**/workspaces/bindings/**", async (route) => {
+        const req = route.request(),
+            url = new URL(req.url()),
+            send = (data: unknown) => route.fulfill({ json: { data } });
+        if (url.pathname.endsWith("/http-preview")) {
+            const body = req.postDataJSON(),
+                query = body.samplePage;
+            if (!query.id) {
+                starts++;
+                return send({ rowCount: 12, context: { id, revision: 1, expiresAt } });
+            }
+            expect(query.id).toBe(id);
+            expect(query.revision).toBe(1);
+            reads.push({ q: query.q ?? "", page: query.page, size: query.size });
+            const source = Array.from({ length: 10 }, (_, i) => ({ id: String(i), value: { fields: ["label"] } }));
+            return send({
+                page: query.page,
+                size: query.size,
+                total: 10,
+                totalPages: Math.ceil(10 / query.size),
+                revision: 1,
+                items: source.slice((query.page - 1) * query.size, query.page * query.size),
+            });
+        }
+        if (req.method() === "DELETE") {
+            if (url.pathname.endsWith("/" + id)) closes++;
+            return route.fulfill({ status: 204 });
+        }
+        if (req.method() === "POST") return send({ id: randomUUID(), revision: 1, expiresAt });
+        return send({ page: 1, size: 25, total: 0, totalPages: 0, items: [], revision: 1 });
+    });
+    await page.goto("/tests/interaction-fixture.html?sample");
+    await page.getByRole("button", { name: "Preview mapped rows" }).click();
+    const dialog = page.getByRole("dialog", { name: "Operation succeeded" });
+    await expect(dialog).toContainText("Mapped rows · 12");
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    const sample = page.getByRole("table", { name: "Masked preview", exact: true });
+    await expect(sample.getByRole("cell", { name: "label", exact: true })).toHaveCount(10);
+    await expect(sample.getByRole("columnheader")).toHaveText(["Sample row", "Mapped fields"]);
+    await page.getByRole("combobox", { name: "Dataset rows per page", exact: true }).click();
+    await page.getByRole("option", { name: "5", exact: true }).click();
+    await expect(sample.getByRole("cell", { name: "label", exact: true })).toHaveCount(5);
+    await page
+        .getByRole("navigation", { name: "Dataset row pagination", exact: true })
+        .getByRole("button", { name: "Next", exact: true })
+        .click();
+    await expect(sample.getByRole("cell", { name: "6", exact: true })).toBeVisible();
+    expect(reads).toContainEqual({ q: "", page: 2, size: 5 });
+    await expect(page.getByRole("spinbutton", { name: "Page", exact: true })).toHaveCount(0);
+    await page.getByRole("searchbox", { name: "Masked preview" }).fill("lab");
+    await expect
+        .poll(() => reads.some((query) => query.q === "lab" && query.page === 1 && query.size === 5))
+        .toBe(true);
+    await page.getByRole("button", { name: "Close preview", exact: true }).click();
+    await expect.poll(() => closes).toBe(1);
+    await expect(page.getByRole("searchbox", { name: "Masked preview" })).toHaveCount(0);
+    expect(starts).toBe(1);
+});
+
+test("wide V1 rows share the declared field page and repair one original row", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+    const { sources, activeRepairs } = await serveFormPages(page);
+    await page.goto("/tests/interaction-fixture.html?review-form=wide");
+    const keys = page.locator('input[name$=".key"]'),
+        heading = page.getByRole("heading", { name: "col_30 (string)", exact: true });
+    await expect(keys).toHaveCount(25);
+    await expect(page.getByRole("heading", { name: "col_0 (string)", exact: true })).toHaveCount(25);
+    await expect(heading).toHaveCount(0);
+    await expect(page.getByRole("textbox", { name: "Odd.字段", exact: true })).toHaveCount(0);
+    expect(sources).toHaveLength(0);
+    const second = (label: string) =>
+        page
+            .getByRole("navigation", { name: label, exact: true })
+            .getByRole("button", { name: "2", exact: true })
+            .click();
+    await second("Column types");
+    await expect(heading).toHaveCount(25);
+    await second("Dataset rows");
+    await expect(keys).toHaveCount(5);
+    await expect(keys.first()).toHaveValue("row_25");
+    await page.getByRole("searchbox", { name: "Column types", exact: true }).fill("col_30");
+    await expect(page.getByRole("heading", { name: "col_29 (string)", exact: true })).toHaveCount(0);
+    const cell = heading.first().locator(".."),
+        input = cell.getByRole("textbox", { name: "col_30", exact: true });
+    await input.fill("edited declared");
+    async function inspect() {
+        await page.getByRole("button", { name: "Inspect saved paths" }).click();
+        return JSON.parse(await page.getByRole("status", { name: "Saved paths" }).innerText()) as {
+            key: string;
+            values: Record<string, unknown>;
+        }[];
+    }
+    let [row, neighbor] = await inspect();
+    expect(row?.values.col_30).toBe("edited declared");
+    expect(neighbor?.values.col_30).toBe("row-value-26");
+    await cell.getByRole("button", { name: "Mark missing" }).click();
+    expect((await inspect())[0]?.values).not.toHaveProperty("col_30");
+    await cell.getByRole("button", { name: /Set.*col_30/ }).click();
+    await cell.getByRole("combobox").click();
+    await page.getByRole("option", { name: "null", exact: true }).click();
+    expect((await inspect())[0]?.values.col_30).toBeNull();
+    await page.getByRole("button", { name: "Undeclared fields", exact: true }).first().click();
+    const repair = page.getByRole("searchbox", { name: "Undeclared fields" });
+    await expect(page.getByRole("textbox", { name: "extra_0", exact: true })).toHaveCount(1);
+    await expect(page.getByRole("textbox", { name: "Odd.字段", exact: true })).toHaveCount(0);
+    await expect.poll(activeRepairs).toBe(1);
+    const initialRequests = sources.length;
+    expect(sources[0]?.declared).toHaveLength(31);
+    await second("Undeclared fields");
+    const odd = page.getByRole("textbox", { name: "Odd.字段", exact: true });
+    await expect(odd).toHaveValue("private-25");
+    await repair.fill("Odd.");
+    await expect(page.getByRole("textbox", { name: "extra_31", exact: true })).toHaveCount(0);
+    await odd.fill("edited private");
+    [row, neighbor] = await inspect();
+    expect(row?.values["Odd.字段"]).toBe("edited private");
+    expect(row?.values).not.toHaveProperty("Odd");
+    expect(neighbor?.values["Odd.字段"]).toBe("private-26");
+    expect(sources).toHaveLength(initialRequests);
+    await odd.locator("xpath=ancestor::section[1]").getByRole("button", { name: "Remove", exact: true }).click();
+    await expect(odd).toHaveCount(0);
+    expect(Object.hasOwn((await inspect())[0]!.values, "Odd.字段")).toBe(false);
+});
+
+for (const [status, code] of [
+    [403, "DATASET_CONNECTION_FORBIDDEN"],
+    [422, "DATASET_CONNECTION_UNAVAILABLE"],
+    [410, "TABLE_QUERY_EXPIRED"],
+    [404, "TABLE_QUERY_NOT_FOUND"],
+    [409, "STALE_TABLE_QUERY"],
+] as const) {
+    test("masked sample discards cached rows and count after " + status, async ({ page }) => {
+        await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+        let revoked = false,
+            starts = 0,
+            closes = 0,
+            reads = 0;
+        const first = randomUUID(),
+            second = randomUUID(),
+            expiresAt = "2099-01-01T00:00:00Z";
+        await page.route("**/workspaces/bindings/**", async (route) => {
+            const req = route.request(),
+                url = new URL(req.url()),
+                send = (data: unknown) => route.fulfill({ json: { data } });
+            if (url.pathname.endsWith("/http-preview")) {
+                const { id } = req.postDataJSON().samplePage;
+                if (!id)
+                    return send({
+                        rowCount: ++starts === 1 ? 12 : 2,
+                        context: { id: starts === 1 ? first : second, revision: 1, expiresAt },
+                    });
+                if (id === first) {
+                    reads++;
+                    if (revoked) return route.fulfill({ status, json: { code, message: "prior sample unavailable" } });
+                }
+                return send({
+                    items: [{ id: "0", value: { fields: [id === first ? "old masked field" : "fresh field"] } }],
+                    size: 25,
+                    page: 1,
+                    total: 1,
+                    totalPages: 1,
+                    revision: 1,
+                });
+            }
+            if (req.method() === "DELETE") {
+                if (url.pathname.endsWith("/" + first)) closes++;
+                return route.fulfill({ status: 204 });
+            }
+            if (req.method() === "POST") return send({ id: randomUUID(), revision: 1, expiresAt });
+            return send({ page: 1, size: 25, total: 0, totalPages: 0, items: [], revision: 1 });
+        });
+        await page.goto("/tests/interaction-fixture.html?sample");
+        const preview = page.getByRole("button", { name: "Preview mapped rows" });
+        const dismiss = () =>
+            page
+                .getByRole("dialog", { name: "Operation succeeded" })
+                .getByRole("button", { name: "Close", exact: true })
+                .click();
+        await preview.click();
+        if (status !== 403) await dismiss();
+        else await expect(page.getByRole("dialog", { name: "Operation succeeded" })).toContainText("Mapped rows · 12");
+        await expect(page.getByText("old masked field", { exact: true })).toBeAttached();
+        await expect(page.getByText("Mapped rows · 12", { exact: true }).last()).toBeVisible();
+        const previousReads = reads;
+        revoked = true;
+        await page.evaluate(() => Reflect.get(window, "refocusSample")());
+        await expect(page.getByRole("alert").filter({ hasText: "prior sample unavailable" })).toBeVisible();
+        await expect(page.getByText("old masked field", { exact: true })).toHaveCount(0);
+        await expect(page.getByText("Mapped rows · 12", { exact: true })).toHaveCount(0);
+        await expect.poll(() => closes).toBe(1);
+        expect([starts, reads]).toEqual([1, previousReads + 1]);
+        await preview.click();
+        await dismiss();
+        await expect(page.getByText("fresh field", { exact: true })).toBeVisible();
+        expect([starts, closes]).toEqual([2, 1]);
+    });
+}
+test("catalog creation matches the dataset button position and appearance", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+    await page.route("**/api/v1/**", (route) => {
+        const kind = new URL(route.request().url()).searchParams.get("kind") || "ELEMENT_CATALOG";
+        return route.fulfill({
+            json: {
+                data: {
+                    items: [{ id: "resource", key: "sample", name: "Sample resource", kind, status: "DRAFT" }],
+                    page: 1,
+                    size: 25,
+                    total: 1,
+                    totalPages: 1,
+                },
+            },
+        });
+    });
+    let datasetAppearance: Record<string, string> | undefined;
+    for (const catalog of [false, true]) {
+        await page.goto("/tests/interaction-fixture.html?resource-directory" + (catalog ? "&element-catalog" : ""));
+        const create = page.getByRole("button", { name: catalog ? "New element catalog" : "New dataset", exact: true });
+        await expect(create).toBeVisible();
+        const heading = page.locator(".vq-page-heading");
+        const [headingBox, buttonBox] = await Promise.all([heading.boundingBox(), create.boundingBox()]);
+        if (!headingBox || !buttonBox) throw new Error("Directory heading and create button must be visible");
+        expect(buttonBox.x + buttonBox.width).toBeCloseTo(headingBox.x + headingBox.width, 1);
+        const appearance = await create.evaluate((element) => {
+            const style = getComputedStyle(element);
+            return {
+                height: style.height,
+                padding: style.padding,
+                radius: style.borderRadius,
+                font: style.font,
+                background: style.backgroundColor,
+                color: style.color,
+            };
+        });
+        if (!catalog) datasetAppearance = appearance;
+        else {
+            expect(appearance).toEqual(datasetAppearance);
+            await expect(create).toContainText("New element catalog");
+            const actionLabel = page
+                .getByRole("columnheader", { name: "Actions", exact: true })
+                .getByText("Actions", { exact: true });
+            const details = page.getByRole("button", { name: /Details for Sample resource/ });
+            const [labelBox, detailsBox, tableBox] = await Promise.all([
+                actionLabel.boundingBox(),
+                details.boundingBox(),
+                page.getByRole("table").boundingBox(),
+            ]);
+            if (!labelBox || !detailsBox || !tableBox)
+                throw new Error("Operation header and row action must be visible");
+            expect(labelBox.x).toBeCloseTo(detailsBox.x, 1);
+            expect(tableBox.x + tableBox.width - detailsBox.x - detailsBox.width).toBeLessThanOrEqual(24);
+
+            await create.click();
+            const dialog = page.getByRole("dialog", { name: "New element catalog", exact: true });
+            const field = dialog.getByRole("textbox", { name: "Name", exact: true });
+            const [outer, inner] = await Promise.all([dialog.boundingBox(), field.boundingBox()]);
+            if (!outer || !inner) throw new Error("Catalog dialog and input must be visible");
+            expect(inner.x - outer.x).toBeCloseTo(outer.x + outer.width - inner.x - inner.width, 1);
+        }
+    }
+});
+
+test("plan dialog fills full-width fields and both columns symmetrically", async ({ page }) => {
+    const id = "00000000-0000-4000-8000-000000000001";
+    const user = {
+        id: "owner",
+        displayName: "Synthetic owner",
+        email: "owner@example.test",
+        systemAdmin: false,
+        createdAt: "2026-01-01T00:00:00Z",
+    };
+    await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+    await page.route("**/api/v1/**", async (route) => {
+        expect(route.request().method()).toBe("GET");
+        const path = new URL(route.request().url()).pathname;
+        if (path === "/api/v1/notifications/stream")
+            return route.fulfill({
+                contentType: "text/event-stream",
+                body: 'event: inbox\ndata: {"revision":"1"}\n\n',
+            });
+        const responses: Record<string, unknown> = {
+            "/api/v1/setup": { initialized: true },
+            "/api/v1/auth/session": { user, csrfToken: "synthetic" },
+            "/api/v1/account": user,
+            "/api/v1/workspaces": {
+                items: [
+                    {
+                        id,
+                        key: "layout",
+                        name: "Layout workspace",
+                        role: "OWNER",
+                        archived: false,
+                        createdAt: user.createdAt,
+                    },
+                ],
+                page: 1,
+                size: 100,
+                total: 1,
+                totalPages: 1,
+            },
+        };
+        return route.fulfill({
+            json: { data: responses[path] ?? { items: [], page: 1, size: 25, total: 0, totalPages: 0 } },
+        });
+    });
+    await page.goto("/execution-plans");
+    await page.getByRole("button", { name: "Create plan", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Create plan", exact: true });
+    const controls = [
+        dialog,
+        dialog.getByRole("textbox", { name: "Plan name", exact: true }),
+        dialog.getByRole("textbox", { name: "Plan roles", exact: true }),
+        dialog.getByRole("textbox", { name: "Plan variables", exact: true }),
+    ];
+    const [outer, name, roles, variables] = await Promise.all(controls.map((control) => control.boundingBox()));
+    if (!outer || !name || !roles || !variables) throw new Error("Plan dialog fields must be visible");
+    expect(name.x - outer.x).toBeCloseTo(outer.x + outer.width - name.x - name.width, 1);
+    expect(roles.x).toBeCloseTo(name.x, 1);
+    expect(variables.x + variables.width).toBeCloseTo(name.x + name.width, 1);
+    expect(roles.width).toBeCloseTo(variables.width, 1);
+});
+
+test.describe("element catalog upgrade", () => {
+    test.use({ actionTimeout: 15000 });
+    test.describe.configure({ timeout: 90000 });
+    test("catalog revocation removes cached rows and closes creation", async ({ page }) => {
+        await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+        let status = 200;
+        let reads = 0;
+        await page.route("**/api/v1/**", async (route) => {
+            reads++;
+            await route.fulfill({
+                status,
+                json:
+                    status === 200
+                        ? {
+                              data: {
+                                  items: [
+                                      {
+                                          id: "catalog",
+                                          key: "secret",
+                                          name: "Private catalog",
+                                          kind: "ELEMENT_CATALOG",
+                                          status: "DRAFT",
+                                      },
+                                  ],
+                                  total: 1,
+                                  totalPages: 1,
+                                  page: 1,
+                                  size: 25,
+                              },
+                          }
+                        : { code: status === 403 ? "FORBIDDEN" : "UNAVAILABLE", message: "Read rejected" },
+            });
+        });
+        const firstResponse = page.waitForResponse((response) => response.url().includes("/resources?"));
+        await page.goto("/tests/interaction-fixture.html?resource-directory&element-catalog");
+        await firstResponse;
+        await expect(page.getByText("Private catalog", { exact: true })).toBeVisible();
+        status = 503;
+        const previousReads = reads;
+        await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+        await expect.poll(() => reads).toBeGreaterThan(previousReads);
+        await expect(page.getByRole("alert")).toContainText("UNAVAILABLE");
+        await expect(page.getByText("Private catalog", { exact: true })).toBeVisible();
+        await expect(page.getByRole("button", { name: "Download", exact: true })).toBeDisabled();
+        await page.getByRole("button", { name: "New element catalog" }).click();
+        await expect(page.getByRole("dialog", { name: "New element catalog" })).toBeVisible();
+        status = 403;
+        await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+        await expect(page.getByRole("alert", { includeHidden: true })).toContainText("FORBIDDEN");
+        await expect(page.getByText("Private catalog", { exact: true })).toHaveCount(0);
+        await expect(page.getByText("Showing 0 to 0 of 0 entries", { exact: true })).toBeVisible();
+        await expect(page.getByRole("dialog", { name: "New element catalog" })).toHaveCount(0);
+        await expect(page.getByRole("button", { name: "New element catalog" })).toBeDisabled();
+        await expect(page.getByRole("button", { name: "Download", exact: true })).toBeDisabled();
+    });
+
+    test("known catalog denial cannot revive a previously cached detail", async ({ page }) => {
+        await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+        const ws = "00000000-0000-4000-8000-000000000001";
+        const id = "00000000-0000-4000-8000-000000000002";
+        const base = `/api/v1/workspaces/${ws}`;
+        const user = { id: "owner", email: "owner@example.test", displayName: "Owner", systemAdmin: false };
+        const workspace = { id: ws, key: "catalog", name: "Catalog workspace", role: "OWNER", archived: false };
+        const resource = {
+            id,
+            workspaceId: ws,
+            key: "secret",
+            name: "Private catalog",
+            kind: "ELEMENT_CATALOG",
+            status: "DRAFT",
+            latestVersionId: null,
+        };
+        const content = {
+            kind: "ELEMENT_CATALOG",
+            document: {
+                schemaVersion: "1.0",
+                elements: [{ key: "submit", locator: { by: "css", value: "button.private" } }],
+            },
+        };
+        const responses: Record<string, unknown> = {
+            "/api/v1/setup": { initialized: true },
+            "/api/v1/auth/session": { user, csrfToken: "fixture" },
+            "/api/v1/account": user,
+            "/api/v1/workspaces": { items: [workspace], page: 1, size: 25, total: 1, totalPages: 1 },
+            "/api/v1/notifications": { items: [], unreadCount: 0 },
+            [base]: workspace,
+        };
+        let denied = false;
+        let holdHeader = false;
+        let heldHeaders = 0;
+        let draftReads = 0;
+        let release: () => void = () => {};
+        const held = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        await page.route("**/api/v1/**", async (route) => {
+            const path = new URL(route.request().url()).pathname;
+            const reply = (data: unknown) => route.fulfill({ json: { data } });
+            const forbidden = () =>
+                route.fulfill({ status: 403, json: { code: "FORBIDDEN", message: "Read rejected" } });
+            if (path in responses) return reply(responses[path]);
+            if (path === base + "/resources")
+                return denied
+                    ? forbidden()
+                    : reply({
+                          items: [resource],
+                          page: 1,
+                          size: 25,
+                          total: 1,
+                          totalPages: 1,
+                      });
+            if (path === `${base}/resources/${id}`) {
+                if (holdHeader) {
+                    heldHeaders++;
+                    await held;
+                }
+                return denied ? forbidden() : reply(resource);
+            }
+            if (path.endsWith("/draft")) {
+                draftReads++;
+                return denied ? forbidden() : reply({ revision: 1, documentHash: "a".repeat(64), content });
+            }
+            if (path.endsWith("/versions") || path.endsWith("/dependents"))
+                return reply({ items: [], page: 1, size: 25, total: 0, totalPages: 0 });
+            return route.abort();
+        });
+        const detail = `/resources/element-catalogs/${id}?workspaceId=${ws}`;
+        await serveFormPages(page);
+        await page.goto(detail);
+        await expect(page.getByRole("cell", { name: "button.private", exact: true })).toBeVisible();
+        await page
+            .getByRole("navigation", { name: "Breadcrumb" })
+            .getByRole("link", { name: "Element catalogs", exact: true })
+            .click();
+        await expect(page.getByRole("cell", { name: "Private catalog", exact: true })).toBeVisible();
+        denied = true;
+        await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+        await expect(page.getByRole("alert")).toContainText("FORBIDDEN");
+        const previousDraftReads = draftReads;
+        holdHeader = true;
+        await page.evaluate((url) => {
+            history.pushState({}, "", url);
+            dispatchEvent(new PopStateEvent("popstate"));
+        }, detail);
+        try {
+            await expect.poll(() => heldHeaders).toBeGreaterThan(0);
+            await expect(page.getByRole("heading", { name: "Private catalog", exact: true })).toHaveCount(0);
+            await expect(page.getByRole("textbox", { name: "CSS", exact: true })).toHaveCount(0);
+            expect(draftReads).toBe(previousDraftReads);
+        } finally {
+            release();
+        }
+        await expect(page.getByRole("alert")).toContainText("FORBIDDEN");
+        await expect(page.getByRole("button", { name: "Save draft", exact: true })).toHaveCount(0);
+    });
+
+    test("catalog falls back to the last available page after matching rows shrink", async ({ page }) => {
+        await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+        let total = 26;
+        const requests: number[] = [];
+        await page.route("**/api/v1/**", async (route) => {
+            const number = Number(new URL(route.request().url()).searchParams.get("page"));
+            requests.push(number);
+            await route.fulfill({
+                json: {
+                    data: {
+                        page: number,
+                        size: 25,
+                        total,
+                        totalPages: Math.ceil(total / 25),
+                        items:
+                            number === 1 || total === 26
+                                ? [
+                                      {
+                                          id: "catalog",
+                                          key: "key",
+                                          name: `Page ${number} catalog`,
+                                          kind: "ELEMENT_CATALOG",
+                                          status: "DRAFT",
+                                      },
+                                  ]
+                                : [],
+                    },
+                },
+            });
+        });
+        await page.goto("/tests/interaction-fixture.html?resource-directory&element-catalog");
+        await page.getByRole("button", { name: "2", exact: true }).click();
+        await expect(page.getByText("Page 2 catalog", { exact: true })).toBeVisible();
+        total = 1;
+        await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+        await expect(page.getByText("Page 1 catalog", { exact: true })).toBeVisible();
+        expect(requests.slice(-2)).toEqual([2, 1]);
+        await expect(page.getByRole("button", { name: "Previous", exact: true })).toBeDisabled();
+        await expect(page.getByRole("button", { name: "Next", exact: true })).toBeDisabled();
+    });
+
+    for (const field of ["name", "search"] as const) {
+        test(`catalog accepts 160 Unicode characters in ${field}`, async ({ page }) => {
+            await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+            const value = "😀".repeat(160);
+            let expectedName = value;
+            let writes = 0;
+            const queries: string[] = [];
+            await page.route("**/api/v1/**", async (route) => {
+                if (route.request().method() === "POST") {
+                    writes++;
+                    expect(route.request().postDataJSON().name).toBe(expectedName);
+                    return route.fulfill({ status: 409, json: { code: "CONFLICT", message: "Existing key" } });
+                }
+                queries.push(new URL(route.request().url()).searchParams.get("q") ?? "");
+                return route.fulfill({ json: { data: { items: [], page: 1, size: 25, total: 0, totalPages: 0 } } });
+            });
+            const firstResponse = page.waitForResponse((response) => response.url().includes("/resources?"));
+            await page.goto("/tests/interaction-fixture.html?resource-directory&element-catalog");
+            await firstResponse;
+            if (field === "search") {
+                await page.getByRole("searchbox").fill(value);
+                await expect(page.getByRole("searchbox")).toHaveValue(value);
+                await expect.poll(() => queries.at(-1)).toBe(value);
+                for (const text of ["😀".repeat(255), "a".repeat(255)]) {
+                    await page.getByRole("searchbox").fill(text);
+                    const limited = Array.from(text).slice(0, 254).join("");
+                    await expect(page.getByRole("searchbox")).toHaveValue(limited);
+                    await expect.poll(() => queries.at(-1)).toBe(limited);
+                }
+            } else {
+                await page.getByRole("button", { name: "New element catalog" }).click();
+                const form = page.getByRole("dialog", { name: "New element catalog" });
+                await form.getByRole("textbox", { name: "Name", exact: true }).fill(value);
+                await form.getByRole("textbox", { name: "Key", exact: true }).fill("unicode");
+                await form.getByRole("button", { name: "Create resource", exact: true }).click();
+                await expect.poll(() => writes).toBe(1);
+                await expect(page.getByRole("dialog").last()).toContainText("CONFLICT");
+                await page.getByRole("dialog").last().getByRole("button", { name: "OK", exact: true }).click();
+                expectedName = "a".repeat(160);
+                await form.getByRole("textbox", { name: "Name", exact: true }).fill(expectedName);
+                await form.getByRole("button", { name: "Create resource", exact: true }).click();
+                await expect.poll(() => writes).toBe(2);
+                await page.getByRole("dialog").last().getByRole("button", { name: "OK", exact: true }).click();
+                for (const invalid of [value + "😀", "a".repeat(161)]) {
+                    await form.getByRole("textbox", { name: "Name", exact: true }).fill(invalid);
+                    await form.getByRole("button", { name: "Create resource", exact: true }).click();
+                    await expect(page.getByRole("dialog").last()).toContainText(
+                        "Enter a name of up to 160 characters.",
+                    );
+                    expect(writes).toBe(2);
+                    await page.getByRole("dialog").last().getByRole("button", { name: "OK", exact: true }).click();
+                    await expect(form.getByRole("textbox", { name: "Name", exact: true })).toHaveValue(invalid);
+                }
+            }
+        });
+    }
+
+    test("catalog cancels superseded searches and exports only the current server page", async ({ page }) => {
+        await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+        let release: () => void = () => {};
+        const held = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        let slowReads = 0;
+        const cancelled: string[] = [];
+        page.on("requestfailed", (request) => cancelled.push(new URL(request.url()).searchParams.get("q") ?? ""));
+        await page.route("**/api/v1/**", async (route) => {
+            const params = new URL(route.request().url()).searchParams;
+            const search = params.get("q");
+            const number = Number(params.get("page"));
+            if (search === "slow") {
+                slowReads++;
+                await held;
+            }
+            await route.fulfill({
+                json: {
+                    data: {
+                        page: number,
+                        size: 25,
+                        total: 26,
+                        totalPages: 2,
+                        items: [
+                            {
+                                id: `catalog-${number}`,
+                                key: `key-${number}`,
+                                name: search === "slow" ? "Stale catalog" : `=Current, "page ${number}"`,
+                                kind: "ELEMENT_CATALOG",
+                                status: "DRAFT",
+                                workspaceId: "hidden-workspace",
+                                catalogSummary: {
+                                    elementCount: 12,
+                                    referenceCount: 0,
+                                    lastModifiedBy: { id: "editor", displayName: "Catalog editor" },
+                                    lastSavedAt: "2026-12-01T02:30:00Z",
+                                },
+                            },
+                        ],
+                    },
+                },
+            });
+        });
+        const firstResponse = page.waitForResponse((response) => response.url().includes("/resources?"));
+        await page.goto("/tests/interaction-fixture.html?resource-directory&element-catalog");
+        await firstResponse;
+        const search = page.getByRole("searchbox");
+        await search.fill("slow");
+        await expect.poll(() => slowReads).toBe(1);
+        await expect(page.getByRole("button", { name: "Download", exact: true })).toBeDisabled();
+        try {
+            await search.fill("current");
+            await expect(page.getByRole("cell", { name: '=Current, "page 1"', exact: true })).toBeVisible();
+            await expect.poll(() => cancelled.includes("slow")).toBe(true);
+        } finally {
+            release();
+        }
+        await page.getByRole("button", { name: "2", exact: true }).click();
+        await expect(page.getByRole("cell", { name: '=Current, "page 2"', exact: true })).toBeVisible();
+        await expect(page.getByText("Stale catalog", { exact: true })).toHaveCount(0);
+        await expect(page.getByRole("columnheader")).toHaveText([
+            "Name",
+            "Key",
+            "Elements",
+            "References",
+            "Status",
+            "Last modified by",
+            "Last saved",
+            "Actions",
+        ]);
+        await expect(page.getByRole("cell", { name: "12", exact: true })).toBeVisible();
+        await expect(page.getByRole("cell", { name: "0", exact: true })).toBeVisible();
+        await expect(page.getByRole("cell", { name: "Catalog editor", exact: true })).toBeVisible();
+        const saved = await page.locator("tbody time").innerText();
+        await expect(page.locator("tbody time")).toHaveAttribute("dateTime", "2026-12-01T02:30:00Z");
+        const downloaded = page.waitForEvent("download");
+        await page.getByRole("button", { name: "Download", exact: true }).click();
+        const path = await (await downloaded).path();
+        if (!path) throw new Error("Expected a CSV download path");
+        expect(await readFile(path, "utf8")).toBe(
+            '\uFEFF"Name","Key","Elements","References","Status","Last modified by","Last saved"\r\n' +
+                `"'=Current, ""page 2""","key-2","12","0","Draft","Catalog editor","${saved}"\r\n`,
+        );
+    });
+
+    test("element catalog supports seven locators without sequence controls", async ({ page }) => {
+        await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+        await serveFormPages(page);
+        await page.goto("/tests/interaction-fixture.html?catalog-form");
+        await expect(page.getByRole("cell", { name: "VeriQ-ID", exact: true })).toBeVisible();
+        await page.getByRole("button", { name: "Edit element", exact: true }).click();
+        await expect(page.getByRole("textbox", { name: "VeriQ-ID", exact: true })).toHaveValue("name");
+        await expect(page.getByRole("button", { name: /Move row/ })).toHaveCount(0);
+        const locator = page.getByRole("combobox", { name: "Locator" });
+        await locator.click();
+        await expect(page.getByRole("option")).toHaveCount(7);
+        await expect(page.getByRole("option", { name: "VeriQ-ID", exact: true })).toBeVisible();
+        const option = page.getByRole("option", { name: "VeriQ-ID", exact: true });
+        expect(
+            await option.evaluate((element) => {
+                const box = element.getBoundingClientRect();
+                return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+            }),
+        ).toBe(true);
+        await expect(page.getByRole("listbox")).toHaveCSS("z-index", "3000");
+        await page.getByRole("option", { name: "Role", exact: true }).click();
+        const exact = page.getByRole("checkbox", { name: "Exact", exact: true });
+        await expect(exact).toBeDisabled();
+        await expect(exact).toHaveAccessibleDescription("Exact matching applies when an accessible name is provided.");
+        await page.getByRole("textbox", { name: "Accessible name", exact: true }).fill("Save");
+        await expect(exact).toBeEnabled();
+        await page.getByRole("combobox", { name: "ARIA role" }).click();
+        await page.getByRole("option", { name: "Button", exact: true }).click();
+        await locator.click();
+        await page.getByRole("option", { name: "Text", exact: true }).click();
+        await expect(page.getByRole("checkbox", { name: "Exact" })).toBeChecked();
+        await page.getByRole("textbox", { name: "Text" }).fill("Save");
+        await page.getByRole("button", { name: "Apply", exact: true }).click();
+        await expect(page.getByLabel("Catalog JSON")).toContainText('"by":"text","value":"Save","exact":true');
+    });
+
+    for (const language of ["en", "zh"] as const) {
+        test(`catalog exposes all roles and preserves invalid legacy values in ${language}`, async ({ page }) => {
+            await page.addInitScript((language) => localStorage.setItem("veriq.language", language), language);
+            await serveFormPages(page);
+            await page.goto("/tests/interaction-fixture.html?catalog-form&legacy-role");
+            await page
+                .getByRole("button", { name: language === "en" ? "Edit element" : "编辑元素", exact: true })
+                .click();
+            const roles = page.getByRole("combobox", { name: "ARIA role", exact: true });
+            await expect(roles).toHaveValue(/legacy-role/);
+            await expect(
+                page.getByRole("textbox", {
+                    name: language === "en" ? "Parent scope" : "父作用域 key",
+                    exact: true,
+                }),
+            ).not.toHaveAttribute("aria-required", "true");
+            await expect(
+                page.getByRole("textbox", {
+                    name: language === "en" ? "Record key" : "记录 key",
+                    exact: true,
+                }),
+            ).not.toHaveAttribute("aria-required", "true");
+            await roles.click();
+            await expect(page.getByRole("option")).toHaveCount(83);
+            await expect(page.getByRole("option", { name: /legacy-role/ })).toBeDisabled();
+            await expect(
+                page.getByRole("option", {
+                    name: language === "en" ? "Button" : "Button — 按钮",
+                    exact: true,
+                }),
+            ).toBeAttached();
+            const term = language === "en" ? "Tree Item" : "树节点";
+            const searched = page.waitForRequest((request) => {
+                const query = new URL(request.url()).searchParams;
+                return request.method() === "GET" && query.get("q") === term && query.get("size") === "100";
+            });
+            await roles.fill(term);
+            await searched;
+            await expect(page.getByRole("option")).toHaveCount(1);
+            const match = page.getByRole("option", {
+                name: language === "en" ? "Tree Item" : "Tree Item — 树节点",
+                exact: true,
+            });
+            await roles.press("ArrowDown");
+            await expect(roles).toHaveAttribute("aria-activedescendant", (await match.getAttribute("id"))!);
+            await roles.press("Enter");
+            await expect(roles).toHaveValue(/Tree Item/);
+            await expect(roles).toBeFocused();
+            await expect(roles).toHaveAttribute("aria-expanded", "false");
+            await roles.click();
+            await roles.fill("no-matching-role");
+            await expect(
+                page.getByText(language === "en" ? "No matching ARIA roles." : "没有匹配的 ARIA 角色。", {
+                    exact: true,
+                }),
+            ).toBeVisible();
+            await roles.press("Escape");
+            await expect(page.getByRole("dialog")).toBeVisible();
+            await expect(roles).toHaveValue(/Tree Item/);
+            await expect(roles).toHaveAttribute("aria-expanded", "false");
+            await page.getByRole("button", { name: language === "en" ? "Apply" : "应用", exact: true }).click();
+            await expect(page.getByLabel("Catalog JSON")).toContainText('"role":"treeitem"');
+            await expect(page.getByLabel("Catalog JSON")).not.toContainText("legacy-role");
+            await page
+                .getByRole("button", { name: language === "en" ? "Add element" : "添加元素", exact: true })
+                .click();
+            await expect(
+                page.getByRole("combobox", { name: language === "en" ? "Locator" : "定位方式", exact: true }),
+            ).toHaveCount(1);
+            await expect(page.getByRole("button", { name: /Move row|Drag to reorder|上移|下移|拖动排序/ })).toHaveCount(
+                0,
+            );
+            expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        });
+    }
+
+    test("catalog element table edits the selected server row and preserves cancelled changes", async ({ page }) => {
+        await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+        await serveFormPages(page);
+        await page.goto("/tests/interaction-fixture.html?catalog-form&many-elements");
+        const table = page.getByRole("table", { name: "Elements", exact: true });
+        await expect(table.getByRole("row")).toHaveCount(26);
+        await expect(table.getByRole("columnheader")).toHaveText([
+            "Element key",
+            "Locator",
+            "Locator value",
+            "Parent scope",
+            "Record key",
+            "Exact",
+            "Actions",
+        ]);
+        await page.getByRole("button", { name: "2", exact: true }).click();
+        const row = table.getByRole("row").filter({ has: page.getByRole("cell", { name: "element_26", exact: true }) });
+        await row.getByRole("button", { name: "Edit element", exact: true }).click();
+        await page.getByRole("textbox", { name: "CSS", exact: true }).fill("#cancelled");
+        await page.getByRole("button", { name: "Cancel", exact: true }).click();
+        await expect(row.getByRole("cell", { name: "#element-26", exact: true })).toBeVisible();
+        await row.getByRole("button", { name: "Edit element", exact: true }).click();
+        await page.getByRole("textbox", { name: "Element key", exact: true }).fill("element_1");
+        await page.getByRole("button", { name: "Apply", exact: true }).click();
+        await expect(page.getByRole("alert")).toHaveText("Element key already exists.");
+        await page.getByRole("textbox", { name: "Element key", exact: true }).fill("element_26");
+        await page.getByRole("textbox", { name: "CSS", exact: true }).fill("#updated-26");
+        await page.getByRole("button", { name: "Apply", exact: true }).click();
+        await expect(row.getByRole("cell", { name: "#updated-26", exact: true })).toBeVisible();
+        await expect(table.getByRole("cell", { name: "#element-27", exact: true })).toBeVisible();
+        const nextQuery = page.waitForRequest(
+            (request) => request.method() === "GET" && new URL(request.url()).searchParams.get("q") === "updated-26",
+        );
+        await page.getByRole("searchbox", { name: "Search elements" }).fill("updated-26");
+        await nextQuery;
+        await expect(table.getByRole("row")).toHaveCount(2);
+        await expect(row.getByRole("cell", { name: "#updated-26", exact: true })).toBeVisible();
+        await row.getByRole("button", { name: "Remove element", exact: true }).click();
+        const confirmation = page.getByRole("dialog", { name: "Remove element", exact: true });
+        await expect(confirmation).toHaveClass(/vq-workspace-dialog/);
+        await expect(confirmation.getByRole("button", { name: "Close", exact: true })).toBeVisible();
+        await expect(confirmation.locator(".vq-workspace-form-actions").getByRole("button")).toHaveText([
+            "Cancel",
+            "Remove element",
+        ]);
+        await expect(confirmation).toContainText("Remove this element from the draft?");
+        await expect(confirmation.locator(".vq-catalog-removal-key")).toHaveText("element_26");
+        await confirmation.getByRole("button", { name: "Cancel", exact: true }).click();
+        await expect(row.getByRole("cell", { name: "#updated-26", exact: true })).toBeVisible();
+        await row.getByRole("button", { name: "Remove element", exact: true }).click();
+        await confirmation.getByRole("button", { name: "Remove element", exact: true }).click();
+        await expect(table.getByRole("cell", { name: "No matching elements.", exact: true })).toBeVisible();
+        await page.getByRole("button", { name: "Add element", exact: true }).click();
+        await page.getByRole("textbox", { name: "Element key", exact: true }).fill("new_element");
+        await page.getByRole("textbox", { name: "VeriQ-ID", exact: true }).fill("search");
+        await page.getByRole("button", { name: "Apply", exact: true }).click();
+        await expect(table.getByRole("cell", { name: "new_element", exact: true })).toBeVisible();
+        const header = await table
+            .getByRole("columnheader", { name: "Actions", exact: true })
+            .locator("span")
+            .boundingBox();
+        const action = await table.getByRole("button", { name: "Edit element", exact: true }).first().boundingBox();
+        expect(header && action && Math.abs(header.x - action.x)).toBeLessThan(1);
+    });
+
+    test("catalog locator filters share the dataset toolbar and reset with see all", async ({ page }) => {
+        await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+        await serveFormPages(page);
+        await page.goto("/tests/interaction-fixture.html?catalog-form&many-elements");
+        const section = page.locator(".vq-catalog-elements");
+        await expect(section).toHaveCSS("border-top-width", "0px");
+        await expect(page.getByRole("button", { name: "Add element", exact: true })).toHaveText("Elements");
+        await expect(page.getByRole("button", { name: "Add element", exact: true })).toHaveClass(/vq-btn-primary/);
+        await expect(page.locator(".vq-data-table-controls > button")).toHaveText(["Filter", "See all", "Download"]);
+        await page.getByRole("searchbox", { name: "Search elements" }).fill("element_2");
+        await expect(page.getByRole("cell", { name: "element_27", exact: true })).toBeVisible();
+        await page.getByRole("button", { name: "Filter", exact: true }).click();
+        await page.getByRole("menuitem", { name: "Locator", exact: true }).click();
+        const query = page.waitForRequest((request) => new URL(request.url()).searchParams.get("rowType") === "xpath");
+        await page.getByRole("menuitemradio", { name: "XPath", exact: true }).click();
+        await query;
+        await page.keyboard.press("Escape");
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("cell", { name: "No matching elements.", exact: true })).toBeVisible();
+        await page.getByRole("button", { name: "See all", exact: true }).click();
+        await expect(page.getByRole("searchbox", { name: "Search elements" })).toHaveValue("");
+        await expect(page.getByRole("cell", { name: "element_1", exact: true })).toBeVisible();
+    });
+
+    test("readonly catalog elements retain backend browsing with disabled mutations", async ({ page }) => {
+        await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+        await serveFormPages(page);
+        await page.goto("/tests/interaction-fixture.html?catalog-form&many-elements&readonly");
+        await expect(page.getByRole("button", { name: "Add element", exact: true })).toBeDisabled();
+        await page.getByRole("button", { name: "2", exact: true }).click();
+        await expect(page.getByRole("cell", { name: "element_26", exact: true })).toBeVisible();
+        await expect(page.getByRole("button", { name: "Edit element", exact: true }).first()).toBeDisabled();
+        await expect(page.getByRole("button", { name: "Remove element", exact: true }).first()).toBeDisabled();
+        await expect(page.getByRole("searchbox", { name: "Search elements" })).toBeEnabled();
+    });
+
+    test("element catalog queries pages on the server and validates creation in feedback", async ({ page }) => {
+        await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+        const queries: URLSearchParams[] = [];
+        await page.route("**/api/v1/**", async (route) => {
+            const url = new URL(route.request().url());
+            queries.push(url.searchParams);
+            await route.fulfill({
+                json: {
+                    code: "OK",
+                    data: {
+                        items: [
+                            {
+                                id: "catalog",
+                                key: "checkout",
+                                name: "Checkout catalog",
+                                kind: "ELEMENT_CATALOG",
+                                status: "DRAFT",
+                            },
+                        ],
+                        total: 26,
+                        totalPages: Math.ceil(26 / Number(url.searchParams.get("size"))),
+                        page: Number(url.searchParams.get("page")),
+                        size: Number(url.searchParams.get("size")),
+                    },
+                },
+            });
+        });
+        await page.goto("/tests/interaction-fixture.html?resource-directory&element-catalog");
+        await page.getByRole("searchbox").fill("checkout");
+        await expect.poll(() => queries.at(-1)?.get("q")).toBe("checkout");
+        expect(queries.at(-1)?.get("page")).toBe("1");
+        expect(queries.at(-1)?.get("size")).toBe("25");
+        expect(queries.at(-1)?.get("kind")).toBe("ELEMENT_CATALOG");
+        await page.getByRole("button", { name: "2", exact: true }).click();
+        await expect.poll(() => queries.at(-1)?.get("page")).toBe("2");
+        await page.getByRole("button", { name: "Filter", exact: true }).press("Enter");
+        await page.getByRole("menuitem", { name: "Status", exact: true }).press("ArrowRight");
+        await page.getByRole("menuitemradio", { name: "Published", exact: true }).click();
+        await expect.poll(() => queries.at(-1)?.get("status")).toBe("PUBLISHED");
+        expect(queries.at(-1)?.get("page")).toBe("1");
+        await page.keyboard.press("Escape");
+        await page.keyboard.press("Escape");
+        await page.getByRole("combobox", { name: "Rows per page" }).click();
+        await page.getByRole("option", { name: "20", exact: true }).click();
+        await expect.poll(() => queries.at(-1)?.get("size")).toBe("20");
+        await page.getByRole("button", { name: "See all", exact: true }).click();
+        await expect.poll(() => queries.at(-1)?.get("q")).toBeNull();
+        expect(queries.at(-1)?.get("status")).toBeNull();
+        expect(queries.at(-1)?.get("size")).toBe("20");
+        expect(queries.every((query) => !query.has("cursor") && !query.has("limit"))).toBe(true);
+        await page.getByRole("button", { name: "New element catalog" }).click();
+        const dialog = page.getByRole("dialog", { name: "New element catalog" });
+        await expect(dialog.getByRole("textbox")).toHaveCount(2);
+        await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Checkout");
+        await dialog.getByRole("button", { name: "Create resource", exact: true }).click();
+        await expect(page.getByRole("dialog").last()).toContainText("Resource key");
+        await page.getByRole("dialog").last().getByRole("button").last().click();
+        await expect(dialog.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Checkout");
+    });
+
+    for (const kind of ["ELEMENT_CATALOG", "DATASET"] as const)
+        test(`standalone ${kind} retains edits and uses one dialog for save compile and publish`, async ({ page }) => {
+            const dataset = kind === "DATASET";
+            await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+            const ws = "00000000-0000-4000-8000-000000000001";
+            const id = "00000000-0000-4000-8000-000000000002";
+            const base = `/api/v1/workspaces/${ws}`;
+            const resourcePath = `${base}/resources/${id}`;
+            const user = { id: "owner", email: "owner@example.test", displayName: "Owner", systemAdmin: false };
+            const workspace = { id: ws, key: "catalog", name: "Catalog workspace", role: "OWNER", archived: false };
+            const resource = {
+                id,
+                workspaceId: ws,
+                key: "catalog",
+                name: "Catalog",
+                kind,
+                status: "DRAFT",
+                latestVersionId: null,
+            };
+            const content = {
+                kind,
+                document: dataset
+                    ? {
+                          schemaVersion: "2.0",
+                          shape: "TABLE",
+                          fields: { name: { type: "string", required: true, nullable: false } },
+                          source: { kind: "STATIC", rows: [{ key: "row_1", values: { name: "button.submit" } }] },
+                      }
+                    : {
+                          schemaVersion: "1.0",
+                          elements: [{ key: "submit", locator: { by: "css", value: "button.submit" } }],
+                      },
+            };
+            const revision = { resourceId: id, revision: 1, documentHash: "a".repeat(64), content };
+            const proof = {
+                id: "receipt",
+                workspaceId: ws,
+                resourceId: id,
+                jobId: "job",
+                revision: 1,
+                sourceHash: "b".repeat(64),
+                engineVersion: "engine",
+            };
+            const responses: Record<string, unknown> = {
+                "/api/v1/setup": { initialized: true },
+                "/api/v1/auth/session": { user, csrfToken: "fixture" },
+                "/api/v1/account": user,
+                "/api/v1/workspaces": { items: [workspace], page: 1, size: 25, total: 1, totalPages: 1 },
+                "/api/v1/notifications": { items: [], unreadCount: 0 },
+                [base]: workspace,
+                [resourcePath]: resource,
+                [resourcePath + "/draft"]: revision,
+                [base + "/jobs/job"]: { id: "job", state: "FINISHED", outcome: "PASSED" },
+                [base + "/jobs/job/validation-receipt"]: proof,
+            };
+            const releases: (() => void)[] = [];
+            const holds = Array.from({ length: 3 }, () => new Promise<void>((resolve) => releases.push(resolve)));
+            const calls = [0, 0, 0];
+            const errors: string[] = [];
+            page.on("pageerror", (error) => errors.push(error.message));
+            await page.route("**/api/v1/**", async (route) => {
+                const path = new URL(route.request().url()).pathname;
+                const method = route.request().method();
+                const reply = (data: unknown) => route.fulfill({ json: { data } });
+                if (path === resourcePath + "/draft" && method === "PUT") {
+                    calls[0]++;
+                    const document = route.request().postDataJSON().content.document;
+                    expect(dataset ? document.source.rows[0].values.name : document.elements[0].locator.value).toBe(
+                        "button.edited",
+                    );
+                    await holds[0];
+                    return route.fulfill({ status: 503, json: { code: "SAVE_REJECTED", message: "Save failed" } });
+                }
+                if (path === resourcePath + "/validation-preview") {
+                    calls[1]++;
+                    await holds[1];
+                    return reply({
+                        revision: 1,
+                        documentHash: revision.documentHash,
+                        sourceHash: proof.sourceHash,
+                        engineVersion: proof.engineVersion,
+                    });
+                }
+                if (path === resourcePath + "/validate") return reply({ id: "job", state: "QUEUED" });
+                if (path === resourcePath + "/publish") {
+                    calls[2]++;
+                    expect(route.request().postDataJSON()).toEqual({ revision: 1, validationReceiptId: "receipt" });
+                    await holds[2];
+                    return route.fulfill({
+                        status: 503,
+                        json: { code: "PUBLISH_REJECTED", message: "Publish failed" },
+                    });
+                }
+                if (path in responses) return reply(responses[path]);
+                if (path.endsWith("/versions") || path.endsWith("/dependents"))
+                    return reply({ items: [], page: 1, size: 25, total: 0, totalPages: 0 });
+                return route.abort();
+            });
+            await serveFormPages(page);
+            await page.goto(`/resources/${dataset ? "datasets" : "element-catalogs"}/${id}?workspaceId=${ws}`);
+            const heading = page.getByRole("heading", { name: "Catalog", level: 1, exact: true });
+            await expect(heading).toBeFocused();
+            await expect(heading).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+            if (dataset) {
+                const actions = page.locator(".vq-dataset-row-actions");
+                const names = ["Add row", "Save draft", "Compile and validate", "Publish version"];
+                await expect(actions.getByRole("button")).toHaveCount(4);
+                for (const [index, name] of names.entries())
+                    await expect(actions.getByRole("button").nth(index)).toHaveAccessibleName(name);
+                const save = actions.getByRole("button", { name: "Save draft", exact: true });
+                const publish = actions.getByRole("button", { name: "Publish version", exact: true });
+                const [regionBox, saveBox, publishBox] = await Promise.all(
+                    [page.locator(".vq-dataset-row-header"), save, publish].map((node) => node.boundingBox()),
+                );
+                if (!regionBox || !saveBox || !publishBox) throw new Error("Missing dataset draft actions");
+                expect(Math.abs(regionBox.x + regionBox.width - publishBox.x - publishBox.width)).toBeLessThan(2);
+                expect(Math.abs(saveBox.y - publishBox.y)).toBeLessThan(2);
+                await page.getByRole("textbox", { name: "name", exact: true }).fill("button.edited");
+            } else {
+                const headingActions = page.locator(".vq-catalog-heading-actions");
+                await expect(headingActions.getByRole("button")).toHaveText([
+                    "Elements",
+                    "Save draft",
+                    "Compile and validate",
+                    "Publish version",
+                ]);
+                const positions = await headingActions.getByRole("button").evaluateAll((buttons) =>
+                    buttons.map((button) => ({
+                        x: button.getBoundingClientRect().x,
+                        y: button.getBoundingClientRect().y,
+                    })),
+                );
+                expect(
+                    positions.every(
+                        (position, index) =>
+                            Math.abs(position.y - positions[0]!.y) < 1 &&
+                            (!index || position.x > positions[index - 1]!.x),
+                    ),
+                ).toBe(true);
+                await page.getByRole("button", { name: "Edit element", exact: true }).click();
+                const css = page.getByRole("textbox", { name: "CSS", exact: true });
+                await expect(css).toHaveValue("button.submit");
+                await css.fill("");
+                await page.getByRole("button", { name: "Apply", exact: true }).click();
+                await expect(page.getByRole("alert")).toBeVisible();
+                expect(calls[0]).toBe(0);
+                await expect(css).toHaveValue("");
+                await css.fill("button.edited");
+                await page.getByRole("button", { name: "Apply", exact: true }).click();
+            }
+            const feedback = page.getByRole("dialog");
+            await page.getByRole("button", { name: "Save draft", exact: true }).click();
+            await expect(feedback).toHaveAttribute("data-result", "pending");
+            await expect(feedback).toContainText("Saving draft");
+            const saveDialog = await feedback.elementHandle();
+            await expect.poll(() => calls[0]).toBe(1);
+            releases[0]();
+            await expect(feedback).toHaveAttribute("data-result", "failure");
+            await expect(feedback).toContainText("SAVE_REJECTED");
+            expect(await saveDialog?.evaluate((node) => node.isConnected)).toBe(true);
+            await feedback.getByRole("button", { name: "OK", exact: true }).click();
+            if (dataset) {
+                const value = page.getByRole("textbox", { name: "name", exact: true });
+                await expect(value).toHaveValue("button.edited");
+                await value.fill("button.submit");
+            } else {
+                await expect(page.getByRole("cell", { name: "button.edited", exact: true })).toBeVisible();
+                await page.getByRole("button", { name: "Edit element", exact: true }).click();
+                await page.getByRole("textbox", { name: "CSS", exact: true }).fill("button.submit");
+                await page.getByRole("button", { name: "Apply", exact: true }).click();
+            }
+            await page.getByRole("button", { name: "Compile and validate", exact: true }).click();
+            await expect(feedback).toHaveAttribute("data-result", "pending");
+            await expect(feedback).toContainText("Submitting compilation");
+            const compileDialog = await feedback.elementHandle();
+            await expect.poll(() => calls[1]).toBe(1);
+            releases[1]();
+            await expect(feedback).toHaveAttribute("data-result", "success");
+            await expect(feedback).not.toContainText(proof.sourceHash);
+            await expect(feedback).not.toContainText(`${proof.id} · ${proof.engineVersion}`);
+            expect(await compileDialog?.evaluate((node) => node.isConnected)).toBe(true);
+            await feedback.getByRole("button", { name: "OK", exact: true }).click();
+            await page.getByRole("button", { name: "Publish version", exact: true }).click();
+            await expect(feedback).toHaveAttribute("data-result", "pending");
+            await expect(feedback).toContainText("Publishing version");
+            const publishDialog = await feedback.elementHandle();
+            await expect.poll(() => calls[2]).toBe(1);
+            releases[2]();
+            await expect(feedback).toHaveAttribute("data-result", "failure");
+            await expect(feedback).toContainText("PUBLISH_REJECTED");
+            expect(await publishDialog?.evaluate((node) => node.isConnected)).toBe(true);
+            await feedback.getByRole("button", { name: "OK", exact: true }).click();
+            if (dataset)
+                await expect(page.getByRole("textbox", { name: "name", exact: true })).toHaveValue("button.submit");
+            else await expect(page.getByRole("cell", { name: "button.submit", exact: true })).toBeVisible();
+            expect(calls).toEqual([1, 1, 1]);
+            expect(errors).toEqual([]);
+        });
+
+    test("catalog breadcrumb restores search status size and page after a detail refresh", async ({ page }) => {
+        await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+        const ws = "00000000-0000-4000-8000-000000000001";
+        const base = `/api/v1/workspaces/${ws}`;
+        const user = { id: "owner", email: "owner@example.test", displayName: "Owner", systemAdmin: false };
+        const workspace = { id: ws, key: "catalog", name: "Catalog workspace", role: "OWNER", archived: false };
+        const resources = Array.from({ length: 12 }, (_, index) => ({
+            id: `00000000-0000-4000-8000-${String(index + 10).padStart(12, "0")}`,
+            workspaceId: ws,
+            key: `catalog-${String(index + 1).padStart(2, "0")}`,
+            name: `Catalog ${index + 1}`,
+            kind: "ELEMENT_CATALOG",
+            status: "DRAFT",
+            latestVersionId: null,
+        }));
+        const content = {
+            kind: "ELEMENT_CATALOG",
+            document: {
+                schemaVersion: "1.0",
+                elements: [{ key: "submit", locator: { by: "css", value: "button.submit" } }],
+            },
+        };
+        const responses: Record<string, unknown> = {
+            "/api/v1/setup": { initialized: true },
+            "/api/v1/auth/session": { user, csrfToken: "fixture" },
+            "/api/v1/account": user,
+            "/api/v1/workspaces": { items: [workspace], page: 1, size: 25, total: 1, totalPages: 1 },
+            "/api/v1/notifications": { items: [], unreadCount: 0 },
+            [base]: workspace,
+        };
+        const queries: URLSearchParams[] = [];
+        await page.route("**/api/v1/**", async (route) => {
+            const url = new URL(route.request().url());
+            const path = url.pathname;
+            const reply = (data: unknown) => route.fulfill({ json: { data } });
+            if (path in responses) return reply(responses[path]);
+            if (path === base + "/resources") {
+                queries.push(url.searchParams);
+                const number = Number(url.searchParams.get("page"));
+                const size = Number(url.searchParams.get("size"));
+                return reply({
+                    page: number,
+                    size,
+                    total: resources.length,
+                    totalPages: Math.ceil(resources.length / size),
+                    items: resources.slice((number - 1) * size, number * size),
+                });
+            }
+            const resource = resources.find((item) => path === `${base}/resources/${item.id}`);
+            if (resource) return reply(resource);
+            if (path.endsWith("/draft")) return reply({ revision: 1, documentHash: "a".repeat(64), content });
+            if (path.endsWith("/versions") || path.endsWith("/dependents"))
+                return reply({ items: [], page: 1, size: 25, total: 0, totalPages: 0 });
+            return route.abort();
+        });
+        await serveFormPages(page);
+        await page.goto("/resources/element-catalogs");
+        const search = page.getByRole("searchbox", { name: "Search name or key", exact: true });
+        await search.fill("Catalog");
+        await page.getByRole("button", { name: "Filter", exact: true }).click();
+        await page.getByRole("menuitem", { name: "Status", exact: true }).press("ArrowRight");
+        await page.getByRole("menuitemradio", { name: "Draft", exact: true }).click();
+        await page.keyboard.press("Escape");
+        await page.keyboard.press("Escape");
+        await page.getByRole("combobox", { name: "Rows per page" }).click();
+        await page.getByRole("option", { name: "5", exact: true }).click();
+        await page.getByRole("button", { name: "2", exact: true }).click();
+        await page.getByRole("link", { name: "Details for Catalog 6 (catalog-06)", exact: true }).click();
+        await expect(page.getByRole("heading", { name: "Catalog 6", exact: true })).toBeVisible();
+        await page.reload();
+        await expect(page.getByRole("cell", { name: "button.submit", exact: true })).toBeVisible();
+        await page
+            .getByRole("navigation", { name: "Breadcrumb" })
+            .getByRole("link", { name: "Element catalogs", exact: true })
+            .click();
+        await expect(page).toHaveURL(/\/resources\/element-catalogs$/);
+        await expect(page.getByRole("searchbox", { name: "Search name or key", exact: true })).toHaveValue("Catalog");
+        await expect(page.getByRole("combobox", { name: "Rows per page" })).toHaveText("5▾");
+        await expect(page.getByRole("button", { name: "2", exact: true })).toHaveAttribute("aria-current", "page");
+        await expect(page.getByRole("cell", { name: "Catalog 6", exact: true })).toBeVisible();
+        await expect(page.getByRole("cell", { name: "Catalog 1", exact: true })).toHaveCount(0);
+        const restoredQuery = queries.at(-1);
+        if (!restoredQuery) throw new Error("Expected a restored catalog page request");
+        expect(Object.fromEntries(restoredQuery)).toMatchObject({
+            page: "2",
+            size: "5",
+            q: "Catalog",
+            status: "DRAFT",
+        });
+    });
+
+    for (const language of ["en", "zh"] as const) {
+        test(`element catalog creates a standalone page and refreshes in ${language}`, async ({ page }) => {
+            await page.setViewportSize({ width: 1280, height: 800 });
+            await page.addInitScript((language) => localStorage.setItem("veriq.language", language), language);
+            const ws = "00000000-0000-4000-8000-000000000001";
+            const id = "00000000-0000-4000-8000-000000000002";
+            const base = `/api/v1/workspaces/${ws}`;
+            const stamp = "2026-01-01T00:00:00Z";
+            const user = {
+                id: "00000000-0000-4000-8000-000000000003",
+                username: "owner",
+                email: "owner@example.test",
+                displayName: "Owner",
+                systemRole: "USER",
+                status: "ACTIVE",
+                createdAt: stamp,
+            };
+            const workspace = {
+                id: ws,
+                name: "Catalog workspace",
+                key: "catalog-workspace",
+                role: "OWNER",
+                archived: false,
+                createdAt: stamp,
+            };
+            const content = {
+                kind: "ELEMENT_CATALOG",
+                document: {
+                    schemaVersion: "1.0",
+                    elements: [{ key: "submit", locator: { by: "css", value: "button.submit" } }],
+                },
+            };
+            const resource = {
+                id,
+                workspaceId: ws,
+                key: "checkout.catalog",
+                name: "Checkout catalog",
+                kind: "ELEMENT_CATALOG",
+                status: "DRAFT",
+                createdAt: stamp,
+                updatedAt: stamp,
+                latestVersionId: null,
+            };
+            const responses: Record<string, unknown> = {
+                "/api/v1/setup": { initialized: true },
+                "/api/v1/auth/session": { user, csrfToken: "fixture" },
+                "/api/v1/account": user,
+                "/api/v1/workspaces": { items: [workspace], page: 1, size: 25, total: 1, totalPages: 1 },
+                [base]: workspace,
+                "/api/v1/notifications": { items: [], unreadCount: 0 },
+                [base + "/resources/" + id]: resource,
+                [base + "/resources/" + id + "/draft"]: {
+                    resourceId: id,
+                    revision: 1,
+                    documentHash: "a".repeat(64),
+                    content,
+                    updatedAt: stamp,
+                },
+            };
+            const draftWrites: unknown[] = [];
+            let created = false;
+            let fail = true;
+            let writes = 0;
+            const draftReads: string[] = [];
+            const referenceQueries: URLSearchParams[] = [];
+            const resourceUpdates: unknown[] = [];
+            await page.route("**/api/v1/**", async (route) => {
+                const request = route.request();
+                const url = new URL(request.url());
+                const path = url.pathname;
+                const reply = (data: unknown) => route.fulfill({ json: { data } });
+                if (path === base + "/resources/" + id && request.method() === "PATCH") {
+                    const update = request.postDataJSON();
+                    resourceUpdates.push(update);
+                    Object.assign(resource, { status: update.archived ? "ARCHIVED" : "DRAFT" });
+                    return reply(resource);
+                }
+                if (path.endsWith("/dependents")) {
+                    referenceQueries.push(url.searchParams);
+                    const n = Number(url.searchParams.get("page") ?? 1);
+                    const empty = url.searchParams.get("q") === "missing";
+                    return reply({
+                        items: empty
+                            ? []
+                            : [
+                                  {
+                                      ...resource,
+                                      id: `ref-${n}`,
+                                      key: `ref-${n}`,
+                                      name: `Reference ${n}`,
+                                      kind: "CASE",
+                                      status: "PUBLISHED",
+                                  },
+                              ],
+                        page: n,
+                        size: 25,
+                        total: empty ? 0 : 26,
+                        totalPages: empty ? 0 : 2,
+                    });
+                }
+                if (path === base + "/resources") {
+                    if (request.method() === "POST") {
+                        writes++;
+                        expect(request.postDataJSON()).toMatchObject({
+                            kind: "ELEMENT_CATALOG",
+                            key: resource.key,
+                            name: resource.name,
+                        });
+                        if (fail)
+                            return route.fulfill({
+                                status: 409,
+                                json: { code: "CONFLICT", message: "Catalog key already exists" },
+                            });
+                        created = true;
+                        return reply(resource);
+                    }
+                    return reply({
+                        items: created ? [resource] : [],
+                        total: created ? 1 : 0,
+                        totalPages: created ? 1 : 0,
+                        page: 1,
+                        size: 25,
+                    });
+                }
+                if (path.endsWith("/draft") && route.request().method() === "PUT") {
+                    const next = route.request().postDataJSON().content;
+                    draftWrites.push(next);
+                    responses[path] = {
+                        resourceId: id,
+                        revision: 2,
+                        documentHash: "b".repeat(64),
+                        content: next,
+                        updatedAt: stamp,
+                    };
+                    return reply(responses[path]);
+                }
+                if (path.endsWith("/draft")) draftReads.push(path);
+                if (path in responses) return reply(responses[path]);
+                if (path.endsWith("/versions") || path.endsWith("/dependents"))
+                    return reply({ items: [], page: 1, size: 25, total: 0, totalPages: 0 });
+                return route.abort();
+            });
+            await serveFormPages(page);
+            await page.goto("/resources/element-catalogs");
+            await page
+                .getByRole("button", { name: language === "en" ? "New element catalog" : "新建元素目录" })
+                .click();
+            const creation = page.getByRole("dialog", {
+                name: language === "en" ? "New element catalog" : "新建元素目录",
+            });
+            await creation
+                .getByRole("textbox", { name: language === "en" ? "Name" : "名称", exact: true })
+                .fill(resource.name);
+            await creation
+                .getByRole("textbox", { name: language === "en" ? "Key" : "标识", exact: true })
+                .fill(resource.key);
+            await creation
+                .getByRole("button", { name: language === "en" ? "Create resource" : "创建资源", exact: true })
+                .click();
+            const feedback = page.getByRole("dialog").last();
+            await expect(feedback).toContainText("CONFLICT");
+            await feedback.getByRole("button").last().click();
+            await expect(
+                creation.getByRole("textbox", { name: language === "en" ? "Name" : "名称", exact: true }),
+            ).toHaveValue(resource.name);
+            fail = false;
+            await creation
+                .getByRole("button", { name: language === "en" ? "Create resource" : "创建资源", exact: true })
+                .click();
+            await expect(page.getByRole("dialog").last()).toContainText(
+                language === "en" ? "Resource created" : "资源已创建",
+            );
+            await page.getByRole("dialog").last().getByRole("button").last().click();
+            await expect(page).toHaveURL(`/resources/element-catalogs/${id}?workspaceId=${ws}`);
+            await expect(page.getByRole("heading", { name: resource.name, level: 1 })).toBeVisible();
+            await expect(page.getByRole("dialog")).toHaveCount(0);
+            await expect(page.getByRole("cell", { name: "button.submit", exact: true })).toBeVisible();
+            const editorTabs = page.getByRole("tablist", {
+                name: language === "en" ? "Element catalog editor" : "元素目录编辑器",
+            });
+            const visualTab = editorTabs.getByRole("tab", {
+                name: language === "en" ? "Elements (Form)" : "元素（表单）",
+                exact: true,
+            });
+            const jsonTab = editorTabs.getByRole("tab", {
+                name: language === "en" ? "Elements (JSON)" : "元素（JSON）",
+                exact: true,
+            });
+            await expect(editorTabs.getByRole("tab")).toHaveCount(4);
+            const versionsTab = editorTabs.getByRole("tab", {
+                name: language === "en" ? "Versions" : "版本",
+                exact: true,
+            });
+            const settingsTab = editorTabs.getByRole("tab", {
+                name: language === "en" ? "Settings & references" : "设置与引用",
+                exact: true,
+            });
+            const rename = page.getByRole("textbox", { name: language === "en" ? "Name" : "名称", exact: true });
+            const css = page.getByRole("textbox", { name: "CSS", exact: true });
+            const versionHeading = page.getByRole("heading", {
+                name: language === "en" ? "Immutable versions and diff" : "不可变版本与差异",
+                exact: true,
+            });
+            await expect(rename).not.toBeVisible();
+            await expect(versionHeading).not.toBeVisible();
+            await page
+                .getByRole("button", { name: language === "en" ? "Edit element" : "编辑元素", exact: true })
+                .click();
+            await css.fill("button.unsaved");
+            await page.getByRole("button", { name: language === "en" ? "Apply" : "应用", exact: true }).click();
+            await versionsTab.click();
+            await expect(versionHeading).toBeVisible();
+            await expect(css).not.toBeVisible();
+            await expect(rename).not.toBeVisible();
+            await settingsTab.click();
+            await expect(rename).toHaveValue(resource.name);
+            const renameButton = page.getByRole("button", {
+                name: language === "en" ? "Rename" : "更新名称",
+                exact: true,
+            });
+            const archiveButton = page.getByRole("button", {
+                name: language === "en" ? "Archive" : "归档",
+                exact: true,
+            });
+            const settingsBounds = await Promise.all(
+                [rename, renameButton, archiveButton].map((locator) => locator.boundingBox()),
+            );
+            expect(
+                Math.max(...settingsBounds.map((bounds) => bounds!.y)) -
+                    Math.min(...settingsBounds.map((bounds) => bounds!.y)),
+            ).toBeLessThan(4);
+            await archiveButton.click();
+            const archiveDialog = page.getByRole("dialog", {
+                name: language === "en" ? "Archive" : "归档",
+                exact: true,
+            });
+            await expect(archiveDialog).toBeVisible();
+            expect(resourceUpdates).toEqual([]);
+            await archiveDialog
+                .getByRole("button", { name: language === "en" ? "Cancel" : "取消", exact: true })
+                .click();
+            await expect(archiveDialog).toHaveCount(0);
+            expect(resourceUpdates).toEqual([]);
+            const impactTable = page.getByRole("table", {
+                name: language === "en" ? "Reference impact" : "引用影响",
+                exact: true,
+            });
+            await expect(impactTable.getByRole("columnheader")).toHaveText(
+                language === "en" ? ["Name", "Key", "Kind", "Status"] : ["名称", "标识", "类型", "状态"],
+            );
+            await expect(impactTable.getByRole("cell", { name: "Reference 1", exact: true })).toBeVisible();
+            await page
+                .getByRole("navigation", { name: language === "en" ? "Reference impact" : "引用影响", exact: true })
+                .getByRole("button", { name: "2", exact: true })
+                .click();
+            await expect(impactTable.getByRole("cell", { name: "Reference 2", exact: true })).toBeVisible();
+            const referenceSearch = page.getByRole("searchbox", {
+                name: language === "en" ? "Search references" : "搜索引用资源",
+                exact: true,
+            });
+            await referenceSearch.fill("missing");
+            await expect
+                .poll(() => referenceQueries.some((query) => query.get("q") === "missing" && query.get("page") === "1"))
+                .toBe(true);
+            await expect(impactTable).toContainText(
+                language === "en" ? "No published dependents." : "没有已发布资源引用此资源",
+            );
+            await expect(impactTable.locator("tbody td[colspan]")).toHaveCSS("text-align", "center");
+            await page
+                .getByRole("tabpanel")
+                .getByRole("button", { name: language === "en" ? "See all" : "查看全部", exact: true })
+                .click();
+            await expect(impactTable.getByRole("cell", { name: "Reference 1", exact: true })).toBeVisible();
+            await expect(versionHeading).not.toBeVisible();
+            await expect(
+                page.getByRole("heading", {
+                    name: language === "en" ? "Reference impact" : "引用影响",
+                    exact: true,
+                }),
+            ).toBeVisible();
+            await visualTab.click();
+            await expect(page.getByRole("cell", { name: "button.unsaved", exact: true })).toBeVisible();
+            await expect(visualTab).toHaveAttribute("aria-selected", "true");
+            await expect(visualTab).toHaveCSS("border-bottom-style", "solid");
+            await expect(visualTab).toHaveCSS("border-bottom-width", "2px");
+            await visualTab.focus();
+            await visualTab.press("ArrowRight");
+            await expect(jsonTab).toBeFocused();
+            await expect(visualTab).toHaveAttribute("aria-selected", "true");
+            await jsonTab.press("Enter");
+            await expect(jsonTab).toHaveAttribute("aria-selected", "true");
+            await expect(page.getByRole("tabpanel")).toHaveCount(1);
+            const source = page.getByRole("textbox", {
+                name: language === "en" ? "JSON source" : "JSON 源码",
+                exact: true,
+            });
+            await expect(source).toBeVisible();
+            await page.locator(".vq-monaco .view-lines").click();
+            await page.keyboard.press("ControlOrMeta+End");
+            await page.keyboard.insertText(" ");
+            const pendingJson = page.getByRole("alert").filter({
+                hasText: language === "en" ? "Unapplied JSON changes" : "JSON 有尚未应用的更改",
+            });
+            await expect(pendingJson).toBeVisible();
+            await versionsTab.click();
+            await expect(pendingJson).not.toBeVisible();
+            await jsonTab.click();
+            await expect(pendingJson).toBeVisible();
+            await page
+                .getByRole("button", {
+                    name: language === "en" ? "Discard JSON changes" : "放弃 JSON 更改",
+                    exact: true,
+                })
+                .click();
+            await page.getByRole("dialog").getByRole("button").last().click();
+            await visualTab.click();
+            await expect(page.getByRole("cell", { name: "button.unsaved", exact: true })).toBeVisible();
+            await page
+                .getByRole("button", {
+                    name: language === "en" ? "Save draft" : "保存草稿",
+                    exact: true,
+                })
+                .click();
+            await expect(page.getByRole("dialog")).toContainText(language === "en" ? "Saved" : "已保存");
+            await page.getByRole("dialog").getByRole("button").last().click();
+            expect(draftWrites).toEqual([
+                {
+                    ...content,
+                    document: {
+                        ...content.document,
+                        elements: [{ key: "submit", locator: { by: "css", value: "button.unsaved" } }],
+                    },
+                },
+            ]);
+            const breadcrumb = page.getByRole("navigation", { name: language === "en" ? "Breadcrumb" : "面包屑" });
+            await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText(
+                language === "en" ? "Element catalog details" : "元素目录详情",
+            );
+            await page.reload();
+            await expect(page.getByRole("cell", { name: "button.unsaved", exact: true })).toBeVisible();
+            expect(draftReads.length).toBeGreaterThan(0);
+            expect(writes).toBe(2);
+            expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+            await page.screenshot({ path: test.info().outputPath(`element-catalog-${language}.png`), fullPage: true });
+            const back = breadcrumb.getByRole("link", {
+                name: language === "en" ? "Element catalogs" : "元素目录",
+                exact: true,
+            });
+            await settingsTab.click();
+            await archiveButton.click();
+            await archiveDialog
+                .getByRole("button", { name: language === "en" ? "Archive" : "归档", exact: true })
+                .click();
+            await expect.poll(() => resourceUpdates).toEqual([{ name: resource.name, archived: true }]);
+            await expect(page.getByRole("dialog")).toContainText(language === "en" ? "Resource archived" : "已归档");
+            await page.getByRole("dialog").getByRole("button").last().click();
+            await expect(rename).toBeDisabled();
+            await page.getByRole("button", { name: language === "en" ? "Restore" : "恢复", exact: true }).click();
+            await page
+                .getByRole("dialog", { name: language === "en" ? "Restore" : "恢复", exact: true })
+                .getByRole("button", { name: language === "en" ? "Restore" : "恢复", exact: true })
+                .click();
+            await expect
+                .poll(() => resourceUpdates)
+                .toEqual([
+                    { name: resource.name, archived: true },
+                    { name: resource.name, archived: false },
+                ]);
+            await expect(page.getByRole("dialog")).toContainText(language === "en" ? "Resource restored" : "已恢复");
+            await page.getByRole("dialog").getByRole("button").last().click();
+            await expect(rename).toBeEnabled();
+            await back.click();
+            await expect(page).toHaveURL("/resources/element-catalogs");
+            await expect(page.getByRole("link", { name: /Checkout catalog/ })).toBeVisible();
+            await page.screenshot({
+                path: test.info().outputPath(`element-catalog-list-${language}.png`),
+                fullPage: true,
+            });
+            await page.getByRole("link", { name: /Checkout catalog/ }).click();
+            await expect(page.getByRole("cell", { name: "button.unsaved", exact: true })).toBeVisible();
+            if (language === "en") workspace.role = "VIEWER";
+            else resource.status = "ARCHIVED";
+            await page.reload();
+            await expect(
+                page.getByRole("button", { name: language === "en" ? "Edit element" : "编辑元素", exact: true }),
+            ).toBeDisabled();
+            await expect(
+                page.getByRole("button", {
+                    name: language === "en" ? "Save draft" : "保存草稿",
+                    exact: true,
+                }),
+            ).toBeDisabled();
+            await jsonTab.click();
+            await expect(
+                page.getByRole("button", {
+                    name: language === "en" ? "Apply JSON" : "应用 JSON",
+                    exact: true,
+                }),
+            ).toBeDisabled();
+            await settingsTab.click();
+            await expect(rename).toBeDisabled();
+            expect(draftWrites).toHaveLength(1);
+        });
+    }
+});
+
+/**
+ * * 两类独立详情必须隔离同一资源标识的缓存；在客户端切换到错误类型路由时，等待元数据与读取失败期间都不得挂载旧编辑器。
+ */
+test.describe("resource detail cache isolation", () => {
+    test.use({ actionTimeout: 15000 });
+    for (const originalKind of ["ELEMENT_CATALOG", "DATASET"] as const) {
+        test(`${originalKind} cache cannot render on the other detail route`, async ({ page }) => {
+            test.setTimeout(60000);
+            await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+            const ws = "00000000-0000-4000-8000-000000000001";
+            const id = "00000000-0000-4000-8000-000000000002";
+            const base = `/api/v1/workspaces/${ws}`;
+            const stamp = "2026-01-01T00:00:00Z";
+            const user = { id: "owner", email: "owner@example.test", displayName: "Owner", systemAdmin: false };
+            const workspace = {
+                id: ws,
+                key: "cache",
+                name: "Cache workspace",
+                role: "OWNER",
+                archived: false,
+                createdAt: stamp,
+            };
+            const resource = {
+                id,
+                workspaceId: ws,
+                key: "original",
+                name: "Original resource",
+                kind: originalKind,
+                status: "DRAFT",
+                latestVersionId: null,
+            };
+            const content = {
+                kind: originalKind,
+                document:
+                    originalKind === "ELEMENT_CATALOG"
+                        ? {
+                              schemaVersion: "1.0",
+                              elements: [{ key: "submit", locator: { by: "css", value: "button" } }],
+                          }
+                        : {
+                              schemaVersion: "2.0",
+                              shape: "TABLE",
+                              fields: { title: { type: "string", required: true, nullable: false } },
+                              source: { kind: "STATIC", rows: [{ key: "one", values: { title: "First" } }] },
+                          },
+            };
+            const responses: Record<string, unknown> = {
+                "/api/v1/setup": { initialized: true },
+                "/api/v1/auth/session": { user, csrfToken: "fixture" },
+                "/api/v1/account": user,
+                "/api/v1/workspaces": { items: [workspace], page: 1, size: 25, total: 1, totalPages: 1 },
+                "/api/v1/notifications": { items: [], unreadCount: 0 },
+                [base]: workspace,
+            };
+            let wrongRoute = false;
+            let release: () => void = () => {};
+            const heldHeader = new Promise<void>((resolve) => {
+                release = resolve;
+            });
+            let heldReads = 0;
+            let draftReads = 0;
+            await page.route("**/api/v1/**", async (route) => {
+                const path = new URL(route.request().url()).pathname;
+                const reply = (data: unknown) => route.fulfill({ json: { data } });
+                if (path in responses) return reply(responses[path]);
+                if (path === base + "/resources/" + id) {
+                    if (wrongRoute) {
+                        heldReads++;
+                        await heldHeader;
+                    }
+                    return reply(resource);
+                }
+                if (path.endsWith("/draft")) {
+                    draftReads++;
+                    return reply({
+                        resourceId: id,
+                        revision: 1,
+                        content,
+                        documentHash: "a".repeat(64),
+                        updatedAt: stamp,
+                    });
+                }
+                if (path === base + "/resources")
+                    return reply({ items: [resource], page: 1, size: 25, total: 1, totalPages: 1 });
+                if (path.endsWith("/versions") || path.endsWith("/dependents"))
+                    return reply({ items: [], page: 1, size: 25, total: 0, totalPages: 0 });
+                return route.abort();
+            });
+            const originalList = originalKind === "ELEMENT_CATALOG" ? "element-catalogs" : "datasets";
+            const wrongList = originalKind === "ELEMENT_CATALOG" ? "datasets" : "element-catalogs";
+            await serveFormPages(page);
+            await page.goto(`/resources/${originalList}/${id}?workspaceId=${ws}`);
+            const main = page.getByRole("main");
+            await expect(main.getByRole("button", { name: "Save draft", exact: true })).toBeVisible();
+            const validReads = draftReads;
+            wrongRoute = true;
+            await page.evaluate((url) => {
+                history.pushState({}, "", url);
+                dispatchEvent(new PopStateEvent("popstate"));
+            }, `/resources/${wrongList}/${id}?workspaceId=${ws}`);
+            try {
+                await expect.poll(() => heldReads).toBeGreaterThan(0);
+                await expect(main.getByRole("button", { name: "Save draft", exact: true })).toHaveCount(0);
+                await expect(main.getByRole("heading", { name: resource.name, level: 1 })).toHaveCount(0);
+            } finally {
+                release();
+            }
+            await expect(main.getByRole("alert")).toContainText(
+                originalKind === "ELEMENT_CATALOG" ? "Dataset not found." : "Element catalog not found.",
+                { timeout: 15000 },
+            );
+            await expect(main.getByRole("button", { name: "Save draft", exact: true })).toHaveCount(0);
+            expect(draftReads).toBe(validReads);
+        });
+    }
+});

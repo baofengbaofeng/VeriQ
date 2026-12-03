@@ -3,4 +3,4 @@ packages/contracts/src/api.generated.ts
 packages/contracts/src/types.generated.ts
 
 # 历史迁移快照按 Python 迁移定义冻结，保持签出时的字节和独立结构校验。
-apps/srv/src/veriq_server/migrations/schema_*.json
+srv/migrations/schema_*.json

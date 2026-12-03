@@ -23,9 +23,9 @@
 
 ## 复用入口
 
-- 短表单：`apps/web/src/components/FormDialog.tsx`。
-- 共享操作回执：`apps/web/src/operation-feedback.tsx` 与 `ui.tsx`。
-- 资源路径：`apps/web/src/features/resources/resource-routes.ts`，同一映射供主路由、面包屑与工作区选择使用。
+- 短表单：`web/src/components/FormDialog.tsx`。
+- 共享操作回执：`web/src/components/operation-feedback.tsx` 与 `ui.tsx`。
+- 资源路径：`web/src/features/resources/resource-routes.ts`，同一映射供主路由、面包屑与工作区选择使用。
 - 页签：现有 `SettingsTabList`/`SettingsPanel`；表格：现有 `DataTable`。
 
 ## 验证与知识库同步

@@ -1,0 +1,366 @@
+/*
+ * 设置页保留成员和邀请表的筛选组合，工具栏响应尺寸及表格内容的滚动由共享组件维护。
+ */
+.vq-workspace-settings {
+    --vq-workspace-overview-padding: 16px;
+    --vq-workspace-overview-border: 1px;
+    min-width: 0;
+}
+
+.vq-workspace-settings .vq-user-filters {
+    align-items: center;
+    gap: 8px;
+}
+
+/*
+ * 设置页的区块标题与新增入口并排对齐，使用独立的标题容器和行间留白，使分页与筛选工具另行布局。
+ */
+.vq-workspace-table-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-block: 12px;
+}
+
+.vq-workspace-table-heading > .vq-btn {
+    flex: none;
+    margin: 0;
+}
+
+.vq-workspace-settings .vq-workspace-table-heading h3 {
+    margin: 0;
+}
+
+/*
+ * 表格工具栏的筛选与还原按钮沿用搜索和下载的高度，菜单沿用控制台字级并让已选值留在所属分类内。
+ */
+.vq-data-table .vq-workspace-table-tool {
+    flex: none;
+    min-block-size: var(--vq-table-control-height);
+    margin: 0;
+    padding: 4px 10px;
+    border-color: var(--vq-border);
+    border-radius: 8px;
+    background: var(--vq-surface);
+    color: var(--vq-secondary);
+    font-size: inherit;
+}
+
+.vq-data-table .vq-workspace-table-tool:hover:where(:not(:focus-visible)) {
+    background: var(--vq-hover);
+}
+
+.vq-workspace-table-filter-menu .vq-dropdown-item {
+    font-size: var(--vq-console-text-size, 12px);
+}
+
+.vq-workspace-table-filter-category > svg {
+    flex: none;
+    margin-inline-start: auto;
+}
+
+.vq-workspace-table-filter-value {
+    overflow-wrap: anywhere;
+    color: inherit;
+    opacity: 0.75;
+}
+
+/*
+ * 成员表和邀请表按原有字段顺序展示，账号、标识和角色保持单行，长值和操作列从表格内部滚动访问。
+ */
+.vq-workspace-table.vq-user-table :is(th, td) {
+    padding: 8px 12px;
+    font-size: calc(12px - var(--vq-font-reduction, 0px));
+    white-space: nowrap;
+}
+
+.vq-workspace-table.vq-user-table :is(.vq-btn, .vq-state) {
+    font-size: inherit;
+    margin: 0;
+}
+
+.vq-workspace-settings .vq-workspace-meta {
+    gap: 8px 12px;
+    margin-bottom: 12px;
+}
+
+.vq-workspace-table {
+    --vq-member-action-size: 28px;
+    --vq-member-action-gap: 6px;
+}
+
+.vq-workspace-table :is(th, td).vq-workspace-actions-column {
+    text-align: end;
+}
+
+.vq-workspace-member-actions-label,
+.vq-workspace-invitation-actions-label {
+    display: inline-block;
+    text-align: start;
+}
+
+.vq-workspace-member-actions-label {
+    inline-size: calc(2 * var(--vq-member-action-size) + var(--vq-member-action-gap));
+}
+
+.vq-workspace-invitation-actions-label {
+    inline-size: var(--vq-member-action-size);
+}
+
+.vq-workspace-member-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--vq-member-action-gap);
+}
+
+.vq-workspace-member-actions .vq-icon-button {
+    width: var(--vq-member-action-size);
+    height: var(--vq-member-action-size);
+    min-height: var(--vq-member-action-size);
+    margin: 0;
+    padding: 0;
+}
+
+.vq-workspace-member-actions .vq-workspace-member-remove {
+    color: #b42318;
+    border-color: #fecdca;
+    background: #fff3f0;
+}
+
+.vq-workspace-member-actions .vq-icon-button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+[data-theme="dark"] .vq-workspace-member-actions .vq-workspace-member-remove {
+    color: #fda29b;
+    border-color: #7a271a;
+    background: #382427;
+}
+
+.vq-workspace-settings .vq-workspace-meta :is(dt, dd) {
+    font-size: calc(12px - var(--vq-font-reduction, 0px));
+}
+
+/*
+ * 概览卡片将四项基本资料等宽排在同一行，复制入口保留在标识之后，管理操作集中在卡片下方排列。
+ */
+.vq-workspace-overview {
+    display: grid;
+    gap: 16px;
+    min-width: 0;
+    padding: var(--vq-workspace-overview-padding);
+    border: var(--vq-workspace-overview-border) solid var(--vq-border);
+    border-radius: 12px;
+    background: var(--vq-surface);
+}
+
+.vq-workspace-overview-head,
+.vq-workspace-overview-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+}
+
+.vq-workspace-overview-head {
+    justify-content: space-between;
+}
+
+/*
+ * 下方操作按钮按当前语言的文字和内边距自然确定宽度，保持同一行展示，不为改名和归档强设等宽。
+ */
+.vq-workspace-settings .vq-workspace-overview-action {
+    flex: none;
+    inline-size: auto;
+    max-inline-size: 100%;
+    margin: 0;
+    white-space: nowrap;
+}
+
+/*
+ * 改名入口使用与状态提示一致的暖黄色，主题分别提供可辨认的常态、悬停和键盘焦点颜色。
+ */
+:is(.vq-workspace-overview-rename, .vq-workspace-revoke-trigger, .vq-workspace-revoke-confirm) {
+    --vq-workspace-warning-fill: #fdf2d9;
+    --vq-workspace-warning-text: #79520e;
+    --vq-workspace-warning-border: #dbb667;
+    --vq-workspace-warning-hover: #fae5a9;
+    --vq-workspace-warning-focus: #f7d888;
+}
+
+[data-theme="dark"] :is(.vq-workspace-overview-rename, .vq-workspace-revoke-trigger, .vq-workspace-revoke-confirm) {
+    --vq-workspace-warning-fill: #423319;
+    --vq-workspace-warning-text: #fedf89;
+    --vq-workspace-warning-border: #a87f39;
+    --vq-workspace-warning-hover: #55431d;
+    --vq-workspace-warning-focus: #674f1f;
+}
+
+.vq-workspace-settings .vq-btn.vq-workspace-overview-rename:where(:not(:focus-visible)),
+.vq-workspace-settings .vq-button.vq-workspace-revoke-trigger:where(:not(:focus-visible)),
+.vq-dialog .vq-button.vq-workspace-revoke-confirm:where(:not(:focus-visible)) {
+    border-color: var(--vq-workspace-warning-border);
+    background-color: var(--vq-workspace-warning-fill);
+    color: var(--vq-workspace-warning-text);
+}
+
+.vq-workspace-settings .vq-workspace-overview-rename:hover:where(:not(:disabled, :focus-visible)),
+.vq-workspace-settings .vq-workspace-revoke-trigger:hover:where(:not(:disabled, :focus-visible)),
+[role="dialog"].vq-dialog .vq-button.vq-workspace-revoke-confirm:hover:where(:not(:disabled, :focus-visible)) {
+    background-color: var(--vq-workspace-warning-hover);
+}
+
+@media not (forced-colors: active) {
+    :is(.vq-workspace-overview-rename, .vq-workspace-revoke-trigger, .vq-workspace-revoke-confirm) {
+        --vq-focus-background: var(--vq-workspace-warning-focus);
+        --vq-focus-foreground: var(--vq-workspace-warning-text);
+    }
+}
+
+.vq-workspace-table .vq-workspace-revoke-trigger {
+    inline-size: var(--vq-member-action-size);
+    block-size: var(--vq-member-action-size);
+    min-block-size: var(--vq-member-action-size);
+    margin: 0;
+    padding: 0;
+    font-size: inherit;
+    white-space: nowrap;
+}
+
+.vq-workspace-settings .vq-user-filters .vq-btn {
+    margin-inline: 0;
+}
+
+.vq-workspace-overview-title {
+    display: flex;
+    flex: 1 1 16rem;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+}
+
+.vq-workspace-overview-title h2 {
+    margin: 0;
+    color: var(--vq-secondary);
+    font-size: calc(16px - var(--vq-font-reduction, 0px));
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.vq-workspace-overview-title .vq-state {
+    flex: none;
+}
+
+.vq-workspace-overview-details {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+    margin: 0;
+    overflow-x: auto;
+}
+
+.vq-workspace-overview-details > div {
+    min-width: 0;
+}
+
+.vq-workspace-overview-details > div:nth-child(2),
+.vq-workspace-overview-details > div:nth-child(3) {
+    text-align: center;
+}
+
+.vq-workspace-overview-details > div:last-child {
+    display: grid;
+    grid-template-columns: minmax(0, max-content);
+    justify-content: end;
+    text-align: start;
+}
+
+.vq-workspace-overview-details dt {
+    margin: 0 0 4px;
+    color: var(--vq-muted);
+}
+
+.vq-workspace-overview-details dd {
+    min-height: 26px;
+    margin: 0;
+    font-weight: 500;
+    line-height: 26px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.vq-workspace-overview-identity dd {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.vq-workspace-overview-id {
+    min-width: 0;
+    font-family: ui-monospace, monospace;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.vq-workspace-overview-identity .vq-icon-button {
+    flex: none;
+    width: 26px;
+    height: 26px;
+    margin: 0;
+}
+
+.vq-workspace-overview-actions {
+    justify-content: flex-end;
+    flex-wrap: nowrap;
+    margin-block-start: 12px;
+    padding-inline-end: calc(var(--vq-workspace-overview-padding) + var(--vq-workspace-overview-border));
+}
+
+.vq-workspace-overview-readonly {
+    color: var(--vq-muted);
+}
+
+/*
+ * 详情、目录和分页查询在自身区域留出可读的重试操作。表单字段说明贴近关联控件，不改变工具栏或对话框外宽。
+ */
+.vq-workspace-query-error {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-block: 8px;
+}
+
+.vq-workspace-query-error p {
+    margin: 0;
+}
+
+.vq-workspace-compact-form.vq-workspace-form {
+    margin: 12px 0 0;
+    gap: 10px;
+}
+
+.vq-workspace-compact-form .vq-workspace-form-actions {
+    padding-top: 4px;
+}
+
+.vq-workspace-invite-delivery {
+    display: grid;
+    grid-column: 1 / -1;
+    gap: 4px;
+    min-width: 0;
+}
+
+.vq-workspace-invite-delivery p {
+    margin: 0;
+}
+
+.vq-workspace-compact-form :is(.vq-input, .vq-select-trigger) {
+    min-width: 0;
+    font-size: calc(12px - var(--vq-font-reduction, 0px));
+}

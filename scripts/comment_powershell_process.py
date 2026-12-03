@@ -33,14 +33,36 @@ class WindowsJob:
             ),
             (
                 "QueryInformationJobObject",
-                [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p],
+                [
+                    wintypes.HANDLE,
+                    ctypes.c_int,
+                    ctypes.c_void_p,
+                    wintypes.DWORD,
+                    ctypes.c_void_p,
+                ],
                 wintypes.BOOL,
             ),
-            ("AssignProcessToJobObject", [wintypes.HANDLE, wintypes.HANDLE], wintypes.BOOL),
+            (
+                "AssignProcessToJobObject",
+                [wintypes.HANDLE, wintypes.HANDLE],
+                wintypes.BOOL,
+            ),
             ("TerminateJobObject", [wintypes.HANDLE, wintypes.UINT], wintypes.BOOL),
-            ("OpenProcess", [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD], wintypes.HANDLE),
-            ("OpenThread", [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD], wintypes.HANDLE),
-            ("CreateToolhelp32Snapshot", [wintypes.DWORD, wintypes.DWORD], wintypes.HANDLE),
+            (
+                "OpenProcess",
+                [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD],
+                wintypes.HANDLE,
+            ),
+            (
+                "OpenThread",
+                [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD],
+                wintypes.HANDLE,
+            ),
+            (
+                "CreateToolhelp32Snapshot",
+                [wintypes.DWORD, wintypes.DWORD],
+                wintypes.HANDLE,
+            ),
             ("Thread32First", [wintypes.HANDLE, ctypes.c_void_p], wintypes.BOOL),
             ("Thread32Next", [wintypes.HANDLE, ctypes.c_void_p], wintypes.BOOL),
             ("ResumeThread", [wintypes.HANDLE], wintypes.DWORD),
@@ -202,7 +224,10 @@ def _posix_group_active(pgid: int, directory: Path, deadline: float) -> bool:
 
 
 def _stop(
-    process: subprocess.Popen[bytes], job: WindowsJob | None, directory: Path, deadline: float
+    process: subprocess.Popen[bytes],
+    job: WindowsJob | None,
+    directory: Path,
+    deadline: float,
 ) -> None:
     """回收与解析共享期限；只有确认直接进程退出且组内无存活成员才允许删除输出文件，无法确认时保留临时目录并整份失败。"""
     try:

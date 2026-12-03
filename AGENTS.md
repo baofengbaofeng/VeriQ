@@ -6,9 +6,9 @@
 
 | 变更 | 首读知识库文档 | 本仓入口 |
 | --- | --- | --- |
-| HTTP、鉴权、外部调度 | `对外接口与集成契约/平台公开接口与共享数据契约.md` 的生产 HTTP 操作索引、`对外接口与集成契约/外部调度与持续集成接入规范.md` | `packages/contracts/`、`apps/srv/src/veriq_server/control_asgi.py`、`app.py` 及对应处理器、`scripts/veriq_ci.py` |
-| 资源校验、设备领取、Runtime | `项目背景与系统架构/项目背景与首版架构总览.md`、`架构设计与决策记录/README.md` 中的 ADR-005、ADR-010、ADR-021 | `apps/srv/src/veriq_server/services/` 下的 `jobs.py` 和 `server_compilation.py`、`apps/runtime/src/agent/claim-loop.ts` |
-| 安装、迁移、恢复 | `部署发布与运维恢复/服务端发行构建与安装手册.md`、`部署发布与运维恢复/数据库迁移备份与恢复手册.md` | `apps/srv/src/veriq_server/cli.py`、`deploy/`、`apps/srv/tests/operations/` |
+| HTTP、鉴权、外部调度 | `对外接口与集成契约/平台公开接口与共享数据契约.md` 的生产 HTTP 操作索引、`对外接口与集成契约/外部调度与持续集成接入规范.md` | `packages/contracts/`、`srv/config/asgi.py`、`srv/config/routes.py` 及对应处理器、`scripts/veriq_ci.py` |
+| 资源校验、设备领取、Runtime | `项目背景与系统架构/项目背景与首版架构总览.md`、`架构设计与决策记录/README.md` 中的 ADR-005、ADR-010、ADR-021 | `srv/execution/services/jobs.py`、`srv/execution/services/server_compilation.py`、`runtime/src/agent/claim-loop.ts` |
+| 安装、迁移、恢复 | `部署发布与运维恢复/服务端发行构建与安装手册.md`、`部署发布与运维恢复/数据库迁移备份与恢复手册.md` | `srv/config/cli.py`、`deploy/`、`srv/tests/operations/` |
 
 每项代码变更都要核对 VeriQ-Knowledge 的对应文档及本仓、知识库两侧的 AGENTS.md。代码改变架构、数据库约束、权限、审计、公共契约、界面行为、运维步骤或验收规则时，在同一变更中同步修订受影响的知识库正文、协作指令及其引用。已有文字仍准确时，在交付说明中注明核对范围和依据。
 
@@ -16,17 +16,25 @@
 
 每项代码变更须清除本次引入或使之失效的文件、无用代码、废弃依赖与临时产物，并同步修正注册、构建、测试、发行清单及知识库引用。删除前核对动态加载、公共入口、迁移链及运维用途；删除后复查变更和未跟踪文件，验证受影响的真实入口。仍有已确认的残留时，该项保持待完成。
 
+新建领域或调整目录时，先定位状态、策略和流程的所有者。装配层可以组合多个领域，调用方通过声明的公开入口使用能力。Web 的页面组合位于 `web/src/app`，领域 API 和资源编辑器随各自功能，基础控件通过数据与回调接收业务决定。Electron 在进程内按领域组织，跨进程使用 `desktop/src/shared` 的协议和白名单。独立 Agent 与 CLI 由 Runtime 构建，桌面宿主使用 Runtime 声明的包入口。
+
+修改导入边或文件归属时运行 `pnpm check:boundaries`。将发布过程的构建入口、worker、动态加载和生成产物作为独立证据复核。测试移目录前后比较实际发现的测试 ID 与平台分类。目录迁移至少从候选 Git 树验证一次受影响的构建。
+
 项目管理的 MySQL 与 SQLite 表首列为自增 `id`，最后五列依次为 `deleted`、`created_by`、`created_at`、`updated_by`、`updated_at`。新表首个自动值为 10000，升级保留旧行号和更高的序列水位。`deleted` 非空且默认 0，仅允许 0 和 1。所有项目表和字段有英文注释。MySQL `VARCHAR` 只用 10、16、45、100、200、255、512，超过 512 使用 `TEXT` 并保留既有接口边界。字符列保留业务所需字符集和排序规则。
 
 给真实父子关系加 `fk_` 物理外键，保留组合列顺序、工作区边界和删除动作。数据库约束优先使用原生外键、唯一索引、CHECK 和默认值。新增自定义函数或触发器须有可核对的业务职责，并经升级和恢复验收。规则见知识库 ADR-036 和数据库迁移备份与恢复手册。
 
-MySQL `0040_logical_references` 保留历史零物理外键语义。`0041_relational_standard` 恢复 136 个命名物理外键，保留 104 个派生关系触发器，移除 199 个替代性引用触发器。验收核对冻结结构、外键布局和动作、孤儿和跨工作区拒绝、插入与删除并发、中断续跑及备份恢复。就绪检查验证真实结构漂移及查询超时。SQLite 录制库和审计库 v2、Runtime 离线库 v5、Windows 日志 v4 各自验证历史升级与首个自增值，离线库 v5 核对 5 个 `fk_` 外键。HTTP 改动须通过 Django ASGI 的真实请求和契约路由检查，涉及流时核对断线与撤权。
+MySQL 由 Django 的 `veriq_schema.0001_initial` 在空库安装。冻结定义包含 84 张项目表、136 个命名物理外键和 104 个派生关系触发器。`django_migrations` 和项目审计表 `veriq_schema_version` 共同核对迁移头。验收核对冻结结构、外键布局和动作、孤儿和跨工作区拒绝、插入与删除并发、中断续跑及备份恢复。就绪检查验证真实结构漂移及查询超时。SQLite 录制库和审计库 v2、Runtime 离线库 v5、Windows 日志 v4 各自验证历史升级与首个自增值，离线库 v5 核对 5 个 `fk_` 外键。HTTP 改动须通过 Django ASGI 的真实请求和契约路由检查，涉及流时核对断线与撤权。
 
-原生 DRF 处理器使用 `control_orm.py` 对应现行 MySQL 表。数据库迁移仍使用 CLI，ORM 模型不得在运行时建表。现行路径和方法统一由 Django 注册，并用独立实库请求验收授权、关联审计和失败回滚。涉及设备、工作区或账户撤销时，验证持安装锁的数据库操作及双节点授权失效。
+原生 DRF 处理器使用各领域 Django 应用的 `models.py` 映射现行 MySQL 表。数据库迁移仍使用 CLI，ORM 模型不得在运行时建表。现行路径和方法统一由 Django 注册，并用独立实库请求验收授权、关联审计和失败回滚。涉及设备、工作区或账户撤销时，验证持安装锁的数据库操作及双节点授权失效。
 
-模型调用验证覆盖事务外 HTTP、调用前预算预留、调用后权限与输入复核、已知及未知用量、幂等回放。`apps/srv/tests/ai/test_generation.py` 的本地模拟器验证 OpenAI 兼容与 Anthropic 两套协议。
+现行 HTTP、MCP 和后台 Worker 的业务阶段使用 `srv/persistence/django_orm.py` 提供的安装别名与事务约定。同一业务阶段的授权、回执、审计和通知使用同一 Django 连接。SMTP、OAuth 服务查询、模型调用、Node 编译和外置制品提交后的删除都在对应业务事务外运行。物理迁移、库结构巡检、备份恢复及实库验收共用 Django 的 MySQL 连接和发行冻结清单。安装配置使用 `mysql://`。原生迁移在维护连接上执行，由 `veriq_server migrate` 调用。
 
-临时表查询必须在工作副本修订锁内执行计数与页码读取，配额检查须在取得员工行锁后读取最新提交。创建大批临时行时验证客户端断开后的未提交回滚及结果审计，快照复制和取页应在数据库内完成。
+模型调用验证覆盖事务外 HTTP、调用前预算预留、调用后权限与输入复核、已知及未知用量、幂等回放。`srv/tests/ai/test_generation.py` 的本地模拟器验证 OpenAI 兼容与 Anthropic 两套协议。
+
+数据集的连接、预检和复制归 `srv/resources/datasets/`。Agent 消息、资源编辑等场景共用的临时表查询归 `srv/table_queries/`。DRF 校验请求后调用 `native_queries.py` 的公开操作，领域操作按工作副本修订锁执行计数和取页，配额在取得员工行锁后读取最新提交。创建大批临时行时验证客户端断开后的未提交回滚及结果审计，快照复制和取页应在数据库内完成。
+
+Web 临时表编辑动作等待当前数据源和页码的查询结果，保留首次加载期的禁用状态。真实浏览器回归须挂起首个取页请求，检查添加行按钮在此期间从未短暂启用，并在有效结果到达后恢复操作。
 
 MCP 网页审批仅接受当前员工的 Web 会话，决定请求须通过 CSRF 与 Origin。审批策略登记原协议和网页共用的领域权限，网页决定和领域审计在同一事务，实际应用仍由原员工 MCP 授权提交。
 
@@ -34,25 +42,25 @@ Agent 历史读取在同一安装锁内核对私有会话、回收过期轮次�
 
 Agent 普通发送、SSE 和显式确认使用原生 DRF 校验员工、会话和正文。跨域确认、预算和应答仍由 `ConversationalAgent` 统一结算。验证底层业务事务及领域数据访问范围时应与 HTTP 迁移分别取证。流关闭只结束投递，已发起的模型尝试继续结算，OAuth 等待和发送均复核原授权。
 
-设备领取须在同一安装锁事务核对设备、候选派发、围栏及容量。只有提交关闭过期未激活的原领取后，才返回带原请求编号的 `UNACTIVATED_CLAIM_CLOSED`；断线按同编号恢复。操作审计的设备和工作区须来自当前凭据绑定。
+设备领取通过 Django ORM 在同一安装锁事务核对设备、候选派发、围栏及容量。只有提交关闭过期未激活的原领取后，才返回带原请求编号的 `UNACTIVATED_CLAIM_CLOSED`；断线按同编号恢复。验收分别核对业务提交与响应中断的 499 审计，设备和工作区须来自当前凭据绑定。
 
-Runtime 目录先在同一数据库快照限定成员、所有权和共享范围，再执行条件筛选和分页。设备凭证代际、撤销、信任和投递复用安装写锁。定向执行 `apps/srv/tests/runtime/test_rotation.py` 与 `apps/srv/tests/runtime/test_grants.py`，同时核对旧凭证无法继续调用设备自身接口。
+Runtime 目录先在同一数据库快照限定成员、所有权和共享范围，再执行条件筛选和分页。设备凭证代际、撤销、信任和投递复用安装写锁。定向执行 `srv/tests/runtime/test_rotation.py` 与 `srv/tests/runtime/test_grants.py`，同时核对旧凭证无法继续调用设备自身接口。
 
-原生 Attempt 激活、心跳和报告当前门禁复用设备与发起人授权。用 `apps/srv/tests/execution/test_lease_mysql.py` 通过生产入口验证数据库 UTC、当前围栏、冻结快照、阶段推进和撤权后的清理许可。
+原生 Attempt 激活、心跳和报告当前门禁复用设备与发起人授权。用 `srv/tests/execution/test_lease_mysql.py` 通过生产入口验证数据库 UTC、当前围栏、冻结快照、阶段推进和撤权后的清理许可。
 
-设备停止确认和租约回收经 DRF 入口调用同一领域事务，安装锁覆盖容量、执行汇总与回执写入。通过当前 HTTP 入口核对原围栏、隔离和释放、双节点重放及经过验证的审计归属。
+设备停止确认、租约回收、事件和完成报告用 Django ORM 写现行未托管表，安装锁覆盖容量、执行汇总、通知与回执写入。通过当前 HTTP 入口核对原围栏、隔离和释放、双节点重放及经过验证的审计归属。
 
 Runtime 冻结输入核对设备、工作区、在途尝试、发起人及快照来源。HTTP 数据读取在每页、重试和返回前复核当前批准连接，并在断线时取消上游。服务维护批次须保留作用域和跨操作幂等回执。发布静态文件以安装库存和明确的 SPA 路径为界，回归 HEAD、范围、ETag、链接拒绝和 JSON 错误。
 
 设备凭据解析验收使用合成凭据，核对当前激活证明、工作区、冻结身份的精确版本、受管信任、显式投递许可和撤销。成功响应禁止缓存，访问审计仅含固定操作和已核验身份。
 
-模型配置和生成历史改动覆盖 `apps/srv/tests/ai/test_generation.py` 与 `apps/srv/tests/ai/test_agent_sessions.py` 的工作区授权、费用聚合、供应商撤销和私有历史回归。配置读取仅返回密钥是否存在，新密钥在模型专用加密域写入。
+模型配置和生成历史改动覆盖 `srv/tests/ai/test_generation.py` 与 `srv/tests/ai/test_agent_sessions.py` 的工作区授权、费用聚合、供应商撤销和私有历史回归。配置读取仅返回密钥是否存在，新密钥在模型专用加密域写入。
 
-资源校验和发布复用同一冻结规则、回执来源及制品字节核验。改动完成后验证旧回执、幂等入队、Worker 领取、同修订重放、跨工作区依赖和编译文件的内容摘要。入口为 `apps/srv/tests/resources/test_publish.py` 和 `apps/srv/tests/resources/test_server_compilation.py`。
+资源校验和发布复用同一冻结规则、回执来源及制品字节核验。改动完成后验证旧回执、幂等入队、Worker 领取、同修订重放、跨工作区依赖和编译文件的内容摘要。入口为 `srv/tests/resources/test_publish.py` 和 `srv/tests/resources/test_server_compilation.py`。
 
 工作区与其成员、邀请和审计使用 `control_routers.py` 的生产 DRF 路由。修改路由时用 `test_production_workspace_routers.py` 校验真实嵌套参数和已发布的 OpenAPI 操作，并通过独立 MySQL 的实际请求回归。
 
-Linux 发行构建仅允许 `mysqlclient` 使用 `scripts/wheelhouse.py` 的受锁源码构建。构建输入及输出须有摘要，裸包和镜像安装只接纳已验摘要的 wheel。Compose 验收必须使用发行 wheel 连接测试 MySQL。
+Linux 发行构建仅允许 `mysqlclient` 使用 `scripts/wheelhouse.py` 的受锁源码构建。构建输入及输出须有摘要，裸包和镜像安装只接纳已验摘要的 wheel。Compose 验收必须使用发行 wheel 连接测试 MySQL。 初始迁移使用独立的 `VERIQ_MIGRATION_CONFIG_DIRECTORY`，并验证启用二进制日志时的触发器安装权限与运行身份隔离。
 
 原生 Runtime 登记用 `enrollment_drf.py`。设备登记和轮询使用机器处理器，检查和批准沿用员工认证。迁移机器端点时核对显式 Origin、凭据用途及审计主体，并复验单次消费、失败回滚和当前工作区授权。
 
@@ -91,6 +99,6 @@ Agent 私有任务改动须核对工作区与会话归属、并发幂等、任�
 - 在源码仓根运行 `pnpm check`、`pnpm test`，按变更涉及的包选择范围。修改共享契约时核对 `pnpm contracts:generate` 的生成物，并用 `pnpm contracts:compat <baseline>` 比较实际发布契约。
 - Web 检查通过 `pnpm --filter @veriq/web check` 单独运行，默认 Web 测试入口是 `pnpm --filter @veriq/web test:e2e`。独立交互套件使用 `pnpm --filter @veriq/web exec playwright test -c playwright.interactions.config.ts`。桌面端到端入口是 `pnpm desktop:test`。
 - 默认桌面组合使用 Linux X11、匹配的浏览器、系统 Cookie 保护和专用测试库。独立 MySQL 验收库使用物理迁移定义的 `utf8mb4_0900_as_cs`。macOS 源码工作台的原生 OAuth 和审计补传使用 `pnpm --filter @veriq/desktop test:e2e:oauth`。
-- 服务端测试从根目录使用 `uv run --project apps/srv python -m pytest -c apps/srv/pyproject.toml apps/srv/tests`，按变更选择文件和用例。需 MySQL 的测试使用专用测试库。重建前统一核对开发库配置、专用库名称和冻结迁移表清单，遇到未知表直接终止。
-- 现行端点的回环 HTTP 测试复用 `apps/srv/tests/control_fixture.py` 启动生产 Django ASGI，测试客户端直接连接回环地址。真实 HTTPS 浏览器测试使用回环证书。退役离线协议由 `apps/srv/tests/bundles` 的专用夹具提供。
+- 服务端测试从根目录使用 `uv run --project srv python -m pytest -c srv/pyproject.toml srv/tests`，按变更选择文件和用例。需 MySQL 的测试使用专用测试库。重建前统一核对开发库配置、专用库名称和冻结迁移表清单，遇到未知表直接终止。
+- 现行端点的回环 HTTP 测试复用 `srv/tests/control_fixture.py` 启动生产 Django ASGI，测试客户端直接连接回环地址。真实 HTTPS 浏览器测试使用回环证书。独立上游测试桩运行在 ASGI 和 Uvicorn 上。
 - 在交付中记录实际执行的命令、结果和未核验的目标环境。仓库外的临时规格、计划与运行日志留在本地。

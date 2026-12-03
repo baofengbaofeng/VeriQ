@@ -5,34 +5,46 @@
 凭证。
 """
 
-import asyncio
 import json
-from pathlib import Path
+import os
 import subprocess
+from pathlib import Path
 
-from sqlalchemy import text
-from sqlalchemy.engine import make_url
-from sqlalchemy.ext.asyncio import create_async_engine
+from django.db import connections
+from pydantic import SecretStr
+
+from srv.config.settings import Settings
+from srv.persistence.django_orm import orm_alias
+from srv.tests.database_safety import assert_isolated_database
 
 
-async def database() -> None:
-    """私有配置必须指向专用 veriq_test 数据库并成功建立真实连接，服务版本必须为 MySQL8.4；失败对外只给固定英文诊断，
+def database() -> None:
+    """私有配置必须指向专用 veriq_test 数据库并成功建立真实连接，服务版本必须为 MySQL 8.4；失败对外只给固定英文诊断，
     避免驱动异常将连接串或口令带入构建日志。
 
     此步骤不迁移、不清空表，因此不会改变已有测试证据。后续会修改数据库的测试另持统一 flock。
     """
-    config = json.loads(Path(".superpowers/sdd/veriq-1/test-env.json").read_bytes())
-    url = make_url(config["mysql_dsn"])
-    if url.database != "veriq_test":
-        raise ValueError("Dedicated veriq_test database is required")
-    engine = create_async_engine(url)
+    source = Path(os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json"))
+    config = json.loads(source.read_bytes())
+    dsn = config["mysql_dsn"]
+    assert_isolated_database(dsn)
+    alias = orm_alias(
+        Settings(
+            database_url=SecretStr(dsn),
+            public_url="https://veriq.example.invalid",
+            master_key=SecretStr("0" * 64),
+            signing_key=SecretStr("1" * 64),
+        )
+    )
+    connection = connections[alias]
     try:
-        async with engine.connect() as connection:
-            version = str((await connection.execute(text("SELECT VERSION()"))).scalar())
-            if not version.startswith("8.4."):
-                raise ValueError("MySQL 8.4 is required")
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT VERSION(), DATABASE()")
+            version, schema = cursor.fetchone()
+            if not str(version).startswith("8.4.") or schema != "veriq_test":
+                raise ValueError("MySQL 8.4 and the dedicated veriq_test database are required")
     finally:
-        await engine.dispose()
+        connection.close()
 
 
 def browser() -> None:
@@ -59,7 +71,7 @@ try {
 
 if __name__ == "__main__":
     try:
-        asyncio.run(database())
+        database()
     except Exception:
         raise SystemExit("Release test database is unavailable or unsafe") from None
     browser()

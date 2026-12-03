@@ -8,11 +8,10 @@ import { validateSchema, type ElementCatalogV1 } from "../src/index.js";
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const sample = JSON.parse(
     execFileSync(
-        root + "apps/srv/.venv/bin/python",
+        root + "srv/.venv/bin/python",
         [
             "-c",
-            "import json; from veriq_server.examples.resources import sample_package; " +
-                "print(json.dumps(sample_package()))",
+            "import json; from srv.examples.resources import sample_package; " + "print(json.dumps(sample_package()))",
         ],
         { cwd: root, encoding: "utf8" },
     ),
@@ -45,7 +44,7 @@ test("sample catalogs reject the retired locator discriminator without an alias"
  */
 test("sample package inventory binds every mirrored manifest and asset byte", () => {
     for (const [path, hash] of Object.entries(sample.sourceInventory)) {
-        const packaged = readFileSync(root + "apps/srv/src/veriq_server/examples/data/" + path);
+        const packaged = readFileSync(root + "srv/examples/data/" + path);
         expect(createHash("sha256").update(packaged).digest("hex"), path).toBe(hash);
         expect(readFileSync(root + "fixtures/sample-workspace/" + path).equals(packaged), path).toBe(true);
     }

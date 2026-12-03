@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1036" viewBox="0 0 1080 1036" role="img" aria-labelledby="title description" lang="zh-CN">
     <title id="title">VeriQ 架构与运行方式</title>
-    <desc id="description">React Web 管理台和外部调度接入 Tornado 控制面。控制面管理 MySQL 与本地文件或 S3 存储，访问获批 HTTP 数据源与可选模型服务。云端 Runtime 和桌面配套的本地 Agent 通过认证连接领取任务、发送心跳并回报。Electron 与本机后台之间使用受限 IPC，浏览器测试由 Runtime 执行。两种 Runtime 共用独立的 Node.js 24、编译器和 Runner SDK，借助 Playwright 和测试浏览器访问被测系统，并通过 HTTP 调用 fixture 服务。</desc>
+    <desc id="description">React Web 管理台和外部调度接入 Django ASGI 控制面。控制面管理 MySQL 与本地文件或 S3 存储，访问获批 HTTP 数据源与可选模型服务。云端 Runtime 和桌面配套的本地 Agent 通过认证连接领取任务、发送心跳并回报。Electron 与本机后台之间使用受限 IPC，浏览器测试由 Runtime 执行。两种 Runtime 共用独立的 Node.js 24、编译器和 Runner SDK，借助 Playwright 和测试浏览器访问被测系统，并通过 HTTP 调用 fixture 服务。</desc>
     <defs>
         <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M 1 1 L 9 5 L 1 9" fill="#237276"/>
@@ -62,7 +62,7 @@
             <g font-size="24" font-weight="700">
                 <text x="177.5" y="205">Web 管理台</text>
                 <text x="177.5" y="300">外部调度 / CI</text>
-                <text x="519.5" y="252" fill="#fff">Tornado 控制服务</text>
+                <text x="519.5" y="252" fill="#fff">Django 控制服务</text>
                 <text x="226" y="606">云端 Runtime</text>
                 <text x="576" y="606">本地 Agent</text>
                 <text x="902" y="606" font-size="22">Electron 桌面</text>

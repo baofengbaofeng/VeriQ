@@ -49,7 +49,7 @@ Prettier、Black/Pyink、Ruff 的行宽参数只是排版目标，不能保证�
 - 产品名人类可读形式为 **VeriQ**；技术标识保持小写：`veriq`、`@veriq/*`、`veriq_server`。
 - Python：模块/包/函数用 `snake_case`；类用 `PascalCase`；常量用 `UPPER_SNAKE_CASE`（与 PY 指南一致）。
 - TypeScript：遵循 TS 指南的命名约定；导出符号须可被公开 API 注释与契约生成覆盖。
-- 数据库表：一律 `veriq_` 前缀；迁移版本表 `veriq_alembic_version`。
+- 项目数据库表使用 `veriq_` 前缀，项目版本表为 `veriq_schema_version`，Django 框架登记表为 `django_migrations`。
 - 进程名：`veriq` / `veriq_agent` / `veriq_runner`（CLI 可 `veriq_cli`）须对应真实 OS 进程名。
 
 ## 3. 注释（中文）
@@ -62,7 +62,7 @@ Prettier、Black/Pyink、Ruff 的行宽参数只是排版目标，不能保证�
 - 测试注释以行为说明为主，不要灌水。
 - 机械检查：`scripts/comment_audit.py`（正文/覆盖率）、`scripts/comment_blocks.py`（块排版）与 `scripts/line_width.py`（显示列宽）。自动通过不代替人工质量审查。
 
-在仓库根运行 `uv run --project apps/srv --frozen --no-sync python scripts/comment_audit.py --output /tmp/veriq-comment-audit.json`。
+在仓库根运行 `uv run --project srv --frozen --no-sync python scripts/comment_audit.py --output /tmp/veriq-comment-audit.json`。
 注释审计独立于 `pnpm lint`。报告须覆盖全部应计源码，注释覆盖率严格大于 40%，并通过正文检查。
 
 经成熟解析器确认上下文且有实际工具行为证据的固定词元按功能代码计量，贡献 `C=0`，原文保留在非空物理代码行 `K`。
@@ -108,7 +108,7 @@ Python 的 `#` 和三引号文档串保持本语言语法，不改成 C 风格�
 
 - DSL 可编辑；由编译器生成的 TypeScript 等产物视为**不可变**，禁止手改后当作源码提交（除非任务明确是调整生成器并重新生成）。
 - 契约生成文件（如 `*.generated.ts`）只能通过正式 generate 流程更新，并与 Schema/OpenAPI/样例一并提交。
-- 前端生产静态资源经 stage 进入 `apps/srv/src/veriq_server/static/dist`；不得把密钥打进前端产物。
+- 前端生产静态资源经 stage 进入 `srv/static/dist`；不得把密钥打进前端产物。
 
 ## 7. 依赖与复用
 
@@ -135,19 +135,19 @@ Python 的 `#` 和三引号文档串保持本语言语法，不改成 C 风格�
 主要源码依赖方向如下。
 
 ```text
-apps/web、apps/desktop → packages/ui、packages/contracts
-apps/desktop → apps/web、apps/runtime
-apps/desktop → packages/compiler、packages/runner-sdk
-apps/runtime → packages/compiler、packages/runner-sdk、packages/contracts
+web、desktop → packages/ui、packages/contracts
+desktop → web、runtime
+desktop → packages/compiler、packages/runner-sdk
+runtime → packages/compiler、packages/runner-sdk、packages/contracts
 packages/compiler、packages/runner-sdk → packages/contracts
 ```
 
 HTTP 调用方向如下。
 
 ```text
-Web、桌面宿主 → apps/srv（平台 API）
-云端 Runtime、桌面 Agent → apps/srv（领取、心跳、回报）
-apps/srv → 获批 HTTP 数据源
+Web、桌面宿主 → srv（平台 API）
+云端 Runtime、桌面 Agent → srv（领取、心跳、回报）
+srv → 获批 HTTP 数据源
 Runtime 执行引擎 → 被测系统及其 fixture 服务
 ```
 
@@ -161,9 +161,9 @@ Runtime 执行引擎 → 被测系统及其 fixture 服务
 
 | 模块 | 应做 | 不应做 |
 | --- | --- | --- |
-| `apps/srv` | 认证、Workspace、队列、契约校验、静态托管、获批 HTTP 数据源读取 | 跑浏览器测试、内嵌 Node 执行引擎 |
-| `apps/runtime` | 领取任务、编译执行、本地持久化、停止证明 | 实现第二套结果协议或绕过 fencing |
-| `apps/desktop` | GUI、白名单 IPC、本地打包资源与历史报告读取 | 用远程网页代替本地 GUI，或把 Electron Node 当测试引擎 |
+| `srv` | 认证、Workspace、队列、契约校验、静态托管、获批 HTTP 数据源读取 | 跑浏览器测试、内嵌 Node 执行引擎 |
+| `runtime` | 领取任务、编译执行、本地持久化、停止证明 | 实现第二套结果协议或绕过 fencing |
+| `desktop` | GUI、白名单 IPC、本地打包资源与历史报告读取 | 用远程网页代替本地 GUI，或把 Electron Node 当测试引擎 |
 | `packages/compiler` | DSL → 不可变 TS | 执行测试或访问用户密钥 |
 | `packages/runner-sdk` | 确定性执行与事件 | 产品级重试策略（重试归 VeriQ） |
 
@@ -404,12 +404,12 @@ Runtime 执行引擎 → 被测系统及其 fixture 服务
 
 ## 13. 数据库与迁移
 
-约束 MySQL 模式设计、Alembic 迁移与数据完整性，保障可演进与生产安全。
+约束 MySQL 模式、Django 安装迁移与数据完整性，保持生产与测试使用同一份冻结结构。
 
 ### 13.1 命名与存储约定
 
-- 全部平台物理表以 `veriq_` 开头；Alembic `version_table = "veriq_alembic_version"`。
-- 平台对外业务 ID 继续使用稳定 UUID。全部 MySQL 物理表及 Alembic 版本表以 `id BIGINT NOT NULL AUTO_INCREMENT` 为唯一主键；原 UUID、组合领域键、Workspace 与摘要以及安装单例键保持值，并用 `unq_` 唯一索引保证业务唯一性。普通索引一律 `idx_`，包含外键所需的支持索引。
+- 项目表以 `veriq_` 开头，`veriq_schema_version` 与 Django 的迁移记录必须同时匹配发行迁移头。
+- 平台对外业务标识使用稳定 UUID。MySQL 项目表（含项目版本表）使用 `id BIGINT NOT NULL AUTO_INCREMENT` 主键。UUID、组合领域键、工作区与摘要、安装单例键使用 `unq_` 唯一索引。普通索引用 `idx_`，包括外键支持索引。
 - SQLite 的等价主键为 `id INTEGER PRIMARY KEY AUTOINCREMENT`，业务唯一键必须有显式 `unq_` 索引。内部行号不替换 HTTP、IPC 或资源引用中的业务标识。
 - 每张关系表包含非空的 `created_at`、`created_by`、`updated_at`、`updated_by`。MySQL 时间默认 `CURRENT_TIMESTAMP(6)`，更新列另有 `ON UPDATE CURRENT_TIMESTAMP(6)`；SQLite 使用数据库 CURRENT_TIMESTAMP 的 UTC 表达式和更新触发器。时间戳存 UTC，显示默认 Asia/Shanghai。
 - 审计主体从已认证员工、服务账户、Runtime 或明确后台操作取得，不接受请求字段指定；来源未知的历史值明确标记，不能用所有者或令牌创建者冒充操作人。已有权限和展示用用户外键另存为领域字段。创建审计不由后续业务更新覆盖。
@@ -427,8 +427,8 @@ Runtime 执行引擎 → 被测系统及其 fixture 服务
 
 ### 13.3 迁移纪律
 
-- 只通过 Alembic 变更模式；禁止生产手工改表后补迁移。
-- 迁移须可重复执行于干净库与有数据库；破坏性变更提供扩展表/双写/回填策略说明。
+- 通过独立注册的 Django 迁移应用变更物理结构，由维护进程在当前库的命名锁下执行。
+- 验证空库安装、同版本重跑与中断续跑，遇到未知表或已存在定义偏离时停止。生产业务进程只映射已迁移的表。
 - 长锁、全表重写、大表无索引上线须在审查中显式标出风险。
 - doctor/迁移入口拒绝不支持 `SKIP LOCKED` 等队列前提的旧 MySQL。
 - 迁移与 ORM 模型、契约中的持久化字段描述保持一致。
@@ -467,7 +467,7 @@ Runtime 执行引擎 → 被测系统及其 fixture 服务
 - 优先成熟、维护活跃、文档清晰的库；禁止重复造轮子实现密码学、浏览器等待、Cron、迁移框架、通用报告引擎。
 - 产品依赖禁止 `latest` 或无上界的浮动主版本；保持精确钉死。
 - JavaScript 使用 pnpm workspace。根 `package.json` 锁定 pnpm **11.25.0**，`pnpm-workspace.yaml` 保留 `saveExact`、严格 engine/peer 与获批的安装策略。CI 与发行使用冻结锁文件安装。
-- Python：只在 `apps/srv/pyproject.toml` 声明控制面依赖，并以对应锁文件解析。
+- Python：只在 `srv/pyproject.toml` 声明控制面依赖，并以对应锁文件解析。
 
 ### 14.2 许可兼容
 
@@ -491,7 +491,7 @@ Runtime 执行引擎 → 被测系统及其 fixture 服务
 
 下列族的移动须用户/协调者批准并更新 ADR：
 
-- Python 3.12、Tornado 6.6.1、SQLAlchemy 2、MySQL 8.4
+- Python 3.12、Django 5.2、DRF、mysqlclient、Uvicorn、MySQL 8.4
 - React 18、Vite 6、Tailwind 3、react-router-dom 7.18.5
 - Node 24、精确 pnpm 11.25.0、Playwright 引擎身份
 - Electron 与桌面打包工具链
@@ -557,7 +557,7 @@ Runtime 执行引擎 → 被测系统及其 fixture 服务
 - 操作有独立的业务语义、授权边界或执行生命周期时，定义独立契约，并说明调用主体、所需证明及与现有操作的关系。
 
 1. 先改 Schema / OpenAPI 源（及必要的规范叙述）。
-2. 运行 `pnpm contracts:generate`，更新 `packages/contracts/src/types.generated.ts` 与 `packages/contracts/src/api.generated.ts`。涉及桌面允许的操作或其校验引用时，另用 `node apps/desktop/scripts/generate-operations.mjs` 同步 `operations.generated.json`、`operations.generated.ts` 和 `validation.generated.json`。保持显式允许列表，新增服务端端点不自动开放给桌面。
+2. 运行 `pnpm contracts:generate`，更新 `packages/contracts/src/types.generated.ts` 与 `packages/contracts/src/api.generated.ts`。涉及桌面允许的操作或其校验引用时，另用 `node desktop/scripts/generate-operations.mjs` 同步 `operations.generated.json`、`operations.generated.ts` 和 `validation.generated.json`。保持显式允许列表，新增服务端端点不自动开放给桌面。
 3. 同步共享正反样例以及 Python / TS 校验和兼容测试。Python wheel 打包并加载共享 Schema，用于运行时校验。现有生成命令只生成上述产物，样例和 Python 类型或校验代码按变更同步维护。
 4. 更新 `docs/公共契约.md` 或引用该契约的规格段落。
 
@@ -605,7 +605,7 @@ Runtime 执行引擎 → 被测系统及其 fixture 服务
 
 以下变更必须新增或更新 ADR：
 
-- 锁定依赖族或关键钉死版本（Tornado、Router、Playwright、Electron、Node 等）
+- 锁定依赖族或关键固定版本（Django、Router、Playwright、Electron、Node 等）
 - 安全机制（签名、凭证存储、IPC 模型）
 - 平台停止语义或进程模型
 - 发行管道与静态资源入库方式

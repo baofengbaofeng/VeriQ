@@ -56,7 +56,7 @@ def stage_examples(root: Path, output: Path) -> dict[str, Any]:
             raise ValueError("Sample inventory output cannot traverse symbolic links")
         if parent == root:
             break
-    package = root / "apps/srv/src/veriq_server/examples"
+    package = root / "srv/examples"
     records: list[dict[str, Any]] = []
     for name in (*MODULES, *DATA):
         raw = _read(package, name)
@@ -67,7 +67,7 @@ def stage_examples(root: Path, output: Path) -> dict[str, Any]:
                 raise ValueError("Repository sample copy differs from canonical package")
         records.append(
             {
-                "path": "veriq_server/examples/" + name,
+                "path": "srv/examples/" + name,
                 "sha256": sha256(raw).hexdigest(),
                 "sizeBytes": len(raw),
             }

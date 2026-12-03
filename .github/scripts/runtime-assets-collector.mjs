@@ -131,7 +131,7 @@ function notRun(step, reason) {
         error: null,
     };
 }
-const runtimeCwd = join(env.GITHUB_WORKSPACE, "apps/runtime");
+const runtimeCwd = join(env.GITHUB_WORKSPACE, "runtime");
 const cliArgs = {
     unit: ["--test", "tests/runtime-assets-ci-process.test.mjs"],
     acquire: [
@@ -219,8 +219,8 @@ async function validate(stored, generated) {
         return bytes;
     }
     const helperPaths = [
-        "apps/runtime/scripts/runtime-assets-ci-process.mjs",
-        "apps/runtime/tests/runtime-assets-ci-process.test.mjs",
+        "runtime/scripts/runtime-assets-ci-process.mjs",
+        "runtime/tests/runtime-assets-ci-process.test.mjs",
     ];
     async function binding(stage) {
         const document = json("ci-process/binding-" + stage + ".json");
@@ -321,9 +321,9 @@ async function validate(stored, generated) {
             ...["archive", "tar", "zip", "transaction", "inputs", "tree", "receipts", "graph"].map(
                 (part) => "runtime-payload-" + part + ".ts",
             ),
-        ].map((name) => "apps/runtime/scripts/" + name),
-        "apps/runtime/src/distribution-manifest-v2.ts",
-        "apps/runtime/src/node-version.ts",
+        ].map((name) => "runtime/scripts/" + name),
+        "runtime/src/distribution/manifest-v2.ts",
+        "runtime/src/distribution/node-version.ts",
         "packages/contracts/src/index.ts",
         "packages/contracts/src/validators.ts",
         "packages/contracts/schemas/platform-v1.schema.json",
@@ -344,7 +344,7 @@ async function validate(stored, generated) {
             producers.producer2Refs?.length === 2,
     );
     for (const [i, name] of ["runtime-node-bootstrap.ts", "prepare-macos-node-bootstrap.mjs"].entries())
-        await sourceRef(producers.producer2Refs[i], "apps/runtime/scripts/" + name);
+        await sourceRef(producers.producer2Refs[i], "runtime/scripts/" + name);
     const space = json("bootstrap/launch-space.json");
     evidence(
         space.policy === "ACTUAL_REMAINING_TRANSACTION_PLAN" &&

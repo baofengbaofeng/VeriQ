@@ -3,7 +3,7 @@
     "info": {
         "title": "VeriQ Platform API",
         "version": "1.0.0",
-        "description": "Production control and Runtime operations. Historical offline export and import operations are documented in offline-fixtures.json for compatibility fixtures."
+        "description": "Production control and Runtime operations."
     },
     "servers": [{ "url": "/" }],
     "paths": {

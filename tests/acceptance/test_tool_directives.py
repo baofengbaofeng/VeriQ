@@ -23,7 +23,15 @@ _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _DIRECTIVE = "/* @vite-ignore */"
 _BODY = "这条说明解释模块地址由调用方传入，动态加载保留调用方的原始地址并交由浏览器解析，不预先解析模块来源。"
 _BODY_ISSUE = "Chinese comment first line must contain at least 40 characters"
-_RANGE_FIELDS = {"start", "end", "offset", "limit", "offsetCodePoint", "limitCodePoint", "text"}
+_RANGE_FIELDS = {
+    "start",
+    "end",
+    "offset",
+    "limit",
+    "offsetCodePoint",
+    "limitCodePoint",
+    "text",
+}
 
 
 def test_dynamic_import_directive_keeps_code_denominator(
@@ -171,7 +179,9 @@ def test_unqualified_tool_spelling_remains_an_ordinary_comment(
     _assert_counts(repository, name, 1, code, [1])
 
 
-def test_literal_markers_are_code_without_comment_ranges(repository: pathlib.Path) -> None:
+def test_literal_markers_are_code_without_comment_ranges(
+    repository: pathlib.Path,
+) -> None:
     """
     字符串、模板静态正文、正则字符组及 JSX 标签文字中的同形内容不得进入范围，四条赋值仍占四行代码。
     """
@@ -190,7 +200,10 @@ def test_literal_markers_are_code_without_comment_ranges(repository: pathlib.Pat
 
 @pytest.mark.parametrize(
     ("body", "issues"),
-    [pytest.param(_BODY, [], id="valid-note"), pytest.param("太短", [1], id="short-note")],
+    [
+        pytest.param(_BODY, [], id="valid-note"),
+        pytest.param("太短", [1], id="short-note"),
+    ],
 )
 def test_same_line_ordinary_comment_and_repeated_directives(
     repository: pathlib.Path, body: str, issues: list[int]
@@ -203,7 +216,11 @@ def test_same_line_ordinary_comment_and_repeated_directives(
     comment_audit_support.write_source(repository, name, source)
     bridge = comment_audit_support.run_typescript_bridge(repository, [name])
     ranges = json.loads(bridge.stdout)[name]
-    assert [item.get("codeDirective") for item in ranges] == [None, "vite-ignore", "vite-ignore"]
+    assert [item.get("codeDirective") for item in ranges] == [
+        None,
+        "vite-ignore",
+        "vite-ignore",
+    ]
     _assert_counts(repository, name, 1, 1, issues)
 
 
@@ -321,7 +338,9 @@ process.stdout.write(JSON.stringify({ version: vite.version, cases, errors, netw
 """
 
 
-def test_vite_transform_consumes_exact_dynamic_import_directive(tmp_path: pathlib.Path) -> None:
+def test_vite_transform_consumes_exact_dynamic_import_directive(
+    tmp_path: pathlib.Path,
+) -> None:
     """
     同形的合成 JS 与 TS 模块通过 Vite 公开转换入口，真实分析警告只在缺标记或标记被改写的负例出现。
 
@@ -349,7 +368,7 @@ def test_vite_transform_consumes_exact_dynamic_import_directive(tmp_path: pathli
                 "--input-type=module",
                 "--eval",
                 _VITE_TRANSFORM,
-                str(_ROOT / "apps/web/node_modules/vite/dist/node/index.js"),
+                str(_ROOT / "web/node_modules/vite/dist/node/index.js"),
                 str(root),
                 *paths,
             ],

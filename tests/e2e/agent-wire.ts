@@ -1,7 +1,7 @@
 import { connect } from "node:net";
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";
-import { readPrivate } from "../../apps/runtime/src/offline/config";
+import { readPrivate } from "../../runtime/src/host/private-files.ts";
 
 /**
  * 一次清理只向已核实档案的固定套接字出示同一个实例凭据，即使原后台在状态查询后退出，新后台也无法接收它的停止命令。

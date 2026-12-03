@@ -10,30 +10,40 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
-from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 
-from veriq_server.auth.authorization import WorkspaceScope
-from veriq_server.bundles import authority
-from veriq_server.bundles.issuer import Issuer
-from veriq_server.promote_engine import promote_engine
-from veriq_server.services.resource import ResourceService
-from veriq_server.settings import Settings
+from srv.bundles import authority
+from srv.bundles.issuer import Issuer
+from srv.config.settings import Settings
+from srv.execution.promote_engine import promote_engine
+from srv.persistence.django_orm import orm_alias
+from srv.resources.services.resource import SnapshotTarget
+from srv.resources.services.validation_orm import freeze_validation_draft
 
 
-async def test_new_engine_selection_changes_source_hash_without_mutating_old_snapshot() -> None:
+def test_new_engine_selection_changes_source_hash_without_mutating_old_snapshot() -> None:
     """新选择只影响随后冻结的快照和 sourceHash，默认仍保留旧开发引擎版本；此前返回的快照字节保持原样，因此旧签名包、Job
     和发布回执不会随服务配置改变而被重新解释。
 
     无依赖目录资产让测试聚焦实际 snapshot 逻辑。两次冻结使用相同资源、修订和文档，唯一变化是引擎选择。
 
     """
-    resource = SimpleNamespace(id=str(uuid4()), kind="ELEMENT_CATALOG")
-    draft = SimpleNamespace(
+    config = Settings(
+        database_url="mysql://unused:unused@127.0.0.1:1/veriq_unused",
+        public_url="https://veriq.example",
+        master_key="a" * 64,
+        signing_key="b" * 64,
+    )
+    alias = orm_alias(config)
+    employee = str(uuid4())
+    target = SnapshotTarget(
+        workspace_id=str(uuid4()),
+        resource_id=str(uuid4()),
+        kind="ELEMENT_CATALOG",
         revision=1,
-        document_json={
+        content={
             "kind": "ELEMENT_CATALOG",
             "document": {
                 "schemaVersion": "1.0",
@@ -41,16 +51,16 @@ async def test_new_engine_selection_changes_source_hash_without_mutating_old_sna
             },
         },
     )
-    scope = WorkspaceScope(str(uuid4()))
-    previous = await ResourceService(None, None).snapshot(scope, resource, draft)
+    previous = freeze_validation_draft(alias, config, employee, target)
     frozen = json.dumps(previous, sort_keys=True)
-    current = await ResourceService(None, None, engine_version="1.0.0").snapshot(
-        scope, resource, draft
+    current = freeze_validation_draft(
+        alias, config.model_copy(update={"validation_engine_version": "1.0.0"}), employee, target
     )
     assert previous["engineVersion"] == "0.1.0"
     assert current["engineVersion"] == "1.0.0"
     assert current["sourceHash"] != previous["sourceHash"]
     assert json.dumps(previous, sort_keys=True) == frozen
+    assert current == {**previous, "engineVersion": "1.0.0", "sourceHash": current["sourceHash"]}
 
 
 @pytest.fixture(name="promotion")
@@ -62,12 +72,11 @@ def promotion_fixture(tmp_path: Path):
 
     """
     issuer = tmp_path / "issuer/issuer.json"
-    issuer.parent.mkdir()
     Issuer.initialize(issuer)
     approved = tmp_path / "approved.json"
     approved.write_text('{"schemaVersion":"1.0","engines":[]}')
     settings = Settings(
-        database_url="mysql+asyncmy://unused:unused@localhost/veriq_unused",
+        database_url="mysql://unused:unused@localhost/veriq_unused",
         public_url="https://veriq.example",
         master_key="a" * 64,
         signing_key="b" * 64,

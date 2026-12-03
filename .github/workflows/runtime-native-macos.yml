@@ -18,7 +18,7 @@ on:
         branches: [master]
         paths:
             - .github/workflows/runtime-native-macos.yml
-            - apps/runtime/**
+            - runtime/**
             - packages/**
             - pnpm-lock.yaml
             - pnpm-workspace.yaml
@@ -26,7 +26,7 @@ on:
         branches: [master]
         paths:
             - .github/workflows/runtime-native-macos.yml
-            - apps/runtime/**
+            - runtime/**
             - packages/**
             - pnpm-lock.yaml
             - pnpm-workspace.yaml
@@ -96,7 +96,7 @@ jobs:
                   sw_vers | tee "$VERIQ_MAC_EVIDENCE/os.log"
                   uname -m | tee "$VERIQ_MAC_EVIDENCE/cpu.log"
                   test "$(sw_vers -productVersion | cut -d. -f1)" = 15
-                  node --input-type=module -e 'import assert from "node:assert/strict"; import { createHash } from "node:crypto"; import { readFileSync } from "node:fs"; assert.equal(process.platform,"darwin"); assert.equal(process.arch,process.env.EXPECTED_ARCH); assert.match(process.versions.node,/^24\./); const hash=p=>createHash("sha256").update(readFileSync(p)).digest("hex"); console.log(JSON.stringify({source:process.env.GITHUB_SHA,platform:process.platform,arch:process.arch,node:process.version,nodeSha256:hash(process.execPath),lockSha256:hash("pnpm-lock.yaml"),workflowSha256:hash(".github/workflows/runtime-native-macos.yml"),testsSha256:hash("apps/runtime/tests/native/darwin-private-files.test.ts"),phase:"native-private-files"},null,4));' | tee "$VERIQ_MAC_EVIDENCE/identity.json"
+                  node --input-type=module -e 'import assert from "node:assert/strict"; import { createHash } from "node:crypto"; import { readFileSync } from "node:fs"; assert.equal(process.platform,"darwin"); assert.equal(process.arch,process.env.EXPECTED_ARCH); assert.match(process.versions.node,/^24\./); const hash=p=>createHash("sha256").update(readFileSync(p)).digest("hex"); console.log(JSON.stringify({source:process.env.GITHUB_SHA,platform:process.platform,arch:process.arch,node:process.version,nodeSha256:hash(process.execPath),lockSha256:hash("pnpm-lock.yaml"),workflowSha256:hash(".github/workflows/runtime-native-macos.yml"),testsSha256:hash("runtime/tests/native/darwin-private-files.test.ts"),phase:"native-private-files"},null,4));' | tee "$VERIQ_MAC_EVIDENCE/identity.json"
                   xcodebuild -version | tee "$VERIQ_MAC_EVIDENCE/xcode.log"
                   xcrun --show-sdk-version | tee "$VERIQ_MAC_EVIDENCE/sdk.log"
                   clang --version | tee "$VERIQ_MAC_EVIDENCE/clang.log"
@@ -111,7 +111,7 @@ jobs:
                   import { mkdtempSync, readFileSync, rmdirSync, unlinkSync } from "node:fs";
                   import { join } from "node:path";
                   const options = { encoding: "utf8", timeout: 5000, maxBuffer: 65536, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "pipe"] };
-                  const inputs = ["apps/runtime/tests/native/private-keychain-mode.hpp", "apps/runtime/tests/native/private-keychain-mode.test.cpp"];
+                  const inputs = ["runtime/tests/native/private-keychain-mode.hpp", "runtime/tests/native/private-keychain-mode.test.cpp"];
                   const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
                   const fail = () => { throw new Error("PRIVATE_MODE_GUARD_REFUSED"); };
                   // 子进程诊断只保存固定状态、实际退出码及有界捕获长度，系统错误名称必须经过枚举过滤；未知对象和异常正文不进入记录，尚未调用子进程与调用后状态不明分别保留，不能从阶段耗时猜测执行结果。
@@ -225,14 +225,14 @@ jobs:
                   node "$RUNNER_TEMP/veriq-node-tools/node_modules/pnpm/bin/pnpm.cjs" install --frozen-lockfile --ignore-scripts 2>&1 | tee "$VERIQ_MAC_EVIDENCE/dependencies.log"
             - name: Build only the Darwin production and independent fault addons
               id: native_build
-              working-directory: apps/runtime
+              working-directory: runtime
               shell: bash
               run: |
                   set -euo pipefail
                   node scripts/build-darwin.mjs "$RUNNER_TEMP/veriq-node-headers" --test-schedules 2>&1 | tee "$VERIQ_MAC_EVIDENCE/native-build.log"
             - name: Build standalone D1 vault members without accessing Keychain stores
               id: vault_build
-              working-directory: apps/runtime
+              working-directory: runtime
               env:
                   VERIQ_D1_BASELINE: ${{ inputs.vault_baseline || false }}
               shell: bash
@@ -244,14 +244,14 @@ jobs:
                   fi
             - name: Verify only D1 protocol liveness and in-memory ACL behavior
               id: vault_tests
-              working-directory: apps/runtime
+              working-directory: runtime
               shell: bash
               run: |
                   set -euo pipefail
                   node --import tsx --test tests/native/darwin-vault.test.ts 2>&1 | tee "$VERIQ_MAC_EVIDENCE/vault-nonpersistent.log"
             - name: Inspect actual Mach-O targets and generated compilation settings
               id: native_identity
-              working-directory: apps/runtime
+              working-directory: runtime
               shell: bash
               run: |
                   set -euo pipefail
@@ -266,26 +266,26 @@ jobs:
                   node --input-type=module -e 'import {createRequire} from "node:module"; const require=createRequire(import.meta.url); const addon=require("./build/darwin/veriq_private_files.node"); if(JSON.stringify(Object.keys(addon))!==JSON.stringify(["openPrivateDirectory","privateCookieFile","retirePrivateEvidence","retirePrivateInventory"]))throw Error("DARWIN_PRODUCTION_EXPORTS_INVALID"); console.log(JSON.stringify({loaded:true,exports:Object.keys(addon),node:process.version,arch:process.arch}));' | tee "$VERIQ_MAC_EVIDENCE/addon-load.json"
             - name: Observe existing formal file consumers on the actual Mac target
               id: private_tests
-              working-directory: apps/runtime
+              working-directory: runtime
               shell: bash
               run: |
                   set -euo pipefail
                   node --import tsx --test tests/native/darwin-private-files.test.ts 2>&1 | tee "$VERIQ_MAC_EVIDENCE/private-files.log"
             - name: Verify Runtime strict types and concrete Node observer capability
-              working-directory: apps/runtime
+              working-directory: runtime
               shell: bash
               run: |
                   set -euo pipefail
                   node "$RUNNER_TEMP/veriq-node-tools/node_modules/pnpm/bin/pnpm.cjs" check 2>&1 | tee "$VERIQ_MAC_EVIDENCE/runtime-strict.log"
                   node --import tsx --test tests/controlled-child.test.ts 2>&1 | tee "$VERIQ_MAC_EVIDENCE/observer-capability.log"
             - name: Verify controlled command ownership independently without browsers
-              working-directory: apps/runtime
+              working-directory: runtime
               shell: bash
               run: |
                   set -euo pipefail
                   node --import tsx --test tests/controlled-command.test.ts 2>&1 | tee "$VERIQ_MAC_EVIDENCE/controlled-command.log"
             - name: Provision only pinned native source-fixture Chrome and record identity
-              working-directory: apps/runtime
+              working-directory: runtime
               shell: bash
               run: |
                   set -euo pipefail
@@ -315,7 +315,7 @@ jobs:
                   JS
             - name: Verify finite controlled proof and actual Darwin ownership component
               id: controlled_process_tests
-              working-directory: apps/runtime
+              working-directory: runtime
               shell: bash
               run: |
                   set -euo pipefail
@@ -323,7 +323,7 @@ jobs:
                   node --import tsx --test tests/native/darwin-controlled-processes.test.ts 2>&1 | tee "$VERIQ_MAC_EVIDENCE/controlled-processes.log"
             - name: Verify actual source business engine and decoded artifact confidentiality independently
               id: business_tests
-              working-directory: apps/runtime
+              working-directory: runtime
               shell: bash
               run: |
                   set -euo pipefail
@@ -355,17 +355,17 @@ jobs:
                       if (info.isDirectory()) for (const name of readdirSync(path)) await walk(join(path, name));
                       else await add(path);
                   };
-                  const source = execFileSync("git", ["ls-files", "apps/runtime/native/darwin", "apps/runtime/src/native/darwin.ts", "apps/runtime/src/node-version.ts", "apps/runtime/src/execution/processes.ts", "apps/runtime/src/execution/darwin-*", "apps/runtime/src/execution/records.ts", "apps/runtime/src/execution/stopped-history.ts", "apps/runtime/src/execution/controlled-child*", "apps/runtime/src/execution/controlled-command*", "apps/runtime/src/execution/worker.mjs", "apps/runtime/src/distribution.ts", "apps/desktop/scripts/stage-runtime.mjs", "apps/runtime/tests/controlled-proof.test.ts", "apps/runtime/tests/native/darwin-controlled-processes.test.ts", "apps/runtime/tests/fixtures/darwin-controlled-worker.mjs", "apps/runtime/tests/vault-history.test.ts", "apps/runtime/tests/controlled-command.test.ts", "apps/runtime/tests/worker-portability.test.ts", "apps/runtime/tests/distribution.test.ts", "apps/runtime/tests/native/windows-profile.test.ts", "apps/runtime/tests/fixtures/vault-distribution.ts", "apps/runtime/tests/fixtures/windows-vault.ts", "apps/runtime/tests/controlled-child.test.ts", "apps/runtime/tests/fixtures/controlled-child-owner.py", "apps/runtime/src/execution/supervisor.ts", "apps/runtime/src/execution/broker.ts", "apps/runtime/src/offline/run.ts", "apps/runtime/src/offline/config.ts", "apps/runtime/src/offline/store.ts", "apps/runtime/src/offline/verify.ts", "apps/runtime/tests/native/darwin-business.test.ts", "apps/runtime/tests/fixtures/business-engine.ts", "apps/runtime/tests/darwin-business-contract.test.ts", "apps/runtime/tests/offline-store.test.ts", "apps/runtime/tests/offline.test.ts", "apps/runtime/tests/physical.test.ts", "packages/runner-sdk/src/register-case.ts", "packages/runner-sdk/src/controlled-browser.ts", "packages/runner-sdk/src/endpoint-json-reporter.ts", "packages/runner-sdk/tests/controlled-browser.test.ts", "packages/runner-sdk/tests/queue-fixture.ts", "packages/runner-sdk/tests/distribution.ts", "packages/compiler/tests/helpers.ts", "apps/runtime/src/credentials/files.ts", "apps/runtime/scripts/build-darwin.mjs", "apps/runtime/package.json", "apps/runtime/tests/native/darwin-private-files.test.ts", "apps/runtime/tests/native/darwin-private-files-fault.cc", ".github/workflows/runtime-native-macos.yml", ".github/workflows/desktop-fix-validation.yml", "pnpm-lock.yaml", "pnpm-workspace.yaml"], {encoding:"utf8", maxBuffer:65536}).trim().split("\n").filter(Boolean);
+                  const source = execFileSync("git", ["ls-files", "runtime/native/darwin", "runtime/src/native/darwin.ts", "runtime/src/distribution/node-version.ts", "runtime/src/execution/processes.ts", "runtime/src/execution/darwin-*", "runtime/src/execution/records.ts", "runtime/src/execution/stopped-history.ts", "runtime/src/execution/controlled-child*", "runtime/src/execution/controlled-command*", "runtime/src/execution/worker.mjs", "runtime/src/distribution/runtime.ts", "runtime/src/distribution/native-capability.ts", "desktop/scripts/stage-runtime.mjs", "runtime/tests/controlled-proof.test.ts", "runtime/tests/native/darwin-controlled-processes.test.ts", "runtime/tests/fixtures/darwin-controlled-worker.mjs", "runtime/tests/vault-history.test.ts", "runtime/tests/controlled-command.test.ts", "runtime/tests/worker-portability.test.ts", "runtime/tests/distribution.test.ts", "runtime/tests/native/windows-profile.test.ts", "runtime/tests/fixtures/vault-distribution.ts", "runtime/tests/fixtures/windows-vault.ts", "runtime/tests/controlled-child.test.ts", "runtime/tests/fixtures/controlled-child-owner.py", "runtime/src/execution/supervisor.ts", "runtime/src/execution/broker.ts", "runtime/src/offline/run.ts", "runtime/src/host/private-files.ts", "runtime/src/execution/worker-environment.ts", "runtime/src/offline/store.ts", "runtime/src/offline/verify.ts", "runtime/tests/native/darwin-business.test.ts", "runtime/tests/fixtures/business-engine.ts", "runtime/tests/darwin-business-contract.test.ts", "runtime/tests/offline-store.test.ts", "runtime/tests/offline.test.ts", "runtime/tests/physical.test.ts", "packages/runner-sdk/src/register-case.ts", "packages/runner-sdk/src/controlled-browser.ts", "packages/runner-sdk/src/endpoint-json-reporter.ts", "packages/runner-sdk/tests/controlled-browser.test.ts", "packages/runner-sdk/tests/queue-fixture.ts", "packages/runner-sdk/tests/distribution.ts", "packages/compiler/tests/helpers.ts", "runtime/src/credentials/files.ts", "runtime/scripts/build-darwin.mjs", "runtime/package.json", "runtime/tests/native/darwin-private-files.test.ts", "runtime/tests/native/darwin-private-files-fault.cc", ".github/workflows/runtime-native-macos.yml", ".github/workflows/desktop-fix-validation.yml", "pnpm-lock.yaml", "pnpm-workspace.yaml"], {encoding:"utf8", maxBuffer:65536}).trim().split("\n").filter(Boolean);
                   for (const path of source) await add(path);
-                  for (const path of ["apps/runtime/native/vault/darwin-vault.mm", "apps/runtime/native/vault/darwin-acl.hpp", "apps/runtime/scripts/build-vault-darwin.mjs", "apps/runtime/tests/native/darwin-vault.test.ts", "apps/runtime/tests/native/darwin-vault-dedicated.test.ts", "apps/runtime/tests/native/darwin-vault-controller.mm", "apps/runtime/tests/native/private-keychain-mode.hpp", "apps/runtime/tests/native/private-keychain-mode.test.cpp", "apps/runtime/tests/native/darwin-acl-test.mm", "apps/runtime/tests/fixtures/darwin-vault.ts"]) await add(path);
+                  for (const path of ["runtime/native/vault/darwin-vault.mm", "runtime/native/vault/darwin-acl.hpp", "runtime/scripts/build-vault-darwin.mjs", "runtime/tests/native/darwin-vault.test.ts", "runtime/tests/native/darwin-vault-dedicated.test.ts", "runtime/tests/native/darwin-vault-controller.mm", "runtime/tests/native/private-keychain-mode.hpp", "runtime/tests/native/private-keychain-mode.test.cpp", "runtime/tests/native/darwin-acl-test.mm", "runtime/tests/fixtures/darwin-vault.ts"]) await add(path);
                   await add(process.execPath);
                   await walk(join(process.env.RUNNER_TEMP, "veriq-node-headers"));
-                  await walk("apps/runtime/native/darwin/build");
-                  await walk("apps/runtime/build/darwin");
-                  await walk("apps/runtime/build/native-tests");
-                  await walk("apps/runtime/build/vault-darwin");
-                  await walk("apps/runtime/build/vault-darwin-test");
-                  const require = createRequire(resolve("apps/runtime/package.json"));
+                  await walk("runtime/native/darwin/build");
+                  await walk("runtime/build/darwin");
+                  await walk("runtime/build/native-tests");
+                  await walk("runtime/build/vault-darwin");
+                  await walk("runtime/build/vault-darwin-test");
+                  const require = createRequire(resolve("runtime/package.json"));
                   try { await walk(resolve(require.resolve("node-addon-api/package.json"), "..")); }
                   catch (error) { if (error.code !== "MODULE_NOT_FOUND") throw error; }
                   writeFileSync(join(process.env.VERIQ_MAC_EVIDENCE,"source-build-inputs.json"), JSON.stringify({source:process.env.GITHUB_SHA,inputs},null,4));
@@ -562,11 +562,11 @@ jobs:
                           report.runnerArch !== (report.arch === "arm64" ? "ARM64" : "X64")) fail(stage);
                       stage = "SESSION_PREFLIGHT_INPUT_HASH_FAILED";
                       report.inputs = [".github/workflows/runtime-native-macos.yml", "pnpm-lock.yaml",
-                          "package.json", "pnpm-workspace.yaml", "apps/runtime/package.json",
-                          "apps/runtime/scripts/build-vault-darwin.mjs",
-                          "apps/runtime/native/vault/darwin-vault.mm", "apps/runtime/native/vault/darwin-acl.hpp",
-                          "apps/runtime/tests/native/darwin-vault-controller.mm", "apps/runtime/tests/native/private-keychain-mode.hpp", "apps/runtime/tests/native/private-keychain-mode.test.cpp",
-                          "apps/runtime/tests/native/darwin-acl-test.mm", process.execPath].map((path) => ({
+                          "package.json", "pnpm-workspace.yaml", "runtime/package.json",
+                          "runtime/scripts/build-vault-darwin.mjs",
+                          "runtime/native/vault/darwin-vault.mm", "runtime/native/vault/darwin-acl.hpp",
+                          "runtime/tests/native/darwin-vault-controller.mm", "runtime/tests/native/private-keychain-mode.hpp", "runtime/tests/native/private-keychain-mode.test.cpp",
+                          "runtime/tests/native/darwin-acl-test.mm", process.execPath].map((path) => ({
                               path, bytes: statSync(path).size,
                               sha256: createHash("sha256").update(readFileSync(path)).digest("hex"),
                           }));
@@ -574,7 +574,7 @@ jobs:
                       // 构建驱动自身对每次编译器调用实施超时及缓冲上限，此处再限制总时长和原始输出；失败仅保存有界 stdout 与 stderr 字节，绝不序列化包含环境或命令对象的原始异常。
                       try {
                           const output = execFileSync(process.execPath, ["scripts/build-vault-darwin.mjs", "--tests"], {
-                              ...options, cwd: resolve("apps/runtime"), timeout: 300000, maxBuffer: 1048576,
+                              ...options, cwd: resolve("runtime"), timeout: 300000, maxBuffer: 1048576,
                               env: { PATH: "/usr/bin:/bin", GITHUB_SHA: process.env.GITHUB_SHA },
                           });
                           writeFileSync(join(destination, "vault-build.log"), output);
@@ -584,14 +584,14 @@ jobs:
                           fail(stage);
                       }
                       stage = "SESSION_PREFLIGHT_BUILD_FACTS_INVALID";
-                      const facts = "apps/runtime/build/vault-darwin-test/build-facts.json";
+                      const facts = "runtime/build/vault-darwin-test/build-facts.json";
                       if (!existsSync(facts) || statSync(facts).size > 4194304) fail(stage);
                       writeFileSync(join(destination, "build-facts.json"), readFileSync(facts));
                       stage = "SESSION_PREFLIGHT_CONTROLLER_FAILED";
                       report.controller.attempted = true;
                       let output;
                       try {
-                          output = execFileSync(resolve("apps/runtime/build/vault-darwin-test/veriq_keychain_controller"), [], {
+                          output = execFileSync(resolve("runtime/build/vault-darwin-test/veriq_keychain_controller"), [], {
                               ...options, input: '{"operation":"session"}\n',
                           });
                           report.controller.exitStatus = 0;
@@ -689,7 +689,7 @@ jobs:
                   import { createRequire } from "node:module";
                   import { pathToFileURL } from "node:url";
                   const destination = process.env.VERIQ_PRIVATE_EVIDENCE;
-                  const runtime = resolve("apps/runtime");
+                  const runtime = resolve("runtime");
                   const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
                   const digest = (path) => ({ path, bytes: lstatSync(path).size, sha256: hash(readFileSync(path)) });
                   const save = (name, value) => {
@@ -835,12 +835,12 @@ jobs:
                           execFileSync("/usr/bin/git", ["rev-parse", "HEAD"], observationOptions).trim() !== report.source) fail();
                       stage = "PRIVATE_STORE_INPUT_HASH_FAILED";
                       report.inputs = [".github/workflows/runtime-native-macos.yml", "pnpm-lock.yaml", "pnpm-workspace.yaml",
-                          "package.json", "apps/runtime/package.json", "apps/runtime/scripts/build-vault-darwin.mjs",
-                          "apps/runtime/native/vault/darwin-vault.mm", "apps/runtime/native/vault/darwin-acl.hpp",
-                          "apps/runtime/native/vault/darwin-read-evidence.hpp",
-                          "apps/runtime/tests/native/darwin-vault-controller.mm", "apps/runtime/tests/native/private-keychain-mode.hpp", "apps/runtime/tests/native/private-keychain-mode.test.cpp", "apps/runtime/tests/native/darwin-acl-test.mm",
-                          "apps/runtime/tests/fixtures/darwin-vault.ts", "apps/runtime/tests/native/darwin-vault.test.ts",
-                          "apps/runtime/tests/native/darwin-vault-dedicated.test.ts", process.execPath].map(digest);
+                          "package.json", "runtime/package.json", "runtime/scripts/build-vault-darwin.mjs",
+                          "runtime/native/vault/darwin-vault.mm", "runtime/native/vault/darwin-acl.hpp",
+                          "runtime/native/vault/darwin-read-evidence.hpp",
+                          "runtime/tests/native/darwin-vault-controller.mm", "runtime/tests/native/private-keychain-mode.hpp", "runtime/tests/native/private-keychain-mode.test.cpp", "runtime/tests/native/darwin-acl-test.mm",
+                          "runtime/tests/fixtures/darwin-vault.ts", "runtime/tests/native/darwin-vault.test.ts",
+                          "runtime/tests/native/darwin-vault-dedicated.test.ts", process.execPath].map(digest);
                       const installEnv = { PATH: process.env.PATH, HOME: process.env.HOME,
                           ELECTRON_SKIP_BINARY_DOWNLOAD: "1", PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1", CI: "true" };
                       const nativeEnv = { PATH: "/usr/bin:/bin", GITHUB_SHA: report.source };

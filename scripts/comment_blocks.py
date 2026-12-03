@@ -20,7 +20,7 @@ import source_inventory
 JAVASCRIPT = {".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}
 NATIVE = {".c", ".h", ".cc", ".hh", ".cxx", ".hxx", ".cpp", ".hpp", ".m", ".mm"}
 STYLES = {".css", ".scss", ".less"}
-UNSUPPORTED_BLOCK_LANGUAGES = {".sql", ".go", ".rs", ".swift", ".tpl"}
+UNSUPPORTED_BLOCK_LANGUAGES = {".go", ".rs", ".swift", ".tpl"}
 PRAGMA = re.compile(
     r"^(?:[#!]?@?__PURE__|[#!]?@?__NO_SIDE_EFFECTS__|@type\b|@ts-|@vite-ignore\b|"
     r"eslint-|biome-ignore\b|prettier-ignore\b|[#@]\s*source(?:Mapping)?URL=)"
@@ -31,7 +31,7 @@ class UnsupportedBlockLanguage(ValueError):
     """尚未接入词法解析器的源码语言出现块注释标记时明确中止检查，避免把未扫描的内容错误报告为零违规通过。"""
 
 
-def normalize_block(comment: str, indent: str = "") -> str:
+def normalize_block(comment: str, indent: str = "", newline: str = "\n") -> str:
     """独立块注释保留原有正文的相对缩进和空白段落，仅将开闭分隔符移到独占行并为正文补齐统一星号前缀。"""
     opening = comment[:3] if comment.startswith(("/**", "/*!")) else "/*"
     body = comment[len(opening) : -2]
@@ -52,7 +52,7 @@ def normalize_block(comment: str, indent: str = "") -> str:
         content.pop(0)
     while content and not content[-1].strip():
         content.pop()
-    newline = "\r\n" if "\r\n" in comment else "\n"
+    newline = "\r\n" if "\r\n" in comment else newline
     lines = [opening]
     lines.extend(indent + " *" + (" " + row if row else "") for row in content)
     if not content:
@@ -141,12 +141,12 @@ def comment_ranges(
             )
         )
     for path in paths:
-        if path.suffix in source_inventory.TREE_SITTER_FILE_EXTENSIONS | {".ps1"}:
+        if path.suffix in source_inventory.RANGED_FILE_LANGUAGES:
             output[path.as_posix()] = [
                 dict(span)
                 for span in comment_syntax.comment_ranges(
                     (root / path).read_bytes(),
-                    "powershell" if path.suffix == ".ps1" else path.suffix[1:],
+                    source_inventory.RANGED_FILE_LANGUAGES[path.suffix],
                     path.as_posix(),
                 )
             ]
@@ -156,7 +156,9 @@ def comment_ranges(
     return output
 
 
-def replacements(text: str, ranges: list[dict[str, Any]]) -> list[tuple[int, int, str]]:
+def replacements(
+    text: str, ranges: list[dict[str, Any]], *, preserve_crlf: bool = False
+) -> list[tuple[int, int, str]]:
     """仅接受起止行都没有其他代码的独立块注释，保留行内注解和格式化指令以避免换行触发自动分号或工具指令变化。"""
     changes = []
     for item in ranges:
@@ -173,7 +175,8 @@ def replacements(text: str, ranges: list[dict[str, Any]]) -> list[tuple[int, int
         opening = 3 if comment.startswith(("/**", "/*!")) else 2
         if PRAGMA.match(comment[opening:-2].strip()):
             continue
-        normalized = normalize_block(comment, indent)
+        newline = "\r\n" if preserve_crlf and text[line_end - 1 : line_end + 1] == "\r\n" else "\n"
+        normalized = normalize_block(comment, indent, newline)
         if normalized != comment:
             changes.append((start, end, normalized))
     return changes
@@ -216,7 +219,9 @@ def main() -> None:
     """默认只报告注释格式的真实位置并以非零退出拒绝违规，显式修复只写普通源码且保留生成器所有权与正文质量门禁。"""
     parser = argparse.ArgumentParser(description="Check source block-comment layout.")
     parser.add_argument(
-        "scopes", nargs="*", help="Optional repository-relative file or directory scopes."
+        "scopes",
+        nargs="*",
+        help="Optional repository-relative file or directory scopes.",
     )
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--typescript", help="Optional installed TypeScript library module path.")
@@ -244,7 +249,7 @@ def main() -> None:
                 line = text.count("\n", 0, start) + 1
                 print(f"{name}:{line}: inline explanatory block comment requires manual placement")
             violations += len(unsafe)
-            edits = replacements(text, spans)
+            edits = replacements(text, spans, preserve_crlf=path.suffix == ".sql")
             if args.fix and ".generated." not in path.name:
                 for start, end, replacement in sorted(edits, reverse=True):
                     text = text[:start] + replacement + text[end:]
@@ -273,7 +278,10 @@ def main() -> None:
         print(str(error), file=sys.stderr)
         raise SystemExit(2) from None
     except (OSError, ValueError, UnicodeError, subprocess.CalledProcessError):
-        print("Block-comment check could not parse the source repository.", file=sys.stderr)
+        print(
+            "Block-comment check could not parse the source repository.",
+            file=sys.stderr,
+        )
         raise SystemExit(2) from None
 
 

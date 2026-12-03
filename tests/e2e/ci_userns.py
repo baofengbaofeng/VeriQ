@@ -173,8 +173,8 @@ def cookie_electron(root: Path, evidence: Path) -> Path:
     """仅允许 fuse 生产器新建并逐字节核验的固定 Electron 副本进入三个既有 QA 策略之一，同时确认共享包未变；
     策略入口再次检查真实身份和摘要，拒绝硬链接、符号链接、证据篡改和来源不一致，不接受任意可执行路径。
     """
-    source = (root / "apps/desktop/node_modules/electron/dist/electron").resolve(strict=True)
-    selected = root / "apps/desktop/build/electron-cookie/electron"
+    source = (root / "desktop/node_modules/electron/dist/electron").resolve(strict=True)
+    selected = root / "desktop/build/electron-cookie/electron"
     record = json.loads((evidence / "cookie-fuses.json").read_bytes())
     info = selected.lstat()
     original = source.stat()
@@ -223,7 +223,7 @@ def binaries(root: Path, evidence: Path, purpose: str = "desktop") -> dict[str, 
         "chrome": os.environ["VERIQ_TEST_HEADED_BROWSER"],
     }
     if purpose == "desktop":
-        package = root / "apps/desktop/node_modules/electron"
+        package = root / "desktop/node_modules/electron"
         if json.loads((package / "package.json").read_bytes())["version"] != "45.3.1":
             raise ValueError("CI_ELECTRON_PACKAGE_MISMATCH")
         selected = {"electron": cookie_electron(root, evidence), **selected}

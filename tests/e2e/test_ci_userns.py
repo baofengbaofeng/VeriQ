@@ -161,8 +161,8 @@ class CiUsernsBoundaryTests(unittest.TestCase):
             root = Path(directory).resolve()
             evidence = root / "evidence"
             evidence.mkdir()
-            source = root / "apps/desktop/node_modules/electron/dist/electron"
-            selected = root / "apps/desktop/build/electron-cookie/electron"
+            source = root / "desktop/node_modules/electron/dist/electron"
+            selected = root / "desktop/build/electron-cookie/electron"
             source.parent.mkdir(parents=True)
             selected.parent.mkdir(parents=True)
             source.write_bytes(b"original")
@@ -331,7 +331,8 @@ class CiUsernsBoundaryTests(unittest.TestCase):
             def version(_evidence, arguments):
                 """版本替身只接受此次目的已知角色的临时浏览器路径，其余版本命令均直接使本测试失败。"""
                 self.assertIn(
-                    arguments, [[str(browsers_by_role[role]), "--version"] for role in roles]
+                    arguments,
+                    [[str(browsers_by_role[role]), "--version"] for role in roles],
                 )
                 return ci_userns.subprocess.CompletedProcess(arguments, 0, reported, "")
 
@@ -361,7 +362,8 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                     ci_userns.binaries(root, evidence, purpose)
                 reported = "Chromium 158.0.8127.18"
                 with patch.dict(
-                    os.environ, {"VERIQ_TEST_HEADED_BROWSER": str(browsers_by_role["shell"])}
+                    os.environ,
+                    {"VERIQ_TEST_HEADED_BROWSER": str(browsers_by_role["shell"])},
                 ):
                     with self.assertRaisesRegex(ValueError, "CI_BINARY_PATH_MISMATCH"):
                         ci_userns.binaries(root, evidence, purpose)
@@ -428,7 +430,8 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                     ):
                         if purpose == "web" and role == "shell" and location != "cache":
                             self.assertEqual(
-                                list(ci_userns.binaries(root, evidence, purpose)), ["chrome"]
+                                list(ci_userns.binaries(root, evidence, purpose)),
+                                ["chrome"],
                             )
                         else:
                             with self.assertRaisesRegex(
@@ -446,8 +449,8 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                     root = Path(directory).resolve()
                     evidence = root / "evidence"
                     evidence.mkdir()
-                    source = root / "apps/desktop/node_modules/electron/dist/electron"
-                    electron = root / "apps/desktop/build/electron-cookie/electron"
+                    source = root / "desktop/node_modules/electron/dist/electron"
+                    electron = root / "desktop/build/electron-cookie/electron"
                     browsers = root / ".superpowers/cache/playwright"
                     chrome = browsers / "chromium-1254/chrome-linux64/chrome"
                     shell = (
@@ -916,7 +919,12 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                 {"kinds": ["shell", "chrome"]},
                 {"kinds": []},
                 {"binaries": {}},
-                {"binaries": {**state["binaries"], "shell": {"realpath": "/job/shell"}}},
+                {
+                    "binaries": {
+                        **state["binaries"],
+                        "shell": {"realpath": "/job/shell"},
+                    }
+                },
                 {
                     "binaries": {
                         **state["binaries"],
